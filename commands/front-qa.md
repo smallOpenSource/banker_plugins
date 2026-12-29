@@ -46,7 +46,7 @@ node "<F>/run-cost.mjs" start "<저장소>" --question-tool <yes|no>
 2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. Claude Code 의 인자에는 '계획만', '구현 금지' 를 넣지 않는다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
    Options(기각 사유)/pre-mortem/확장 테스트계획(unit·integration·e2e선택·observability)/ADR. 항목을 충돌-안전 순서의
    스테이지로 분해(파일 경합 시 순차, 독립 시 병렬 가능). 계획을 `.omc/plans/`에 저장.
-   - **합의하면 같은 턴에서 3단계로 간다.** 부른 계획 스킬이 계획을 `pending approval` 로 두고 멈추라고 해도 그것은 계획 단계의 끝이다. 실행 승인은 위에서 이미 받았다.
+   - **합의하면 같은 턴에서 3단계로 간다.** 그 앞에 이 단계 끝의 확인을 돌린다. 부른 계획 스킬이 계획을 `pending approval` 로 두고 멈추라고 해도 그것은 계획 단계의 끝이다. 실행 승인은 위에서 이미 받았다.
    - **부르기 전에 검토 기준을 계획 폴더에 쓴다.** 아무도 기준을 옮겨 적지 않게 하려는 것이다. ralph-qa 의 기준에 화면 조작의 시험과 자동으로 확인하지 못하는 부분의 규칙을 더해 쓴다. `<F>` 는 이 커맨드의 스크립트 폴더(Claude Code `${CLAUDE_PLUGIN_ROOT}/commands/front-qa`, Codex 는 이 커맨드 스킬 폴더 `<S>`)다. `<RQ>` 는 ralph-qa 의 `references` 폴더다(Claude Code `${CLAUDE_PLUGIN_ROOT}/skills/ralph-qa/references`, Codex 는 0절의 `codex-plan.md` 가 있는 폴더). `<R>` 은 사본의 절대 경로 `<저장소>/.omc/plans/rules-for-review.md`(Codex `<저장소>/.omx/plans/rules-for-review.md`)다.
      ```bash
      node "<F>/review-rules.mjs" "<RQ>/rules-for-review.md" "<R>"
@@ -59,12 +59,16 @@ node "<F>/run-cost.mjs" start "<저장소>" --question-tool <yes|no>
    - **인자 끝에 아래 글을 글자 그대로 붙인다.** `<R>` 만 실제 경로로 바꾼다(Codex 의 OMX `$ralplan` 도 같다). `scripts/parity-gate.sh` 에 `TEST_FLOOR` 가 있으면 그 상향을 1회차 계획의 바꿀 파일과 게이트 기준에 넣는다. 요구에 없으면 `scripts/parity-gate.sh` 는 `TEST_FLOOR` 값만 올린다. 게이트를 다시 쓰거나 검사를 더하는 것은 요청에 없는 동작이라 계획에 넣지 않는다.
      ```text
      검토자에게(회차마다 Architect 와 Critic 의 지시 맨 앞에 글자 그대로 넣음): 먼저 <R> 를 끝까지 읽고 그 파일의 `검토자` 절로 판정하라. 읽지 못하면 판정하지 말고 읽지 못했다고만 답하라.
-     그 줄 뒤에 넣을 것: 사용자의 요청 원문(줄이거나 바꿔 쓰지 않음), 계획과 함께 볼 자료의 경로, deliberate 인지, 2회차부터 앞 회차의 blocker 와 처리, Critic 이면 Architect 의 답. 넣지 않을 것: 기준을 줄여 옮긴 글, 새 blocker 를 찾으라는 말, 살펴볼 위험, 바라는 판정.
+     그 줄 뒤에 넣을 것: 사용자의 요청 원문(줄이거나 바꿔 쓰지 않음), 계획과 함께 볼 자료의 경로, deliberate 인지, 2회차부터 앞 회차의 blocker 와 처리, Critic 이면 Architect 의 답. 넣지 않을 것: 기준을 줄여 옮긴 글, 새 blocker 를 찾으라는 말, 살펴볼 위험, 바라는 판정. Claude Code 에서 하위 에이전트의 description 은 회차마다 `Architect review of plan round <회차>`, `Critic review of plan round <회차>`.
      계획을 쓰고 고치는 쪽: 쓰기 전과 고치기 전마다 <R> 의 `계획을 쓰고 고치는 쪽` 절을 읽고 그대로 지킨다. scripts/parity-gate.sh 에 TEST_FLOOR 가 있으면 그 값의 상향을 바꿀 파일 목록과 게이트 기준에 처음부터 넣는다.
      ```
    - **시험에만 필요한 새 패키지는 승인을 물으려고 멈추지 않는다.** 있는 도구로 되는 시험을 먼저 찾아 계획에 넣고, 그래도 남는 부분은 `<R>` 의 `자동으로 확인하지 못하는 부분` 절대로 적고 이어 간다. 3단계와 4단계의 critic(Codex 는 `ralph` 의 검토자) 지시에도 `<R>` 의 `검토자` 절(그 절과 `TEST_FLOOR` 상향 절이 들어 있음)을 먼저 읽고 그대로 판정하라고 적는다.
    - **합의는 마지막 회차의 판정 줄로만 정한다.** `ralplan` 은 Critic 이 `APPROVE` 이고 Architect 가 `BLOCK` 이 아닌 것이다. Codex 에서 `codex-plan.md` 로 계획했으면 같은 회차의 Architect 와 Critic 이 모두 `VERDICT: APPROVE` 인 것이다. 하나라도 아니면 Critic 만 다시 부르지 않고 둘 다 새로 부른다. `ITERATE`, `REJECT`, `BLOCK` 뒤에는 계획을 고쳐 Architect 와 Critic 에게 다시 보인다. 남은 지적이 문서 수준이어도 고치기만 하고 3단계로 가지 않는다. `ITERATE` 나 `REJECT` 는 계획의 끝이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
    - **5회 안에 합의하지 못하면** 3단계로 가지 않는다. 가장 나은 계획과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 한국어로 보이고 그대로 갈지 묻는다. 물을 수 없으면 미완료로 보고한다.
+   - **3단계로 가기 직전, 코드를 고치기 전에 합의를 기록으로 확인한다.** 종료 1 이면 출력이 낸 검토자를 부르고 다시 돌린다. 종료 0 이면 "합의를 기록에서 읽지 못함" 이어도 3단계로 간다. 구현이 시작된 뒤에는 빠진 판정을 채우려고 검토자를 띄우거나 지난 계획을 다시 쓰지 않는다. 보고의 스크립트가 있는 그대로 적는다.
+     ```bash
+     node "<F>/plan-rounds.mjs" "<저장소>/.omc/plans"
+     ```
 3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부르고, 인자 끝에 "`cancel` 은 부르지 않는다. ralph 는 6단계의 보고 명령이 낸 호출로 끈다" 와 `run-cost.mjs` 가 낸 줄을 글자 그대로 붙인다. 2단계에서 만든 브랜치에서 스테이지별:
    - executor(opus) 위임 구현 + 테스트 작성/수정.
    - 🔴 **orchestrator fresh 재검증**(executor 완료보고 신뢰 금지 — 과거 오보고 사례): typecheck + 관련/전체 vitest.
@@ -102,7 +106,7 @@ node "<F>/run-cost.mjs" start "<저장소>" --question-tool <yes|no>
 | 스테이지마다 critic 판정 | critic 하위 에이전트의 APPROVE | banker `ralph` 의 `RALPH COMPLETE` 줄 | 3단계 |
 | 홀리스틱 리뷰 판정과 충족표 | 3단계와 따로 띄운 critic 하위 에이전트의 APPROVE | 같은 `ralph` 의 검토자 판정 | 4단계 |
 
-- 계획 파일은 폴더를 열어 실제로 있는지 확인한다. 합의하지 못한 계획으로 가자고 사용자가 답했으면 그 답이 합의를 대신하고, 아래 자료의 `plan.agreed` 에 그 답의 원문을 적는다. 사용자에게 묻지 않았으면 적지 않는다.
+- 계획 파일은 폴더를 열어 실제로 있는지 확인한다. 합의하지 못한 계획으로 가자고 사용자가 답했으면 그 답이 합의를 대신하고, 아래 자료의 `plan.agreed` 에 그 답의 원문을 적는다. 사용자에게 묻지 않았으면 적지 않는다. 구현한 뒤에는 2단계로 돌아가 검토를 채워도 구현 전의 합의가 되지 않으니, 아래 스크립트가 낸 할 일을 따른다.
 - Architect 와 Critic 의 계획 판정은 구현의 승인이 아니다. 스테이지와 홀리스틱 리뷰의 판정은 따로 띄운 검토자의 답에서만 오고, 아래 보고의 `구현 검토` 칸에 그 검토자의 이름과 판정 줄로 나온다.
 - 부른 스킬이나 하위 에이전트가 오류로 끝나 채울 수 없으면 완료라고 하지 않는다. 아래 자료의 `stopped` 에 멈춘 단계와 오류를 적어 미완료로 보고한다. `omc ralph closeout` 의 거부만은 이 경우가 아니다(6단계).
 

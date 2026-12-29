@@ -222,17 +222,21 @@ function isBlind(text, out, count) {
   if (docs.length + noted) return bad + noted >= Math.max(count, 1) && (others || bad === docs.length);
   return !others && !shown.replace(WRAPPER, '').trim() && /^curl: \((?!23\))\d+\)/m.test(shown);
 }
+// 결과의 꼴도 검색 사이트가 아닌 주소도 없는 출력. 제목만 뽑은 것인지 아무것도 못 본 것인지 가릴 수 없음
+const isBare = (out) => !RESULT.test(out || '') && !(unescaped(out || '').match(ADDRESS) || []).some((u) => !SEARCH.test(u) && !/^https?:\/\/[\w.-]*(?:google|gstatic|duckduckgo|bing|w3)\.\w+/i.test(u));
+const isVague = (text, out) => !(text.match(ADDRESS) || []).some((u) => !SEARCH.test(u)) && isBare(out);
 
-// 한 기록의 도구 호출을 차례대로: { calls: [{ at, id, text }], outs: 번호마다 { text, failed } }
+// 한 기록의 도구 호출을 차례대로: { calls: [{ at, id, text }], outs: 번호마다 { at, text, failed }, inner: Codex 의 코드 실행 안에서 돈 명령 [{ at, text, out }] }
 function callsAndOutputs(rows) {
-  const outs = new Map(), list = [];
+  const outs = new Map(), list = [], inner = [];
   rows.forEach((row, at) => {
     commandsOf(row).forEach((c) => list.push({ at, id: c.id, text: c.text }));
-    outputs(row).forEach((o) => outs.set(o.id, { text: o.text, failed: Boolean(row.toolUseResult && row.toolUseResult.code >= 400) }));
+    outputs(row).forEach((o) => outs.set(o.id, { at, text: o.text, failed: Boolean(row.toolUseResult && row.toolUseResult.code >= 400) }));
     const parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
     parts.filter((c) => c.type === 'tool_result' && c.is_error).forEach((c) => outs.set(c.tool_use_id, { text: '', failed: true }));
   });
-  return { calls: list, outs };
+  rows.map((row) => (row.payload && row.payload.item) || {}).forEach((item, at) => { if (item.type === 'CommandExecution') inner.push({ at, text: [].concat(item.command || '').join(' '), out: item.aggregated_output || '' }); });
+  return { calls: list, outs, inner };
 }
 // 쪽을 열었거나 열러 보낸 줄인가. 그 앞의 검색은 자료를 찾은 것임
 const isPage = (url) => typeof url === 'string' && /^https?:/.test(url) && !SEARCH.test(url);
@@ -256,30 +260,43 @@ function shellSearches(call, own, later) {
   const pieces = unescaped(call.text).split(CUT).filter(Boolean), failed = failuresOf(unescaped(call.text), own || '').some(lossOf); // 저장하지 못했으면 읽을 결과가 없음
   const saved = savedSearches(pieces).map((s) => ({ at: s.at, words: [s.query], file: NOWHERE.test(s.file) ? '' : s.file, state: savedState(s, own, later, failed) })).filter((s) => s.state !== 'seen');
   const left = saved.length ? pieces.filter((_, i) => !saved.some((s) => s.at === i)).join('\n') : call.text, queries = (left.match(ADDRESS) || []).flatMap(queriesOf);
-  return isSearch(left) ? saved.concat({ words: queries.concat(left), state: isBlind(left, own, queries.length) ? 'blocked' : 'seen' }) : saved;
+  return isSearch(left) ? saved.concat({ words: queries.concat(left), state: isBlind(left, own, queries.length) ? 'blocked' : 'seen', vague: isVague(left, own) }) : saved;
+}
+// 코드가 확인 쪽을 받고 "결과 없음" 같은 제 글만 내면 그 글로는 가릴 수 없음. Codex 는 안에서 돈 명령의 원래 출력도 적으므로 그것으로 가림.
+// 2026-12-29 macOS 의 세션(251mx)에서 이것을 본 검색으로 세어, 옳게 적은 "찾지 않음(확인 쪽)" 을 "찾지 못함" 으로 고치게 했음
+const KEPT = 60000; // Codex 가 적는 원래 출력은 65536자를 넘으면 가운데가 잘림. 잘린 자리에 결과가 있었을 수 있으면 코드가 낸 글도 봄
+function codeSearches(call, { outs, inner }, later) {
+  const own = outs.get(call.id) || {}, asked = (c) => (c.text.match(ADDRESS) || []).flatMap(queriesOf), found = shellSearches(call, own.text, later);
+  const ran = inner.filter((c) => c.at > call.at && c.at < own.at && isSearch(c.text)), blind = ran.filter((c) => isBlind(c.text, c.out, asked(c).length) && (c.out.length < KEPT || isBare(own.text)));
+  if (!blind.length) return found;
+  const blocked = { words: blind.flatMap(asked), state: 'blocked' }, rest = ran.filter((c) => !blind.includes(c)).flatMap(asked);
+  return [blocked].concat(rest.length ? found.map((s) => (s.state === 'seen' ? Object.assign(s, { words: rest }) : s)) : { words: [call.text], state: 'blocked' });
 }
 // 줄 하나의 검색들. 검색 도구, 가져오기 도구로 연 검색 주소, 셸이나 코드로 연 검색 주소
-function searchesOf(row, outs, later) {
+function searchesOf(row, at, log, later) {
+  const outs = log.outs;
   const action = (row.payload && row.payload.action) || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [], uses = parts.filter((c) => c.type === 'tool_use' && c.input);
   const state = (c) => ((outs.get(c.id) || {}).failed ? 'blocked' : 'seen'), visited = (url) => queriesOf(url).concat(url);
   return uses.filter((c) => /search/i.test(c.name) && c.name !== 'ToolSearch').map((c) => ({ words: [c.input.query], state: state(c) }))
-    .concat(uses.filter((c) => c.name === 'WebFetch' && SEARCH.test(c.input.url)).map((c) => ({ words: visited(c.input.url), state: state(c) })))
-    .concat(action.type === 'search' ? { words: [action.query].concat(action.queries), state: 'seen' } : action.type === 'open_page' && SEARCH.test(action.url) ? { words: visited(action.url), state: 'seen' } : [])
-    .concat(commandsOf(row).filter((c) => isSearch(c.text)).flatMap((c) => shellSearches(c, (outs.get(c.id) || {}).text, later)));
+    .concat(uses.filter((c) => c.name === 'WebFetch' && SEARCH.test(c.input.url)).map((c) => ({ words: visited(c.input.url), state: state(c), vague: isVague('', (outs.get(c.id) || {}).text) })))
+    .concat(action.type === 'search' ? { words: [action.query].concat(action.queries), state: 'seen' } : action.type === 'open_page' && SEARCH.test(action.url) ? { words: visited(action.url), state: 'seen', vague: true } : [])
+    .concat(commandsOf(row).filter((c) => isSearch(c.text)).flatMap((c) => codeSearches(Object.assign({ at }, c), log, later)));
 }
 // 이 대화의 검색. 기록을 찾지 못하면 null
 //   words 결과까지 본 검색, counter 그 가운데 쪽을 하나라도 연 뒤의 것(그 앞의 것은 자료를 찾은 검색이라 관행의 반대 근거가 아님)
+//   vague 는 words 가운데 결과를 정말 보았는지 기록으로 가릴 수 없는 것. 보았다고도 못 보았다고도 단정하지 않음
 //   blocked 확인 쪽이나 오류만 온 것, unread 결과를 파일에만 두고 읽지 않은 것 [{ query, file }]. 버렸으면 file 은 빈 글
 export function searchesIn(env) {
   const files = filesOf(env).map((file) => linesOf(file).map(parsed)), logs = files.map(callsAndOutputs), found = [], opened = files.length ? files[0].findIndex(opensPage) : -1;
   files.forEach((rows, n) => rows.forEach((row, at) => {
     const later = () => logs.flatMap((log, k) => log.calls.filter((c) => k !== n || c.at > at).map((c) => ({ text: unescaped(c.text), out: (log.outs.get(c.id) || {}).text })));
-    searchesOf(row, logs[n].outs, later).forEach((s) => found.push(Object.assign(s, { first: n === 0 && at <= opened })));
+    searchesOf(row, at, logs[n], later).forEach((s) => found.push(Object.assign(s, { first: n === 0 && at <= opened })));
   }));
   const of = (test, seen = []) => Array.from(new Set(found.filter(test).flatMap((s) => s.words).filter((w) => typeof w === 'string' && /[\p{L}\p{N}]/u.test(w)))).filter((w) => !seen.includes(w));
   const words = of((s) => s.state === 'seen'), unread = new Map(found.filter((s) => s.state === 'unread').map((s) => [s.words[0], { query: s.words[0], file: s.file }]));
   words.forEach((w) => unread.delete(w));
-  return files.length ? { words, counter: of((s) => s.state === 'seen' && !s.first), blocked: of((s) => s.state === 'blocked', words), unread: Array.from(unread.values()) } : null;
+  const clear = of((s) => s.state === 'seen' && !s.vague);
+  return files.length ? { words, vague: words.filter((w) => !clear.includes(w)), counter: of((s) => s.state === 'seen' && !s.first), blocked: of((s) => s.state === 'blocked', words), unread: Array.from(unread.values()) } : null;
 }
 
 // 사용자가 한 말(명령이면 그 이름과 인자까지). 도구 결과, 훅과 스킬의 글, 알림은 null

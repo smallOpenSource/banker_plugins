@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { modesOn, ralphStep, sessionLine, sessionOf } from "./chain-build.mjs";
-import { turnOff } from "./ralph-signoff.mjs";
+import { main as signOff, turnOff } from "./ralph-signoff.mjs";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "chain build 시험-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -68,6 +68,49 @@ test("the build of a ralph already called: one step at a time, read from the PRD
   s.ralph(false);
   const kept = JSON.parse(/`\/r\/\.event\.json` 에 (\{.*\}) 를 쓴 뒤 `NOTE --file "\/r\/\.event\.json"`/.exec(stepOf(s))[1]);
   assert.deepEqual([kept.verdict.by, kept.verdict.result, kept.checklist[0].item], ["ralph-reviewer", "APPROVE", "ralph closeout 거부"], "off before the sign-off: said, not hidden");
+});
+
+// The session of 2026-12-28 on Claude Code: three critics approved before ralph was called. The ledger took the last of them
+// for ralph's reviewer and sent the author to the sign-off, which counts from ralph's start and refused, three times over.
+test("an approval from before ralph is not ralph's review: the ledger asks for a new one as the sign-off does, and the two agree on it", async () => {
+  const s = session(), pause = () => new Promise((r) => setTimeout(r, 20));
+  const git = (...args) => spawnSync("git", ["-C", s.repo, "-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { env: { ...CLEAN, GIT_CONFIG_NOSYSTEM: "1" } });
+  git("init", "-q");
+  writeFileSync(join(s.repo, ".gitignore"), ".omc/\n");
+  writeFileSync(join(s.repo, "a.txt"), "one\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "first");
+  const since = Date.now() - 60000, says = () => signOff([s.repo], s.env);
+  for (const i of [1, 2, 3]) s.reviewer(i, "**VERDICT: APPROVE**");
+  await pause();
+  s.called();
+  s.ralph();
+  s.prd(true);
+  assert.equal(says()[1], 1, says()[0]);
+  const step = stepOf(s, since);
+  assert.match(step, /^앞의 승인\(구현 검토 \d\(critic\)\)은 ralph 를 부르기 전 것이라 ralph 의 검토로 세지 않음\. `Agent` 로 subagent_type `oh-my-claudecode:critic` 검토자 하나를 띄워/);
+  assert.doesNotMatch(step, /SIGNOFF/);
+  s.ralph(false);
+  assert.match(stepOf(s, since), /^앞의 승인[^]*`Agent`/, "nor once ralph is off");
+  await pause();
+  s.ralph();
+  s.reviewer(4, "**VERDICT: ITERATE**");
+  assert.match(stepOf(s, since), /^앞 검토\(구현 검토 4\(critic\)\)의 판정이/);
+  assert.equal(says()[1], 1);
+  await pause();
+  s.reviewer(5, "VERDICT: APPROVE");
+  assert.match(stepOf(s, since), /^검토자\(구현 검토 5\(critic\)\)가 승인했으니 `SIGNOFF`/);
+  const later = new Date(Date.now() + 5000);
+  writeFileSync(join(s.repo, "a.txt"), "two\n");
+  utimesSync(join(s.repo, "a.txt"), later, later);
+  const [refusal, code] = says();
+  assert.equal(code, 1, refusal);
+  assert.match(stepOf(s, since), /`Agent` 로/, "a change after the approval: both ask again");
+  assert.doesNotMatch(stepOf(s, since), /SIGNOFF/);
+  const before = new Date(Date.now() - 30000);
+  utimesSync(join(s.repo, "a.txt"), before, before);
+  assert.match(stepOf(s, since), /SIGNOFF/);
+  assert.equal(says()[1], 0, says()[0]);
 });
 
 test("no step is made up: an earlier build's PRD, a state kept elsewhere, Codex", () => {

@@ -5,7 +5,7 @@
 //   settled       the events with the entries of the build those facts have overtaken written again
 //   settledWords  a stage's words without a sentence that denies a baseline the runner took before the change
 // The events themselves stay as they were written. What cannot be told is null, and then nothing is said. Pure Node.
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { changedSinceStart } from "./chain-early.mjs";
 import { sessionFiles } from "./chain-resume.mjs";
@@ -58,15 +58,21 @@ function touchedFiles(meta, since, edits) {
   }).filter((f) => f.at < Infinity);
 }
 
-// `early`: every gate has a record of iteration 0 that ended before the first change.
-function baselineOf(records, first, whole) {
+const real = (p) => { try { return slashes(realpathSync.native(p)); } catch { return slashes(p); } };
+// `early`: every gate has a record of iteration 0 that ended before the first change. `apart`: they ran after it, in another
+// folder than the repository: one run took its baseline from HEAD in a worktree, which no time can tell from a late one.
+function baselineOf(records, { first, whole, repo }) {
   const base = records.filter((r) => r.kind === "observed" && r.iter === 0 && typeof r.id === "string" && time(r.endedAt));
   if (!base.length) return null;
   const ids = [...new Set(base.map((r) => r.id))], before = base.filter((r) => time(r.endedAt) <= first);
   const early = ids.every((id) => before.some((r) => r.id === id));
   const shown = early ? before : base;
-  return { early: early && !whole ? null : early, gates: ids.map((id) => ({ id, verdict: shown.filter((r) => r.id === id).at(-1).verdict })) };
+  const apart = !early && shown.every((r) => typeof r.cwd === "string" && !`${real(r.cwd)}/`.startsWith(`${real(repo)}/`));
+  return { early: apart || (early && !whole) ? null : early, ...(apart ? { apart } : {}), gates: ids.map((id) => ({ id, verdict: shown.filter((r) => r.id === id).at(-1).verdict })) };
 }
+
+/** When this session first called ralph since `since` (ms), or null when its record does not show it. */
+export const ralphCallAt = (since, codex, env) => sessionOf(since, codex, env).ralphAt;
 
 /** The facts of a build that ends now: { called, direct: [path], all, byHand, baseline }, or null. `records`: the lines of evidence.md. */
 export function buildFacts(meta, events, records, env = process.env) {
@@ -75,7 +81,7 @@ export function buildFacts(meta, events, records, env = process.env) {
   const { whole, ralphAt, edits } = sessionOf(since, meta.runtime === "codex", env);
   const files = touchedFiles(meta, since, edits), direct = files.filter((f) => ralphAt !== null && f.at < ralphAt);
   return { called: whole ? ralphAt !== null : null, direct: whole ? direct.map((f) => f.path).slice(0, 20) : [], all: direct.length === files.length,
-    byHand: direct.some((f) => f.edited !== null && f.edited < ralphAt), baseline: baselineOf(records, Math.min(Infinity, ...files.map((f) => f.at)), whole) };
+    byHand: direct.some((f) => f.edited !== null && f.edited < ralphAt), baseline: baselineOf(records, { first: Math.min(Infinity, ...files.map((f) => f.at)), whole, repo: meta.repo }) };
 }
 
 const factsIn = (events) => events.filter((e) => e.stage === "build" && e.built);
@@ -155,6 +161,6 @@ const WHEN = { true: "구현 전에 돌림", false: "첫 변경 뒤에 돌아 �
 export function baselineLine(events, codex) {
   const base = baselineIn(events);
   if (!base) return [];
-  return [`- 기준선: 5단계 게이트(\`05-baseline.md\`)를 ${WHEN[base.early]}. ${base.gates.map((g) => `${g.id} ${VERDICT[g.verdict] ?? g.verdict}`).join(", ")}`
+  return [`- 기준선: 5단계 게이트(\`05-baseline.md\`)를 ${base.apart ? "첫 변경 뒤에 저장소가 아닌 다른 폴더에서 돌림(그 폴더가 구현 전 상태였는지는 확인하지 못함)" : WHEN[base.early]}. ${base.gates.map((g) => `${g.id} ${VERDICT[g.verdict] ?? g.verdict}`).join(", ")}`
     + `${codex ? "" : ". `omc ralph verify` 의 기준선은 이것과 다른 기록임"}`];
 }

@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 
 // ralph-qa's folder beside this skill: its plain name in a plugin, `banker-` before it in an npm install for Codex.
 const READER = ["ralph-qa", "banker-ralph-qa"].map((name) => new URL(`../../${name}/references/seat-answers.mjs`, import.meta.url)).find((u) => existsSync(u));
-const { agentsOf, bare, finalsOf, findAnswer, rows, unrecorded, verdictLines } = READER ? await import(READER.href) : {};
+const { agentsOf, askAgain, bare, finalsOf, findAnswer, rows, unrecorded, verdictLines } = READER ? await import(READER.href) : {};
 
 // seat-answers.mjs tells ralph-qa's own seats apart by their files; a critic seat has none, so that part is not used.
 const AS_SEAT = "backbone#99(critic)";
@@ -120,6 +120,8 @@ function answerOf(seat, refs, used, { env, refuse }) {
   });
   const good = tried.filter((t) => !t.why);
   const bad = tried.find((t) => t.found?.unfinished) ?? tried[0];
+  const ask = bad?.found?.verdicts && !bad.found.unfinished ? askAgain(bad.ref, env) : "";
+  if (!good.length && ask) refuse(`${seat.id}: ${bad.why}(${bad.ref.slice(0, 120)})\n${GO_ON}, ${ask}. 답을 받으면 같은 기록 명령을 다시 돌림. 다시 물어도 하나로 정해지지 않는 좌석은 verdict 를 ERROR 로, result 를 INCONCLUSIVE 로 적음`);
   if (!good.length) refuse(`${seat.id}: ${bad.why}(${bad.ref.slice(0, 120)}). 끝내 답이 없는 좌석은 verdict 를 ERROR 로, result 를 INCONCLUSIVE 로 적는다`);
   const { ref, found } = good.find((t) => dissents(t.found.verdicts[0])) ?? good[0];
   return { agent: ref, verdict: found.verdicts[0], text: found.text, again: new Set(good.map((t) => t.found.key)).size > 1 || found.passed > 0,
@@ -268,7 +270,7 @@ function pointFacts(done) {
 }
 
 const resultOf = (seats, given) => (seats.some((s) => dissents(s.verdict)) ? "ITERATE" : seats.every((s) => s.verdict === "APPROVE") ? "APPROVE" : given);
-const blockerOf = ({ seat, text }) => `${seat.id}: ${text.replace(/^VERDICT: .*$/gm, "").trim().slice(0, 900) || "답에 까닭이 없음"}`;
+const blockerOf = ({ seat, text }) => `${seat.id}: ${text.replace(/^[*_`]*VERDICT: .*$/gm, "").trim().slice(0, 900) || "답에 까닭이 없음"}`;
 
 // Every seat of the round, one after the other: an answer one seat has used is not another's.
 function settleSeats(seats, before, given) {

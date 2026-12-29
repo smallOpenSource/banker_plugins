@@ -5,8 +5,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isAmendment, isObject, isReason, isUnasked, printResult, readLedger, reportFailure, screenOf, unansweredIn, writeJson } from './common.mjs';
-import { draftGuide, guideText, openSlots, staleLines } from './guide.mjs';
+import { isAmendment, isObject, isReason, isUnasked, printResult, readLedger, readMockTable, reportFailure, screenOf, unansweredIn, writeJson } from './common.mjs';
+import { draftGuide, guideText, openSlots, readSingle, staleLines } from './guide.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const READER = ['ralph-qa', 'banker-ralph-qa'].map((name) => path.join(HERE, '..', '..', name, 'references', 'seat-answers.mjs')).find((f) => fs.existsSync(f));
@@ -33,14 +33,17 @@ const OPENS = new RegExp('[\\\\/]' + BANNED + '|(?:\\b(?:cat|type|head|tail|less
 // 지시대로 그 파일을 빼고 찾는 꼴. 연 것이 아님
 const SKIPS = new RegExp('(?:(?:!|-not)\\s+-i?(?:name|path)\\s+|--exclude(?:=|\\s+)|!)[\\\\"\'*./]*' + BANNED, 'gi');
 const LEADING = /VERDICT|APPROVE|ITERATE|ledger\.jsonl|RESUME\.md/;
-// 검토자가 장부 대신 받아야 관문 3, 5, 11 을 판정할 수 있는 줄
+// 모자란 녹화의 사유를 적은 장부 줄
 const GAPS = /녹화 (틈|범위|대조)|recording/;
-const RECORDS = new RegExp('실기기|첫 화면|시계|' + GAPS.source);
+// 지시에 옮길 녹화 요청의 상한
+const REQUESTS = 60;
 // 반대가 나온 회차의 상한. 닿으면 좌석을 더 부르지 않고 합의하지 못했다고 적어 끝냄
 const ROUNDS = 5;
 // 한글 검수가 바뀐 줄과 앞 지적만 판정하기 시작하는 회차. 새로 뜬 좌석이 매번 전체를 보고 앞부터 있던 줄을 새로 지적해 끝나지 않은 세션이 있었음
 const NARROW = 3;
 const STALLED = 20 * 60 * 1000;
+// 한 판에서 한 자리에 새로 띄우는 좌석의 상한. 모두 그 판을 판정하지 않으면 합의하지 못했다고 적어 끝냄
+const FRESH = 3;
 
 class UsageError extends Error {}
 // 다음 할 일. 글을 내고 종료 1
@@ -184,9 +187,14 @@ function keepVersion(w) {
 
 // ---------- 좌석의 지시 ----------
 
-const fileOf = (w, seat) => path.join(w.dir, 'review', seat + '.md');
-const nameOf = (w, seat) => 'mockup_' + seat.replace('-', '_') + '_' + w.id;
-const lineOf = (w, seat) => nameOf(w, seat) + ': "' + fileOf(w, seat) + '" 를 읽고 그 지시대로 함';
+// 지시 파일의 이름은 판마다 다름. 이름이 같으면 이어 부른 좌석이 이미 읽은 파일로 알고 앞 답을 되풀이함(2026-12-29 Codex 세션 251rx).
+// 이름에서 대상 해시를 알 수 없게 해, 파일을 열지 않은 좌석이 지금 판의 답을 꾸밀 수 없음
+const tagOf = (w, seat) => sha('지시 ' + w.revs[seat.split('-')[0]]).slice(0, 6);
+const untagged = (text) => text.replace(/((?:review|korean)-[123])-[0-9a-f]{6}\.md/g, '$1.md');
+const fileOf = (w, seat) => path.join(w.dir, 'review', seat + '-' + tagOf(w, seat) + '.md');
+// n 은 그 자리에 몇 번째로 띄운 좌석인지. Codex 는 앞 좌석의 이름을 다시 쓰지 못함
+const nameOf = (w, seat, n = 1) => 'mockup_' + seat.replace('-', '_') + '_' + w.id + (n > 1 ? '_' + n : '');
+const lineOf = (w, seat, n) => nameOf(w, seat, n) + ': "' + fileOf(w, seat) + '" 를 읽고 그 지시대로 함';
 
 function fixedRules(w) {
   const text = fs.readFileSync(path.join(HERE, 'preamble.md'), 'utf8').replace(/\r\n/g, '\n');
@@ -207,22 +215,40 @@ function shotsHash(w) {
 }
 // 응답 표를 줬는데 비교 보고의 recording 이 null 인 것. 녹화 파일로는 도구가 연 문서를 가리지 못함
 const blindRecording = (w) => ran(w.compare) && w.compare.mockRoutes > 0 && w.compare.recording === null;
-function gapRecord(w) {
-  const rows = readLedger(w.ledger).rows.filter((r) => GAPS.test(r.item) && r.evidence);
-  return rows.length ? one(rows[rows.length - 1].evidence) : null;
+// 응답 표에서 뽑은 녹화의 요청. docs 가 false 면 문서 요청을 남기지 않은 앞 판의 표라 API 만 있음. 뽑지 못하면 까닭(why)만
+function requestsOf(w) {
+  let mock;
+  try { mock = readMockTable(path.join(w.dir, 'mock.json')); } catch (e) { return { why: one(e.message) }; }
+  const kept = isObject(mock.source) && Array.isArray(mock.source.requests) ? mock.source.requests.filter(isObject) : null;
+  const list = kept || mock.routes.flatMap((r) => r.seq.map((s) => ({ t: s.t, kind: 'api', request: r.method + ' ' + r.path + (r.query ? '?' + r.query : ''), status: s.status })));
+  if (!list.length || list.some((r) => !Number.isFinite(r.t))) return { why: '응답 표에 요청 시각이 없음' };
+  return { docs: Boolean(kept), list: list.sort((a, b) => a.t - b.t) };
 }
-// 장부에서 검토자에게 줄 줄. 판정 말(status)은 뺌
-function recordsOf(w) {
-  const rows = readLedger(w.ledger).rows;
-  const last = new Map(rows.filter((r) => RECORDS.test(r.item)).map((r) => [r.step + ' ' + r.item, r]));
-  const plain = [...last.values()].map((r) => '- ' + one(r.item) + ': ' + one(r.evidence || '없음'));
-  return plain.concat(rows.filter(isAmendment).map((r) => '- ' + one(r.item) + ': 이전 ' + one(r.before || '없음') + ', 바꾼 기준 ' + one(r.after || '없음') + ', 사유 ' + one(r.reason || '없음') + ', 근거 ' + one(r.evidence || '없음')));
+function requestLines({ why, docs, list }) {
+  if (why) return ['- 녹화에 든 요청: 도구가 만들지 못함. ' + why];
+  const lines = list.slice(0, REQUESTS).map((r) => '  - ' + r.t / 1000 + '초 ' + (r.kind === 'html' ? 'HTML 응답 ' : 'API ') + cut(one(r.request), 200) + ' ' + r.status + (r.skipped ? ' (응답 표에 없음: ' + r.skipped + ')' : ''));
+  return ['- 녹화에 든 요청. 도구가 뽑아 시각 순으로 적음. 앞의 수는 첫 요청부터 잰 시각', ...lines]
+    .concat(list.length > REQUESTS ? ['  - 외 ' + (list.length - REQUESTS) + '건은 `mock.json` 에서 봄'] : [], docs ? [] : ['  - 문서 요청: 도구가 만들지 못함. 응답 표에 문서 요청이 없음']);
+}
+// 관문 3, 5, 11 의 판정에 쓸 사실. 장부의 글이 아니라 파일에서 읽음
+function factsOf(w, clock) {
+  const live = path.join(w.dir, 'live-first.png'), asked = readLedger(w.ledger).rows.some((r) => /실기기/.test(r.item));
+  return ['- 실제 서비스의 첫 화면: ' + (fs.existsSync(live) ? live + '. 열어서 단일 파일의 첫 화면과 견줌' : '견줄 그림 없음'),
+    '- 화면 시계: ' + (clock ? '단일 파일에 든 시각 ' + one(clock) : '단일 파일에 든 시각 없음. 실제 시계로 돎'),
+    '- 실기기 확인 요청: ' + (asked ? '장부에 요청한 줄 있음' : '장부에 요청한 줄 없음. 보낼 글에 도구가 요청을 적음')].concat(blindRecording(w) ? requestLines(requestsOf(w)) : []);
+}
+// 검토자가 맞는지 판정할 저자의 사유: 모자란 녹화, 넣지 않은 시계, 기준 개정. 장부의 다른 글과 판정 말(status)은 옮기지 않음
+function reasonsOf(w, clock) {
+  const rows = readLedger(w.ledger).rows, rec = (w.compare && w.compare.recording) || {};
+  const short = [].concat(rec.gaps || [], rec.pagesNotRecorded || []).length > 0;
+  const plain = lastRows(rows).filter((r) => !isAmendment(r) && ((short && GAPS.test(r.item)) || (!clock && /시계/.test(r.item))));
+  return plain.map((r) => '- ' + one(r.item) + ': ' + one(r.evidence || '없음')).concat(rows.filter(isAmendment).map((r) => '- ' + one(r.item) + ': 이전 ' + one(r.before || '없음') + ', 바꾼 기준 ' + one(r.after || '없음') + ', 사유 ' + one(r.reason || '없음') + ', 근거 ' + one(r.evidence || '없음')));
 }
 function ending(rev, rest = '기준을 실제로 어긴 것만') {
   return ['## 답', '- 보이는 지적을 이번 답에 모두 냄', '- 지적마다 한 줄: `지적: <파일과 자리>. <무엇이 틀렸나>. <근거>. <고칠 방법>`. 없으면 `지적: 없음`',
     '- 본 파일과 돌린 명령을 한두 줄로 적음', '- 고쳐야 넘길 수 있는 지적이 하나라도 있으면 ITERATE, 없으면 APPROVE',
     '- 마지막 두 줄은 아래 꼴 그대로. 코드 블록에 넣지 않음. 판정 줄은 답에 한 번만 씀', '', '대상: ' + rev, 'VERDICT: <APPROVE 또는 ITERATE>', '',
-    '이 파일을 다시 읽으라는 말을 받았으면 파일이 바뀐 것임. 앞에서 낸 지적이 고쳐졌는지와 바뀐 곳에 새로 생긴 결함을 보고, 위의 꼴로 새로 답함. 바뀌지 않은 곳에서 새로 찾은 것은 ' + rest + ' 지적으로 냄.', ''];
+    '지시 파일을 읽으라는 말을 또 받으면 판이 바뀐 것임. 앞에서 읽은 것으로 답하지 않고, 받은 경로의 파일을 새로 열어 그 파일의 `대상:` 줄을 옮겨 적음. 앞에서 낸 지적이 고쳐졌는지와 바뀐 곳에 새로 생긴 결함을 보고, 위의 꼴로 새로 답함. 바뀌지 않은 곳에서 새로 찾은 것은 ' + rest + ' 지적으로 냄.', ''];
 }
 // 안내의 문장을 무엇으로 판정하는지. 사실에 맞게 고친 줄을 틀대로 되돌리게 하면 합의가 끝나지 않음
 const GUIDE_RULE = ['- 안내 문서의 줄은 도구가 보고의 값으로 고르고 채운 것임. 이 파일에 해당이 없는 줄은 도구가 뺌',
@@ -249,6 +275,16 @@ function changedLines(w, s) {
   return ['', '## 앞에서 답한 판과 다른 줄', '- 단일 파일은 그대로이고 안내 문서의 아래 줄만 바뀜. 도구가 두 판을 견준 것임',
     '- 바뀐 줄마다 위의 기준으로 판정하고, 그 줄이 문서의 다른 곳과 어긋나지 않는지 봄. 이 좌석으로 답한 적이 없으면 전체를 봄', '', ...diff];
 }
+// 답 하나의 지적을 다른 좌석의 지시에 옮길 줄. 판정과 장부의 이름은 뺌
+const pointLines = (f) => points(f.text).map((p) => '- ' + cut(p.replace(new RegExp(LEADING.source, 'g'), '(뺌)'), 400));
+// 앞 좌석 대신 새로 띄우는 좌석이 이어받을 그 자리의 앞 지적. 마지막으로 센 판의 반대와, 그 뒤에 세지 않은 답의 반대. shown 은 이미 지시에 든 줄
+function carried(s, shown) {
+  if (s.ref || !s.heard || !s.heard.length) return [];
+  const at = s.heard.map((f) => f.counted).lastIndexOf(true), rev = at < 0 ? null : revIn(s.heard[at].text);
+  const lines = s.heard.filter((f, i) => f.against && (i > at || revIn(f.text) === rev)).flatMap(pointLines);
+  const left = [...new Set(lines)].filter((l) => !shown.includes(l));
+  return left.length ? ['', '## 이 자리에서 나온 앞 지적', '- 앞에서 이 자리를 맡은 좌석이 낸 것임. 하나씩 지금 파일을 직접 보고 `앞 지적: <지적>. <풀림 또는 남음>. <근거>` 로 답함. 남은 것은 `지적:` 으로도 냄', '', ...left] : [];
+}
 // NARROW 회차부터 한글 검수가 판정할 것. 처음 뜬 좌석에도 같음. 견줄 앞 판이 없거나 다른 줄을 가릴 수 없으면 null(전체를 봄)
 function narrowed(w, { seats, past }) {
   if (past + 1 < NARROW) return null;
@@ -256,49 +292,53 @@ function narrowed(w, { seats, past }) {
   const old = w.versions.filter((v) => v.korean !== w.revs.korean && said.some((f) => revIn(f.text) === v.korean)).pop();
   const diff = old && diffOf(old.guide, w);
   if (!diff) return null;
-  const before = said.filter((f) => f.verdict === 'ITERATE' && revIn(f.text) === old.korean).flatMap((f) => points(f.text)).map((p) => '- ' + cut(p.replace(new RegExp(LEADING.source, 'g'), '(뺌)'), 400));
+  const before = said.filter((f) => f.verdict === 'ITERATE' && revIn(f.text) === old.korean).flatMap(pointLines);
   return ['', '## 이번에 판정할 것(' + (past + 1) + '회차)', '- 처음 보는 좌석도 전체가 아니라 아래의 바뀐 줄과 앞 지적만 판정함. 바뀐 줄이 문서의 다른 곳과 어긋나지 않는지, 앞 지적이 풀렸는지 봄. 도구가 두 판을 견준 것임',
     '- 바뀌지 않은 줄에서 새로 찾은 것은 `제안:` 으로 적고 ITERATE 의 까닭으로 삼지 않음',
     '- 어느 줄에 있든 지적하는 것: 사실이 틀린 문장, 채우지 않은 `{ }` 칸, 드러난 작업 경로나 내부 주소',
     '', '### 바뀐 줄', ...(diff.length ? diff : ['없음']), '', '### 앞 지적', ...(before.length ? before : ['없음'])];
 }
+const evidenceLines = (w) => (w.evidence ? ['', '## 지적에 붙은 근거', '저자가 적은 것. 결론은 받아들이지 않고 아래 파일과 명령을 직접 확인함.', '', w.evidence] : []);
 function reviewText(w, [, label, view], changed) {
   const files = [w.out(w.name), w.out('handoff.md'), w.out('build.json'), w.out('check.json')].concat(ran(w.check) ? [w.out('compare.json')] : [], [path.join(w.dir, 'mock.json')].filter((f) => fs.existsSync(f)));
   const site = w.o.site ? ['- 원본 사이트(읽기만): ' + path.resolve(w.o.site)] : [];
-  const records = recordsOf(w);
+  const { clock } = readSingle(w.html).cfg, reasons = reasonsOf(w, clock);
   return [fixedRules(w), '', '# ' + label, '', '- 너는 이 단일 HTML 목업을 만들지 않은 독립 검토자임. 아래 파일과 스스로 돌린 명령으로만 판정함',
-    '- 맡은 관점: ' + view, '- 파일을 고치지 않음. 이 폴더(review)의 다른 파일은 열지 않음', '', '## 볼 것',
+    '- 맡은 관점: ' + view, '- 파일을 고치지 않음. 이 폴더(review)에서는 받은 지시 파일만 엶', '', '## 볼 것',
     ...files.map((f) => '- ' + f), ...site, '- 기준: ' + path.join(HERE, 'gates.md') + ' 의 1절과 2절. 안내 문서의 기준은 단일 파일과 보고 JSON 의 사실임',
     '- 스크린샷은 이미지 보기 도구로 하나씩 열어 눈으로 봄. 원본과 단일 파일을 견주고, 둘 다 오류 화면이 아닌지 봄', ...shotsOf(w).map((f) => '  - ' + f),
     '', '## 판정에 쓰는 것', '- 명령 종료 코드와 보고 JSON 의 값. 단일 파일은 크니 통째로 읽지 않고 찾아 읽음', ...GUIDE_RULE,
     ...(blindRecording(w) ? ['- `compare.json` 의 `recording` 이 null 인 것은 녹화 파일의 요청에 자원 종류와 Accept 머리가 없어 도구가 연 문서를 가리지 못한 것임. 비교를 다시 돌려도 같으므로 결함으로 지적하지 않음. '
-      + (gapRecord(w) ? '녹화 틈은 아래의 대조 기록과 응답 표로 봄' : '`미확인: 녹화 틈` 으로 적고 승인을 막지 않음')] : []),
+      + '녹화 틈은 아래의 요청 목록과 응답 표로 직접 봄. 그것으로 가릴 수 없는 것은 `미확인: 녹화 틈` 으로 적고 승인을 막지 않음'] : []),
     '- `handoff.sha256` 은 합의한 뒤 도구가 만듦. 없다고 지적하지 않음', '- 사용자만 풀 수 있는 것(실기기 확인, 견줄 그림이 없는 라이브 첫 화면)은 `미확인: <무엇>` 으로 적고 승인을 막지 않음',
-    ...(records.length ? ['- 관문 표가 장부에서 보라고 한 기록과 기준 개정', ...records.map((r) => '  ' + r)] : ['- 기준 개정 없음']),
-    ...(w.evidence ? ['', '## 지적에 붙은 근거', '아래 파일과 명령을 직접 확인함.', '', w.evidence] : []), ...changed, '', ...ending(w.revs.review)].join('\n');
+    ...factsOf(w, clock), ...(reasons.length ? ['- 저자가 적은 사유와 기준 개정. 근거로 쓰지 않고 맞는지 직접 확인함', ...reasons.map((r) => '  ' + r)] : ['- 기준 개정 없음']),
+    ...evidenceLines(w), ...changed, '', ...ending(w.revs.review)].join('\n');
 }
 function koreanText(w, [, label], changed, narrow) {
-  return [fixedRules(w), '', '# ' + label, '', '- 너는 받는 팀 안내 문서의 한글 검수자임. 이 글을 처음 읽는 디자인 담당자의 눈으로 봄', '- 파일을 고치지 않음. 이 폴더(review)의 다른 파일은 열지 않음', '',
+  return [fixedRules(w), '', '# ' + label, '', '- 너는 받는 팀 안내 문서의 한글 검수자임. 이 글을 처음 읽는 디자인 담당자의 눈으로 봄', '- 파일을 고치지 않음. 이 폴더(review)에서는 받은 지시 파일만 엶', '',
     '## 볼 것', '- ' + w.out('handoff.md'), '- 쓰지 않는 말: ' + path.join(HERE, 'handoff-template.md') + ' 의 머리 부분', ...GUIDE_RULE, '',
     '## 지적할 것', '- 뜻이 둘로 읽히거나 앞뒤가 어긋나는 문장', '- 맞춤법과 비문, 번역투, 합쇼체가 아닌 문장', '- 받는 팀이 모르는 말: 단계와 관문 번호, 도구 이름, 작업 경로, 채우지 않은 `{ }` 칸',
     '- `handoff.sha256` 은 합의한 뒤 도구가 만듦. 없다고 지적하지 않음',
     '- 뜻이 통하는 문장을 취향으로 바꾸자는 것은 `제안:` 으로 적고 ITERATE 의 까닭으로 삼지 않음',
-    ...(w.evidence ? ['', '## 지적에 붙은 근거', '', w.evidence] : []), ...(narrow || changed), '', ...ending(w.revs.korean, narrow ? '위의 "어느 줄에 있든 지적하는 것" 만' : undefined)].join('\n');
+    ...evidenceLines(w), ...changed, '', ...ending(w.revs.korean, narrow ? '위의 "어느 줄에 있든 지적하는 것" 만' : undefined)].join('\n');
 }
 function writeSeatFiles(w, read) {
   keepVersion(w);
   const narrow = narrowed(w, read);
-  REVIEW.concat(KOREAN).forEach((s, i) => fs.writeFileSync(fileOf(w, s[0]), (i < REVIEW.length ? reviewText : koreanText)(w, s, changedLines(w, read.seats[i]), narrow)));
+  REVIEW.concat(KOREAN).forEach((s, i) => {
+    const korean = i >= REVIEW.length, seat = read.seats[i], look = (korean && narrow) || changedLines(w, seat);
+    fs.writeFileSync(fileOf(w, s[0]), (korean ? koreanText : reviewText)(w, s, look.concat(carried(seat, look)), korean && Boolean(narrow)));
+  });
 }
 
 // ---------- 좌석의 답 ----------
 
 const slashed = (text) => one(text).replace(/[\\/]+/g, '/').replace(/[`*"']/g, '');
 // 첫 지시가 이 좌석의 것인지. 줄 맨 앞의 이름을 빼고 보내도 지시 파일의 경로로 알아봄
-const isFor = (w, seat, told) => told.includes(nameOf(w, seat)) || slashed(told).includes(slashed(path.basename(w.dir)) + '/review/' + seat + '.md');
+const isFor = (w, seat, told) => told.includes(nameOf(w, seat)) || untagged(slashed(told)).includes(slashed(path.basename(w.dir)) + '/review/' + seat + '.md');
 // 첫 지시가 스크립트가 낸 줄인지. 이름은 없어도 되고, 경로는 앞쪽 폴더를 줄여 적어도 됨
 function isLine(w, seat, told) {
-  const said = slashed(told).replace(nameOf(w, seat) + ': ', ''), whole = slashed(lineOf(w, seat)).replace(nameOf(w, seat) + ': ', '');
+  const [said, whole] = [told, lineOf(w, seat)].map((x) => untagged(slashed(x)).replace(new RegExp(nameOf(w, seat) + '(?:_\\d+)?: '), ''));
   return whole.endsWith(said) && said.includes('review/' + seat + '.md');
 }
 // 이 에이전트의 답을 세지 않는 까닭 또는 null
@@ -309,13 +349,13 @@ function flawOf(w, seat, record, rev) {
   if (later.some((t) => LEADING.test(t))) return '이어 보낸 글에 판정이나 장부가 있음';
   // 좌석이 지시 파일을 다시 열어 옮겨 적어야 지금 판을 본 증거가 됨. 지난 판의 해시를 말한 것은 둠
   if (later.some((t) => t.includes(rev))) return '이어 보낸 글이 지금 판의 대상 해시를 불러 줌. 좌석이 지시 파일에서 읽어 적어야 함';
-  if (record.finals.length && !record.calls.some((c) => c.includes(seat + '.md'))) return '지시 파일을 열지 않음';
+  if (record.finals.length && !record.calls.some((c) => untagged(c).includes(seat + '.md'))) return '지시 파일을 열지 않음';
   return null;
 }
 // 답 하나의 판정. 판정 줄이 하나가 아니거나 근거 없이 판정만 있으면 null
 function verdictOf(tools, text) {
   const said = tools.verdictLines(text).filter((v) => v !== 'ERROR');
-  const body = text.split(/\r?\n/).filter((l) => l.trim() && !/^\s*(대상: *[0-9a-f]+|VERDICT: \w+)\s*$/.test(l));
+  const body = text.split(/\r?\n/).filter((l) => l.trim() && !/^\s*(대상: *[0-9a-f]+|VERDICT: \w+)\s*$/.test(l) && !tools.verdictLines(l).length);
   return said.length === 1 && body.length ? said[0] : null;
 }
 const revIn = (text) => ([...text.matchAll(/대상: *`?([0-9a-f]{12})/g)].pop() || [])[1];
@@ -331,14 +371,23 @@ function standing(w, s) {
 // 지금 단일 파일과 그림을 연 부름만. 앞 빌드의 그림을 연 것은 세지 않음
 const SHOWS = /"file_path"|view_image|^\s*\{\s*"path"/;
 const looksOf = (w, x) => x.record.calls.slice(w.looked[x.ref] || 0).filter((c) => SHOWS.test(c) && /\.png/i.test(c));
-function seatAnswers(w, tools, seat, rev, refs) {
+// 에이전트 하나의 답 { text, verdict, against, late }. against 는 판정 줄을 두 번 적어 세지 않는 반대까지 봄. late 는 이어 부른 뒤에 왔는데 부른 판의 판정이 아닌 것(앞 답의 되풀이). asked 는 { rev, said: 부를 때까지의 답 수 }
+function answersOf(tools, { ref, record }, asked) {
+  const all = record.finals.map((f) => ({ ref, text: f.text, verdict: verdictOf(tools, f.text), against: tools.verdictLines(f.text).includes('ITERATE'), late: false }));
+  const after = asked ? all.slice(asked.said) : [];
+  if (!after.some((f) => f.verdict && f.text.includes(asked.rev))) after.forEach((f) => { f.late = true; });
+  return all;
+}
+function seatAnswers(w, tools, seat, rev, refs, asked) {
   const tried = refs.map((ref) => ({ ref, record: tools.finalsOf(ref, process.env) })).filter((x) => x.record)
-    .map((x) => Object.assign(x, { flaw: flawOf(w, seat, x.record, rev) }));
+    .map((x) => Object.assign(x, { flaw: flawOf(w, seat, x.record, rev), answers: answersOf(tools, x, asked[x.ref]) }));
   const good = tried.filter((x) => !x.flaw);
-  const finals = good.flatMap((x) => x.record.finals.map((f) => ({ ref: x.ref, text: f.text, verdict: verdictOf(tools, f.text) })));
+  const finals = good.flatMap((x) => x.answers);
   const now = finals.filter((f) => f.verdict && f.text.includes(rev));
-  const last = good[good.length - 1];
-  return { flaws: tried.filter((x) => x.flaw).map((x) => x.flaw), finals, ref: last ? last.ref : null, refs, looks: good.map((x) => looksOf(w, x)), called: Object.fromEntries(tried.map((x) => [x.ref, x.record.calls.length])),
+  // 마지막 좌석이 이어 불러도 앞 답을 되풀이했으면 더 부르지 않음. 더 앞의 좌석으로 돌아가지도 않음
+  const newest = good[good.length - 1], repeated = Boolean(newest) && newest.answers.some((f) => f.late), last = repeated ? null : newest;
+  const heard = tried.flatMap((x) => x.answers.filter((f) => f.verdict || f.against).map((f) => ({ ...f, counted: Boolean(!x.flaw && !f.late && f.verdict && revIn(f.text)) })));
+  return { flaws: tried.filter((x) => x.flaw).map((x) => x.flaw), finals, heard, ref: last ? last.ref : null, said: last ? last.answers.length : 0, repeated, refs, looks: good.map((x) => looksOf(w, x)), called: Object.fromEntries(tried.map((x) => [x.ref, x.record.calls.length])),
     // 같은 판을 두고 여러 번 답했으면 처음 반대한 답을 씀. 말로 뒤집은 승인은 세지 않음
     answer: now.find((f) => f.verdict !== 'APPROVE') || now[0] || null,
     working: good.some((x) => x.record.unfinished && Date.now() - x.record.at < STALLED) };
@@ -361,7 +410,7 @@ function readSeats(w, tools) {
   // 좌석은 이 폴더에서 처음 돌린 뒤에 뜸. 이 세션의 기록에서 찾고, 찾은 id 를 남겨 세션이 바뀌어도 이어 읽음
   const file = path.join(w.dir, 'review', 'seats.json');
   const saved = readJson(file);
-  const known = Object.assign({ since: Date.now(), before: [], refs: {}, against: {} }, saved);
+  const known = Object.assign({ since: Date.now(), before: [], refs: {}, against: {}, asked: {}, opened: {} }, saved);
   const found = kept ? tools.agentsOf(process.env, { since: known.since - CLOCK_SLACK }) : [];
   // 처음 돌릴 때 이미 있던 에이전트는 이번 좌석이 아님(같은 폴더에서 한 앞 실행의 좌석 포함)
   if (!saved) known.before = found.map((a) => a.ref);
@@ -374,16 +423,20 @@ function readSeats(w, tools) {
     const group = seat.split('-')[0];
     const own = agents.filter((a) => isFor(w, seat, a.told[0] || '')).map((a) => a.ref);
     const refs = [...new Set((known.refs[seat] || []).concat(own, w.o.seats[seat] || []))];
-    const found = kept ? seatAnswers(w, tools, seat, w.revs[group], refs) : savedAnswer(w, tools, seat, w.revs[group], taken);
-    return Object.assign({ seat, label, group }, found);
+    const rev = w.revs[group], found = kept ? seatAnswers(w, tools, seat, rev, refs, known.asked) : savedAnswer(w, tools, seat, rev, taken);
+    // 이 판을 처음 볼 때 이미 있던 좌석의 수. 그 뒤에 늘어난 것이 이 판에서 새로 띄운 좌석임
+    if (!known.opened[seat] || known.opened[seat].rev !== rev) known.opened[seat] = { rev, had: refs.length };
+    const mute = kept && !found.answer && !found.ref && !found.working && refs.length - known.opened[seat].had >= FRESH;
+    return Object.assign({ seat, label, group, mute }, found);
   });
   // 반대가 나온 판. 이 수가 회차임. 같은 판을 여러 좌석이 반대해도 한 번으로 셈
-  const against = Object.fromEntries(['review', 'korean'].map((g) => [g, [...new Set((known.against[g] || []).concat(seats.filter((s) => s.group === g).flatMap((s) => s.finals.filter((f) => f.verdict === 'ITERATE').map((f) => revIn(f.text))).filter(Boolean)))]]));
-  writeJson(file, { since: known.since, before: known.before, refs: kept ? Object.fromEntries(seats.map((s) => [s.seat, s.refs])) : known.refs, against,
-    html: w.sha, shots, looked: w.looked, called: Object.assign({}, known.called, ...seats.map((s) => s.called)) });
+  const against = Object.fromEntries(['review', 'korean'].map((g) => [g, [...new Set((known.against[g] || []).concat(seats.filter((s) => s.group === g).flatMap((s) => s.finals.filter((f) => f.verdict === 'ITERATE' && !f.late).map((f) => revIn(f.text))).filter(Boolean)))]]));
+  const state = { since: known.since, before: known.before, refs: kept ? Object.fromEntries(seats.map((s) => [s.seat, s.refs])) : known.refs, against,
+    html: w.sha, shots, looked: w.looked, called: Object.assign({}, known.called, ...seats.map((s) => s.called)), asked: known.asked, opened: known.opened };
+  writeJson(file, state);
   // 좌석을 띄운 뒤 뜬 에이전트인데 어느 좌석의 것도 아닌 것
   const strays = kept && !process.env.CODEX_THREAD_ID ? agents.filter((a) => !seats.some((s) => s.refs.includes(a.ref))).length : 0;
-  return { kept, seats, strays, past: against.korean.filter((r) => r !== w.revs.korean).length, rounds: { review: against.review.length, korean: against.korean.length } };
+  return { kept, seats, strays, file, state, past: against.korean.filter((r) => r !== w.revs.korean).length, rounds: { review: against.review.length, korean: against.korean.length } };
 }
 
 // ---------- 다음 할 일 ----------
@@ -403,15 +456,28 @@ function runtimes() {
 // 회차가 불어난다고 멈추고 사용자에게 묻는 세션이 있어, 끝이 정해져 있음을 앞쪽에 적음(출력의 앞만 잘라 보는 일이 많음)
 const limitLine = (rounds) => '- 남은 회차: ' + [['독립 검토', 'review'], ['한글 검수', 'korean']].map(([label, g]) => label + ' ' + Math.max(0, ROUNDS - rounds[g])).join(', ')
   + '. 다 쓰면 이 명령이 스스로 끝내고 남은 반대를 적은 [보낼 글] 을 냄. 지적이 되풀이돼도 멈추거나 사용자에게 묻지 않고 이어 감';
-function callSeats(w, group, { kept, strays, rounds }, notes) {
+// 이어 부르는 좌석마다 부른 판과 그때까지의 답 수를 남김. 다음에 이 뒤의 답이 그 판의 것인지 봄
+function keepCalls(w, { file, state }, due) {
+  due.filter((s) => s.ref).forEach((s) => { state.asked[s.ref] = { rev: w.revs[s.group], said: s.said }; });
+  writeJson(file, state);
+}
+// 좌석 하나를 부르는 두 줄: 어떻게 부르는지와 줄 지시
+function callLines(w, s) {
+  const refs = s.refs || [], n = s.ref ? refs.indexOf(s.ref) + 1 : refs.length + 1;
+  const how = s.ref ? '. 이어 보냄(받는 에이전트 ' + s.ref + ')' : '. 새로 띄움' + (s.repeated ? '(앞 좌석은 이어 불러도 지금 판을 판정하지 않음. 그 좌석에 다시 보내지 않고 아래 이름으로 새 좌석을 띄움. 회차는 늘지 않음)' : '');
+  return ['- ' + s.label + how, '  ' + lineOf(w, s.seat, n)];
+}
+function callSeats(w, group, read, notes) {
+  const { kept, strays, rounds } = read;
   const waiting = group.filter((s) => !s.answer);
   if (!waiting.length) return;
   const due = waiting.filter((s) => !s.working);
   const names = runtimes();
   if (!due.length) throw new Todo('좌석의 답을 기다림: ' + waiting.map((s) => s.label).join(', '), names.map((n) => WAIT[n]));
+  keepCalls(w, read, due);
   const jobs = due.flatMap((s) => (s.flaws.length ? ['- ' + s.label + ' 의 앞 답은 세지 않음: ' + s.flaws[s.flaws.length - 1]] : [])
     .concat(s.finals.length ? ['- ' + s.label + ' 의 앞 답은 이 판의 판정이 아님: 파일이 바뀌었거나, 지시 파일 끝의 `대상:` 줄과 판정 줄 하나와 근거 가운데 빠진 것이 있음'] : [])
-    .concat('- ' + s.label + (s.ref ? '. 이어 보냄(받는 에이전트 ' + s.ref + ')' : '. 새로 띄움'), '  ' + lineOf(w, s.seat)));
+    .concat(callLines(w, s)));
   const round = rounds[due[0].group] + 1;
   throw new Todo('좌석 ' + due.length + '개에 한 메시지에서 모두 보냄(' + round + '회차, 최대 ' + ROUNDS + '회차). 사용자에게 묻지 않고 바로 함', [limitLine(rounds)]
     .concat(round === ROUNDS ? ['- 마지막 회차임. 지적이 나와도 파일을 고치지 않고 이 명령부터 다시 돌림. 고친 판은 검토받지 않은 것이라 넘길 파일로 확정되지 않음'] : [], '- 지시는 아래 줄 하나만 그대로. 결론, 앞 판정, 장부 경로, 대상 해시를 더하면 그 답은 세지 않음', notes, jobs, strays && waiting.every((s) => !s.refs || !s.refs.length) ? ['- 앞서 띄운 하위 에이전트 ' + strays + '개는 좌석으로 세지 못함: 첫 지시에 좌석의 지시 파일 경로가 없음'] : [], names.map((n) => HOW[n]), names.map((n) => WAIT[n]),
@@ -458,7 +524,9 @@ function settle(w, read) {
   if (onlyGuideChanged(w, seats)) groups.reverse();
   // 마지막 회차 뒤에 파일을 고쳤으면 더 묻지 않음. 고친 판은 검토받지 않은 것이라 확정하지 않음
   const dead = groups.find((x) => x.over && x.group.some((s) => !s.answer));
+  const mute = seats.find((s) => s.mute);
   if (dead) w.o.incomplete = (w.o.incomplete || spent(dead)) + '. 그 뒤에 고친 판은 검토받지 않음';
+  else if (mute) w.o.incomplete = (w.o.incomplete ? w.o.incomplete + '. ' : '합의 못 함: ') + mute.label + ' 자리에 새로 띄운 ' + FRESH + '명이 모두 이 판을 판정하지 않음';
   else groups.forEach((x, i) => {
     if (x.over && !w.o.incomplete) w.o.incomplete = spent(x);
     callSeats(w, x.group, read, i && groups[0].over ? ['- ' + groups[0].label + '는 ' + ROUNDS + '회차에서 끝남. 남은 반대는 보낼 글에 적힘. 단일 파일과 안내를 더 고치지 않음'] : []);
@@ -505,6 +573,10 @@ function eyeLines(w, seats) {
 // 미확인이라고 적은 부분만. "미확인 없음", "미확인 0건" 은 뺌
 const unknownIn = (r) => String(r.evidence || '').split(/\r?\n|;\s*|\.\s+/).filter((c) => /미확인/.test(c.replace(/미확인(인|한)?\s*(것|항목|화면)?(은|는|이|가)?\s*(0(?!\d)|없음)/g, ''))).map((c) => one(c).replace(/\.$/, '')).join('. ');
 const sizeOf = (x) => (typeof x.bytes !== 'number' ? '' : '(' + (x.code === 'design-small' ? '디자인 CSS ' : '') + num(x.bytes) + '바이트)');
+function countWords({ docs, list }) {
+  const n = (kind) => list.filter((r) => (r.kind === 'html') === (kind === 'html')).length;
+  return list ? '녹화에 든 요청은 ' + (docs ? 'HTML 응답 ' + n('html') + '건, ' : '') + 'API ' + n('api') + '건. ' : '';
+}
 // 장부에서 사용자에게 알릴 줄. 7단계 줄은 이 도구가 아는 것이라 뺌
 function noteLines(w, seats) {
   const rows = lastRows(readLedger(w.ledger).rows).filter((r) => r.step !== 7 && !/실기기/.test(r.item));
@@ -517,7 +589,7 @@ function noteLines(w, seats) {
   const said = seats.map((s) => ({ s, x: standing(w, s) })).filter(({ x }) => x && (x.now || x.verdict === 'ITERATE')).sort((a, b) => (a.x.verdict === 'APPROVE') - (b.x.verdict === 'APPROVE'));
   const [open, unseen] = [true, false].map((now) => said.filter(({ x }) => x.now === now).flatMap(({ s, x }) => points(x.text).map((p) => s.label + ': ' + cut(p, 160))));
   const left = (name, all) => all.length && '- ' + name + ': ' + few(all, 3) + (all.length > 3 ? '. 전문: `' + path.join(w.dir, 'seat-answers.md') + '`' : '');
-  const blind = blindRecording(w) && '- 녹화 틈: 녹화 파일로는 도구가 가리지 못함. ' + (gapRecord(w) ? '사람이 대조한 기록: ' + cut(gapRecord(w), 160) : '미확인');
+  const blind = blindRecording(w) && '- 녹화 틈: 녹화 파일로는 도구가 연 문서를 가리지 못함. ' + countWords(requestsOf(w)) + '빠진 요청이 있는지는 미확인';
   return [left('남은 지적', open), left('마지막 반대의 지적(그 뒤에 고친 판은 검토받지 않음)', unseen), blind, unasked.length && '- 묻지 않고 정함: ' + few(unasked, 8), advised.length && '- 권장값으로 정함: ' + few(advised, 8),
     undone.length && '- 하지 못한 것: ' + few(undone, 3), unknown.length && '- 미확인: ' + few(unknown, 3), warned.length && '- 빌드 경고: ' + few([...new Set(warned)], 5)].filter(Boolean);
 }

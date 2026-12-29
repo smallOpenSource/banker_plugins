@@ -107,6 +107,11 @@ describe('the pictures of a briefing', { skip: SKIP }, () => {
       for (const [x, y, bw, bh] of Object.values(boxes)) assert.ok(x >= 0 && y >= top && x + bw <= w && y + bh <= top + height && bw > 0 && bh > 0, `${s.name}: ${[x, y, bw, bh]}`);
     }
   });
+  test('the record holds what each box shows as text', () => {
+    assert.deepEqual([at('aft-S01-probed').texts['#fresh'], at('cur-S02-bar').texts['.bar']], [['새 단추'], ['아래 줄']]);
+    const lists = Object.values(shots).find((s) => s.texts['#task-list']).texts['#task-list'];
+    assert.ok(lists.length > 3 && lists.every((x) => x && x === x.trim()), JSON.stringify(lists));
+  });
   test('a picture reaches as far above and below a place as the slide needs', () => {
     const far = Object.values(shots).find((s) => s.name.startsWith('cur-') && s.boxes['#mark']);
     assert.deepEqual([far.boxes['#mark'], far.top, far.height], [[300, 1800, 200, 40], 1820 - 460, 920]);

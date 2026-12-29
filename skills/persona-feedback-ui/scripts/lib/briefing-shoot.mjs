@@ -3,11 +3,11 @@
 // picture is called by the hash of its input, so one that is there already is not taken again.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { readBriefing, shotOf, shotsOf } from './briefing.mjs';
+import { readBriefing, shotOf, shotsOf, slidesTold } from './briefing.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { MAX_SIDE, replay } from './capture.mjs';
 import { withoutSpelling } from './html-inject.mjs';
-import { noteSlides, slidesLeft } from './look.mjs';
+import { noteSlides, slidesLeft, slidesPassed, slidesWrong } from './look.mjs';
 import { tellProblems } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, goOn, hashPath, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { validate } from './schema.mjs';
@@ -18,14 +18,17 @@ const DIR = 'shots/briefing', INDEX = `${DIR}/index.json`, QUALITY = 80, SHOT_MS
 const SIDES = { cur: ['base.html', '현재 화면'], aft: ['out/modify.html', '개선 화면'] };
 
 /**
- * Runs in the page. The box of each selector in CSS pixels from the top left of the document, and whether the picture has
- * to be the screen as it is (`still`): what is fixed stays at its place on the screen, so a longer picture would show it
- * somewhere in the middle, and the dark ground of a window would end there.
+ * Runs in the page. The box of each selector in CSS pixels from the top left of the document, the texts that show in it, and
+ * whether the picture has to be the screen as it is (`still`): what is fixed stays at its place on the screen, so a longer
+ * picture would show it somewhere in the middle, and the dark ground of a window would end there.
  */
 function look({ selectors, mobile }) {
-  const { x: left, y: top } = __pf.scrolled(), positionOf = (e) => getComputedStyle(e).position, boxes = {}, lost = [];
+  const { x: left, y: top } = __pf.scrolled(), positionOf = (e) => getComputedStyle(e).position, boxes = {}, texts = {}, lost = [];
   const { innerWidth: w, innerHeight: h } = window; // more than the viewport where a phone makes a wide page smaller
   const held = (el) => { for (let e = el; e; e = __pf.prop(e, 'parentElement')) if (positionOf(e) === 'fixed') return true; return false; };
+  const bare = (s) => s.replace(/\s+/g, ' ').trim();
+  const textsOf = (el) => [el, ...el.querySelectorAll('*')].filter((e) => __pf.visible(e)).flatMap((e) => (e.matches('input:not([type=password]), textarea') ? [e.value]
+    : e.matches('select') ? [...e.selectedOptions].map((o) => o.text) : e.matches('option') ? [] : [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data))).map(bare).filter(Boolean);
   let still = [...document.querySelectorAll('body *')].some((e) => {
     if (!__pf.visible(e)) return false;
     const r = e.getBoundingClientRect(), position = positionOf(e);
@@ -38,10 +41,11 @@ function look({ selectors, mobile }) {
     if (!el) { lost.push(`보이는 요소가 없음: ${s}`); continue; }
     const r = el.getBoundingClientRect();
     boxes[s] = [r.x + left, r.y + top, r.width, r.height];
+    texts[s] = textsOf(el);
     still ||= held(el);
   }
   // where a page stays wider than a phone, a scroll moves what the phone shows of it and not the document
-  return { boxes, lost, still, start: visualViewport.pageLeft, top, high: h, full: Math.max(document.documentElement.scrollHeight, document.scrollingElement?.scrollHeight ?? 0, h) };
+  return { boxes, texts, lost, still, start: visualViewport.pageLeft, top, high: h, full: Math.max(document.documentElement.scrollHeight, document.scrollingElement?.scrollHeight ?? 0, h) };
 }
 
 /** The part of the page in the picture, as [top, bottom]: what lies around the places of each slide, and one screen at least. */
@@ -59,7 +63,7 @@ function partOf({ boxes, still, top, high, full }, targets, { w, h }) {
   return [end - least, end];
 }
 
-/** Takes one picture: { bytes, top, height, boxes }. */
+/** Takes one picture: { bytes, top, height, boxes, texts }. */
 async function take(browser, { steps, ready, viewport, targets }, { url, run, format }) {
   const { w, dpr, mobile } = viewport, page = await browser.newPage({ url, viewport, clock: run.clock, seed: run.randomSeed });
   try {
@@ -81,7 +85,7 @@ async function take(browser, { steps, ready, viewport, targets }, { url, run, fo
     if ((bottom - top) * dpr > MAX_SIDE) throw new PfError(`그림의 높이가 ${MAX_SIDE} 장치 픽셀을 넘음. 멀리 떨어진 자리를 짚는 장의 curSteps, aftSteps 에 scroll 을 더해 그림을 나눔`);
     // Taken beyond the screen, what is fixed on a page that was moved to the side would be drawn at another place.
     const { data } = await page.send('Page.captureScreenshot', { format, ...(format === 'webp' ? { quality: QUALITY } : {}), captureBeyondViewport: !(seen.still && start && seen.high <= viewport.h), clip: { x: start, y: top, width: w, height: bottom - top, scale: 1 } }, SHOT_MS);
-    return { bytes: Buffer.from(data, 'base64'), top, height: bottom - top, boxes };
+    return { bytes: Buffer.from(data, 'base64'), top, height: bottom - top, boxes, texts: seen.texts };
   } finally { await page.close(); }
 }
 
@@ -112,9 +116,11 @@ function pictureOf(data, slide, side, made) {
 }
 /** Makes the rows of the slides to look at, and says what comes next. */
 function tellLook(runDir, data, taken, stdout) {
-  const made = new Map(taken.map((s) => [s.name, s])), screens = [...new Set(data.slides.map((s) => s.screen))];
-  for (const screen of screens) noteSlides(runDir, screen, data.slides.filter((s) => s.screen === screen).map((s) => ({ cur: pictureOf(data, s, 'cur', made), aft: pictureOf(data, s, 'aft', made) })));
-  const left = slidesLeft(runDir, screens);
+  const made = new Map(taken.map((s) => [s.name, s])), told = slidesTold(data, made), screens = Object.keys(told);
+  for (const screen of screens) noteSlides(runDir, screen, data.slides.filter((s) => s.screen === screen).map((s, i) => ({ slide: told[screen][i], cur: pictureOf(data, s, 'cur', made), aft: pictureOf(data, s, 'aft', made) })));
+  const passed = slidesPassed(runDir, screens);
+  if (passed.length) stdout.write(`여러 번 고쳐도 검토와 맞지 않아 더 막지 않는 장: ${passed.join(', ')}. 까닭은 결과 보고에 나옴\n`);
+  const left = [slidesWrong(runDir, screens), slidesLeft(runDir, screens)].filter(Boolean).join('\n');
   stdout.write(left ? `${left}\n그 뒤: 고칠 점이 있으면 장을 고치고 briefing shoot 를 다시 실행. 없으면 wording extract\n${goOn(runDir).replace(/^.*\n/, '')}` : goOn(runDir));
 }
 

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { has, hasNot, Kit, lacks, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
 import { pwshEnv } from "../../../scripts/test-fixtures/pwsh-env.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -23,12 +23,12 @@ function bin(shell, answer) {
   return kit.bin([name, "pipx", "uv", ...(answer ? ["python3"] : [])], { ...TOOLS, [call]: { out: "Python 3.11.13\n" }, ...(answer && { "python3 --version": answer }) });
 }
 
-for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: uv 로 깔았어도 brew 로 깔지 않은 까닭을 알아 둘 것에 적음`, () => {
+for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: uv 로 깔았어도 brew 로 깔지 않은 까닭을 알아 둘 것에 적음`, lacks(shell), () => {
   has(kit.check(shell, { fresh: [bin(shell)], env: { XDG_CACHE_HOME: kit.noBottle("python@3.11") } }).note, /^python@3\.11 를 brew 로 깔지 않음\(.*\)\. 까닭: .*2개를 소스로 빌드해야 함\(종료 3\)\. 소스로 깔 명령: `bash "[^"]+brew-bottle\.sh" --build \S+`$/);
 });
 
 for (const shell of RUNNERS) {
-  test(`${shell}: 설치 뒤의 python3 을 판과 자리로 적음`, () => {
+  test(`${shell}: 설치 뒤의 python3 을 판과 자리로 적음`, lacks(shell), () => {
     const dir = bin(shell, { out: "Python 3.11.13\n" }), out = kit.check(shell, { fresh: [dir] });
     has(out.ok, /^설치 뒤 python3: Python 3\.11\.13, 자리 \S*python3\S* \(`python3 --version`, 종료 0\)$/);
     has(out.ok, new RegExp(`^Python 3\\.11\\.13 \\(\`${versioned(shell).call}\`, 종료 0\\)$`));
@@ -38,7 +38,7 @@ for (const shell of RUNNERS) {
     hasNot(out.ok, /3\.1[23]/); // 깔리지 않은 판은 말하지 않음
   });
 
-  test(`${shell}: python3 이 없으면 없다고, 이 세션에만 있으면 새 터미널에는 없다고 적음`, () => {
+  test(`${shell}: python3 이 없으면 없다고, 이 세션에만 있으면 새 터미널에는 없다고 적음`, lacks(shell), () => {
     const dir = bin(shell), none = kit.check(shell, { fresh: [dir] });
     has(none.note, /^설치 뒤 python3: 없음$/);
     assert.deepEqual(none.no, []);
@@ -47,14 +47,14 @@ for (const shell of RUNNERS) {
     hasNot([...now.ok, ...now.if], /python3:/);
   });
 
-  test(`${shell}: 판을 내지 않는 python3 을 된다고 적지 않고 나머지를 끝까지 잼`, () => {
+  test(`${shell}: 판을 내지 않는 python3 을 된다고 적지 않고 나머지를 끝까지 잼`, lacks(shell), () => {
     const out = kit.check(shell, { fresh: [bin(shell, { out: "Python \n", code: 49 })] });
     has(out.no, /^설치 뒤 python3: 실행되지 않음\(.*종료 49/);
     hasNot(out.ok, /python3:/);
     has(out.ok, /^uv 0\.14\.0/);
   });
 
-  test(`${shell}: 3.6 만 있으면 3.11 이상이 없다고 적음`, () => {
+  test(`${shell}: 3.6 만 있으면 3.11 이상이 없다고 적음`, lacks(shell), () => {
     const out = kit.check(shell, { fresh: [kit.bin(["python3"], { "python3 --version": { out: "Python 3.6.8\n" } })] });
     has(out.ok, /^설치 뒤 python3: Python 3\.6\.8, /);
     has(out.no, /^Python 3\.11 이상: 되는 것을 찾지 못함\. 칠 명령: /);
@@ -65,7 +65,7 @@ for (const shell of RUNNERS) {
 }
 
 // 설치 전에는 pip 이 없어 설정을 읽지 못했는데, 마지막 답이 "사내 미러 설정은 발견되지 않아" 라고 적었다
-for (const shell of RUNNERS) test(`${shell}: 설치 뒤의 pip 색인 설정을 다시 읽어, 있음과 없음과 읽지 못함을 나눠 적고 주소의 비밀은 내지 않음`, () => {
+for (const shell of RUNNERS) test(`${shell}: 설치 뒤의 pip 색인 설정을 다시 읽어, 있음과 없음과 읽지 못함을 나눠 적고 주소의 비밀은 내지 않음`, lacks(shell), () => {
   const seen = (answer) => kit.check(shell, { fresh: [bin(shell), ...(answer ? [kit.bin(["pip"], { "pip config list": answer })] : [])] });
   has(seen().note, /^설치 뒤 pip 설정: 읽지 못함\(종료 \d+\)\. 사내 미러를 정해 두었는지 알 수 없음$/);
   has(seen({ out: "global.timeout='60'\n" }).note, /^설치 뒤 pip 설정: index-url 없음\(정해 둔 미러 없음\) \(`pip config list`, 종료 0\)$/);

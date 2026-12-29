@@ -3,7 +3,7 @@ import { test, after } from "node:test";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1196,11 +1196,68 @@ test("a refused end names the one thing to do, with its command: of the stage it
 
 // ── the pictures of the visual stage, one step at a time ─────────────────────
 
+const GAP = /기대 파일 어디에도 없는 글이 목업의 출력 자리에 있음: mock\/list\.html 의 "\[ \] 2 빵"\. 목업에 그대로 보이지 않는 기대 출력: mock\/expected\/bad\.stderr/;
+function gapped(auto) {
+  const dir = runUpTo("plan", auto ? AUTO_RUN : undefined);
+  put(dir, "mock/index.html");
+  writeFileSync(join(dir, "mock", "list.html"), "<pre>$ todo list\n[ ] 1 우유\n[ ] 2 빵</pre>");
+  expectedFile(dir, "list.stdout", "[ ] 1 우유\n");
+  expectedFile(dir, "bad.stderr", "잘못된 날짜\n");
+  return dir;
+}
+
+test("mock: output no expected file has, or an expected one not shown, is sent back twice, then taken and told to a person", () => {
+  for (const auto of [true, false]) {
+    const dir = gapped(auto);
+    assert.match(startOf(dir, "mock").now, GAP, "before the user is asked");
+    for (const nth of [1, 2]) {
+      const { err } = recordOf(dir, "mock", "done");
+      assert.match(err, GAP);
+      assert.match(err, new RegExp(`많아야 2번, 지금 ${nth}번째`));
+      assert.equal(/다시 승인받음/.test(err), !auto);
+    }
+    assert.doesNotMatch(showOf(dir).now, GAP);
+    say(dir, "mock", "done");
+    const [told] = ledgerChecklist(dir, readEvents(dir).events).filter((c) => /목업과 기대 파일/.test(c.item));
+    assert.match(told.why, GAP);
+    assert.match(told.why, /실제 출력이 아니고/);
+  }
+});
+
+test("mock: a mended mock ends at once; the question to the user waits for it as the end does", () => {
+  const dir = gapped(false);
+  startOf(dir, "mock");
+  const err = sink();
+  assert.equal(main(["wait", dir, "--ask", "승인할까요?"], sink(), err), 2);
+  assert.match(err.text, GAP);
+  writeFileSync(join(dir, "mock", "list.html"), "<pre>$ todo list\n[ ] 1 우유\n$ todo add x\n잘못된 날짜</pre>");
+  assert.match(ran("wait", dir, "--ask", "승인할까요?").now, /턴을 끝냄/);
+  say(dir, "mock", "done");
+  assert.ok(!ledgerChecklist(dir, readEvents(dir).events).some((c) => /목업과 기대 파일/.test(c.item)));
+});
+
+test("visual: a mock approved with such a gap by an older script is asked to be mended once, then the pictures go on", () => {
+  const dir = gapped(false);
+  appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify({ t: new Date().toISOString(), stage: "mock", status: "done" })}\n`);
+  put(dir, "05-baseline.md");
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "done", judged("critic"));
+  say(dir, "qa", "done", { round: 1, ...judged("ralph-qa") });
+  startOf(dir, "visual");
+  for (const [name, body] of [["list.stdout", "[ ] 1 우유\n"], ["bad.stderr", "잘못된 날짜\n"]]) writeFileSync(join(dir, "actual", name), body);
+  ran("compare", dir);
+  const first = ran("frame", dir);
+  assert.deepEqual(first.extra, [{ view: "list", line: "[ ] 2 빵" }]);
+  assert.match(first.now, GAP);
+  assert.match(first.now, /승인 뒤 목업 고침/);
+  assert.match(ran("frame", dir).now, /capture\.mjs/);
+});
+
 test("visual: compare, the page of the real output, the pictures, the judges, the end; each step hands the next its command", () => {
   const dir = runUpTo("plan");
   put(dir, "mock/index.html");
   writeFileSync(join(dir, "mock", "list.html"), "<pre>$ todo list\n<b>[ ] 1 &lt;우유&gt;</b>\n</pre>");
-  for (const [name, body] of [["list.stdout", "[ ] 1 <우유>\n"], ["list.stderr", ""], ["bad.stderr", "잘못된 날짜\n"]]) expectedFile(dir, name, body);
+  for (const [name, body] of [["list.stdout", "[ ] 1 <우유>\n"], ["list.stderr", ""], ["bad.stderr", ""]]) expectedFile(dir, name, body);
   say(dir, "mock", "done");
   put(dir, "05-baseline.md");
   say(dir, "build", "note", judged("ralph-reviewer"));
@@ -1440,6 +1497,7 @@ function approvedRun() {
   const dir = runUpTo("mock");
   mkdirSync(join(dir, "mock", "expected", "web"));
   for (const [name, body] of [["a.stdout", "a\n"], ["a.stderr", "\n"], ["web/home.json", "{}"]]) expectedFile(dir, name, body);
+  writeFileSync(join(dir, "mock", "index.html"), "<pre>a</pre>");
   return { dir, approved: say(dir, "mock", "done") };
 }
 function toVisual(dir) {
@@ -1523,7 +1581,8 @@ test("the ledger compares by itself and takes no other record of it: a differenc
   const first = ran("compare", dir);
   assert.deepEqual(first.tests.map((t) => [t.where, t.status, t.pass, t.fail, t.log]), [["compare:a", "fail", 1, 1, "visual/compare-r2.md"], ["compare:web/home", "fail", 0, 1, "visual/compare-r2.md"]]);
   assert.equal(readFileSync(join(dir, "visual", "compare-r2.md"), "utf8"), `${first.lines.join("\n")}\n`);
-  assert.match(first.now, /대조에 DIFF 가 있음\(visual\/compare-r2\.md\)\. 결함이면 고친 뒤 `node "[^"]+" event "[^"]+" --stage qa --status started` [^\n]*capture\.mjs" --out /);
+  assert.match(first.now, /대조에 DIFF 가 있음\(visual\/compare-r2\.md\)\. 결함이면 고친 뒤 `node "[^"]+" event "[^"]+" --stage qa --status started` [^\n]*chain-ledger\.mjs" frame "/);
+  assert.match(ran("frame", dir).now, /대조에 DIFF 가 있음\(visual\/compare-r2\.md\)\. 결함이면 고친 뒤 `node "[^"]+" event "[^"]+" --stage qa --status started` [^\n]*capture\.mjs" --out /);
   mkdirSync(join(dir, "actual", "web"));
   writeFileSync(join(dir, "actual", "web", "home.json"), "{ }");
   writeFileSync(join(dir, "actual", "a.stdout"), "a\n");

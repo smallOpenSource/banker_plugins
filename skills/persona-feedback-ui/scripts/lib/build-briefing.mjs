@@ -18,12 +18,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { removeFile } from '../remove-tree.mjs';
-import { itemsOf, readBriefing, resultOf, shotOf, shotsOf } from './briefing.mjs';
+import { itemsOf, readBriefing, resultOf, shotOf, shotsOf, slidesTold } from './briefing.mjs';
 import { dataOf, viewerHash, viewerPage } from './build-mirror.mjs';
 import { DOCUMENTS, FILES, TEST_ANSWER, noticeOf, objectOf, readMaterial, whyNoPicture, whyUnplaced } from './build-reports.mjs';
 import { documentText } from './change-set.mjs';
 import { requireApproval } from './checkpoint.mjs';
 import { injectShim, stripShim } from './html-inject.mjs';
+import { judged, slidesLeft, slidesWrong } from './look.mjs';
 import { exposures } from './names.mjs';
 import { dataUrl, groupsOf, partsOf, pieceOf, tellProblems } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, finishPhase, hashInputs, hashPath, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic } from './run-state.mjs';
@@ -248,6 +249,13 @@ function pictureProblems(runDir, wanted, taken) {
 /** What to do when the page just made says other things than the reports. No slide can mend that. */
 const MISREAD = '보고서와 다르거나 보고서에서 읽지 못한 글은 장을 고쳐서 풀리지 않음. report 와 mirror 를 다시 실행하고 briefing build 를 다시 실행해도 같으면 이 스킬의 결함이니 그 글을 사용자에게 그대로 알림';
 
+/** Stops while a slide says something else than its pictures, or nobody has said whether it fits. Without pictures nobody could: `wording extract --no-look` noted that. */
+function assertJudged(runDir, data, taken) {
+  const { screens, stale } = judged(runDir, slidesTold(data, taken)), skipped = data.run.phases['after-wording'].metrics?.slidesSkipped;
+  const left = stale || [slidesWrong(runDir, screens), skipped ? '' : slidesLeft(runDir, screens)].filter(Boolean).join('\n');
+  if (left) throw new PfError(`${left}\n장의 글을 고쳤으면 wording extract 로 다시 합의하고 report, mirror 뒤에 briefing build 를 실행. 고치지 않았으면 briefing build 만 다시 실행`);
+}
+
 function assemble(runDir, { stdout, stderr }) {
   const open = openWording(runDir);
   if (open.length) return tellProblems(open, stderr);
@@ -255,6 +263,7 @@ function assemble(runDir, { stdout, stderr }) {
   if (!index) throw new PfError(`찍은 그림의 기록이 없음: ${INDEX}. briefing shoot 를 먼저 실행`, 2);
   const wrong = validate('briefing-shots', index).map((p) => `${INDEX} ${p}`), taken = new Map(index.shots.map((t) => [t.name, t])), stale = wrong.length ? wrong : pictureProblems(runDir, wanted, taken);
   if (stale.length) return tellProblems(stale, stderr);
+  assertJudged(runDir, data, taken);
   const { run } = data, inputs = hashInputs(runDir, FILES_READ, { viewports: run.viewports, imageFormat: data.format, viewer: viewerHash('briefing'), shots: wanted.map((s) => s.input) });
   if (canSkip(runDir, 'briefing', inputs).skip) { stdout.write('입력과 출력이 그대로라 브리핑을 다시 만들지 않음\n'); return 0; }
   beginPhase(runDir, 'briefing', inputs);

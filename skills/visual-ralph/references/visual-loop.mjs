@@ -5,7 +5,7 @@
  *
  *   node visual-loop.mjs approve <dir> --reference <picture> [--viewport 800x600] --said <the user's words>... [--made]
  *   node visual-loop.mjs next <dir> [--tokens <why the values stay bare>]
- *   node visual-loop.mjs report <dir> [--ralph <text> --reviewer approved|rejected|none] [--checks <text> --checks-exit <code>|none] [--closeout <the line it refused with>] [--stopped <why it stops here, what the user has to decide>]
+ *   node visual-loop.mjs report <dir> [--ralph <what the slop cleaning did> --reviewer approved|rejected|none] [--checks <text> --checks-exit <code>|none] [--closeout <the line it refused with>] [--stopped <why it stops here, what the user has to decide>]
  *   any of them: --out <file.md>  the same text in a UTF-8 file. Without it report writes <dir>/report.md
  *
  * <dir> is the run's artifact folder: reference.png, approval.md, shot-<n>.png, diff-<n>.md, verdict-<n>.json (n from
@@ -16,6 +16,7 @@
  * before it has its verdict: a run went on editing by the numbers alone.
  * A shot with its 90 is not the end while the run's colors or spacing have no name (style-tokens.mjs), and report gives no
  * text while OMC's ralph is on: its Stop hook turned a report back, and cancel's own summary became the last answer.
+ * What the reviewers said, and how often, comes from the runtime's record: a run told of two reviews and an approval nobody gave.
  * Exit 0 done (approved, the last shot has its 90, the report is complete), 1 something is left, 2 a usage error or a
  * file it cannot read, 3 (next) nothing is approved: nobody builds, no subagent either.
  */
@@ -26,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { decodePng, diffPng } from "./png.mjs";
 import { compare } from "./png-diff.mjs";
 import { baseOf, changedAt, git, holdAnswer } from "./ralph-signoff.mjs";
-import { readReviews, watchLines } from "./review-records.mjs";
+import { approved, readReviews, watchLines } from "./review-records.mjs";
 import { costLine } from "./run-cost.mjs";
 import { judgeAnswers, plain, textBefore } from "./session-record.mjs";
 import { hardcoded } from "./style-tokens.mjs";
@@ -34,7 +35,7 @@ import { hardcoded } from "./style-tokens.mjs";
 export const PASS = 90;
 const USAGE = `usage: node visual-loop.mjs approve <dir> --reference <그림> [--viewport 800x600] --said <사용자 말 원문이나 그 글이 든 .md 파일>... [--made] [--out <파일>]
        node visual-loop.mjs next <dir> [--tokens <값 그대로 두는 까닭>] [--out <파일>]
-       node visual-loop.mjs report <dir> [--ralph <검토와 슬롭 정리> --reviewer <approved|rejected|none>] [--checks <명령과 결과> --checks-exit <종료 코드|none>] [--closeout <거부한 줄>] [--stopped <멈춘 까닭과 사용자가 정할 것>] [--out <파일>]`;
+       node visual-loop.mjs report <dir> [--ralph <슬롭 정리에서 한 것> --reviewer <approved|rejected|none>] [--checks <명령과 결과> --checks-exit <종료 코드|none>] [--closeout <거부한 줄>] [--stopped <멈춘 까닭과 사용자가 정할 것>] [--out <파일>]`;
 const FILES = /\S+\.(png|jpe?g|webp|gif|svg|avif|bmp|html?)\b|https?:\/\/\S+/gi; // a size in a file name is not what the user said of the screen
 
 // "800×600 (목표.png의 픽셀 크기)": where a run got the size, written down as if the user had said it.
@@ -328,7 +329,7 @@ export function judgeText(dir, n) {
 // A run that stopped at 88 never ran report and wrote by hand that it had tidied what it had not. It read the first three
 // lines of next, so this one stands second.
 const reportOf = (dir) => `node '${fileURLToPath(import.meta.url)}' report '${dir}'`;
-const stopText = (dir) => `멈춤 조건에 걸려 여기서 멈추면 보고를 손으로 쓰지 말고 이 명령이 낸 글을 보냄: ${reportOf(dir)} (ralph 의 검토나 시험을 했으면 --ralph, --reviewer, --checks, --checks-exit 를 더함)`;
+const stopText = (dir) => `멈춤 조건에 걸려 여기서 멈추면 보고를 손으로 쓰지 말고 이 명령이 낸 글을 보냄: ${reportOf(dir)} (슬롭 정리나 검토나 시험을 했으면 --ralph, --reviewer, --checks, --checks-exit 를 더함)`;
 
 // --- the names of the colors and the spacing
 
@@ -401,7 +402,7 @@ function endLines(dir, s) {
     "다음 할 일은 이 차례다. 답은 마지막에 한 번만 냄",
     `1. ralph 의 검토자에게 지금 코드를 보임. 지시에 맨 아래의 [검토자에게 줄 글] 을 그대로 넣음. 거절하면 고치고 다시 받음. ${codex(dir) ? "슬롭 정리는 ralph 의 절차대로 함" : DESLOP}. 화면 코드가 바뀌었으면 shot-${last + 1}.png 를 찍고 next 를 다시 돌림`,
     codex(dir) ? "2. ralph 를 그 절차대로 끝맺음" : `2. 승인을 PRD 에 적음: node '${signoff}' '${repoOf(dir)}' . 그 출력대로 closeout, verify 까지 함(둘 다 --session ${id} 가 있어야 함). cancel 은 아직 부르지 않음. 거부되면 손으로나 OMC 의 dist 함수로 채우지 않고 3 의 --closeout 에 거부한 줄을 적음`,
-    `3. 이 명령을 돌려 나온 글을 마지막 답으로 보냄${codex(dir) ? "" : ". ralph 가 켜져 있으면 글 대신 ralph 를 끄는 호출을 내니, 그대로 부른 뒤 같은 턴에서 같은 명령을 다시 돌림"}: ${reportOf(dir)} --ralph '<검토와 슬롭 정리>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`,
+    `3. 이 명령을 돌려 나온 글을 마지막 답으로 보냄${codex(dir) ? "" : ". ralph 가 켜져 있으면 글 대신 ralph 를 끄는 호출을 내니, 그대로 부른 뒤 같은 턴에서 같은 명령을 다시 돌림"}: ${reportOf(dir)} --ralph '<슬롭 정리에서 한 것만. 검토의 회차와 판정은 이 명령이 기록에서 옮김>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`,
     "", "[검토자에게 줄 글]", ...reviewerText(dir, s),
   ];
 }
@@ -448,7 +449,7 @@ function next(dir, { tokens } = {}) {
 
 // --- the report
 
-function left(s, o, bare) {
+function left(s, o, bare, seen) {
   if (s.why) return [`승인: ${s.why}`];
   return [
     s.shots.length ? null : "스샷이 없음",
@@ -457,14 +458,15 @@ function left(s, o, bare) {
     s.v && s.v.score < PASS ? `마지막 점수 ${s.v.score} 이 ${PASS} 미만` : null,
     bare?.left.length && !bare.why ? `${bare.left.join(", ")}가 이름 없이 값 그대로임` : null,
     ...leftOf(o),
+    ...refusedLines(o, seen).why,
   ].filter(Boolean);
 }
 
 // Words like "3 failed" are not read: what came out is given as a word and a number of their own.
 function leftOf(o) {
   return [
-    o.ralph ? null : "ralph 의 검토와 슬롭 정리(--ralph)가 없음",
-    o.ralph && o.reviewer !== "approved" ? `ralph 검토자의 승인이 없음(--reviewer ${o.reviewer || "없음"})` : null,
+    o.ralph ? null : "ralph 의 슬롭 정리(--ralph)가 없음",
+    o.reviewer !== "approved" ? `ralph 검토자의 승인이 없음(--reviewer ${o.reviewer || "없음"})` : null,
     o.checks ? null : "빌드와 시험(--checks)이 없음",
     o.checks && !["0", "none"].includes(o["checks-exit"]) ? `빌드와 시험이 통과하지 않음(--checks-exit ${o["checks-exit"] || "없음"})` : null,
     o.closeout ? "ralph 의 마무리 기록(closeout)이 거부됨" : null,
@@ -479,17 +481,45 @@ function verdictLine(dir, s) {
   return `판정: ${join(dir, `verdict-${s.last}.json`)}, score ${s.v.score}, 스샷 shot-${s.last}.png${from}, ${s.v.independent === false ? "독립 판정 아님" : "독립 판정"}. 점수 흐름 ${scores}`;
 }
 
-const madeLines = (dir, o) => [
-  `ralph: ${o.ralph ? `${o.ralph} (검토자 ${o.reviewer || "없음"})` : "하지 않음"}`,
+const madeLines = (dir, o, seen) => [
+  `ralph 의 슬롭 정리: ${o.ralph ? cleaningOf(o.ralph).kept || "적은 말이 검토의 회차나 판정이라 싣지 않음" : "하지 않음"}`,
+  ...reviewLines(o, seen),
   `빌드와 시험: ${o.checks ? `${o.checks} (종료 코드 ${o["checks-exit"] || "없음"})` : "하지 않음"}`,
   ...(o.closeout ? [`ralph closeout: 거부됨. ${o.closeout}`] : []),
   ...(codex(dir) ? [] : [costLine(repoOf(dir), process.env)]),
 ];
 
-// What the last reviewer since the approval let pass but wants looked after, from the runtime's record of it.
-function watchedIn(dir) {
+// The answers of the reviewers since the approval, oldest first, from the runtime's record of them. None when there is no
+// record. In Codex a sub-agent often runs ralph and starts the reviewer itself, so those of sub-agents count (nested).
+function reviewsOf(dir) {
   const since = changedAt(join(dir, "approval.md"));
-  return since ? watchLines(readReviews({ codex: codex(dir), since, env: process.env, planned: false })?.after.at(-1)) : [];
+  return since ? readReviews({ codex: codex(dir), since, env: process.env, planned: false, nested: true })?.after ?? [] : [];
+}
+
+const reviewLines = (o, seen) => (seen.length
+  ? ["레퍼런스 승인 뒤의 검토(런타임 기록의 판정 줄, 시간 순):", ...seen.map((r, i) => `${i + 1}. ${r.label}: ${r.line ?? "판정 줄 없음"}`)]
+  : [`ralph 의 검토: 검토 기록을 읽지 못함(승인 뒤에 이 세션이 띄운 검토자의 답을 런타임 기록에서 찾지 못함). 이 실행이 적은 판정은 ${o.reviewer || "없음"}`]);
+
+// What --ralph says of the reviews is the model's memory of them: a sentence with their number or their verdict is left out.
+const OF_REVIEW = /검토|리뷰|아키텍|review|architect|critic|verdict|approv|reject|\brounds?\b|승인(?!된)|거절|반려|판정|\d\s*(?:회차|차(?![례이]))/i;
+function cleaningOf(text) {
+  const all = text.split(/(?<=[.;!?])\s+|\r?\n/).filter((x) => x.trim()), kept = all.filter((x) => !OF_REVIEW.test(x));
+  return { kept: kept.join(" "), cut: kept.length < all.length };
+}
+const CUT = "--ralph 에서 검토의 회차나 판정을 말한 문장은 뺐음(검토는 기록에서 옮김). 빠진 문장에 슬롭 정리에서 한 것이 있었으면, 그것만 적어 이 명령을 다시 돌림\n";
+
+// Whose verdict it is: the role in Claude Code's label, or the whole label where the role says nothing; Codex's name without its number.
+const seatOf = (label) => /\((?!general-purpose|claude|default|종류 모름)([^()]+)\)$/.exec(label)?.[1] ?? label.replace(/[_-]?r?\d+$/, "");
+const REFUSES = /^(?:[^:]*(?:VERDICT|architectStatus|판정)[\s*_`]*:)?[\s>#*_`[-]*(?:NOT\s+APPROVED?|REJECT(?:ED)?|REVISE|ITERATE|BLOCK(?:ED)?|REQUEST[\s_]CHANGES|FAIL(?:ED)?)\b/;
+
+// `--reviewer approved` against the last verdict line. Only a plain refusal goes against it. When a seat of another name has
+// approved, the refusal may not be of ralph's reviewer: that is told and holds nothing up.
+function refusedLines(o, seen) {
+  const said = seen.filter((r) => r.line), last = said.at(-1);
+  if (o.reviewer !== "approved" || !last || approved(last.line) || !REFUSES.test(last.line)) return { why: [], told: [] };
+  const lasts = new Map(said.map((r) => [seatOf(r.label), r.line])), line = `${last.label}: ${last.line}`;
+  if (![...lasts.values()].some(approved)) return { why: [`검토자의 마지막 판정 줄이 승인이 아니라 --reviewer approved 와 어긋남(${line})`], told: [] };
+  return { why: [], told: [`마지막 판정 줄이 승인이 아님(${line}). 승인한 검토자와 이름이 달라 ralph 검토자의 판정인지 가리지 못함`] };
 }
 
 // The report command as it was called, for after ralph is off. A quote or a line break in a value would not come through a shell.
@@ -510,18 +540,18 @@ function report(dir, o) {
   if (stop) return { code: 1, file: null, held: true, lines: [stop] };
   const [s, file] = [state(dir), o.out || join(dir, "report.md")];
   const bare = s.last ? bareValues(dir) : null;
-  const why = left(s, o, bare);
+  const seen = reviewsOf(dir), why = left(s, o, bare, seen);
   const rest = s.last ? [measured(dir, s.last), "판정자가 적은 차이(눈으로 본 것이 섞임. 위의 잰 값과 어긋나면 잰 값이 맞음):", ...(s.v ? bullets(s.v.differences) : ["- 판정이 없어 모름"])] : ["재지 못함"];
   return {
-    code: why.length ? 1 : 0, file, note,
+    code: why.length ? 1 : 0, file, note: `${note ?? ""}${o.ralph && cleaningOf(o.ralph).cut ? CUT : ""}`,
     lines: [
       ...headLines(why, o),
       s.a ? `승인: ${join(dir, "reference.png")}, ${join(dir, "approval.md")}, ${wordsText(s.a)}` : "승인: 없음",
       verdictLine(dir, s),
       ...(s.skipped?.length ? [`판정을 받기 전에 다음 스샷을 찍은 것: ${s.skipped.map((n) => `shot-${n}.png`).join(", ")}`] : []),
-      ...madeLines(dir, o),
+      ...madeLines(dir, o, seen),
       ...(s.last ? [namesLine(bare)] : []),
-      ...watchedIn(dir).map((l) => `남은 것: ${l}`),
+      ...refusedLines(o, seen).told.concat(watchLines(seen.at(-1))).map((l) => `남은 것: ${l}`),
       "남은 차이:", ...rest,
       `이 보고의 파일: ${file}`,
     ],

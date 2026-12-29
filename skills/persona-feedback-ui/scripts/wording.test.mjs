@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hashPath, nextPhase, readJson, readRun, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
-import { slidesLeft, slidesSeen } from './lib/look.mjs';
+import { noteSlides, slidesLeft, slidesSeen } from './lib/look.mjs';
 import { linkPreviews } from './lib/preview.mjs';
 import { agreedTexts, cappedLine, insideWords, lateTexts, openWording, unagreedScreenTexts } from './lib/wording.mjs';
 import { removeTree } from './remove-tree.mjs';
@@ -424,7 +424,7 @@ test('step 14 does not start before somebody looked at every slide, and what was
   withSlides(dir, [slide(), said()], false);
   row(1, { saw: '' });
   row(2, { fix: ' ' });
-  assert.match(await refused(), /검토하지 않은 장: S01 1번째\n고칠 점이 있는지 적지 않은 장: S01 2번째\n할 일: 장을 쓰지 않은 검토 에이전트가 agents\/briefing-look-S01\.json [^\n]*view_image[^\n]*references\/briefing\.md[^\n]*\n[^\n]*--no-look/);
+  assert.match(await refused(), /검토하지 않은 장: S01 1번째\n고칠 점이 있는지 적지 않은 장: S01 2번째\n할 일: 장을 쓰지 않은 검토 에이전트 1개에 [^\n]*\n[^\n]*agents[\\/]brief-slides-S01\.md\n[^\n]*--no-look/);
   row(1, { saw: '시험용 글 2' });
   assert.match(await refused(), /다른 장과 똑같은 글을 적은 장: S01 1, 2번째/);
   row(1, { saw: '단추가 파랗고 상자가 단추를 가리킴', fix: '설명이 그림과 다름' });
@@ -448,6 +448,27 @@ test('a run that cannot open pictures says why and goes on', async (t) => {
   removeTree(join(dir, 'agents'));
   assert.equal((await pf(dir, 'wording', 'extract')).code, 1);
   assert.match(await fine(dir, 'extract', '--no-look', '그림을 여는 도구가 없음'), /새로 합의할 문안이 없음/);
+});
+test('step 14 does not start with a slide that says something else than its pictures, and the answer stands for what was asked', async (t) => {
+  const dir = await compared(t), LOOK = 'agents/briefing-look-S01.json', row = () => readJson(join(dir, LOOK)).pictures[0], says = (changed) => ({ now: '', head: said().head, body: said().body, result: '고침', changed });
+  const note = (changed) => noteSlides(dir, 'S01', [{ slide: says(changed), cur: null, aft: null }]), refused = async (...more) => { const r = await pf(dir, 'wording', 'extract', ...more); assert.notEqual(r.code, 0, r.out); return r.err; };
+  withSlides(dir, [said()], false);
+  note([]);
+  assert.deepEqual([row().saw, row().fits], ['시험용 글 1', ''], 'what was seen stays when a new version asks for more');
+  assert.match(await refused(), /글이 그림과 맞는지 적지 않은 장\(fits 는 맞음 이나 다름: <까닭>\): S01 1번째\n할 일: 장을 쓰지 않은 검토 에이전트/);
+  change(dir, LOOK, (v) => { v.pictures[0].fits = '맞음. 다만 날짜가 바뀜'; });
+  assert.match(await refused(), /맞는지 적지 않은 장[^\n]*: S01 1번째/);
+  change(dir, LOOK, (v) => { v.pictures[0].fits = '다름: 날짜가 바뀜'; });
+  for (const more of [[], ['--no-look', '그림을 여는 도구가 없음']]) assert.match(await refused(...more), /다른 장 1개\n {2}S01 1번째 장\(briefing\/S01\.json 의 slides\[0\]\): 다름: 날짜가 바뀜\n[^]*briefing shoot --run/);
+  change(dir, LOOK, (v) => { v.pictures[0].fits = '맞음'; });
+  note(['S01-1 입력값 "3/4" 대신 "12/29"']);
+  assert.equal(row().fits, '', 'other values were replaced than the one who looked was told');
+  change(dir, LOOK, (v) => { v.pictures[0].fits = '맞음'; });
+  await fine(dir, 'extract');
+  round(dir, 1, [['나머지는 그대로 둠', '나머지는 그대로임']], { pass: PASS });
+  round(dir, 2, [], { pass: PASS });
+  await fine(dir, 'apply');
+  assert.deepEqual([row().slide.body, row().fits, slidesLeft(dir)], ['나머지는 그대로임', '맞음', '']);
 });
 test('a text in several places shows the smallest limit', async (t) => {
   const dir = await compared(t), same = '저장할 것을 적음';

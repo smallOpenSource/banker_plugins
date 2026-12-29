@@ -16,11 +16,12 @@ import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, 
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { decide, replyIn } from "../hooks/reply-check.mjs";
+import { findPython } from "./test-fixtures/find-python.mjs";
 import { pwshEnv } from "./test-fixtures/pwsh-env.mjs";
-import { PS } from "./test-fixtures/setup-check-kit.mjs";
+import { lacks, PS } from "./test-fixtures/setup-check-kit.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 // 배포되는 폴더와 CI. 시험 파일은 뺀다.
@@ -198,7 +199,7 @@ for (const [name, [cut, what]] of Object.entries(RC_CASES)) for (const sh of ["/
   });
 }
 
-test("설정 파일은 셸과 OS 를 보고 고르고, 세 스킬이 같은 줄을 씀", { skip: process.platform === "win32" && "bash 블록" }, (t) => {
+test("설정 파일은 셸과 OS 를 보고 고르고, 세 스킬이 같은 줄을 씀", { skip: process.platform === "win32" && "bash 블록" }, async (t) => {
   const pick = (name) => /^RC_FILE=[^\n]*\ncase [\s\S]*?\nesac$/m.exec(readFileSync(join(ROOT, `skills/${name}/SKILL.md`), "utf8").replace(/\r\n/g, "\n"))?.[0];
   const script = pick("setup-node");
   assert.ok(script);
@@ -215,7 +216,7 @@ test("설정 파일은 셸과 OS 를 보고 고르고, 세 스킬이 같은 줄�
     const r = spawnSync(sh, [...(sh.endsWith("zsh") ? ["-f"] : ["--norc"]), "-c", `${script}\nprintf %s "$RC_FILE"`], { encoding: "utf8", env: { HOME: home, PATH: `${home}:/usr/bin:/bin`, SHELL: shell, ...(zdotdir && { ZDOTDIR: zdotdir }) } });
     return r.stdout.replace(`${home}/`, "") + r.stderr;
   };
-  for (const sh of ["/bin/bash", "/bin/zsh"].filter(existsSync)) {
+  for (const sh of ["/bin/bash", "/bin/zsh"]) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     assert.equal(chosen(sh, "Darwin", "/bin/zsh"), ".zshrc");
     assert.equal(chosen(sh, "Darwin", ""), ".zshrc", "SHELL 이 비면 macOS 의 기본 셸");
     assert.equal(chosen(sh, "Darwin", "/bin/zsh", [], "/z"), "/z/.zshrc");
@@ -225,7 +226,7 @@ test("설정 파일은 셸과 OS 를 보고 고르고, 세 스킬이 같은 줄�
     assert.equal(chosen(sh, "Linux", "/bin/bash"), ".bashrc");
     assert.equal(chosen(sh, "Linux", ""), ".bashrc");
     assert.equal(chosen(sh, "Linux", "/usr/bin/zsh"), ".zshrc");
-  }
+  });
   // 대화형 셸이 아니면 앞에서 끝나는 .bashrc(Ubuntu 의 기본)로는 nvm 이 잡히지 않음
   const nvm = unitsOf(read("skills/setup-node/SKILL.md")).find((u) => u.includes("nvm install --lts"));
   assert.match(nvm.split("nvm install --lts")[0], /\. "\$HOME\/\.nvm\/nvm\.sh"[^\n]*\n\s*$/);
@@ -247,7 +248,7 @@ test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 �
 // 이번에 dnf 로 깐 libatomic 을 "이미 있었습니다" 라고 답한 세션이 있었다. 딸린 꾸러미를 까는 줄은 셋 가운데 무엇인지 스스로 찍는다
 const KINDS = [["skills/setup-node/SKILL.md", "## 1. Rocky Linux 8"], ["skills/setup-node/SKILL.md", "## 2. Ubuntu"], ["skills/setup-node/SKILL.md", "## 3. Debian"], ["skills/setup-java/SKILL.md", "## 3. Debian 12"],
   ["skills/setup-sandbox/SKILL.md", "### Rocky Linux 8"], ["skills/setup-sandbox/SKILL.md", "### Ubuntu"], ["skills/setup-sandbox/SKILL.md", "### Debian 12"]];
-test("딸린 꾸러미를 까는 줄은 이번에 깖, 이미 있었음, 못 깖을 이름마다 찍음", { skip: process.platform !== "linux" && "dnf, apt 의 줄" }, (t) => {
+test("딸린 꾸러미를 까는 줄은 이번에 깖, 이미 있었음, 못 깖을 이름마다 찍음", { skip: process.platform !== "linux" && "dnf, apt 의 줄" }, async (t) => {
   for (const [file, heading] of KINDS) {
     const block = /^for p in ([^;]+); do[^]*?\ndone$/m.exec(section(file, heading)), names = block[1].split(" ");
     const dir = mkdtempSync(join(tmpdir(), "banker-kinds-"));
@@ -259,12 +260,12 @@ test("딸린 꾸러미를 까는 줄은 이번에 깖, 이미 있었음, 못 깖
     writeFileSync(join(dir, `has-${names[0]}`), "");
     // command -v 와 ldconfig 로 보는 줄(setup-node)도 같은 파일을 보게 함
     const text = block[0].replace("/sbin/ldconfig -p | grep -q 'libatomic\\.so\\.1'", `[ -e "${dir}/has-$p" ]`).replace('command -v "$p" >/dev/null', `[ -e "${dir}/has-$p" ]`);
-    for (const sh of SHELLS) {
+    for (const sh of SHELLS) await t.test(`${t.name}(${sh}, ${file} ${heading})`, lacks(sh), () => {
       // 진짜 sudo 에 닿지 않게: PATH 는 가짜 폴더뿐이고, 설정 파일을 읽지 않음(bash 는 표준 입력이 소켓이면 .bashrc 를 읽음)
       const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", text], { encoding: "utf8", env: { HOME: dir, PATH: dir } });
       assert.equal(r.stdout, names.map((n, i) => `답에 그대로 옮길 줄: ${n}: ${["이미 있었음", "이번에 깖", "못 깖"][i]}\n`).join(""), `${file} ${heading} ${sh}\n${r.stderr}`);
       rmSync(join(dir, `has-${names[1]}`), { force: true });
-    }
+    });
   }
   assert.match(section("skills/setup-node/SKILL.md", "## 1. Rocky Linux 8"), /찍힌 세 줄을 보고에 글자 그대로 넣는다/);
   for (const name of ["pipx", "uv"]) assert.match(read("skills/setup-python/SKILL.md"), new RegExp(`if has ${name}; then L="이미 있었음"; else\\n[^]*?\\nhas ${name} && L="이번에 깖" \\|\\| L="못 깖"\\nfi\\necho "답에 그대로 옮길 줄: ${name}: \\$L"\\n`));
@@ -274,7 +275,7 @@ test("딸린 꾸러미를 까는 줄은 이번에 깖, 이미 있었음, 못 깖
 // 22 이상의 node 와 npm 이 있는데 nvm 이 없다고 nvm 과 새 LTS 를 깔아 기본 버전과 rc 파일을 바꾼 세션이 있었다(2026-12-28).
 // 설치 스킬의 0절 명령을 가짜 도구만 든 폴더에서 돌려, 찍힌 판정 줄을 본다. 내려받지 않는다.
 const WINDOWS = process.platform === "win32";
-const SHELLS = WINDOWS ? ["powershell"] : ["/bin/bash", "/bin/zsh"].filter(existsSync);
+const SHELLS = WINDOWS ? ["powershell"] : ["/bin/bash", "/bin/zsh"];
 const firstBlock = (text) => new RegExp(`\`\`\`${WINDOWS ? "powershell" : "bash"}\\n([\\s\\S]*?)\`\`\``).exec(text)[1];
 /** 0절의 감지. Windows 에서는 0절이 부르는 detect.ps1 의 글 */
 const detection = (file) => (WINDOWS ? read(file.replace("SKILL.md", "scripts/detect.ps1")).replace(/^\uFEFF/, "") : firstBlock(section(file, "## 0. 감지")));
@@ -303,63 +304,66 @@ function judge(t, shell, block, tools, env = {}) {
   return lines.join("\n");
 }
 
-test("setup-node 의 감지가 node 22 이상과 npm 이 돌면 깔지 않음으로, 아니면 설치 필요로 판정함", (t) => {
+test("setup-node 의 감지가 node 22 이상과 npm 이 돌면 깔지 않음으로, 아니면 설치 필요로 판정함", async (t) => {
   const file = "skills/setup-node/SKILL.md";
   const block = firstBlock(section(file, "## 0. 감지"));
   const need = (node, npm) => `판정: 설치 필요 - node ${node}, npm ${npm} (node 22 이상과 npm 이 함께 있어야 함)`;
-  for (const sh of SHELLS) {
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     const say = (node, npm) => judge(t, sh, block, { ...(node && { node }), ...(npm && { npm }) });
     for (const v of ["v22.23.3", "v26.15.1", "v100.0.0"]) assert.equal(say(v, "10.9.9"), `판정: 이미 있음 - 아무것도 깔지 않음. node ${v} (node), npm 10.9.9 (npm)`);
     for (const v of ["v21.7.3", "v18.20.8", "v8.17.0", "v2.5.0"]) assert.equal(say(v, "10.9.9"), need(v, "10.9.9"));
     assert.equal(say("v22.23.3", ""), need("v22.23.3", "없음"), "npm 이 없음");
     assert.equal(say("", ""), need("없음", "없음"));
-  }
+  });
   assert.match(branches(file), /\n- \*\*`판정: 이미 있음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다\.\*\* nvm 이 없어도[^\n]*rc 파일을 바꾸지 않는다/);
 });
 
 // nvm-windows 만 있는 기기의 Git Bash 에서 nvm=미설치 로 찍어, 함께 깔지 말라는 winget 의 Node 를 깔 수 있었다
-test("setup-node 의 감지가 nvm-windows 만 있으면 winget 으로 깔지 말고 nvm 으로 깔라고 두 셸에서 같게 판정함", (t) => {
+test("setup-node 의 감지가 nvm-windows 만 있으면 winget 으로 깔지 말고 nvm 으로 깔라고 두 셸에서 같게 판정함", async (t) => {
   const part = section("skills/setup-node/SKILL.md", "## 0. 감지"), code = (lang) => new RegExp(`\`\`\`${lang}\\n([\\s\\S]*?)\`\`\``).exec(part)[1];
   const need = "판정: 설치 필요 - node 없음, npm 없음 (node 22 이상과 npm 이 함께 있어야 함)", want = `${need}. nvm-windows 가 있으니 winget 으로 깔지 않고, 네트워크 확인 뒤 5절의 nvm 명령 둘(install lts, use)만 침`;
   const have = "판정: 이미 있음 - 아무것도 깔지 않음. node v22.23.3 (node), npm 10.9.9 (npm)", node = { node: "v22.23.3", npm: "10.9.9" };
-  if (!WINDOWS) for (const sh of SHELLS) {
+  if (!WINDOWS) for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     const say = (tools) => judge(t, sh, code("bash"), tools);
     for (const uname of ["MINGW64_NT-10.0-19045", "MSYS_NT-10.0-19045"]) assert.deepEqual([say({ uname, nvm: "1.2.2" }), say({ uname }), say({ uname, nvm: "1.2.2", ...node })], [want, need, have], uname);
     assert.equal(say({ uname: "Linux", nvm: "1.2.2" }), need, "Windows 가 아니면 nvm-windows 라고 하지 않음");
     assert.equal(judge(t, sh, `nvm() { :; }\n${code("bash")}`, { uname: "MINGW64_NT-10.0-19045" }), need, "nvm.sh 의 함수는 nvm-windows 가 아님");
-  }
-  if (!PS) return;
-  const { home, env } = pwshEnv(), file = join(home, "node.ps1");
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  for (const [tools, says] of [[["nvm"], want], [[], need], [["nvm", "node", "npm.cmd"], have.replace("(npm)", "(npm.cmd)")]]) {
-    const fake = `function Get-Command([string]$Name) { if ($Name -in @(${tools.map((n) => `'${n}'`).join(", ")})) { [pscustomobject]@{ Source = $Name } } }\nfunction winget { }\nfunction nvm { '1.2.2' }\nfunction node { 'v22.23.3' }\nfunction npm.cmd { '10.9.9' }`;
-    writeFileSync(file, `\ufeff[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${fake}\n${code("powershell")}\n`);
-    const r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WINDOWS ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env });
-    assert.deepEqual([r.stdout.split(/\r?\n/).filter((l) => l.startsWith("판정: ")), r.stderr], [[says], ""]);
-  }
+  });
+  await t.test(`${t.name}(powershell)`, lacks("powershell"), () => {
+    const { home, env } = pwshEnv(), file = join(home, "node.ps1");
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    for (const [tools, says] of [[["nvm"], want], [[], need], [["nvm", "node", "npm.cmd"], have.replace("(npm)", "(npm.cmd)")]]) {
+      const fake = `function Get-Command([string]$Name) { if ($Name -in @(${tools.map((n) => `'${n}'`).join(", ")})) { [pscustomobject]@{ Source = $Name } } }\nfunction winget { }\nfunction nvm { '1.2.2' }\nfunction node { 'v22.23.3' }\nfunction npm.cmd { '10.9.9' }`;
+      writeFileSync(file, `\ufeff[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${fake}\n${code("powershell")}\n`);
+      const r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WINDOWS ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env });
+      assert.deepEqual([r.stdout.split(/\r?\n/).filter((l) => l.startsWith("판정: ")), r.stderr], [[says], ""]);
+    }
+  });
   assert.match(section("skills/setup-node/SKILL.md", "## 5. Windows"), /\nnvm-windows 가 이미 있으면[^\n]*winget 줄은 치지 않고/);
 });
 
 // 설치 줄이 curl 과 git 을 묶어 깔아, 이미 있던 curl 을 이번에 깔았다고 적은 보고가 있었다
-test("setup-node 의 감지가 curl 과 git 을 설치 전에 있던 것과 없던 것으로 나눠 찍고, 없는 것만 깖", { skip: WINDOWS && "bash 블록" }, (t) => {
+test("setup-node 의 감지가 curl 과 git 을 설치 전에 있던 것과 없던 것으로 나눠 찍고, 없는 것만 깖", { skip: WINDOWS && "bash 블록" }, async (t) => {
   const file = "skills/setup-node/SKILL.md", block = firstBlock(section(file, "## 0. 감지"));
-  for (const sh of SHELLS) for (const [have, want] of [[["curl"], " curl. 없던 것: git"], [["curl", "git"], " curl git. 없던 것: 없음"], [[], " 없음. 없던 것: curl git"]]) {
-    const home = mkdtempSync(join(tmpdir(), "banker-had-"));
-    t.after(() => rmSync(home, { recursive: true, force: true }));
-    for (const n of ["uname", ...have]) writeFileSync(join(home, n), "#!/bin/sh\necho Darwin\n", { mode: 0o755 });
-    const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: home } });
-    assert.ok(r.stdout.includes(`\n답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것:${want}\n`), r.stdout + r.stderr);
-  }
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
+    for (const [have, want] of [[["curl"], " curl. 없던 것: git"], [["curl", "git"], " curl git. 없던 것: 없음"], [[], " 없음. 없던 것: curl git"]]) {
+      const home = mkdtempSync(join(tmpdir(), "banker-had-"));
+      t.after(() => rmSync(home, { recursive: true, force: true }));
+      for (const n of ["uname", ...have]) writeFileSync(join(home, n), "#!/bin/sh\necho Darwin\n", { mode: 0o755 });
+      const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: home } });
+      assert.ok(r.stdout.includes(`\n답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것:${want}\n`), r.stdout + r.stderr);
+    }
+  });
   // 없는 것만 까는지는 "딸린 꾸러미를 까는 줄" 시험이 돌려 본다
   assert.equal(read(file).match(/^for p in curl git libatomic1?; do/gm).length, 3);
 });
 
-test("motion-graphic-setup 의 감지가 Node, ffmpeg, git 을 따로 판정함", (t) => {
+test("motion-graphic-setup 의 감지가 Node, ffmpeg, git 을 따로 판정함", async (t) => {
   const file = "skills/motion-graphic-setup/SKILL.md";
   const block = firstBlock(section(file, "## 0. 감지"));
   const all = { node: "v22.23.3", npm: "10.9.9", ffmpeg: "ffmpeg version 7.1", ffprobe: "ffprobe version 7.1", git: "git version 2.43.0" };
   const node = "판정: 이미 있음 - Node(1절을 하지 않음). node v22.23.3, npm 10.9.9", ff = "판정: 이미 있음 - ffmpeg, ffprobe(2절을 하지 않음)", git = "판정: 이미 있음 - git";
-  for (const sh of SHELLS) {
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     const say = (tools, env) => judge(t, sh, block, tools, env).split("\n");
     assert.deepEqual(say(all), [node, ff, git]);
     const { ffmpeg, ffprobe, ...noFf } = all; // ffmpeg 이 없다고 Node 까지 깔지 않음
@@ -367,17 +371,17 @@ test("motion-graphic-setup 의 감지가 Node, ffmpeg, git 을 따로 판정함"
     assert.deepEqual(say({ ...noFf, ffmpeg }), [node, "판정: 설치 필요 - ffmpeg(2절). 돌지 않는 것: ffprobe", git]);
     assert.deepEqual(say({ ...noFf, "own/ffmpeg": ffmpeg, "own/ffprobe": ffprobe }, { HYPERFRAMES_FFMPEG_PATH: "HOME/own/ffmpeg", HYPERFRAMES_FFPROBE_PATH: "HOME/own/ffprobe" }), [node, ff, git]);
     assert.deepEqual(say({ ...all, node: "v20.19.0", git: null }), ["판정: 설치 필요 - Node(1절). node v20.19.0, npm 10.9.9 (node 22 이상과 npm 이 함께 있어야 함)", ff, "판정: 설치 필요 - git(3절의 표)"]);
-  }
+  });
   assert.match(branches(file), /\*\*판정은 도구마다 따로다\.\*\* `이미 있음` 인 도구의 설치 절은 하지 않고/);
   assert.match(section(file, "## 1. Node"), /`설치 필요 - Node` 일 때만 이 절을 한다\. 22 이상의 Node 가 이미 돌면 새 판을 깔거나 기본 버전을 바꾸지 않는다/);
 });
 
 const JAVA = "skills/setup-java/SKILL.md";
-test("setup-java 의 감지가 21 이상의 JDK 가 있으면 깔지 않고, JAVA_HOME 만 틀린 것을 따로 판정함", (t) => {
+test("setup-java 의 감지가 21 이상의 JDK 가 있으면 깔지 않고, JAVA_HOME 만 틀린 것을 따로 판정함", async (t) => {
   // 이 PC 의 레지스트리가 아니라 시험이 준 값을 보게 함
   const block = detection(JAVA).replace("[Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')", "$env:JAVA_HOME").replace("[Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine')", "$null");
   const jdk = (v, at = "") => ({ [`${at}java`]: `openjdk version "${v}" 2026-10-20`, [`${at}javac`]: `javac ${v}` });
-  for (const sh of SHELLS) {
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     const say = (tools, JAVA_HOME = "") => judge(t, sh, block, tools, { JAVA_HOME });
     for (const v of ["21.0.11", "25", "25.0.1"]) assert.match(say({ ...jdk(v), ...jdk(v, "jdk/bin/") }, "HOME/jdk"), new RegExp(`^판정: 이미 있음 - 아무것도 깔지 않음\\. java ${v} \\(java\\), javac ${v} \\(javac\\), JAVA_HOME \\S*jdk \\(그 안의 javac ${v}\\)$`));
     const only = /^판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤\(바꾸는 것은 [^)]+ 하나\)\. java 21\.0\.11 /;
@@ -395,43 +399,48 @@ test("setup-java 의 감지가 21 이상의 JDK 가 있으면 깔지 않고, JAV
     assert.match(say({ java: jdk("21.0.11").java, javac: "javac 1.8.0_482" }), need, "java 와 javac 의 판이 다름");
     assert.match(say({ java: null, javac: null }), /^판정: 설치 필요 - java 없음, javac 없음, JAVA_HOME 미설정/, "macOS 의 스텁");
     assert.match(say({}), need);
-  }
+  });
   assert.match(branches(JAVA), /\n- \*\*`판정: 이미 있음 - 아무것도 깔지 않음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다\.\*\*[^\n]*\n- \*\*`판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤` 이면\*\* 1~5절을 하지 않고/);
 });
 
 // Claude Code 의 Windows 세션은 Bash 도구만 있어, Git Bash 로 bash 블록을 쳐 py 로만 부르는 Python 을 "없음" 으로 읽고 깔 수 있었다(2026-12-28).
-test("setup-python, setup-java 의 bash 감지 블록은 Windows 의 Git Bash 에서 스스로 판정하지 않고 detect.ps1 의 판정을 냄", { skip: WINDOWS && "가짜 uname 이 sh 스크립트" }, (t) => {
+test("setup-python, setup-java 의 bash 감지 블록은 Windows 의 Git Bash 에서 스스로 판정하지 않고 detect.ps1 의 판정을 냄", { skip: WINDOWS && "가짜 uname 이 sh 스크립트" }, async (t) => {
   for (const skill of ["setup-python", "setup-java"]) {
     const file = `skills/${skill}/SKILL.md`, call = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/detect.ps1"', part = section(file, "## 0. 감지");
     assert.ok(part.includes(`\n\`\`\`powershell\n[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${call}\n\`\`\`\n`), file);
     assert.ok(existsSync(join(ROOT, "skills", skill, "scripts/detect.ps1")));
-    for (const sh of SHELLS) for (const os of ["MINGW64_NT-10.0-19045", "MSYS_NT-10.0-19045"]) {
-      const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-gitbash-")));
-      t.after(() => rmSync(home, { recursive: true, force: true }));
-      for (const [name, body] of [["uname", `echo ${os}`], ["powershell.exe", 'echo "ps1: $*"']]) writeFileSync(join(home, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-      const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", firstBlock(part).replaceAll("<S>", "/s k")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: home, PATH: home } });
-      assert.deepEqual([r.status, r.stdout, r.stderr], [0, "ps1: -NoProfile -ExecutionPolicy Bypass -File /s k/scripts/detect.ps1\n", ""], `${skill} ${os}`);
-    }
+    for (const sh of SHELLS) await t.test(`${t.name}(${sh}, ${skill})`, lacks(sh), () => {
+      for (const os of ["MINGW64_NT-10.0-19045", "MSYS_NT-10.0-19045"]) {
+        const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-gitbash-")));
+        t.after(() => rmSync(home, { recursive: true, force: true }));
+        for (const [name, body] of [["uname", `echo ${os}`], ["powershell.exe", 'echo "ps1: $*"']]) writeFileSync(join(home, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+        const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", firstBlock(part).replaceAll("<S>", "/s k")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: home, PATH: home } });
+        assert.deepEqual([r.status, r.stdout, r.stderr], [0, "ps1: -NoProfile -ExecutionPolicy Bypass -File /s k/scripts/detect.ps1\n", ""], `${skill} ${os}`);
+      }
+    });
   }
 });
 
-test("docs-setup 의 감지가 Windows 의 Git Bash 에서 python3 이 아닌 이름의 Python 과 venv 도 냄", { skip: WINDOWS && "가짜 uname 이 sh 스크립트" }, (t) => {
+test("docs-setup 의 감지가 Windows 의 Git Bash 에서 python3 이 아닌 이름의 Python 과 venv 도 냄", { skip: WINDOWS && "가짜 uname 이 sh 스크립트" }, async (t) => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "banker docs-"))), bin = join(home, "bin"), venv = join(home, ".venvs/banker-docs/Scripts");
   t.after(() => rmSync(home, { recursive: true, force: true }));
   for (const d of [bin, venv]) mkdirSync(d, { recursive: true });
   const put = (at, body) => writeFileSync(at, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   symlinkSync(["/usr/bin/tr", "/bin/tr"].find(existsSync), join(bin, "tr"));
-  put(join(bin, "find"), ""); put(join(bin, "uname"), "echo MINGW64_NT-10.0-19045");
+  put(join(bin, "find"), "");
   put(join(bin, "python"), "exit 49"); put(join(bin, "py"), `[ "$1 $PYTHON_MANAGER_AUTOMATIC_INSTALL" = "-3 false" ] && printf '3.12.4\\r\\n'; exit 1`);
   put(join(venv, "python.exe"), "printf '3.11.9\\r\\npython-pptx, pymupdf 있음\\r\\n'");
   const block = firstBlock(section("skills/docs-setup/SKILL.md", "## 0. 감지"));
   const go = (sh) => spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: home, PATH: bin } }).stdout.replace(/ +$/gm, "").split("\n").filter((l) => /py/.test(l) && !/=no$/.test(l));
-  for (const sh of SHELLS) assert.deepEqual(go(sh), [`${venv}/python.exe: 3.11.9  python-pptx, pymupdf 있음`, "py -3: 3.12.4"]);
-  put(join(bin, "uname"), "echo Linux");
-  for (const sh of SHELLS) assert.deepEqual(go(sh), [], "Linux 와 macOS 에서는 부르지 않음");
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
+    put(join(bin, "uname"), "echo MINGW64_NT-10.0-19045");
+    assert.deepEqual(go(sh), [`${venv}/python.exe: 3.11.9  python-pptx, pymupdf 있음`, "py -3: 3.12.4"]);
+    put(join(bin, "uname"), "echo Linux");
+    assert.deepEqual(go(sh), [], "Linux 와 macOS 에서는 부르지 않음");
+  });
 });
 
-test("setup-java 의 JAVA_HOME 만 맞추는 블록이 지금 도는 JDK 를, 있으면 남는 링크로 고름", { skip: WINDOWS && "bash 블록" }, (t) => {
+test("setup-java 의 JAVA_HOME 만 맞추는 블록이 지금 도는 JDK 를, 있으면 남는 링크로 고름", { skip: WINDOWS && "bash 블록" }, async (t) => {
   const block = firstBlock(section(JAVA, "## JAVA_HOME 만 맞추기"));
   const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-javahome-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -439,17 +448,21 @@ test("setup-java 의 JAVA_HOME 만 맞추는 블록이 지금 도는 JDK 를, �
   mkdirSync(real, { recursive: true });
   writeFileSync(join(home, "java"), `#!/bin/sh\nprintf 'Property settings:\\n    java.home = ${real}\\n    java.specification.version = 21\\n' >&2\n`, { mode: 0o755 });
   const run = (sh) => spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: `${home}:/usr/bin:/bin` } }).stdout.trim();
-  for (const sh of SHELLS) assert.equal(run(sh), `맞출 JAVA_HOME: ${real}`);
-  symlinkSync(real, join(home, ".sdkman/candidates/java/current"));
-  for (const sh of SHELLS) assert.equal(run(sh), `맞출 JAVA_HOME: ${join(home, ".sdkman/candidates/java/current")}`);
+  const current = join(home, ".sdkman/candidates/java/current");
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
+    rmSync(current, { force: true });
+    assert.equal(run(sh), `맞출 JAVA_HOME: ${real}`);
+    symlinkSync(real, current);
+    assert.equal(run(sh), `맞출 JAVA_HOME: ${current}`);
+  });
 });
 
 const PYTHON = "skills/setup-python/SKILL.md";
-test("setup-python 의 감지가 Python, pipx, uv 가운데 모자란 것만 적음", (t) => {
+test("setup-python 의 감지가 Python, pipx, uv 가운데 모자란 것만 적음", async (t) => {
   const block = detection(PYTHON);
   const tools = { pipx: "1.7.1", uv: "uv 0.13.6 (a1b2c3 2026-12-01)" }, both = "pipx 1.7.1 (pipx), uv 0.13.6 (uv)";
   const none = "판정: 이미 있음 - 아무것도 깔지 않고 rc 파일도 바꾸지 않음.";
-  for (const sh of SHELLS) {
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     const say = (more, env) => judge(t, sh, block, more, env);
     for (const v of ["3.11.2", "3.12.3", "3.14.0"]) assert.equal(say({ python3: `Python ${v}`, ...tools }), `${none} Python ${v} (python3), ${both}`);
     if (!WINDOWS) assert.equal(say({ python3: "Python 3.6.8", "python3.13": "Python 3.13.1", ...tools }), `${none} Python 3.13.1 (python3.13), ${both}`);
@@ -457,15 +470,15 @@ test("setup-python 의 감지가 Python, pipx, uv 가운데 모자란 것만 적
     assert.equal(say({ python3: null, ...tools }), `판정: 설치 필요 - 모자란 것만: Python. Python 없음, ${both}`, "뜨지 않는 python3");
     assert.equal(say({ python3: "Python 3.12.3", uv: tools.uv }), "판정: 설치 필요 - 모자란 것만: pipx. Python 3.12.3 (python3), pipx 없음, uv 0.13.6 (uv)");
     assert.equal(say({}), "판정: 설치 필요 - 모자란 것만: Python pipx uv. Python 없음, pipx 없음, uv 없음");
-    if (WINDOWS) continue;
+    if (WINDOWS) return;
     const off = { python3: "Python 3.12.3", pipx: "1.7.1", ".local/bin/uv": tools.uv }, seen = "Python 3.12.3 (python3), pipx 1.7.1 (pipx), uv 0.13.6 (.local/bin/uv)";
     assert.equal(say(off), `판정: 설치 필요 - 모자란 것만: PATH. ${seen}`);
     assert.equal(say(off, { PATH: "HOME:HOME/.local/bin" }), `${none} ${seen}`);
-  }
+  });
   assert.match(branches(PYTHON), /\n- \*\*`판정: 이미 있음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다\.\*\*[^\n]*rc 파일과 기본 `python3` 을 바꾸지 않고/);
 });
 
-test("setup-python 의 공통 설치가 이미 도는 pipx 와 uv 를 다시 받지 않음", { skip: WINDOWS && "bash 블록" }, (t) => {
+test("setup-python 의 공통 설치가 이미 도는 pipx 와 uv 를 다시 받지 않음", { skip: WINDOWS && "bash 블록" }, async (t) => {
   const block = firstBlock(read(PYTHON).split("\n## pipx·uv 공통 설치")[1]).replaceAll("<S>", join(ROOT, "skills/setup-python"));
   const run = (sh, have) => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-pycommon-")));
@@ -479,25 +492,25 @@ test("setup-python 의 공통 설치가 이미 도는 pipx 와 uv 를 다시 받
     spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, SHELL: sh, TMPDIR: home, PATH: `${bin}:/usr/bin:/bin` } });
     return existsSync(log) ? readFileSync(log, "utf8") : "";
   };
-  for (const sh of SHELLS) {
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     assert.doesNotMatch(run(sh, ["pipx", "uv"]), /sudo|curl|pip install|ensurepath/);
     assert.match(run(sh, ["uv"]), /pipx/);
     assert.doesNotMatch(run(sh, ["uv"]), /curl/);
     const uvOnly = run(sh, ["pipx"]);
     assert.match(uvOnly, /^curl [^\n]*uv\/install\.sh$/m);
     assert.doesNotMatch(uvOnly, /sudo|pip install|ensurepath/);
-  }
+  });
 });
 
-test("setup-tmux 의 감지가 3.2 이상이면 자리와 관계없이 깔지 않음으로 판정함", (t) => {
+test("setup-tmux 의 감지가 3.2 이상이면 자리와 관계없이 깔지 않음으로 판정함", async (t) => {
   for (const file of ["skills/setup-tmux/SKILL.md", "codex/renamed-skills/setup-tmux/SKILL.md"]) {
     const block = firstBlock(section(file, "## 0. 감지"));
-    for (const sh of SHELLS) {
+    for (const sh of SHELLS) await t.test(`${t.name}(${sh}, ${file})`, lacks(sh), () => {
       const say = (tmux) => judge(t, sh, block, tmux === undefined ? {} : { tmux });
       for (const v of ["3.2", "3.2a", "3.4", "3.6a", "3.10", "next-3.7", "4.0", "10.1"]) assert.equal(say(`tmux ${v}`), `판정: 이미 있음 - tmux 를 깔지 않음. tmux ${v} (tmux)`);
       for (const v of ["2.7", "3.1c", "3.0a", "1.8", "next-3.1"]) assert.equal(say(`tmux ${v}`), `판정: 설치 필요 - tmux ${v} (tmux) (3.2 이상이어야 함)`);
       assert.equal(say(undefined), "판정: 설치 필요 - tmux 없음 (3.2 이상이어야 함)");
-    }
+    });
     assert.match(branches(file), /\n- \*\*`판정: 이미 있음` 이면 네트워크 확인과 §1 을 건너뛰고 §2 와 검증만 한다\.\*\*/);
     // /usr/local/bin 에 있는 것을 다시 빌드하지 않는 기준도 3.2
     const re = new RegExp(/\/usr\/local\/bin\/tmux -V 2>\/dev\/null \| grep -qE '([^']+)'/.exec(read(file))[1]);
@@ -516,7 +529,7 @@ test("sudo 를 치는 설치 스킬이 sudo -n true 로 재고, 감지의 줄이
   assert.ok(lines.length === 6 && lines[0] && lines.every((l) => l === lines[0]), JSON.stringify(lines));
 });
 
-test("관리자 권한 줄이 root, sudo 없음, 암호 없이 됨, 암호 필요를 가림", { skip: WINDOWS && "bash 블록" }, (t) => {
+test("관리자 권한 줄이 root, sudo 없음, 암호 없이 됨, 암호 필요를 가림", { skip: WINDOWS && "bash 블록" }, async (t) => {
   const line = ADMIN.exec(section("skills/setup-java/SKILL.md", "## 0. 감지"))[0];
   const say = (sh, { sudo, uid = 1000, os = "Linux" }) => {
     const dir = mkdtempSync(join(tmpdir(), "banker-sudo-"));
@@ -525,14 +538,14 @@ test("관리자 권한 줄이 root, sudo 없음, 암호 없이 됨, 암호 필�
     return spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", line], { encoding: "utf8", env: { HOME: dir, PATH: dir } }).stdout.trim();
   };
   const yes = "exit 0", no = "echo 'sudo: a password is required' >&2; exit 1";
-  for (const sh of SHELLS) {
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     assert.equal(say(sh, { sudo: yes }), "관리자 권한: 암호 없이 됨");
     assert.equal(say(sh, { sudo: `[ "$2" = true ] || { ${no}; }` }), "관리자 권한: 암호 없이 됨", "sudo -n -v 만 실패하는 계정");
     assert.equal(say(sh, { sudo: no, os: "Darwin" }), "관리자 권한: 암호가 필요함(sudo 줄은 사용자가 직접 돌려야 함)");
     assert.equal(say(sh, {}), "관리자 권한: sudo 없음");
     for (const sudo of [yes, undefined]) assert.equal(say(sh, { sudo, uid: 0 }), "관리자 권한: 이미 root(sudo 가 없으면 떼고 돌림)");
     assert.equal(say(sh, { sudo: yes, os: "MINGW64_NT-10.0" }), "", "Windows 는 재지 않음");
-  }
+  });
 });
 
 test("setup-node 의 검증이 corepack 을 켜지 않고, 선택 단계는 nvm 을 읽은 뒤에 함", () => {
@@ -595,7 +608,7 @@ test("setup-playwright 의 Xvfb 확인이 자기 명령 줄을 Xvfb 로 보지 �
 });
 
 // 재지 않은 셸을 두고 "로그인 셸이 아니면 /etc/profile.d 를 안 읽음" 이라고 틀리게 답한 일이 있었다
-test("setup-playwright 의 새 터미널 줄은 새 셸마다 그 셸의 자리, 실행 결과, 판을 냄", { skip: WINDOWS && "bash 블록" }, (t) => {
+test("setup-playwright 의 새 터미널 줄은 새 셸마다 그 셸의 자리, 실행 결과, 판을 냄", { skip: WINDOWS && "bash 블록" }, async (t) => {
   const block = [...section("skills/setup-playwright/SKILL.md", "## 4. 검증").matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes("새 셸(")).replaceAll("<S>", join(ROOT, "skills/setup-playwright"));
   const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-pw-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -606,11 +619,11 @@ test("setup-playwright 의 새 터미널 줄은 새 셸마다 그 셸의 자리,
   // 이 세션의 DISPLAY 가 아니라 새 셸이 정한 것으로 잼
   const headed = (at) => (process.platform !== "linux" ? "headed: 재지 않음(이 확인은 Linux 에서만 함)" : at === "/rc" ? "headed: 재지 않음(이 셸에 DISPLAY 가 없음)" : "headed launch OK: Chromium 145.0.2, DISPLAY=:77");
   const said = (name, mode, at) => `새 셸(${name} ${mode})\nPLAYWRIGHT_BROWSERS_PATH=${at}\n${at === "/rc" ? "headless launch 실패, 종료 7" : "headless launch OK"}\n${headed(at)}\n${seen}`;
-  for (const sh of SHELLS) {
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, SHELL: sh, PATH: "/usr/bin:/bin", TMPDIR: home, PLAYWRIGHT_BROWSERS_PATH: "/session", DISPLAY: ":5" } });
     const name = sh.split("/").at(-1), want = [said(name, "-lic", name === "zsh" ? "/z" : "/login"), ...(process.platform === "darwin" ? [] : [said(name, "-ic", name === "zsh" ? "/z" : "/rc")])];
     assert.equal(r.stdout.replace(/^임시 폴더: .*\n/, ""), want.join(""), r.stderr);
-  }
+  });
   // 재기만 함: npx 가 없는 꾸러미를 받지 않고, 브라우저도 받지 않음
   for (const l of readFileSync(join(home, "ran"), "utf8").trim().split("\n")) assert.match(l, /^--no (?:playwright (?:screenshot about:blank \S+|install --dry-run chromium)|-- playwright --version|-p playwright -c node -e "\$JS")$/);
 });
@@ -709,7 +722,7 @@ test("hyperframes 에서 없어진 스킬에 일을 맡기지 않음", () => {
 // 스킬에서 mac 이 brew 로 까는 명령. 예고를 보는 것과 까는 것을 brew-bottle.sh 하나가 한다. 한 줄로 이어 두었을 때 세션이 `||` 를 `;` 로 바꿔 쳐 소스 빌드가 돌았다(2026-12-28)
 const BREW = [["motion-graphic-setup", "node"], ["motion-graphic-setup", "ffmpeg"], ["3d-intro-setup", "ffmpeg"], ["setup-java", "openjdk@21"], ["setup-tmux", "tmux"], ["setup-python", "python@3.11"]];
 
-test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되거나 예고가 실패하면 깔지 않음", { skip: WINDOWS && "macOS 의 bash 스크립트" }, (t) => {
+test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되거나 예고가 실패하면 깔지 않음", { skip: WINDOWS && "macOS 의 bash 스크립트" }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "banker-brew-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const log = join(dir, "log"), home = join(dir, "집"), spaced = join(dir, "빈 칸"), script = join(spaced, "brew-bottle.sh");
@@ -725,7 +738,7 @@ test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되�
     return { code: r.status, out: r.stdout.replace(/\(\d{4}-\d\d-\d\d \d\d:\d\d\)/g, "(때)"), err: r.stderr, ran: readFileSync(log, "utf8").trim().split("\n") };
   };
   const dryOnly = ["install --dry-run tmux"], why = () => run({ args: "--why node tmux" }), left = (text) => `답에 그대로 옮길 줄: tmux 를 brew 로 깔지 않음(때). 까닭: ${text}\n`;
-  for (const sh of SHELLS) {
+  for (const sh of SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     const poured = run({ sh });
     assert.deepEqual([poured.code, poured.ran, poured.out], [0, [...dryOnly, "install tmux"], "결과: tmux 를 깖(brew install tmux 종료 0)\n"], "묶음 있음");
 
@@ -757,7 +770,7 @@ test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되�
     const none = run({ sh, path: "/usr/bin:/bin" });
     assert.deepEqual([none.code, none.ran, none.out], [127, [""], "결과: tmux 를 깔지 않음. brew 명령이 없음(종료 127)\n" + left("brew 명령이 없음(종료 127)")]);
     for (const args of ["", "--build", "--slow", "--slow cmake", "--cask", "tmux node", "--dry-run tmux"]) assert.deepEqual([run({ sh, args }).code, run({ sh, args }).ran], [2, [""]], `인자: ${args}`);
-  }
+  });
 });
 
 // 목록에 cmake 와 openssl 이 없으면 빌드하라는 글을 "이 Mac 에 깔려 있는지" 로 읽고, 목록이 tmux 와 pkgconf 뿐인데 깔지 않은 세션이 있었다(216mdx)
@@ -1021,7 +1034,7 @@ test("마지막 보고가 넘쳤던 자리, 다시 읽기, 원본에 없는 판�
   assert.match(section("skills/summary-wiki/SKILL.md", "### 4. 검증"), /node "<S>\/scripts\/digest-check\.mjs" docs\/wiki-digest\.md --before /);
 });
 
-// 203wd 의 motion-graphic-setup 은 "오프라인이면 되지 않을 수 있음" 을 빼고 다시 썼다. 일곱 스킬의 확인 스크립트는 이름이 같아 훅의 인자도 같다
+// 203wd 의 motion-graphic-setup 은 "오프라인이면 되지 않을 수 있음" 을 빼고 다시 썼다. 여덟 스킬의 확인 스크립트는 이름이 같아 훅의 인자도 같다
 const CHECKED = FILES.filter((file) => /^skills\/[^/]+\/scripts\/setup-check\.sh$/.test(file)).map((file) => file.split("/")[1]);
 const HOOK = /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: '([^'\n]+)'\n          timeout: 10$/;
 /** 도구 호출과 그 결과로 만든 한 턴에서, 답이 answer 일 때 훅이 돌려주는 이유. 막지 않으면 "" */
@@ -1033,7 +1046,7 @@ function stopped(answer, runs, more = {}) {
 const checkRun = (skill, text, ext = "sh") => [`bash "/p/skills/${skill}/scripts/setup-check.${ext}"`, `[보낼 글]\n${text}\n[보낼 글 끝]\n[다음 물음] 다시 돌림\n`];
 
 test("보낼 글을 내는 설치 스킬은 모두 같은 Stop 훅을 달고, 인자는 .sh 와 .ps1 에 모두 걸림", () => {
-  assert.deepEqual(CHECKED.toSorted(), ["docs-setup", "motion-graphic-setup", "setup-java", "setup-node", "setup-python", "setup-sandbox", "vertical-pptx-setup"]);
+  assert.deepEqual(CHECKED.toSorted(), ["docs-setup", "motion-graphic-setup", "setup-java", "setup-node", "setup-python", "setup-sandbox", "setup-tmux", "vertical-pptx-setup"]);
   for (const skill of CHECKED) {
     // 한 줄이 셸마다 어떻게 도는지는 hooks/with-node.test.mjs 가 본다
     assert.equal(HOOK.exec(read(`skills/${skill}/SKILL.md`).split("\n---\n")[0])?.[1], HOOK.exec(read("skills/setup-node/SKILL.md").split("\n---\n")[0])[1], skill);
@@ -1072,4 +1085,225 @@ test("setup 의 목록은 순서의 조건을 setup-playwright 가 필요한 조
     assert.match(text, /^3\. \*\*마무리 보고\(한글\)\*\*: [^\n]*`\[보낼 글\]` 과 `답에 그대로 옮길 줄:` 뒤의 글을 스킬마다 글자 그대로 먼저 붙인다\. 고른 항목마다 한 묶음이고, 이미 있어 깔지 않은 항목도 빼지 않는다\./m, file);
     assert.match(text, /검증 절에 있는 명령은 설치가 모두 끝난 뒤 적힌 그대로 돌린다\. 이미 있어 깔지 않은 항목의 것도 돌린다\./, file);
   }
+});
+
+// Rocky 8 과 Intel macOS 에서 pip 이 맞는 wheel 이 없는 새 semgrep 의 sdist 를 골라, 핵심 실행 파일 없이 종료 0 으로 끝났다.
+// RHEL 8 의 python3(3.6)은 0.81.0 을 깔았다. semgrep 이 안 돌자 cat 으로 읽고 5행을 6행이라 적었다(2026-12-28).
+const AUDIT = "skills/audit-security/SKILL.md";
+const auditBlock = (lang) => [...read(AUDIT).matchAll(/```(\w*)\n([\s\S]*?)```/g)].find((m) => m[1] === lang && m[2].includes("--only-binary semgrep"))?.[2] ?? "";
+const NO_CORE = "Failed to find semgrep-core in PATH or in the semgrep package.";
+const SEMGREP = (core) => `#!/bin/sh
+[ "$1" = --version ] && { ${core ? "echo 1.157.0" : `echo '${NO_CORE}' >&2; exit 2`}; exit; }
+${core ? "" : `echo '${NO_CORE}' >&2; exit 2`}
+[ -s probe.yml ] || exit 7
+n=$(grep -n 'eval(' probe.py | cut -d: -f1); echo '{"results":[{"start":{"col":1,"line":'"$n"',"offset":1}}]}'
+`;
+// 가짜 Python: 판 확인은 문서의 식을 그대로 읽어 견주고, pip 은 맞는 wheel 이 없으면 --only-binary 가 있을 때만 실패함
+const fakePython = (minor, { wheel, core, log, dir }) => `#!/bin/sh
+echo "$*" >> "${log}"
+case "$1 $2" in
+  "-c "*) min=$(printf %s "$2" | sed -n 's/.*sys\\.version_info < (3, \\([0-9]*\\)).*/\\1/p'); [ ${minor} -ge "\${min:-0}" ]; exit;;
+  "-m venv") mkdir -p "$4/bin" "$4/Scripts"; rm -rf "$4/${dir === "bin" ? "Scripts" : "bin"}"; cp "$0" "$4/${dir === "bin" ? "bin/python" : "Scripts/python.exe"}"; exit;;
+  "-m pip") at="$(dirname "$0")/${dir === "bin" ? "semgrep" : "semgrep.exe"}"
+    case "$*" in *"--only-binary semgrep "*) ${wheel ? "" : "echo 'ERROR: No matching distribution found for semgrep' >&2; exit 1"};; *) cp "${log}.nocore" "$at"; exit;; esac
+    cp "${log}.${core ? "core" : "nocore"}" "$at"; exit;;
+esac
+exit 9
+`;
+// pwsh 의 시작 캐시는 한 폴더를 같이 씀(새 폴더마다 몇 초씩 더 걸림)
+const AUDIT_ENV = pwshEnv();
+after(() => rmSync(AUDIT_ENV.home, { recursive: true, force: true }));
+const runAudit = (t, sh, { pythons = {}, path, wheel = true, core = true }) => {
+  const ps = sh === "powershell", home = realpathSync(mkdtempSync(join(tmpdir(), "banker-audit-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const bin = join(home, "fakebin"), log = join(home, "log"), exe = (file, text) => writeFileSync(file, text, { mode: 0o755 });
+  mkdirSync(bin);
+  for (const n of ["mktemp", "grep", "sed", "ls", "head", "cat", "cut", "cp", "rm", "mkdir", "dirname"]) symlinkSync(["/usr/bin", "/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
+  exe(`${log}.core`, SEMGREP(true));
+  exe(`${log}.nocore`, SEMGREP(false));
+  if (path !== undefined) exe(join(bin, "semgrep"), SEMGREP(path));
+  for (const [name, minor] of Object.entries(pythons)) exe(join(bin, name), fakePython(minor, { wheel, core, log, dir: ps ? "Scripts" : "bin" }));
+  const file = join(home, "audit.ps1");
+  if (ps) writeFileSync(file, `\ufeff${auditBlock("powershell")}`);
+  const run = () => {
+    writeFileSync(log, "");
+    const [cmd, args] = ps ? [PS, ["-NoProfile", "-NonInteractive", "-File", file]] : [sh, [...(sh.endsWith("zsh") ? ["-f"] : ["--noprofile", "--norc"]), "-c", auditBlock("bash")]];
+    const r = spawnSync(cmd, args, { encoding: "utf8", cwd: home, env: { ...AUDIT_ENV.env, HOME: home, PATH: bin, TMPDIR: home } });
+    return { says: r.stdout.split("\n").filter((l) => l.startsWith("판정: ")).join("\n"), err: r.stderr, log: readFileSync(log, "utf8") };
+  };
+  return { run, home, bin };
+};
+const AUDIT_SHELLS = [...SHELLS, "powershell"];
+
+test("audit-security 의 semgrep 블록이 wheel 만 받아 깔고, 핵심 실행 파일까지 도는 것만 있다고 함", { skip: WINDOWS && "가짜 도구가 sh 스크립트" }, async (t) => {
+  for (const sh of AUDIT_SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
+    const ps = sh === "powershell", py = ps ? "py" : "python3.12", at = ps ? "Scripts/semgrep.exe" : "bin/semgrep";
+    const fresh = runAudit(t, sh, { pythons: { [py]: 12 } }), ok = `판정: semgrep 은 ${fresh.home}/.local/share/banker-semgrep/${at} (1.157.0)`;
+    const first = fresh.run();
+    assert.equal(first.says, ok, `${sh}: ${first.err}`);
+    assert.match(first.log, /^-m pip install -q --disable-pip-version-check --only-binary semgrep semgrep>=1\.76$/m, sh);
+    const again = fresh.run();
+    assert.deepEqual([again.says, again.log], [ok, ""], `${sh}: 두 번째는 Python 도 부르지 않음`);
+    writeFileSync(join(fresh.home, ".local/share/banker-semgrep", at), SEMGREP(false));
+    assert.equal(fresh.run().says, ok, `${sh}: 깨진 venv 는 다시 만듦`);
+
+    const own = runAudit(t, sh, { path: true }), had = own.run();
+    assert.deepEqual([had.says, had.log], [`판정: semgrep 은 ${own.bin}/semgrep (1.157.0)`, ""], sh);
+    assert.match(runAudit(t, sh, { path: false, pythons: { [py]: 12 } }).run().says, /banker-semgrep/, `${sh}: PATH 의 것이 핵심 실행 파일 없이 깔려 있음`);
+  });
+});
+
+test("audit-security 의 semgrep 블록이 옛 Python, Python 없음, 맞는 wheel 없음, 핵심 실행 파일 없음을 미커버로 적음", { skip: WINDOWS && "가짜 도구가 sh 스크립트" }, async (t) => {
+  for (const sh of AUDIT_SHELLS) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
+    const ps = sh === "powershell", name = ps ? "python" : "python3", noPython = "판정: SAST 미커버 - venv 를 만들 수 있는 Python 3.9 이상이 없음. setup-python 스킬을 권함";
+    assert.equal(runAudit(t, sh, {}).run().says, noPython, sh);
+    const old = runAudit(t, sh, { pythons: { [name]: 6 } }).run();
+    assert.equal(old.says, noPython, sh);
+    assert.doesNotMatch(old.log, /-m (?:venv|pip)/, sh);
+    assert.match(runAudit(t, sh, { pythons: { [name]: 6, [ps ? "python3" : "python3.9"]: 9 } }).run().says, /^판정: semgrep 은 /, `${sh}: 3.6 옆의 3.9`);
+    const none = runAudit(t, sh, { pythons: { [name]: 12 }, wheel: false }).run();
+    assert.equal(none.says, `판정: SAST 미커버 - semgrep 을 깔지 못함. 위의 오류가 No matching distribution found 면 이 기기와 ${name} 에 맞는 wheel 이 없음`, sh);
+    assert.match(none.err, /No matching distribution found for semgrep/, sh);
+    assert.equal(runAudit(t, sh, { pythons: { [name]: 12 }, core: false }).run().says, `판정: SAST 미커버 - semgrep 이 깔렸으나 핵심 실행 파일이 돌지 않음: ${NO_CORE}`, sh);
+  });
+});
+
+test("audit-security 가 소스를 직접 읽을 때 쓰는 명령이 줄 번호를 찍음", { skip: WINDOWS && "bash 블록" }, (t) => {
+  const lines = section(AUDIT, "### SAST").split("\n").filter((l) => l.startsWith("git -C "));
+  assert.equal(lines.length, 2);
+  const root = mkdtempSync(join(tmpdir(), "banker-audit-src-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/list.js"), "const cp = require('child_process');\n\nmodule.exports = (dir) => {\n  // 목록\n  return cp.execSync('ls ' + dir);\n};\n");
+  const run = (line, repo) => spawnSync("/bin/bash", ["--noprofile", "--norc", "-c", (repo ? line : line.replace("--untracked", "--no-index")).replace("<소스 경로들>", "src").replace("<더 읽을 파일>", "src/list.js")],
+    { encoding: "utf8", env: { PATH: process.env.PATH, HOME: root, ROOT: root, GIT_CEILING_DIRECTORIES: dirname(root) } }).stdout;
+  const seen = (repo) => { for (const line of lines) assert.match(run(line, repo), /^src\/list\.js:5: {2}return cp\.execSync\(/m, `${repo ? "저장소" : "저장소 아님"}: ${line}`); };
+  seen(false);
+  spawnSync("git", ["init", "-q", root]);
+  seen(true);
+  assert.match(run(lines[1], true), /^src\/list\.js:1:[\s\S]*^src\/list\.js:6:/m);
+  assert.match(section(AUDIT, "## 불변 원칙"), /`LINE` 은 도구의 JSON 이나 `-n` 출력에 찍힌 번호를 옮긴다/);
+});
+
+// Rocky 8 의 python3(3.6)에서 pymupdf 는 소스 빌드로 실패하고, pymupdf4llm 은 빈 2.0 이 종료 0 으로 깔렸다(2026-12-30 실측).
+const PDF = "skills/pdf-vision-extract/SKILL.md", PDF_PY = join(ROOT, "skills/pdf-vision-extract/scripts/pdf_pages.py");
+const { bin: ANY_PYTHON, skip: NO_PYTHON } = findPython("import sys; sys.exit(sys.version_info < (3, 6))", "3.6 이상", ["py"]);
+
+test("pdf-vision-extract 의 글이 pip 이나 python -c 를 따로 부르지 않고, 못 하면 4절로 보냄", () => {
+  const text = read(PDF), calls = [...text.matchAll(/^python3 .*$/gm)].map((m) => m[0]);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every((c) => c.startsWith('python3 "<S>/scripts/pdf_pages.py" "<pdf-path>"')), calls.join("\n"));
+  assert.doesNotMatch(text, /pip install|python3? -c|import fitz/);
+  assert.match(text, /`NOT RENDERED: <reason>` \(exit 3\)[^\n]*section 4[^\n]*setup-python/);
+  assert.match(text, /On Windows write `py` or `python` for `python3`/);
+  assert.match(text, /^\| ImageMagick \| `magick -density 190 in\.pdf -scene 1 out\/page-%03d\.png` \| [^|]*without `magick`[^|]*`convert`\. Not on Windows/m);
+});
+
+// 가짜 기기: 이름마다 판과 되는 일을 정하고, 부른 명령을 적음. 진짜 pip 은 부르지 않음
+const PDF_FAKE = `
+import json, runpy, sys
+m = runpy.run_path(sys.argv[1]); g = m["find_python"].__globals__; out = []
+def machine(have, wheel=True, empty=False, text=False, may=True, own=None):
+    state = {"own": own}; log = []
+    own_path = g["venv_python"](g["OWN"]); docs = g["venv_python"](g["DOCS"])
+    def run(cmd, timeout=0):
+        exe, rest = cmd[0], " ".join(cmd[1:])
+        if exe == own_path:
+            if state["own"] is None: return 1, "no such file"
+            if "pip install" in rest:
+                log.append(rest)
+                if rest.endswith(" pip"): return 0, ""
+                if not wheel: return 1, "Looking\\nERROR: No matching distribution found for pymupdf\\nhint"
+                state["own"] = "" if empty else ("render text" if "pymupdf4llm" in rest else "render"); return 0, ""
+            can = state["own"]
+        elif exe in have: can = have[exe][1]
+        else: return 1, "no such file"
+        if "-m venv" in rest: log.append(exe + " venv"); state["own"] = ""; return 0, ""
+        if "version_info" in rest: return (0 if have[exe][0] >= 9 else 1), ""
+        need = "text" if "pymupdf4llm" in rest else "render"
+        return (0, "") if need in can.split() else (1, "Traceback\\nModuleNotFoundError: No module named " + need)
+    if "docs" in have: have[docs] = have.pop("docs")
+    g["run"] = run; g["shutil"] = type("S", (), {"which": staticmethod(lambda n: n if n in have else None)})
+    g["sys"] = type("Y", (), {"executable": "python3"})
+    check, pk = (g["TEXT"], g["TEXT_PKGS"]) if text else (g["RENDER"], g["RENDER_PKGS"])
+    py, why = m["find_python"](check, pk, may)
+    out.append({"py": {own_path: "OWN", docs: "DOCS"}.get(py, py), "why": why, "log": log})
+machine({"python3": (6, ""), "python3.12": (12, "render")})
+machine({"python3": (6, ""), "docs": (12, "render")})
+machine({"python3": (6, ""), "python3.9": (9, "")})
+machine({"python3": (6, "")})
+machine({"python3": (12, "")}, wheel=False)
+machine({"python3": (12, "")}, text=True, empty=True)
+machine({"python3": (12, "render")}, text=True)
+machine({"python3": (12, "")}, may=False)
+machine({"python3": (12, "")}, text=True, own="render")
+machine({"py": (12, ""), "python": (8, "")})
+print(json.dumps(out))
+`;
+test("pdf_pages.py 가 실제로 그려지는 Python 을 고르고, 깔 때는 wheel 만 받아 다시 확인하며, 못 하면 까닭을 냄", () => {
+  assert.ok(ANY_PYTHON, NO_PYTHON);
+  const r = spawnSync(ANY_PYTHON, ["-B", "-c", PDF_FAKE, PDF_PY], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const [other, docs, old39, only36, noWheel, empty, text, offline, keep, windows] = JSON.parse(r.stdout);
+  const pip = "-m pip install -q --timeout 15 --retries 1 --only-binary :all:", up = `${pip} -U pip`, pkg = "pymupdf>=1.24.3,<2";
+  assert.deepEqual(other, { py: "python3.12", why: null, log: [] });
+  assert.deepEqual(docs, { py: "DOCS", why: null, log: [] });
+  assert.deepEqual(old39, { py: "OWN", why: null, log: ["python3.9 venv", up, `${pip} ${pkg}`] });
+  assert.deepEqual([only36.py, only36.log], [null, []]);
+  assert.match(only36.why, /^no Python 3\.9 or later .*setup-python/);
+  assert.equal(noWheel.py, null);
+  assert.match(noWheel.why, /ended with 1: ERROR: No matching distribution found for pymupdf$/);
+  assert.equal(empty.py, null);
+  assert.match(empty.why, /^pip ended with 0, but the import still fails: ModuleNotFoundError/);
+  assert.deepEqual(text, { py: "OWN", why: null, log: ["python3 venv", up, `${pip} ${pkg} pymupdf4llm<2`] });
+  assert.deepEqual([offline.py, offline.log, offline.why], [null, [], "no Python here has a working pymupdf, and --no-install was given"]);
+  assert.deepEqual(keep.log, [up, `${pip} ${pkg} pymupdf4llm<2`], "그려지는 환경은 지우지 않음");
+  assert.deepEqual([windows.py, windows.log[0]], ["OWN", "py venv"]);
+});
+
+test("pdf_pages.py 가 쪽마다 한도에 맞는 PNG 를 내고 쪽수를 찍으며, 못 하면 종료 3", (t) => {
+  assert.ok(ANY_PYTHON, NO_PYTHON);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "banker-pdf-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const kit = join(root, "kit"), pdf = join(root, "한글 표본.pdf");
+  mkdirSync(kit);
+  writeFileSync(pdf, "");
+  // PyMuPDF 대신 쓰는 모듈: A4 와 16:9 두 쪽. 크기는 진짜처럼 올림
+  writeFileSync(join(kit, "pymupdf.py"), `import builtins, math
+class Matrix:
+    def __init__(self, x, y): self.x = x
+class Pix:
+    def __init__(self, w, h): self.width, self.height = w, h
+    def save(self, path): builtins.open(path, "w").close()
+class Page:
+    def __init__(self, w, h): self.rect = type("R", (), {"width": w, "height": h})
+    def get_pixmap(self, matrix=Matrix(1, 1), alpha=False): return Pix(math.ceil(self.rect.width * matrix.x), math.ceil(self.rect.height * matrix.x))
+class Doc(list):
+    page_count = property(len)
+    def new_page(self): return Page(595, 842)
+def open(path=None): return Doc([Page(595, 842), Page(960, 540)])
+`);
+  writeFileSync(join(kit, "pymupdf4llm.py"), "def to_markdown(path): return '# 제목'\n");
+  const run = (args, env) => spawnSync(ANY_PYTHON, ["-B", PDF_PY, ...args], { encoding: "utf8", cwd: root, env: { ...process.env, HOME: root, USERPROFILE: root, PYTHONPATH: kit, PIP_NO_INDEX: "1", PYTHONDONTWRITEBYTECODE: "1", ...env } });
+  const lines = (r) => r.stdout.trim().split(/\r?\n/);
+  const r = run([pdf, "출력", "--markdown", "글.md"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(lines(r), ["[1/2] page-001.png 1622x2295", "[2/2] page-002.png 2575x1449", "markdown: 글.md", "pages: 2"]);
+  assert.deepEqual(readdirSync(join(root, "출력")).toSorted(), ["page-001.png", "page-002.png"]);
+  assert.equal(readFileSync(join(root, "글.md"), "utf8"), "# 제목");
+  assert.deepEqual(lines(run([pdf])), ["pages: 2"]);
+  const sizes = lines(run([pdf, "old", "--older-models"])).slice(0, 2).map((l) => l.split(" ").at(-1).split("x").map(Number));
+  assert.ok(sizes.every(([w, h]) => Math.max(w, h) <= 1568 && Math.ceil(w / 28) * Math.ceil(h / 28) <= 1568), JSON.stringify(sizes));
+  writeFileSync(join(kit, "pymupdf.py"), "raise ImportError('broken')\n");
+  const none = run([pdf, "none", "--no-install"]);
+  assert.equal(none.status, 3, none.stderr);
+  assert.match(none.stdout, /^NOT RENDERED: no Python here has a working pymupdf, and --no-install was given\r?\n$/);
+  assert.ok(!existsSync(join(root, "none")));
+});
+
+// 스킬 이름만 치자 한국어 물음에도 영어로 답했다(2026-12-30). 언어를 정하는 줄은 첫 절보다 앞에 있어야 함
+test("audit-security, pdf-vision-extract 는 첫 절 앞에서 답의 언어를 정하고, PDF 의 글은 원래 언어로 둠", () => {
+  const head = (file) => read(file).split("\n## ")[0];
+  assert.match(head(AUDIT), /^답변과 리포트는 한글/m);
+  assert.match(head(PDF), /^\*\*Answer language:\*\* write every message to the user in Korean [^\n]*Text taken from the PDF keeps its own language/m);
 });

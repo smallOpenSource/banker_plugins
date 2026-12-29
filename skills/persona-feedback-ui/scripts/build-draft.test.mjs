@@ -42,6 +42,12 @@ test('draft build writes the page, its pictures and a manifest that checkpoint 2
   assert.equal(existsSync(join(dir, 'out')), false);
 });
 
+test('an item that replaces a value of the page says so in the draft', async (t) => {
+  const dir = draftRun(t);
+  await ok(pf(dir, 'draft', 'build'));
+  const html = readFileSync(join(dir, 'checkpoint-2/draft.html'), 'utf8');
+  assert.deepEqual(html.match(/<p class="note" data-changed>[^]*?<\/p>/g), ['<p class="note" data-changed>승인하면 바뀌는 기존 값: 글자 &quot;저장&quot; 대신 &quot;메모 저장&quot;</p>']);
+});
 test('a title with an entity reads in the draft as it does in the browser', async (t) => {
   const dir = draftRun(t), cwd = mkdtempSync(join(tmpdir(), 'pf-title-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));

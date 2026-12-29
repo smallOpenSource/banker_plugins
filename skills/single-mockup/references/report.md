@@ -174,7 +174,7 @@ storage	big-cache	크기 한도를 넘는 캐시. 화면은 다시 만듦
 
 ## 8. 모자란 녹화
 
-`har-to-mock` 의 요약과 5단계 보고의 `recording`. `null` 인 까닭은 셋: `--mock` 을 주지 않음, 옛 응답 표, 녹화 파일의 요청에 자원 종류(`_resourceType`)와 `Accept` 머리가 없어 도구가 연 문서를 가리지 못함. 셋째는 명령을 다시 돌려도 같고 결함이 아님. 녹화한 페이지와 조회를 직접 대조해 장부에 `녹화 틈` 으로 한 줄 적음. `lostBodies` 만 `har-to-mock` 의 종료 1 이 될 수 있고, 나머지는 종료 코드를 바꾸지 않음.
+`har-to-mock` 의 요약과 5단계 보고의 `recording`. `null` 인 까닭은 셋: `--mock` 을 주지 않음, 옛 응답 표, 녹화 파일의 요청에 자원 종류(`_resourceType`)와 `Accept` 머리가 없어 도구가 연 문서를 가리지 못함. 셋째는 명령을 다시 돌려도 같고 결함이 아님. 그때 `har-to-mock` 이 HTML 응답과 API 요청을 시각 순으로 `mock.json` 의 `source.requests` 에 남기고 `handoff.mjs` 가 검토자에게 줌. 장부의 `녹화 틈` 줄에는 이 목록을 봤다는 것만 적고 빠진 것이 있는지의 판단은 적지 않음. `lostBodies` 만 `har-to-mock` 의 종료 1 이 될 수 있고, 나머지는 종료 코드를 바꾸지 않음.
 
 | `gaps[].kind` | 뜻 | 할 일 |
 |---|---|---|

@@ -12,11 +12,12 @@
  * A finished run that has not committed its own files gets the commands for that first (run-branch.mjs).
  * Exit: 0 a report, 1 something to fill in or fix, 2 a wrong call.
  */
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bareProblem, planFiles, planProblem, readPlanReviews, roundsText, tooLate } from "./plan-rounds.mjs";
 import { RULES, baseOf, changedAt, git, holdAnswer, lastChange, lastProblem } from "./ralph-signoff.mjs";
-import { approved, blocked, ralphCalled, readReviews, watchLines } from "./review-records.mjs";
+import { ralphCalled, watchLines } from "./review-records.mjs";
 import { branchNote, commitDue, commitNotes, commitSteps, leftOver, sendBack } from "./run-branch.mjs";
 import { costLine } from "./run-cost.mjs";
 import { countLine } from "./test-counts.mjs";
@@ -270,16 +271,6 @@ function readTests(data, book) {
   return { gates: gates.map((g, i) => ({ command: book.need(g.command, `tests.gates[${i}].command`), result: book.need(g.result, `tests.gates[${i}].result`) })) };
 }
 
-// Why the plan is not agreed on, or "". OMC and OMX: the Critic approved and the Architect did not block. Codex's own
-// procedure: both approved the same round. A run sent the plan it had changed for the Architect to the Critic alone,
-// and told the user that both had approved.
-function planProblem({ architect, critic, own, unseen }) {
-  if (critic && !approved(critic)) return `Critic 의 마지막 판정이 승인이 아님("${critic}")`;
-  if (own && architect && !approved(architect)) return `Architect 의 마지막 판정이 승인이 아님("${architect}"). codex-plan.md 의 합의는 Architect 와 Critic 이 모두 APPROVE 인 것`;
-  if (unseen) return "Architect 와 Critic 이 모두 승인한 회차가 없음. codex-plan.md 의 합의는 같은 회차에서 둘 다 APPROVE 인 것";
-  return blocked(architect) ? `Architect 의 마지막 판정이 막음임("${architect}")` : "";
-}
-
 /** The plan's review: from the records when they can be read, and what the file says only when it is in them. */
 function readPlan(data, book, reviews, files, codex) {
   const told = record(data.plan), agreed = filledIn(told.agreed);
@@ -289,10 +280,11 @@ function readPlan(data, book, reviews, files, codex) {
     if (said && !reviews.lines.some((x) => x.role === role && x.line === said)) book.wrong.push(`plan.${role}: 기록에 없는 판정 줄. 기록의 것은 "${reviews[role] ?? "판정 줄 없음"}"`);
     return (!reviews.own && said) || reviews[role] || "판정 줄 없음";
   };
-  const plan = { rounds: reviews ? String(reviews.rounds) : book.need(told.rounds, "plan.rounds"), architect: line("architect"), critic: line("critic"), agreed, files };
-  if (!files.length) book.wrong.push("계획 파일이 없음. 2단계로 돌아감");
-  const { own, unseen } = reviews ?? { own: codex && /VERDICT/.test(plan.architect), unseen: false }, problem = planProblem({ ...plan, own, unseen });
-  if (problem && !agreed) book.wrong.push(`${problem}. 2단계로 돌아가 다시 판정받음. 그대로 가자고 사용자가 답했으면 plan.agreed 에 그 답의 원문`);
+  const plan = { rounds: reviews ? roundsText(reviews) : book.need(told.rounds, "plan.rounds"), architect: line("architect"), critic: line("critic"), agreed, files, late: reviews?.late ?? [], began: reviews?.began?.why, draft: reviews?.draft, unread: reviews?.check.unread };
+  const back = (otherwise) => (reviews?.building ? tooLate(reviews.began) : otherwise);
+  if (!files.length && !(agreed && reviews?.building)) book.wrong.push(`계획 파일이 없음${back(". 2단계로 돌아감")}`);
+  const { own, unseen } = reviews ?? { own: codex && /VERDICT/.test(plan.architect), unseen: false }, problem = planProblem({ ...plan, critic: reviews ? reviews.critic : plan.critic, own, unseen, unread: reviews?.unread });
+  if (problem && !agreed && !plan.unread) book.wrong.push(`${problem}${back(". 2단계로 돌아가 다시 판정받음. 그대로 가자고 사용자가 답했으면 plan.agreed 에 그 답의 원문")}`);
   return plan;
 }
 
@@ -318,7 +310,7 @@ function readAfter(data, book, reviews, codex) {
   const seats = found || told, problem = lastProblem(seats[seats.length - 1], codex ? null : lastChange(book.repo, book.base)) || (reviews && !codex ? wholeProblem(reviews) : "");
   if (problem) book.wrong.push(`reviews: ${problem}`);
   if (ralph && !ralph.startsWith("RALPH COMPLETE")) book.wrong.push("ralph: `RALPH COMPLETE` 로 시작하는 줄이 아님");
-  return { seats: seats.length ? seats : null, ralph, closeout: codex ? null : readCloseout(data, book), watch: watchLines(reviews?.after[reviews.after.length - 1]) };
+  return { seats: seats.length ? seats : null, ralph, late: reviews?.late.length ?? 0, draft: reviews?.draft, closeout: codex ? null : readCloseout(data, book), watch: watchLines(reviews?.after[reviews.after.length - 1]) };
 }
 
 function readRest(data, book) {
@@ -383,10 +375,17 @@ function referenceLines(rows, base) {
     ...rest.map(restLine), ...(gone.length ? [`- 이 화면에 해당하지 않는 것: ${gone.join(", ")}`] : [])];
 }
 
+// Reviewers of the plan that were started when there was code already: they are no round of it, and may have read the code.
+function lateLines({ late, began, draft, unread }) {
+  const notes = [draft && `- 알림: 계획에 합의하기 전에 계획이 적은 파일이 이미 바뀌어 있었음(${draft})`, unread && `- 알림: 계획의 합의를 기록에서 확인하지 못하고 구현함: ${unread}`].filter(Boolean);
+  const rows = late.map((x) => `- ${x.built ? "구현 뒤에 받은 계획 검토" : "계획 검토가 끝난 뒤에 따로 받은 계획 검토"}: ${x.label}, ${x.line ? `판정 줄 ${code(x.line)}` : "판정 줄 없음"}`);
+  return rows.length ? [...notes, ...rows, `- 위의 따로 적은 검토는 회차 수와 마지막 판정에 넣지 않음${late.some((x) => x.built) ? `(구현이 시작된 때로 본 것: ${began})` : ""}`] : notes;
+}
+
 /** Who read the code that was built. The plan's Architect and Critic did not, and are not named here. */
 const CLOSEOUT_LINE = "위 판정은 그것과 따로 검토자의 기록에서 읽음";
-function reviewLines({ seats, ralph, closeout, called }) {
-  return ["- 계획 검토의 Architect 와 Critic 은 계획만 봄. 구현을 본 검토자는 아래가 전부임", ...points(seats && seats.map((x) => x.by && (x.held ? `${x.by}: ${x.held}` : `${x.by} 의 판정 줄: ${code(x.verdict || UNTOLD)}`))), ...(ralph ? [`- ralph 의 끝 줄: ${code(ralph)}`] : []),
+function reviewLines({ seats, ralph, closeout, called, late, draft }) {
+  return [draft && !late ? "- 구현을 검토시킨 검토자는 아래가 전부임" : late ? "- 구현을 검토시킨 검토자는 아래가 전부임. 위에 따로 적은 계획 검토는 구현의 승인으로 세지 않음" : "- 계획 검토의 Architect 와 Critic 은 계획만 봄. 구현을 본 검토자는 아래가 전부임", ...points(seats && seats.map((x) => x.by && (x.held ? `${x.by}: ${x.held}` : `${x.by} 의 판정 줄: ${code(x.verdict || UNTOLD)}`))), ...(ralph ? [`- ralph 의 끝 줄: ${code(ralph)}`] : []),
     ...(called === false ? ["- 알림: 3단계의 `ralph` 를 부른 기록이 없음. 구현은 `ralph` 의 반복과 끝맺음 없이 이 세션이 진행함"] : []),
     ...(closeout?.line ? [`- 알림: OMC ralph 의 끝맺음 기록(closeout)은 ${closeout.result}(${closeout.result === REFUSED ? code(closeout.line) : closeout.line}). ${CLOSEOUT_LINE}`] : [])];
 }
@@ -400,7 +399,7 @@ function testLines(tests, repo, dir) {
 const FIELDS = { spec: "스펙 경로", items: "스펙 항목표", reference: "레퍼런스와 견준 것", dependencies: "더한 의존성", unverified: "자동 시험으로 확인하지 못한 부분", tests: "시험과 게이트", left: "남은 것", base: "고치기 전 커밋", ralph: "구현 검토", closeout: "끝맺음 기록", plan: "계획 검토", reviews: "구현 검토" };
 // For the user: the part of the report that lacks something and how many fields, not the names of the fields.
 function missing(wrong) {
-  const parts = wrong.map((w) => FIELDS[/^\w+/.exec(w)?.[0]] || w);
+  const parts = wrong.map((w) => FIELDS[/^\w+/.exec(w)?.[0]] || bareProblem(w));
   return [...new Set(parts)].map((p) => (Object.values(FIELDS).includes(p) ? `${p}: ${parts.filter((x) => x === p).length}칸` : p));
 }
 
@@ -408,7 +407,7 @@ function render(run) {
   const { items, reference, rest, unverified, plan, tests, after, wrong, stopped, repo, base, dir } = run;
   const open = unverified?.map((x) => x.what && `${x.what}: ${x.why}. 대신 본 근거 ${at(x.evidence) || UNTOLD}. 확인할 방법: ${x.check}`);
   return [...headLines(run), "", "## 스펙 항목", "", ...itemLines(items),
-    "", `## 계획 검토(실제로 돌린 회차 ${plan.rounds || UNTOLD})`, `- Architect 의 마지막 판정 줄: ${plan.architect ? code(plan.architect) : UNTOLD}`, `- Critic 의 마지막 판정 줄: ${plan.critic ? code(plan.critic) : UNTOLD}`,
+    "", `## 계획 검토(실제로 돌린 회차 ${plan.rounds || UNTOLD})`, `- Architect 의 마지막 판정 줄: ${plan.architect ? code(plan.architect) : UNTOLD}`, `- Critic 의 마지막 판정 줄: ${plan.critic ? code(plan.critic) : UNTOLD}`, ...lateLines(plan),
     ...(plan.agreed ? [`- 합의하지 못한 계획으로 가기로 한 사용자의 답: ${plan.agreed}`] : []), `- 계획 파일: ${plan.files.map(code).join(", ") || NONE}`,
     "", "## 스펙에 없지만 레퍼런스와 달랐던 점", ...referenceLines(reference, base),
     "", "## 더한 의존성", ...points(rest.dependencies), "", "## 자동 시험으로 확인하지 못한 부분", ...points(open),
@@ -417,13 +416,6 @@ function render(run) {
 }
 
 // ---- the command
-
-// The plan files of this run: written after the review rules were copied beside them (step 2), else the newest one.
-function planFiles(dir, repo, since) {
-  const all = readdirSync(dir).filter((n) => n.endsWith(".md") && n !== RULES && !n.startsWith("front-qa-report")).map((n) => ({ n, at: changedAt(join(dir, n)) })).sort((a, b) => b.at - a.at);
-  const mine = all.filter((x) => x.at >= since);
-  return (mine.length ? mine : all.slice(0, 1)).map((x) => relative(repo, join(dir, x.n)).replace(/\\/g, "/")).sort();
-}
 
 // How often this run was sent back for SAME ("same"), for a sentence the spec does not have ("spec"), for a part of a test ("test"), to commit ("commit") or for a reason to stop ("stop"), each in a file of its own beside the data.
 const asksFile = (file, kind) => file.replace(/\.json$/, `.${kind}-asks`);
@@ -459,33 +451,36 @@ function build({ data, repo, dir, since, reviews, codex, patient, called }) {
   const left = stopped ? null : leftOver(dir, [...plan.files.map((f) => nowText(join(repo, f))), JSON.stringify(data)].join("\n"));
   // Last of all: a commit before the approval would make the gates and the approval of Codex's ralph stale.
   const due = !book.wrong.length && patient.commit && commitDue(dir, left);
-  return { ...run, plan, after: { ...after, called }, left, due, specNames: book.specNames, wrong: book.wrong, seen: book.seen, lazy: book.lazy, unquoted: book.unquoted, cut: book.cut };
+  return { ...run, plan, after: { ...after, called }, building: reviews?.building, left, due, specNames: book.specNames, wrong: book.wrong, seen: book.seen, lazy: book.lazy, unquoted: book.unquoted, cut: book.cut };
 }
 
 const again = (file) => `node "${fileURLToPath(import.meta.url)}" "${file}"`;
+// A finished report was held back to give the first round the Critic it had lacked: the old plan was written again and judged beside the code.
+const NO_REFILL = "계획 검토의 기록을 채우려고 검토자를 띄우거나 지난 계획을 다시 쓰지 않는다.";
 // A run that gives a reason to stop: what a tool or the user holds up stays, the rest is done first.
 const heldBack = ({ wrong, stopped }, file) => [wrong.length ? `고칠 것 ${wrong.length}개. 보낼 글을 내지 않음` : "빠진 것이 없는데 멈춘 까닭이 적혀 있음. 보낼 글을 내지 않음", ...wrong.map((w) => `- ${w}`),
-  `다음 할 일: stopped 에 적은 "${stopped}" 때문에 못 하는 것만 그대로 두고, 나머지는 지금 고친다(칸과 근거 채우기, 위에 적힌 명령 실행, 빠진 검토). 끝까지 했으면 ${file} 의 stopped 를 빈 글 "" 로 바꾼다. 그다음 같은 명령을 다시 실행한다. 이 까닭으로 돌려보내는 것은 ${STOP_ASKS}번뿐이고, 그 뒤에도 stopped 가 있으면 모자란 것을 적은 미완료 보고가 나온다.`].join("\n");
+  `다음 할 일: stopped 에 적은 "${stopped}" 때문에 못 하는 것만 그대로 두고, 나머지는 지금 고친다(칸과 근거 채우기, 위에 적힌 명령 실행, 빠진 구현 검토). 끝까지 했으면 ${file} 의 stopped 를 빈 글 "" 로 바꾼다. 그다음 같은 명령을 다시 실행한다. 이 까닭으로 돌려보내는 것은 ${STOP_ASKS}번뿐이고, 그 뒤에도 stopped 가 있으면 모자란 것을 적은 미완료 보고가 나온다.`].join("\n");
 
 function answer(run, file) {
   if (run.held) return [heldBack(run, file), 1];
   if (run.wrong.length && !run.stopped) return [[`고칠 것 ${run.wrong.length}개. 보낼 글을 내지 않음`, ...run.wrong.map((w) => `- ${w}`),
-    `다음 할 일: ${file} 을 고치고 같은 명령을 다시 실행한다. 모르는 칸은 지어내지 않고 코드, 기록, 시험에서 다시 확인한다. 도구가 막혀 끝낼 수 없을 때만 stopped 에 멈춘 단계와 까닭을 적는다.`].join("\n"), 1];
+    `다음 할 일: ${file} 을 고치고 같은 명령을 다시 실행한다. 모르는 칸은 지어내지 않고 코드, 기록, 시험에서 다시 확인한다. 도구가 막혀 끝낼 수 없을 때만 stopped 에 멈춘 단계와 까닭을 적는다.${run.building ? ` ${NO_REFILL}` : ""}`].join("\n"), 1];
   if (run.due) return [commitSteps(run.dir, run.left, run.specNames, again(file)), 1];
   const report = render(run), lines = report.split("\n");
   return [["근거가 가리키는 줄(보고에 넣지 않음)", ...[...run.seen].map(([k, v]) => `- ${k} | ${v}`), "", "[보낼 글]", report, "[보낼 글 끝]", "",
-    `다음 할 일: 사용자는 이 출력을 보지 못한다. [보낼 글] 과 [보낼 글 끝] 사이를 첫 줄부터 끝 줄까지 글자 그대로 마지막 답으로 보낸다. 줄이거나 다시 쓰거나 덧붙이지 않는다. 위의 줄이 적은 말과 다르거나 더 알릴 것이 있으면 ${file} 을 고치고 다시 실행한다.`,
+    `다음 할 일: 사용자는 이 출력을 보지 못한다. [보낼 글] 과 [보낼 글 끝] 사이를 첫 줄부터 끝 줄까지 글자 그대로 마지막 답으로 보낸다. 줄이거나 다시 쓰거나 덧붙이지 않는다. 위의 줄이 적은 말과 다르거나 더 알릴 것이 있으면 ${file} 을 고치고 다시 실행한다. 계획 검토의 회차나 판정이 모자라 보여도 이 글이 기록대로다. ${NO_REFILL}`,
     `마지막 답의 첫 줄은 "${lines[0]}", 끝 줄은 "${lines[lines.length - 1]}" 이고 그 사이까지 모두 ${lines.length}줄이다. 그 앞이나 뒤에 이 명령이 통과했다는 말, 종료 코드, 요약, 인사를 적지 않는다.`].join("\n"), 0];
 }
 
 export function main(argv, env) {
   const file = argv[0] && resolve(argv[0]), dir = file && dirname(file);
   if (argv.length !== 1 || !file.endsWith(".json") || basename(dir) !== "plans" || !existsSync(dir)) return ["사용법: node front-qa-report.mjs <저장소>/.omc/plans/front-qa-report.json (Codex 는 .omx/plans). 계획 폴더가 있어야 함", 2];
-  const codex = basename(dirname(dir)) === ".omx", since = changedAt(join(dir, RULES)), reviews = readReviews({ codex, since, env });
-  if (!existsSync(file) || changedAt(file) < since) return [writeForm(file, reviews, codex), 1];
+  const codex = basename(dirname(dir)) === ".omx", since = changedAt(join(dir, RULES)), repo = dirname(dirname(dir));
+  const reviewsFrom = (base) => readPlanReviews({ codex, since, env, repo, base, dir });
+  if (!existsSync(file) || changedAt(file) < since) return [writeForm(file, reviewsFrom(baseOf(repo, "", since)), codex), 1];
   const { data, why } = readData(file);
   if (!data) return [`${file} 을 JSON 으로 읽지 못함: ${why}\n다음 할 일: 고치고 같은 명령을 다시 실행한다.`, 1];
-  const repo = dirname(dirname(dir)), asks = { same: asksOf(file, "same"), spec: asksOf(file, "spec"), test: asksOf(file, "test"), commit: asksOf(file, "commit"), stop: asksOf(file, "stop") }, called = codex ? null : ralphCalled({ since, env });
+  const reviews = reviewsFrom(baseOf(repo, text(data.base), since)), asks = { same: asksOf(file, "same"), spec: asksOf(file, "spec"), test: asksOf(file, "test"), commit: asksOf(file, "commit"), stop: asksOf(file, "stop") }, called = codex ? null : ralphCalled({ since, env });
   const patient = { same: asks.same < SAME_ASKS, spec: asks.spec < SPEC_ASKS, test: asks.test < TEST_ASKS, commit: asks.commit < COMMIT_ASKS, stop: asks.stop < STOP_ASKS };
   const run = build({ data, repo, dir, since, reviews, codex, patient, called }), [out, rc] = answer(run, file);
   for (const [kind, found] of [["same", run.lazy.length], ["spec", run.unquoted.length], ["test", run.cut.length], ["commit", run.due], ["stop", run.held]]) if (rc && found) writeFileSync(asksFile(file, kind), String(asks[kind] + 1));

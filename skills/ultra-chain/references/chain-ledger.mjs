@@ -6,7 +6,8 @@
 //   node chain-ledger.mjs init --base <folder> [--runtime claude|codex] [--agents N] [--auto] [--skip <stage,...>] [--exclude]
 //                               [--boxes all|none|<name,...>] [--max N] [--codex|--gemini|--opencode[=<model>]]
 //                               (from the root of a repository; records the preflight's start too. Takes every flag of
-//                               the skill as the user gave it; what init has no use for comes back in the later stages)
+//                               the skill as the user gave it; what init has no use for comes back in the later stages.
+//                               A flag that is not in the user's own words is sent back: chain-said.mjs, --said "<quote>")
 //   node chain-ledger.mjs event <run> --stage <id> --status <status> [--file <event.json>] [--round <n>]
 //                               [--summary <text>] [--reason <text>] [--report <v>/report.md | --no-report <why>]
 //                               (ralph-qa's report, copied to 03-ralph-qa.md or qa/ralph-qa-r<k>.md: chain-declare.mjs)
@@ -28,7 +29,8 @@
 // at most; then it ends with that fact in the last answer. The build does not start while product files changed since
 // `init` have no reason on the checklist: chain-early.mjs. The visual stage also does not end while a mock page
 // changed after its approval has no reason on the checklist. The interview is sent back twice at most for a spec that does
-// not have its form: chain-spec.mjs. A critic round of the build stage takes its seats' verdicts
+// not have its form: chain-spec.mjs. The mock is sent back twice at most for output lines no expected file has, or an
+// expected output it does not show: chain-frame.mjs. A critic round of the build stage takes its seats' verdicts
 // from their sub-agents' own answers: critic-seats.mjs; a round whose seats it cannot tell apart is sent back four
 // times at most, with what to do next. An --auto run that stops a stage with nothing of it done is sent back twice
 // a step at most, each time with another way on (stepOf), and never once a stop has been offered; a stage that can still
@@ -48,9 +50,10 @@ import { approved as approves, readReviews } from "./review-records.mjs";
 import { modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
 import { finishRalph, openRalph } from "./chain-ralph.mjs";
 import { buildFacts, settledWords } from "./chain-facts.mjs";
+import { saidSo, skipsIn, unsaid, userWords } from "./chain-said.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
 import { compareExpected, isOutput } from "./chain-compare.mjs";
-import { framesOf, viewsOf, writeFrames } from "./chain-frame.mjs";
+import { framesOf, gapWords, viewsOf, writeFrames } from "./chain-frame.mjs";
 import { DECIDED, SPEC_FORM, specChecklist, specGap, specLines } from "./chain-spec.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
@@ -487,14 +490,26 @@ const SKIP_BACKS = 2;
 const NO_WEB = /웹 조사 불가: (?!<오류>)\S|웹 도구가 꺼짐/;
 const USER_SAID = /사용자 말: ["“'](?!<)[^"”']*[^\s"”'][^"”']*["”']/;
 // The user's --skip: as init got it, and as it stands in the first line of task.md (the arguments as given), since some
-// runs left it out of init.
+// runs left it out of init. The model writes that file: a stage there that the user's words do not name is not theirs.
 function skipsOf(dir, meta) {
   const [args] = hasFile(dir, "task.md") ? decodeText(readFileSync(join(dir, "task.md"))).split(/\r?\n/) : [""];
-  return [...new Set([...(meta.skip ?? []), ...[...args.matchAll(/--skip[= ]([a-z]+(?: ?, ?[a-z]+)*)/g)].flatMap((m) => m[1].split(/ ?, ?/)).filter((s) => CAN_SKIP.includes(s))])];
+  const words = wordsOf(meta);
+  return [...new Set([...(meta.skip ?? []), ...skipsIn(args).filter((s) => CAN_SKIP.includes(s) && (!words || skipsIn(words.call).includes(s)))])];
+}
+// The user's words of the call that began this run, or null when they cannot be told: no record, another skill's call, or a
+// session that goes on with a run of an earlier one.
+function wordsOf(meta) {
+  const words = userWords(isCodex(meta?.runtime), ownEnv(meta?.runtime));
+  return words?.call && !/--run\b/.test(words.call) ? words : null;
+}
+const isCodex = (runtime) => (runtime ? runtime === "codex" : !process.env.CLAUDE_CODE_SESSION_ID);
+function userSaid(said, meta) {
+  const [quote] = USER_SAID.exec(said) ?? [], words = quote && wordsOf(meta);
+  return Boolean(quote) && (!words || saidSo(words, quote.replace(/^[^"“']*["“']|["”']$/g, "")));
 }
 function maySkip(dir, { stage, reason = "", summary = "" }, meta) {
   const said = `${reason}\n${summary}`;
-  if (skipsOf(dir, meta).includes(stage) || (meta.auto !== true && USER_SAID.test(said))) return true;
+  if (skipsOf(dir, meta).includes(stage) || (meta.auto !== true && userSaid(said, meta))) return true;
   return stage === "research" && NO_WEB.test(`${said}\n${hasFile(dir, "01-research.md") ? readFileSync(join(dir, "01-research.md"), "utf8") : ""}`);
 }
 const skipBacks = (events, stage) => events.filter((e) => e.stage === stage && e.skipBack).length;
@@ -523,6 +538,18 @@ const skipFacts = (dir, event, meta) => (meta?.gated && event.status === "skippe
 const skipChecklist = (events) => summarize(events).stages.filter((s) => s.unasked)
   .map((s) => ({ item: `사용자가 빼라고 하지 않은 단계를 건너뜀: ${s.label}`, why: `${skipBacks(events, s.id)}번 돌려보냈으나 하지 않음. 적은 까닭: ${oneLine(s.unasked, 300)}` }));
 
+// What is told of the flags that init could not find in the user's words (checkSaid), and of those it could not look for.
+const UNREAD = "세션 기록에서 이 스킬을 부른 사용자의 말을 찾지 못함(기록이 없거나, 다른 스킬이 불렀거나, 다른 세션에서 이어 함)";
+function flagChecklist(dir, events) {
+  const meta = hasFile(dir, "run.json") ? readRun(dir) : {}, { loose = [], unread = "" } = meta.asked ?? {};
+  const skipped = summarize(events).stages.filter((s) => s.status === "skipped").map((s) => s.id);
+  const later = meta.asked && !wordsOf(meta) ? skipsOf(dir, meta).filter((s) => skipped.includes(s) && !meta.skip.includes(s)) : [];
+  const blind = [unread, later.length ? `--skip=${later}` : ""].filter(Boolean).join(" ");
+  return [...loose.map(({ flag, said, given }) => (said ? { item: `플래그가 아니라 말로 청한 것으로 보고 진행함: ${flag}`, ref: "run.json", why: `사용자의 말: "${said}"` }
+    : { item: `사용자의 말에서 찾지 못한 플래그로 진행함: ${flag}`, ref: "run.json", why: `사용자의 말이라며 준 "${given}" 이 세션 기록의 사용자 말에 그대로 있지 않음` })),
+  ...(blind ? [{ item: `플래그가 사용자의 것인지 대조하지 못함: ${blind}`, ref: "run.json", why: UNREAD }] : [])];
+}
+
 // The interview's end waits for a spec of the form (chain-spec.mjs), SPEC_BACKS times at most. Then it is taken as it is,
 // and what is missing or stands elsewhere goes before a person.
 const SPEC_BACKS = 2;
@@ -535,6 +562,29 @@ function checkSpec(dir, event, meta) {
   if (!gap.length || nth > SPEC_BACKS) return;
   appendLine(dir, { t: new Date().toISOString(), stage: "interview", status: "note", specBack: nth });
   throw new UsageError(`interview 의 done 을 아직 기록하지 않았습니다. 명세가 틀과 다릅니다(이 까닭으로 돌려보내는 것은 많아야 ${SPEC_BACKS}번, 지금 ${nth}번째).\n[지금 할 일] ${specTodo(dir, gap)}`);
+}
+
+// The mock's end, and the question to the user before it, wait for a mock that shows the expected files and nothing else as
+// output, MOCK_BACKS times at most. Then it is taken as it is, and what is left goes before a person (mockChecklist).
+const MOCK_BACKS = 2;
+const mockGap = (dir) => {
+  const seen = hasFile(dir, "mock/index.html") ? framesOf(dir, toCompare(dir), decodeText) : null;
+  return seen && gapWords(seen) ? seen : null;
+};
+const mockBacks = (events) => events.slice(freshFrom("mock", events)).filter((e) => e.mockBack).length;
+const SHOW_IT = "보이지 않는 기대 출력은 CLI 보기의 그 명령 아래에 파일의 글 그대로 넣음(CLI 보기가 없으면 mock/<view>.html 을 하나 더 만듦)";
+const mockTodo = (gap) => [`목업을 고침. ${gapWords(gap)}`, ...(gap.extra.length ? ["명령이 정말 내는 글이면 그 명령의 기대 파일(mock/expected/)에 넣고, 아니면 목업에서 지우고, 출력이 아닌 설명이면 <p> 로 옮김"] : []), ...(gap.hidden.length ? [SHOW_IT] : [])].join(". ");
+function checkMock(dir, stage) {
+  if (stage !== "mock") return;
+  const [gap, nth] = [mockGap(dir), mockBacks(readEvents(dir).events) + 1];
+  if (!gap || nth > MOCK_BACKS) return;
+  appendLine(dir, { t: new Date().toISOString(), stage, status: "note", mockBack: nth });
+  const meta = readRun(dir), again = meta.auto ? "" : ". 사용자가 이미 승인했으면 고친 목업을 보이고 다시 승인받음";
+  throw new UsageError(`mock 의 목업과 기대 파일이 어긋나 아직 기록하지 않았습니다(이 까닭으로 돌려보내는 것은 많아야 ${MOCK_BACKS}번, 지금 ${nth}번째).\n[지금 할 일] ${mockTodo(gap)}. 그 뒤 같은 명령을 다시 돌림${again}`);
+}
+function mockChecklist(dir, events) {
+  const gap = events.some((e) => e.stage === "mock" && e.status === "done") ? mockGap(dir) : null;
+  return gap ? [{ item: "목업과 기대 파일이 어긋난 채 남음", ref: "mock/", why: `${oneLine(gapWords(gap), 600)}. 이 글은 실제 출력으로 바뀌지 않으므로 "실제" 그림에 있어도 실제 출력이 아니고, 시각 판정이 가리지 못함` }] : [];
 }
 
 // A stage that ralph-qa judged and that stops: the last answer has its declaration only when the report came in. One run
@@ -558,8 +608,8 @@ function checkStopped(dir, event, meta) {
 // Each send-back is a line of the ledger (`stopBack`) with the step it was at: STEP_BACKS a step, then the stop is taken,
 // and a step further on counts anew. The preflight stops for what only the user can settle.
 const STEP_BACKS = 2;
-// A stage that can still go on to its end, or of which nothing was begun (goesOn), is not let go by asking three times. GO_BACKS only keeps a run that
-// does nothing else from being asked for ever; the stop then taken is told to a person as one that need not have been.
+// A stage that can still go on to its end, or whose next skill or reviewer was never called (goesOn), is not let go by asking three times. GO_BACKS, or the
+// last turn chain-stop.mjs holds, only keeps a run that does nothing else from being asked for ever; the stop then taken is told to a person as such.
 const GO_BACKS = 8;
 const backsOf = (since) => since.filter((e) => e.stopBack).length;
 const halts = (e) => e.status === "stopped" || e.status === "failed";
@@ -567,18 +617,32 @@ const sinceHalt = (stage, events) => {
   const pass = events.slice(freshFrom(stage, events)).filter((e) => e.stage === stage);
   return pass.slice(pass.map(halts).lastIndexOf(true) + 1);
 };
-const AT_REST = { interview: "lfm", research: "lfm", plan: "none", build: "none", qa: "none" };
 function openFacts(dir, event, meta) {
-  if (!meta?.gated || meta.auto !== true || !AT_REST[event.stage] || !halts(event)) return {};
+  if (!meta?.gated || meta.auto !== true || !NEEDS[event.stage] || !halts(event)) return {};
   const { events } = readEvents(dir), since = sinceHalt(event.stage, events);
-  if (summarize(events).stages.find((s) => s.id === event.stage).status !== "started") return {};
+  if (!["pending", "started"].includes(summarize(events).stages.find((s) => s.id === event.stage).status)) return {};
   if (!lackingIn(dir, event, events).length || loopEnded(dir, event.stage, [...since, event], meta)) return {};
-  const { open, hand } = waysOf(dir, event.stage, meta, events);
-  return open ? { couldGo: { backs: backsOf(since), left: AT_REST[event.stage] === "lfm" && hand().called("lfm") ? "" : AT_REST[event.stage] } } : {};
+  const { open, uncalled } = waysOf(dir, event.stage, meta, events);
+  return open ? { couldGo: { backs: backsOf(since), held: heldNow(dir, events), uncalled } } : {};
 }
-const LEFT = { lfm: ". lfm 을 한 번도 부르지 않음", none: ". 이 단계에서 안쪽 스킬이나 하위 에이전트를 부른 기록도, 산출물도 없음" };
+// The names of `uncalled` in words: the skills, then what is no skill (a script, the reviewers, a file).
+function uncalledText(names = []) {
+  const [skills, others] = [names.filter((n) => SKILL_NAMES.includes(n)), names.filter((n) => !SKILL_NAMES.includes(n))];
+  return [skills.length ? `부르지 않은 스킬: ${skills.join(", ")}` : "", others.length ? `하지 않은 것: ${others.join(", ")}` : ""].filter(Boolean).join(". ");
+}
+const sentBack = ({ backs, held }) => `장부가 ${backs}번${held ? `, Stop 훅이 ${held}번` : ""} 돌려보냈으나`;
 const openChecklist = (events) => STAGES.map((s) => [s, events.filter((e) => e.stage === s.id && e.status !== "note").at(-1)]).filter(([, e]) => e?.couldGo)
-  .map(([s, { couldGo, reason }]) => ({ item: `이어 갈 수 있는 단계를 멈춤: ${s.label}`, why: `장부가 ${couldGo.backs}번 돌려보냈으나 이어 하지 않음. 세션 기록에 사용자가 멈추라고 한 말이나 스크립트의 오류가 없음${LEFT[couldGo.left] ?? ""}. 적은 까닭: ${oneLine(reason, 300)}` }));
+  .map(([s, { couldGo, reason }]) => ({ item: `이어 갈 수 있는 단계를 멈춤: ${s.label}`, why: `${[uncalledText(couldGo.uncalled), `${sentBack(couldGo)} 이어 하지 않음`].filter(Boolean).join(". ")}. 세션 기록에 사용자가 멈추라고 한 말이나 스크립트의 오류가 없음. 적은 까닭: ${oneLine(reason, 300)}` }));
+// The same of a stage still open after it was sent back: a turn may end there with no stop on record.
+function standingChecklist(dir, events) {
+  const meta = hasFile(dir, "run.json") ? readRun(dir) : {}, { overall, current, stages } = summarize(events), at = stages.find((s) => s.id === current);
+  if (!meta.gated || meta.auto !== true || overall !== "running" || at?.status !== "started") return [];
+  const told = { backs: backsOf(sinceHalt(current, events)), held: heldNow(dir, events) };
+  if (!told.backs && !told.held) return [];
+  const { open, uncalled } = waysOf(dir, current, meta, events);
+  return open && uncalled.length ? [{ item: `끝나지 않은 단계에 부르지 않은 것이 있음: ${at.label}`, why: `${uncalledText(uncalled)}. ${sentBack(told)} 세션 기록에 부른 자리가 없음` }] : [];
+}
+
 const sendBack = (dir, stage, more = {}) => appendLine(dir, { t: new Date().toISOString(), stage, status: "note", stopBack: true, ...more });
 const ENDS = ["INCONCLUSIVE", "REJECT", "FAIL", "STOPPED"];
 const loopEnded = (dir, stage, mine, meta) => (hasReport(mine) && !mine.filter((e) => e.declared).at(-1).declared.none)
@@ -591,12 +655,12 @@ const lackingIn = (dir, event, events) => {
 };
 // What the stage lacks and which send-back this is, or null when the stop is taken. A loop already begun had its own
 // send-backs (checkRounds). `at`: the step, by the text of what to do.
-function givenUp(dir, event, events, meta, { mark: at, open }) {
+function givenUp(dir, event, events, meta, { mark: at, open, spent }) {
   const { stage } = event;
   const since = sinceHalt(stage, events);
   const missing = lackingIn(dir, event, events);
   if (!missing.length || loopEnded(dir, stage, [...since, event], meta)) return null;
-  if (open) return backsOf(since) < GO_BACKS ? { missing, nth: backsOf(since) + 1, open } : null;
+  if (open) return backsOf(since) < GO_BACKS && !spent ? { missing, nth: backsOf(since) + 1, open } : null;
   const begun = roundsOf(dir, stage, [...since, event], meta).left !== null || (stage === "plan" && planFolders(dir).length > 0);
   const backs = since.filter((e) => e.stopBack && (begun || e.at === at)).length;
   const most = begun ? 1 : STEP_BACKS;
@@ -682,26 +746,28 @@ const planRoundNow = (dir, used, max) => {
 };
 const NO_REASON = (stage) => (["research", "interview"].includes(stage) ? "조사 하나가 실패한 것은 멈출 까닭이 아니라, 못 한 조사로 적고 이어 할 일입니다"
   : "이 턴에서 끝내지 못했다는 것은 멈출 까닭이 아니라, 이 턴에서 이어 할 일입니다");
-const UNBEGUN = "이 단계에서 아직 아무것도 하지 않아 멈춤을 받지 않고 돌려보냅니다", CAUSE = "합의 없음이나 한도 소진은 부른 뒤에만 까닭이 됩니다. 부른 스킬이나 명령이 오류를 냈으면 그 오류를 까닭으로 적어 같은 명령을 다시 돌립니다";
+const CAUSE = "--auto 는 비용이나 진행 방식을 묻지 않고 끝까지 하라는 사용자의 선택입니다. 합의 없음이나 한도 소진은 부른 뒤에만 까닭이 됩니다. 부른 스킬이나 명령이 오류를 냈으면 그 오류를 까닭으로 적어 같은 명령을 다시 돌립니다";
 const CAN_GO = "이 단계는 끝까지 갈 수 있어 멈춤을 받지 않고 돌려보냅니다";
 const GO_ON = {
   research: [CAN_GO, '웹이 정말 막혔으면 받은 오류를 그대로 적어 --status skipped --reason "웹 조사 불가: <오류>" 로 기록하고 다음 단계로 갑니다'],
   interview: [CAN_GO, '웹이나 도구가 정말 막혔으면 받은 오류를 그대로 항목 파일의 noWeb 에 "웹 조사 불가: <오류>" 로 적고 final 을 돌립니다. 그러면 못 한 조사를 적은 글이 나옵니다'],
-  plan: [UNBEGUN, CAUSE], build: [UNBEGUN, CAUSE], qa: [UNBEGUN, CAUSE],
 };
-const goOnText = (stage, nth) => `${GO_ON[stage][0]}(지금 ${nth}번째). 사용자가 정하지 않은 것은 보수적인 쪽으로 정합니다. ${GO_ON[stage][1]}`;
+function goOnText(stage, nth, uncalled) {
+  const [why, how] = GO_ON[stage] ?? ["이 단계에 필요한 것을 한 번도 부르지 않아 멈춤을 받지 않고 돌려보냅니다", CAUSE];
+  return `${why}(지금 ${nth}번째). ${uncalled.length ? `${uncalledText(uncalled)}. ` : ""}사용자가 정하지 않은 것은 보수적인 쪽으로 정합니다. ${how}`;
+}
 function checkGivenUp(dir, event, meta) {
   const { stage, status } = event;
   if (!meta?.gated || meta.auto !== true || stage === "preflight" || !halts(event)) return;
   const { events } = readEvents(dir);
   const begun = stageSummary(STAGES[STAGE_IDS.indexOf(stage)], events).status === "started";
-  const step = begun ? stageStep(dir, stage, meta, events, { refused: true }) : stepOf(dir, stage, meta, events, { ways: [beginNow(dir, stage, meta)] }, true);
+  const step = begun ? stageStep(dir, stage, meta, events, { refused: true }) : beginStep(dir, stage, meta, events, { refused: true });
   const back = givenUp(dir, event, events, meta, step);
   if (!back) return;
   if (begun && !back.open && onlyLfm(back.missing)) countBack(dir, events);
   sendBack(dir, stage, { at: step.mark });
   throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${back.missing.join(", ")}). ${NO_REASON(stage)}.\n`
-    + `[지금 할 일] ${step.text}\n${back.open ? goOnText(stage, back.nth) : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째). 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
+    + `[지금 할 일] ${step.text}\n${back.open ? goOnText(stage, back.nth, step.uncalled) : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째). 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
 }
 
 // How a stage goes on when something in it failed, ahead of its own `now`, where the session's record cannot say whether
@@ -874,12 +940,12 @@ function ralphNow(c) {
 }
 
 // The local gates first, then the judge: a round of ralph-qa reads the gates of that round.
+const gatesRan = (c) => c.mine.slice(c.mine.map((e) => e.verdict?.by === "ralph-qa").lastIndexOf(true) + 1).some((e) => e.tests?.some(isLocal));
 function qaNow(c) {
   const judged = lackOf(c, GATES.qa.approvals[0]);
   const again = judged?.again ?? "";
   const round = Math.max(0, ...c.events.filter((e) => e.stage === "qa" && e.round && e.verdict).map((e) => e.round)) + 1;
-  const fresh = c.mine.slice(c.mine.map((e) => e.verdict?.by === "ralph-qa").lastIndexOf(true) + 1);
-  if (fresh.some((e) => e.tests?.some(isLocal))) {
+  if (gatesRan(c)) {
     if (c.hand()?.called("ralph-qa")) return judgeWays(c, again, "");
     const boxes = c.meta.flags?.boxes === "none" ? "" : "접속된 박스가 있는데 이 회차에 아직 돌리지 않았으면 6단계 3부터 함. ";
     return `${boxes}${withArgs(c, `${bankerCall(c, "ralph-qa")}${again}`, `--lens=both --agents=${c.agents} 와 6단계 4의 목록.`)}`;
@@ -980,8 +1046,12 @@ const NOW = {
     if (!c.missing.length) return doneCommand(c);
     return c.meta.reports ? reportNow(c) : "ralph-qa 의 보고 전문을 03-ralph-qa.md 로 저장(3단계 4)";
   },
-  mock: (c) => (c.lacks("mock/index.html") ? "4단계의 파일 규칙대로 mock/<view>.html, mock/index.html, mock/expected/ 를 씀"
-    : c.meta.auto ? `자동 승인으로 적어 ${doneCommand(c)}` : `사용자에게 목업의 승인을 묻고, 승인하면 ${doneCommand(c)}`),
+  mock: (c) => {
+    if (c.lacks("mock/index.html")) return "4단계의 파일 규칙대로 mock/<view>.html, mock/index.html, mock/expected/ 를 씀";
+    const gap = mockBacks(c.events) < MOCK_BACKS ? mockGap(c.dir) : null;
+    if (gap) return `${mockTodo(gap)}. 그 뒤 ${showCommand(c.dir)} 로 다음 하나를 받음`;
+    return c.meta.auto ? `자동 승인으로 적어 ${doneCommand(c)}` : `사용자에게 목업의 승인을 묻고, 승인하면 ${doneCommand(c)}`;
+  },
   build: (c) => {
     if (c.lacks("05-baseline.md")) return baselineNow(c);
     const own = lackOf(c, GATES.build.approvals[0]);
@@ -1060,34 +1130,64 @@ export function asksUser(dir) {
   return current === "mock" && events.some((e) => e.stage === "mock") && hasFile(dir, "mock/index.html");
 }
 
+// What the stages need, in order: [name, whether what it leaves is still not there, whether the session has called it]. Some need two or
+// three: one run had its plan agreed on by ralplan, never called ralph-qa, asked twice to stop for the cost, and was let go, since
+// "something was called here" counted for the whole stage.
+const SKILL_NAMES = ["deep-research", "lfm", "ultra-interview", "ralplan", "ralph", "ralph-qa"];
+const skillNeed = (name, lacks, also = /(?!)/) => [name, lacks, (hand, c) => hand.called(name) || hand.ran(also) || modesOn(c.meta).some((m) => m.mode === name)];
+const gateNeed = (lacks) => ["게이트 실행(gate-evidence.mjs)", lacks, (hand) => hand.gates];
+const ranNeed = (name, lacks, re) => [name, lacks, (hand) => hand.ran(re)];
+const verdictAt = (c, names) => Date.parse(c.mine.filter((e) => names.includes(e.verdict?.by)).at(-1)?.t ?? 0) || 0;
+const NEEDS = {
+  research: (c) => [skillNeed("deep-research", c.lacks("01-research.md"), /research-report\.mjs/), skillNeed("lfm", c.missing.some((m) => m !== "01-research.md"), /lfm-report\.mjs/)],
+  interview: (c) => [skillNeed("ultra-interview", c.lacks("02-spec.md"), /interview\.mjs/), skillNeed("lfm", c.lacks("02-spec.md") && !hasFile(c.dir, "01-masters.md"), /lfm-report\.mjs/)],
+  plan: (c) => [skillNeed("ralplan", Boolean(lackOf(c, GATES.plan.approvals[0])), /codex-plan\.md/), skillNeed("ralph-qa", c.missing.length > 0, /seat-run\.mjs/)],
+  mock: (c) => [ranNeed("목업 파일", c.lacks("mock/index.html"), /[\\/]mock[\\/]/)],
+  // A ralph still on is ended first, and one that cannot be ended is a cause.
+  build: (c) => [gateNeed(c.lacks("05-baseline.md")), skillNeed("ralph", Boolean(lackOf(c, GATES.build.approvals[0])), /ralph-state\.mjs/),
+    ["critic 좌석", Boolean(lackOf(c, GATES.build.approvals[1])), (hand) => hand.agentSince(verdictAt(c, GATES.build.approvals[0])) || hand.ran(/critic[#_]\d/) || Boolean(ralphLeft(c))]],
+  qa: (c) => [gateNeed(c.missing.length > 0 && !gatesRan(c)), skillNeed("ralph-qa", c.missing.length > 0, /seat-run\.mjs/)],
+  visual: visualNeeds,
+  trace: () => [ranNeed("과정 보고서(chain-report.mjs)", true, /chain-(?:report|final)\.mjs/)],
+  share: () => [ranNeed("미리보기 서버(serve.mjs)", true, /serve\.mjs/)],
+};
+// The pictures of a page or an app may be out of reach before the camera is called, so only those of framed output count.
+function visualNeeds(c) {
+  const views = viewsOf(c.dir);
+  if (!views.length) return [];
+  const since = Date.parse(c.mine[0]?.t ?? 0), shot = views.every((v) => ["mock", "actual"].every((k) => takenSince(join(c.dir, "visual", `${k}-${v}.png`), since)));
+  const framed = !framesOf(c.dir, toCompare(c.dir), decodeText).others.length;
+  return [ranNeed("기계 대조(compare)", c.lacks(COMPARE_LACK), /chain-ledger\.mjs["']?\s+compare\b/),
+    ["캡처(capture.mjs)", !shot, (hand) => !framed || hand.ran(/capture\.mjs|chain-ledger\.mjs["']?\s+frame\b/)], ["판정자", c.missing.length > 0, (hand) => hand.agentSince(0)]];
+}
+const uncalledIn = (c) => (c.hand() ? NEEDS[c.id](c).filter(([, lacks, called]) => lacks && !called(c.hand(), c)).map(([name]) => name) : []);
+
 // Whether an --auto run has no cause to stop here, by its record: the research and the interview can always end with what was not
-// done put down as such; the plan, the build and the qa have not begun, so no loop of theirs can have come to its end. One thing
-// called or left there, or a skill the runtime does not list, and the older rule holds (givenUp).
-const CALLS = { plan: "ralplan", build: "ralph", qa: "ralph-qa" };
-const unbegun = ({ dir, id, meta, mine }, hand) => !["ralplan", "codex-plan", "ralph", "ralph-qa"].some((name) => hand.called(name)) && !hand.agents && !hand.gates
-  && !mine.some((e) => e.verdict || e.tests || e.declared) && !GATES[id].files.some((f) => hasFile(dir, f)) && !(id === "plan" && planFolders(dir).length) && !modesOn(meta).length
-  && !(id === "build" && meta.repo && meta.tree && changedSinceStart(meta.repo, meta.tree).length);
-const unlisted = ({ skills }, name) => skills !== null && !skills.some((s) => s.replace(/^.*:/, "") === name);
+// done put down as such; elsewhere what comes next, the first need still open, was never called, so nothing can have stopped it. Once it
+// or one after it was called, or for a skill the runtime does not list, the older rule holds (givenUp).
+const unlisted = ({ skills }, name) => SKILL_NAMES.includes(name) && skills !== null && !skills.some((s) => s.replace(/^.*:/, "") === name);
 const webShut = (dir, hand) => hand.cutOff && (hand.noWeb || ["01-research.md", "01-masters.md"].some((f) => hasFile(dir, f) && /웹 조사 불가: \S/.test(readFileSync(join(dir, f), "utf8"))));
 function goesOn(c) {
-  const hand = c.meta.auto === true && AT_REST[c.id] ? c.hand() : null;
+  const hand = c.meta.auto === true && NEEDS[c.id] ? c.hand() : null;
   if (!freeHand(hand)) return false;
   if (c.id === "interview") return interviewOpen(hand);
   if (c.id === "research") return !webShut(c.dir, hand);
-  return !unlisted(hand, CALLS[c.id]) && unbegun(c, hand);
+  const needs = NEEDS[c.id](c), left = needs.slice(needs.findIndex(([, lacks]) => lacks));
+  return needs.some(([, lacks]) => lacks) && !unlisted(hand, left[0][0]) && !left.some(([, , called]) => called(hand, c));
 }
 
 // What a stage does next: { ways: the first is what `now` says, the others for when the chain stood still there, lead: what
 // goes ahead of them where nobody can tell whether the inner skill has been called }. `record`: the session's own record.
 function waysOf(dir, id, meta, events, record) {
   const missing = missingOf(dir, id, events), codex = meta.runtime === "codex";
-  const since = Date.parse(sinceHalt(id, events).find((e) => e.status === "started")?.t ?? 0) || 0;
+  const begun = sinceHalt(id, events).find((e) => e.status === "started") ?? events.filter((e) => e.stage !== id && e.status !== "note").at(-1);
+  const since = Date.parse(begun?.t ?? 0) || 0;
   let hand;
   const c = { dir, id, meta, events, missing, codex, since, agents: meta.agents ?? AGENTS_DEFAULT, mine: events.slice(freshFrom(id, events)).filter((e) => e.stage === id),
     lacks: (file) => missing.includes(file), hand: () => (hand === undefined ? (hand = readHand(since, { file: record, codex, env: ownEnv(meta.runtime) })) : hand) };
-  const ways = [NOW[id](c)].flat(), open = goesOn(c);
-  if (open && AT_REST[id] === "none") ways.push(`이 단계에서 부른 것이 아직 하나도 없음. 작업이 작다는 것, 어려울 것이라는 짐작은 까닭이 아님. ${ways[0]}. 오류가 나면 받은 글을 그대로 까닭에 적음`);
-  return { ways, open, hand: c.hand, lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id) };
+  const ways = [NOW[id](c)].flat(), open = goesOn(c), uncalled = open ? uncalledIn(c) : [];
+  if (open && !GO_ON[id]) ways.push(`${uncalledText(uncalled)}. 작업이 작다는 것, 비용, 어려울 것이라는 짐작은 까닭이 아님. ${ways[0]}. 오류가 나면 받은 글을 그대로 까닭에 적음`);
+  return { ways, open, uncalled, lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id) };
 }
 
 // A run that stands still is not told the same again: five times the same words ended a chain without its headline. Counted are
@@ -1096,8 +1196,9 @@ export const STOP_LIMIT = 5; // the turns held in a row with no new record
 const STOP_AT = 4;
 const real = (events) => events.filter((e) => !e.stopBack && !e.lfmBack);
 export const turnKey = (events) => `${real(events).length} ${real(events).at(-1)?.t}`;
+const heldNow = (dir, events) => { const turn = readTurn(dir); return turn.key === turnKey(events) ? turn.count ?? 0 : 0; };
 function stoodStill(dir, meta, events, mark, open) {
-  const turn = readTurn(dir), live = turn.key === turnKey(events), count = live ? turn.count ?? 0 : 0;
+  const turn = readTurn(dir), live = turn.key === turnKey(events), count = heldNow(dir, events);
   const backs = events.slice(events.lastIndexOf(real(events).at(-1)) + 1).filter((e) => e.stopBack && e.at === mark).length;
   const here = backs + (live && turn.step === mark ? turn.here ?? 0 : 0);
   // A stage that can go on is offered its stop at the last held turn alone.
@@ -1112,19 +1213,22 @@ const stopText = (dir, id) => `여기서 멈춤을 기록함. ${stopCommand(dir,
   + `${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보냄`;
 // Past the last way, that one and the one before it take turns: the same words in a row were read as nothing new.
 const wayAt = (ways, nth) => (nth < 2 ? ways[0] : ways[nth - 1] ?? `${ways[ways.length - 1 - ((nth - ways.length + 1) % 2)] ?? ways[0]}. ${AGAIN}`);
-/** One step in words: { text, mark, open: the stage can go on to its end, offers: the stage whose stop the ledger takes now, or null }. `refused`: a stop is being sent back. */
-function stepOf(dir, id, meta, events, { ways, lead = () => "", flags = "", open = false }, refused = false, first = "지금") {
+/** One step in words: { text, mark, open: the stage can go on to its end, uncalled: what it still needs and never called, spent: no turn is held after this one, offers: the stage whose stop the ledger takes now, or null }. `refused`: a stop is being sent back. */
+function stepOf(dir, id, meta, events, { ways, lead = () => "", flags = "", open = false, uncalled = [] }, refused = false, first = "지금") {
   const mark = sha256(ways[0]).slice(0, 12), stood = stoodStill(dir, meta, events, mark, open), said = `${first} 할 일 하나: `;
-  if (stood.over && !refused) return { text: `${said}${stopText(dir, id)}`, mark, open, offers: id, over: true };
+  if (stood.over && !refused) return { text: `${said}${stopText(dir, id)}`, mark, open, uncalled, offers: id, over: true };
   const nth = refused ? nextOf(stood.nth, ways, open) : stood.nth, last = !open && nth === 3 && !ways[2];
   const way = last ? `${ways[1] ?? ways[0]}${flags}. 이 일을 정말 할 수 없으면 ${stopText(dir, id)}` : wayAt(ways, nth) + flags;
-  return { text: `${nth ? lead() : ""}${said}${way}`, mark, open, offers: last ? id : null };
+  return { text: `${nth ? lead() : ""}${said}${way}`, mark, open, uncalled, spent: stood.over, offers: last ? id : null };
 }
 const nextOf = (nth, ways, open) => (open ? nth + 1 : Math.min(nth + 1, ways.length > 2 ? 3 : 2));
 const stageStep = (dir, id, meta, events, { refused, record } = {}) => stepOf(dir, id, meta, events, waysOf(dir, id, meta, events, record), refused);
 const stageNow = (dir, id, meta, events) => stageStep(dir, id, meta, events).text;
 
 const beginNow = (dir, id, meta) => (skipsOf(dir, meta).includes(id) ? `${ledgerCommand(dir, id, "skipped")} --reason "--skip=${id}"\`` : `${ledgerCommand(dir, id, "started")}\``);
+
+// A stage not begun yet has called nothing either: the stop of one is judged by the same needs.
+const beginStep = (dir, id, meta, events, { refused, record } = {}) => stepOf(dir, id, meta, events, { ...waysOf(dir, id, meta, events, record), ways: [beginNow(dir, id, meta)], lead: () => "", flags: "" }, refused);
 
 /** Where the run stands: { text (`now`), mark, offers, over }. The one place that words it, for the ledger and for chain-stop.mjs. */
 export function standing(dir, { record } = {}) {
@@ -1139,7 +1243,7 @@ export function standing(dir, { record } = {}) {
   if (early.length) return told(stepOf(dir, current, meta, events, { ways: [`${earlyLine(early, meta.tree)}. 그다음 ${showCommand(dir)}`] }, false, "먼저"));
   const rule = STAGE_IDS.indexOf(current) < STAGE_IDS.indexOf("build") ? "작은 작업이어도 제품 코드는 build 의 started 를 기록한 뒤에만 고침. " : "";
   if (stages.find((s) => s.id === current).status !== "started") {
-    return told(stepOf(dir, current, meta, events, { ways: [beginNow(dir, current, meta)] }), rule);
+    return told(beginStep(dir, current, meta, events, { record }), rule);
   }
   return told(stageStep(dir, current, meta, events, { record }), rule);
 }
@@ -1153,7 +1257,7 @@ export function headline({ overall, current, stages }) {
   if (overall === "done" && unasked.length) return `STOPPED(${labels(unasked)} 건너뜀)`;
   if (overall === "done") return skipped.length ? `완료(건너뜀: ${labels(skipped)})` : "완료";
   const at = stages.find((s) => s.id === current);
-  if (overall !== "running") return `STOPPED(${at.label}: ${String(at.summary).replace(/\s+/g, " ").slice(0, 200)})`;
+  if (overall !== "running") return `STOPPED(${at.label}: ${at.uncalled ? `${uncalledText(at.uncalled)}. 적은 까닭: ` : ""}${String(at.summary).replace(/\s+/g, " ").slice(0, 200)})`;
   return `STOPPED(${labels(stages.filter((s) => !FINISHED.has(s.status)))} 건너뜀)`;
 }
 
@@ -1263,6 +1367,14 @@ function checkMockPages(dir, event) {
     + "사용자가 고친 목업을 다시 승인했으면 mock 의 done 을 먼저 기록하십시오");
 }
 
+// The pictures' page of a mock approved with such a gap (by an older script, or after MOCK_BACKS): asked for once a pass.
+function gapNow(dir, gap) {
+  const { events } = readEvents(dir);
+  if (!gapWords(gap) || summarize(events).current !== "visual" || events.slice(freshFrom("visual", events)).some((e) => e.stage === "visual" && e.frameBack)) return null;
+  appendLine(dir, { t: new Date().toISOString(), stage: "visual", status: "note", frameBack: 1 });
+  return `찍기 전에 목업을 고침. ${gapWords(gap)}. ${gap.extra.length ? "없는 글은 목업에서 지움. " : ""}${gap.hidden.length ? `${SHOW_IT}. ` : ""}기대 파일은 고치지 않음. 고친 쪽마다 visual 의 checklist 에 {"item": "${MOCK_ITEM}", "why": "<무엇을 왜 고쳤는지>", "ref": "mock/<view>.html"} 를 적고 ${thisCommand("frame", dir)} 를 다시 돌림. 고칠 수 없으면 그대로 다시 돌림`;
+}
+
 // Checklist entries for the report: the files that differed when the visual stage last ended and those that differ now,
 // each with its reason or the word that none was given.
 export function expectedChecklist(dir, events) {
@@ -1318,7 +1430,7 @@ function outsideChecklist(events) {
 }
 
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...skipChecklist(events), ...openChecklist(events), ...readChecklist(dir), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...flagChecklist(dir, events), ...skipChecklist(events), ...openChecklist(events), ...standingChecklist(dir, events), ...readChecklist(dir), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...mockChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 
@@ -1407,7 +1519,7 @@ export function initRun(opts) {
   const dir = join(baseDir, id);
   if (existsSync(dir)) throw new Error(`이미 있는 실행 폴더입니다: ${dir}`);
   mkdirSync(dir, { recursive: true });
-  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, reports: true, specForm: true, compares: true, fillsGates: true, auto: Boolean(o.auto), skip, flags: o.flags ?? {}, ...agents, ...info, tree };
+  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, reports: true, specForm: true, compares: true, fillsGates: true, auto: Boolean(o.auto), skip, flags: o.flags ?? {}, ...(o.asked ? { asked: o.asked } : {}), ...agents, ...info, tree };
   writeFileSync(join(dir, "run.json"), `${JSON.stringify(meta, null, 1)}\n`);
   writeFileSync(join(dir, "events.jsonl"), "");
   for (const f of RUN_FOLDERS) mkdirSync(join(dir, f), { recursive: true });
@@ -1484,6 +1596,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
   if (halts(event) && !(meta && standing(dir).offers === event.stage)) for (const check of [checkRounds, checkStopped, checkGivenUp]) check(dir, event, meta);
   checkEarly(dir, event, meta);
   checkMockPages(dir, event);
+  if (event.status === "done") checkMock(dir, event.stage);
   if (taken.body !== null) {
     mkdirSync(dirname(join(dir, event.declared.file)), { recursive: true });
     writeFileSync(join(dir, event.declared.file), taken.body);
@@ -1548,7 +1661,7 @@ function stageSummary(stage, events) {
   const numbered = mine.filter((e) => e.round).map((e) => e.round);
   return { id: stage.id, label: stage.label, status: last ? last.status : "pending", ...stageTimes(mine, last),
     rounds: new Set(numbered).size, maxRound: numbered.length ? Math.max(...numbered) : 0, events: mine.length,
-    summary: settledWords(lastWords(mine), events), lastVerdict: lastVerdict(mine), ...(last?.unasked ? { unasked: last.reason } : {}) };
+    summary: settledWords(lastWords(mine), events), lastVerdict: lastVerdict(mine), ...(last?.unasked ? { unasked: last.reason } : {}), ...(last?.couldGo?.uncalled?.length ? { uncalled: last.couldGo.uncalled } : {}) };
 }
 
 const FINISHED = new Set(["done", "skipped"]);
@@ -1799,7 +1912,7 @@ export function parseArgs(argv) {
 // init's own words and every flag of the skill (its argument-hint), as `--key=value` or `--key value`. A seat's model may
 // be left out, so the word after `--codex` is one only when it looks like a model (a digit or a slash in it): the task
 // may stand there. Words that are no option are the task's and are left alone.
-const INIT_VALUES = ["base", "runtime", "agents", "skip", "run", "from", "boxes", "max"];
+const INIT_VALUES = ["base", "runtime", "agents", "skip", "run", "from", "boxes", "max", "said"];
 export const SKILL_FLAGS = ["agents", "skip", "run", "from", "auto", ...Object.keys(KEPT)].map((k) => `--${k}`);
 const MODEL_LIKE = /^(?=.*[\d/])[A-Za-z][\w./:-]*$/;
 
@@ -1842,10 +1955,45 @@ function checkInit(o) {
   if (o.run !== undefined || o.from !== undefined) resumeInstead(o);
   if (!o.base) redo("--base 가 필요합니다", '"시작" 절의 명령대로 --base 와 --runtime 을 넣어 다시 부름(Claude Code 는 --base .omc/ultra-chain --runtime claude, Codex 는 --base .omx/ultra-chain --runtime codex)');
   if (!o.unknown.length) return;
-  const own = ["runtime", "agents", "skip"].filter((k) => o[k] !== undefined).map((k) => word(k, o[k]));
-  const args = [`--base "${o.base}"`, ...own, ...["exclude", "auto"].filter((k) => o[k]).map((k) => `--${k}`), ...Object.entries(o.flags).map(([k, v]) => word(k, v))];
   redo(`모르는 옵션 ${o.unknown.join(" ")}. 이 스킬이 받는 플래그: ${SKILL_FLAGS.join(", ")}`,
-    `멈추지 않고 그 옵션만 빼고 다시 부름(이 스킬의 플래그를 잘못 적은 것이면 빼지 않고 고침). 뺀 것은 사용자에게 알림: \`${thisScript()} init ${args.join(" ")}\``);
+    `멈추지 않고 그 옵션만 빼고 다시 부름(이 스킬의 플래그를 잘못 적은 것이면 빼지 않고 고침). 뺀 것은 사용자에게 알림: ${initCommand(o)}`);
+}
+function initCommand(o) {
+  const own = ["runtime", "agents", "skip"].filter((k) => o[k] !== undefined && o[k] !== "").map((k) => word(k, o[k]));
+  const args = [`--base "${o.base}"`, ...own, ...["exclude", "auto"].filter((k) => o[k]).map((k) => `--${k}`), ...Object.entries(o.flags).map(([k, v]) => word(k, v))];
+  return `\`${thisScript()} init ${args.join(" ")}\``;
+}
+
+// The flags held against the user's own words (chain-said.mjs): { loose, unread } for run.json. One that is not there is sent
+// back with the call as they gave it. The same call with --said, their words for it, is taken, and the report shows them. A
+// quote that is not theirs is told as that, but never lets `--auto` in: with it nobody approves anything.
+const BY_DEFAULT = { agents: AGENTS_DEFAULT, max: 5, boxes: "all" };
+function checkSaid(o) {
+  const read = (key, v) => (key === "agents" ? Number(v) : KEPT[key]?.read(v));
+  const given = { skip: skipOf(o.skip), auto: o.auto, agents: o.agents === undefined ? undefined : Number(o.agents), ...o.flags };
+  const words = wordsOf(o), flagOf = ({ key, value }) => word(key, value);
+  if (!words) {
+    const all = unsaid({ call: "" }, given, read).map(flagOf).join(" ");
+    return all ? { unread: all } : {};
+  }
+  const loose = unsaid(words, given, read).filter((f) => f.own !== undefined || BY_DEFAULT[f.key] !== f.value);
+  if (!loose.length) return {};
+  const quoted = o.said && saidSo(words, o.said), said = oneLine(o.said ?? "", 300);
+  if (!said || (!quoted && loose.some((f) => f.key === "auto"))) sendFlagsBack(o, loose, { words, said });
+  return { loose: loose.map((f) => ({ flag: flagOf(f), ...(quoted ? { said } : { given: said }) })) };
+}
+function sendFlagsBack(o, loose, { words, said }) {
+  const theirs = { ...o, flags: { ...o.flags } };
+  for (const { key, own, value } of loose) {
+    if (key === "skip") theirs.skip = skipOf(o.skip).filter((s) => !value.split(",").includes(s)).join(",");
+    else if (SEAT_FLAGS.includes(key)) theirs.flags[key] = own === undefined || MODEL_LIKE.test(own) ? own : true;
+    else (KEPT[key] ? theirs.flags : theirs)[key] = own === true ? undefined : own;
+  }
+  theirs.flags = Object.fromEntries(Object.entries(theirs.flags).filter(([, v]) => v !== undefined));
+  const names = loose.map(({ key, value }) => word(key, value)).join(" ");
+  redo(`사용자의 말에 없는 플래그입니다: ${names}${said ? `. --said 의 "${said}" 도 사용자의 말에 그대로 있지 않습니다` : ""}. 이 스킬을 부른 사용자의 말: "${oneLine(words.call, 300)}"`,
+    `사용자가 준 플래그로 다시 부름: ${initCommand(theirs)}. task.md 의 첫 줄도 사용자가 준 그대로 씀. 작업이 작거나 CLI 라는 것은 단계를 뺄 까닭이 아님. `
+    + `사용자가 플래그가 아니라 말로 ${names} 을 청했을 때만, 처음 명령에 --said "<그 말을 글자 그대로>" 를 더함(보고에 그 말이 실림)`);
 }
 
 // --run and --from belong to a resume, which begins with `show`: a second run is not made.
@@ -1963,7 +2111,8 @@ const COMMANDS = {
     needRepoRoot(process.cwd());
     const o = parseInit(argv);
     checkInit(o);
-    const made = initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, auto: o.auto, skip: o.skip, flags: o.flags, exclude: Boolean(o.exclude) });
+    const asked = checkSaid(o);
+    const made = initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, auto: o.auto, skip: o.skip, flags: o.flags, asked, exclude: Boolean(o.exclude) });
     appendEvent(made.dir, { stage: "preflight", status: "started" });
     bindSession(made.dir);
     const { id: run, ...rest } = made;
@@ -2011,10 +2160,10 @@ const COMMANDS = {
   // Made anew each time: after a fix the output differs.
   frame: (o) => {
     const dir = runDir(o);
-    const { frames, others, notShown } = framesOf(dir, toCompare(dir), decodeText);
+    const { frames, others, notShown, hidden, extra } = framesOf(dir, toCompare(dir), decodeText);
     if (!frames.length) throw new UsageError(`mock/ 의 어느 쪽에도 mock/expected/ 의 글이 그대로 있지 않아 만들 것이 없습니다.\n[지금 할 일] ${nowLine(dir)}`);
     writeFrames(dir, frames);
-    return { frames: frames.map(({ view, shown, changed }) => ({ page: `actual/${view}.html`, shown, changed })), others, notShown, now: nowLine(dir) };
+    return { frames: frames.map(({ view, shown, changed }) => ({ page: `actual/${view}.html`, shown, changed })), others, notShown, extra, now: gapNow(dir, { extra, hidden }) ?? nowLine(dir) };
   },
   wait: (o) => {
     const dir = runDir(o);
@@ -2023,6 +2172,7 @@ const COMMANDS = {
     if (!ask) throw new UsageError('--ask "<물은 것>" 이 필요합니다');
     if (overall !== "running") throw new UsageError("진행 중인 실행이 아니라 기다림을 기록하지 않습니다");
     if (readRun(dir).auto) throw new UsageError(`--auto 실행은 사용자의 답을 기다리지 않습니다. 보수적 가정으로 정해 이어 합니다.\n[지금 할 일] ${nowLine(dir)}`);
+    checkMock(dir, current);
     const event = appendLine(dir, { t: new Date().toISOString(), stage: current, status: "note", wait: ask });
     bindSession(dir);
     return { ...event, now: "같은 물음을 마지막 글로 보내고 턴을 끝냄. 답을 받으면 show 의 now 를 이어서 함" };

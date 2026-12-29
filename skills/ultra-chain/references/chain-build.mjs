@@ -3,7 +3,8 @@
 // its run folder as the session id: they found nothing, ralph stayed on, and the report never came. Pure Node.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { clearCall, modesOn as modesIn, ralphOn } from "./ralph-signoff.mjs";
+import { ralphCallAt } from "./chain-facts.mjs";
+import { clearCall, modesOn as modesIn, ralphOn, reviewStanding } from "./ralph-signoff.mjs";
 import { approved, ralphCalled, readReviews } from "./review-records.mjs";
 
 /** A path as a command line takes it on every system. What is no text is refused on every system: Windows alone broke on it. */
@@ -39,7 +40,7 @@ const prdText = (file, { run }) => `코드를 더 고치기 전에 파일 도구
   + '{"project": "<저장소 이름>", "branchName": "<지금 브랜치>", "description": "<작업 한 줄>", "userStories": [{"id": "US-1", "title": "<제목>", "description": "<할 일>", "acceptanceCriteria": ["<기준>"], "priority": 1, "passes": false}]}. '
   + "이미 만든 코드가 있어도 passes 는 모두 false 로 시작함(feedbackCommands 와 repoQualityClass 는 5단계 2)";
 
-const reviewText = (last, { run }) => `${last?.line ? `앞 검토(${last.label})의 판정이 "${last.line}" 이니 지적을 고친 뒤, ` : ""}\`Agent\` 로 subagent_type \`oh-my-claudecode:critic\` 검토자 하나를 띄워 구현을 판정받음(좌석 critic#<i> 는 그 뒤임). `
+const reviewText = (why, { run }) => `${why}\`Agent\` 로 subagent_type \`oh-my-claudecode:critic\` 검토자 하나를 띄워 구현을 판정받음(좌석 critic#<i> 는 그 뒤임). `
   + `지시에 넣을 것: 파일을 고치지 말 것, ${run}/03-plan.md 와 02-spec.md 의 경로, 바뀐 파일 목록과 새 파일, 시험 명령과 그 출력, 답의 끝에 단독 줄 \`VERDICT: APPROVE\` 나 \`VERDICT: ITERATE\``;
 
 function storyText(open, file) {
@@ -66,13 +67,27 @@ export function ralphStep(meta, since, texts, env = process.env) {
   const [on, stories] = [ralphOn(meta.repo, env), storiesOf(file, since)];
   if (!stories) return on || ralphCalled({ since, env }) ? prdText(file, texts) : null;
   const open = stories.filter((s) => s.passes !== true);
-  return open.length ? storyText(open, file) : reviewStep({ since, env, on, session, signed: stories.every((s) => s.architectVerified === true) }, texts);
+  return open.length ? storyText(open, file) : reviewStep({ repo: meta.repo, since, env, on, session, signed: stories.every((s) => s.architectVerified === true) }, texts);
+}
+
+const isApproval = (r) => Boolean(r?.line) && approved(r.line);
+
+// The last reviewer of the code that ralph can take, and why it stands for nothing: { last, why }. While ralph is on this is
+// what ralph-signoff.mjs itself says; once it is off, the reviews since it was called. One run had its critics before it
+// called ralph: the ledger counted them, the sign-off did not, and the two sent it to each other three times.
+function reviewNow({ repo, since, env, on }) {
+  const from = (at) => readReviews({ codex: false, since: at, env, planned: false })?.after.at(-1);
+  const { last, problem } = on ? reviewStanding(repo, env) : { last: from(Math.max(since, ralphCallAt(since, false, env) ?? 0)), problem: "" };
+  if (last?.line && !isApproval(last)) return { last, why: `앞 검토(${last.label})의 판정이 "${last.line}" 이니 지적을 고친 뒤, ` };
+  if (isApproval(last) && last.at >= since) return { last, why: problem && `${problem}. ` };
+  const before = from(since);
+  return { last: null, why: isApproval(before) && before.at !== last?.at ? `앞의 승인(${before.label})은 ralph 를 부르기 전 것이라 ralph 의 검토로 세지 않음. ` : "" };
 }
 
 // Every story done: the reviewer, then the sign-off and ralph's end, then the record of it.
-function reviewStep({ since, env, on, session, signed }, texts) {
-  const last = readReviews({ codex: false, since, env, planned: false })?.after.at(-1);
-  if (!last?.line || !approved(last.line)) return reviewText(last, texts);
+function reviewStep({ on, session, signed, ...given }, texts) {
+  const { last, why } = reviewNow({ on, ...given });
+  if (!last || why) return reviewText(why, texts);
   if (!on) return recordText(last, signed, texts);
   return `검토자(${last.label})가 승인했으니 ${texts.signoff} 를 돌리고, 그 출력의 차례대로 closeout, verify 를 한 뒤 ralph 를 끔: ${clearCall("ralph", session)}`;
 }

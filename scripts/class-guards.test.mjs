@@ -764,3 +764,21 @@ test("the scripts that take a reason hold one list of the words that are no reas
   for (const s of ["", "없음", "해당 없음", "해당사항 없음", "해당이 없습니다", "-", "None", "N/A", "na"]) assert.ok(word.test(s), s);
   for (const s of ["외부 요청 없음을 확인", "상태 파일이 없음", "답 없음", "점수가 없는 게임", "no server", "x"]) assert.ok(!word.test(s), s);
 });
+
+// A test left out where its shell or tool is missing leaves no name behind, so nobody sees that no box ran it: the pwsh
+// tests were missing on Linux and macOS that way. It stays in the list and is skipped with a reason (lacks() in
+// setup-check-kit.mjs, t.skip()).
+const LEFT_OUT = [
+  /\.filter\((?:existsSync|\(?(\w+)\)? => existsSync\(\1\))\)/, // a list of only the shells that are there
+  /&& (["'])[\w .-]+\1\]\.filter\(Boolean\)/,
+  /\bif \(!(?:PS|PWSH|BASH|GIT_BASH|ZSH|DASH)\) (?:\{ )?(?:return|continue);/i,
+  /\bif \((?:PS|PWSH|BASH|GIT_BASH|ZSH|DASH)\) (?:test|it|describe|for)\b/i,
+  /\bif \((?:\w+\.)?spawnSync\(.*\)\.status !== 0\) (?:return|continue);/,
+];
+test("a test whose shell or tool is missing is skipped by name, not left out", () => {
+  const tests = repoFiles().filter((f) => (/\.test\.m?js$/.test(f) || f.startsWith("scripts/test-fixtures/")) && f !== "scripts/class-guards.test.mjs" && /\.m?js$/.test(f));
+  assert.ok(tests.length > 100, `found ${tests.length} test files`);
+  assert.deepEqual(tests.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((l, i) => (LEFT_OUT.some((re) => re.test(l)) ? [`${f}:${i + 1}: ${l.trim().slice(0, 160)}`] : []))), []);
+  for (const l of ['["/bin/bash", "/bin/zsh"].filter(existsSync)', "['/bin/sh'].filter((f) => existsSync(f))", '["bash", PS && "powershell"].filter(Boolean)', "  if (!PS) return;", 'if (PS) test("x", () => {', 'if (spawnSync("mkfifo", [f]).status !== 0) return;']) assert.ok(LEFT_OUT.some((re) => re.test(l)), l);
+  for (const l of ["RELS.filter((rel) => existsSync(join(root, rel)))", "[env.A, env.B].filter(Boolean)", 'if (spawnSync("mkfifo", [f]).status !== 0) return t.skip("no mkfifo");', "if (!needPython(t, python)) return;"]) assert.ok(!LEFT_OUT.some((re) => re.test(l)), l);
+});

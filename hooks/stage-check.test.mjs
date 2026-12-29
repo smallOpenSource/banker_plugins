@@ -141,6 +141,15 @@ test("막지 않음: ralplan 의 합의 없음. 회차가 남았으면 한 번 �
   assert.equal(stop([...items, fed(reason)], "STOPPED(사용자가 정할 것: 번호를 다시 쓸지)", { at: two, input: { stop_hook_active: true } }), "");
 });
 
+test("합의한 계획: 뒤 회차의 Architect 가 architectStatus: OK 로 답하거나 판정 줄이 없어도, 마지막 Critic 의 판정으로 봄", () => {
+  const first = [["architect", "architectStatus: BLOCK"], ["critic", "VERDICT: ITERATE"]], items = [TYPED, omc, cost, ralplan];
+  for (const line of ["architectStatus: OK", "남은 지적은 없습니다."]) {
+    const next = (critic) => todo(stop(items, "계획을 마쳤습니다.", { at: session({ verdicts: [...first, ["architect", "architectStatus: CLEAR"], ["critic", "VERDICT: ITERATE"], ["architect", line], ["critic", critic]] }) }));
+    assert.notEqual(next("VERDICT: APPROVE"), "계획의 검토", line);
+    assert.equal(next("VERDICT: ITERATE"), "계획의 검토", line);
+  }
+});
+
 test("막지 않음: ralph 의 막힘과 ralph-qa 의 멈춤은 STOPPED 로 바로 끝낼 수 있음. 건너뛰었다는 말은 아님", () => {
   const built = [TYPED, omc, cost, ralplan, base, ralph], opts = { at: good };
   assert.equal(stop(built, "STOPPED(결제 서비스의 자격 증명이 없음)", opts), "");
@@ -172,6 +181,23 @@ test("막지 않음: ralph 앞의 STOPPED 는 한 번 막은 뒤에 받음. 작�
   assert.ok(stop(items, "STOPPED(배포 서버의 자격 증명이 없음)"));
   assert.equal(stop([...items, told], "STOPPED(배포 서버의 자격 증명이 없음)", active), "");
   for (const why of ["ralplan 건너뜀", "작업이 작아서 파이프라인이 필요 없음", "비용이 많이 듦", "the task is too small"]) assert.ok(stop([...items, told], `STOPPED(${why})`, active), why);
+});
+
+// 2026-12-30, Windows 의 ultra-chain: 계획 합의 뒤 비용을 까닭으로 ralph-qa 를 부르지 않고 멈춤. 같은 말이 이 훅을 지나가지 않는지 봄
+test("막음: 다음 스킬을 한 번도 부르지 않고 비용이나 사용자의 선택을 까닭으로 댄 STOPPED. 같은 단계의 세 번까지 막고, 부르지 않은 스킬을 적게 함", () => {
+  const cost3 = "STOPPED(ralph-qa 검토(3명, 최대 5회)는 여러 에이전트를 띄우는 큰 비용이라 사용자가 진행 방식을 고른 뒤에 하기로 함)", choice = "STOPPED(사용자가 진행 방식을 고른 뒤에 이어 가기로 함)";
+  const planned = [TYPED, omc, cost], built = [...planned, ralplan, base, ralph], active = { at: good, input: { stop_hook_active: true } };
+  for (const [items, name, left] of [[planned, "ralplan", "ralplan, ralph, ralph-qa"], [[...planned, ralplan, base], "ralph", "ralph, ralph-qa"], [built, "ralph-qa", "ralph-qa"]]) {
+    for (const why of [cost3, choice]) {
+      const first = stop(items, why, { at: good });
+      assert.equal(todo(first), name, why);
+      assert.ok(first.includes(`\`부르지 않은 스킬: ${left}\``), first);
+      assert.ok(stop([...items, fed(first), fed(first)], why, active), `${name}: ${why}`);
+      assert.equal(stop([...items, fed(first), fed(first), fed(first)], why, active), "", "끝이 있음");
+    }
+  }
+  assert.equal(stop([...built, ralphQa], "STOPPED(하위 에이전트를 띄우는 도구가 없음)", { at: good }), "", "부른 뒤에 막힘");
+  assert.doesNotMatch(stop([...built, ralphQa], "끝", { at: good }), /부르지 않은 스킬/);
 });
 
 test("막지 않음: 훅 가드나 Skill 도구의 오류가 되풀이됨. 한 번은 막음", () => {

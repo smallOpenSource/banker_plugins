@@ -20,7 +20,7 @@ const inAddress = (p) => p.replace(/[%&+#?\s]/g, encodeURIComponent);
 
 // ---------- 단일 파일에서 읽는 것 ----------
 
-function readSingle(html) {
+export function readSingle(html) {
   const text = html.toString('utf8');
   const head = text.slice(0, text.indexOf('<script data-role="mock-runtime">'));
   const config = /<script type="application\/json" id="mock-config">([\s\S]*?)<\/script>/.exec(text);
@@ -73,7 +73,7 @@ function placesOf(css, name) {
 // 글꼴의 종류나 크기를 고칠 규칙. 줄여 쓴 font 도 봄
 function fontWords(css, what, prop) {
   const found = [prop, 'font'].map((name) => placesOf(css, name)).filter((x) => x.uses), at = found.flatMap((x) => x.at), shown = at.slice(0, 3);
-  if (!found.length) return '글꼴 ' + what + '(`' + prop + '`)를 정한 규칙은 디자인 블록에 없습니다. 바꾸려면 그 글을 꾸미는 규칙에 `' + prop + '` 를 새로 적으십시오';
+  if (!found.length) return '글꼴 ' + what + '(`' + prop + '`)를 정한 규칙은 디자인 블록에 없습니다. 바꾸려면 모양을 바꿀 글을 꾸미는 규칙에 `' + prop + '`를 새로 적으십시오';
   const head = '글꼴 ' + what + '(' + found.map((x) => '`' + x.name + '`').join(', ') + ')는 ';
   // 규칙 안에 규칙을 넣은 CSS 는 선택자를 다 읽지 못함
   if (!at.length) return head + '디자인 블록 안에서 그 속성을 찾아 고칩니다';
@@ -97,12 +97,12 @@ function folderSlots(paths) {
 }
 function clockWords(iso) {
   const at = iso ? new Date(iso) : null;
-  if (!at || Number.isNaN(at.getTime())) return 'PC 의 오늘입니다';
-  return dayOf(at) + ' ' + two(at.getHours()) + ':' + two(at.getMinutes()) + '에서 시작해 흐릅니다';
+  if (!at || Number.isNaN(at.getTime())) return 'PC의 날짜와 시각을 따릅니다';
+  return dayOf(at) + ' ' + two(at.getHours()) + ':' + two(at.getMinutes()) + '부터 흐릅니다';
 }
 function openWords(ms) {
   if (typeof ms !== 'number') return null;
-  return '확인한 PC 에서는 첫 화면이 ' + (ms < 1000 ? '1초 안에' : '약 ' + Math.round(ms / 1000) + '초 만에') + ' 열렸습니다. PC 에 따라 다를 수 있습니다';
+  return '확인한 PC에서는 첫 화면이 ' + (ms < 1000 ? '1초 안에' : '약 ' + Math.round(ms / 1000) + '초 만에') + ' 열렸습니다. PC에 따라 다를 수 있습니다';
 }
 function hashScreen(report) {
   const hit = list(report && report.browser && report.browser.detail).find((d) => /^#\/./.test(d.hash || ''));
@@ -111,7 +111,7 @@ function hashScreen(report) {
 function pageRows(paths, entry, titles) {
   const first = [entry].concat(paths.filter((p) => p !== entry));
   return first.map((p) => '| `' + p + '`' + (titles[p] ? '(' + titles[p] + ')' : '') + ' | '
-    + (p === entry ? '파일을 바로 엽니다' : '화면의 링크를 누르거나, 주소 끝에 `?__mp=' + inAddress(p) + '` 을 붙입니다') + ' |');
+    + (p === entry ? '파일을 바로 엽니다' : '화면의 링크를 누르거나, 주소 끝에 `?__mp=' + inAddress(p) + '`을 붙입니다') + ' |');
 }
 function linkWords({ externalDropped, externalLinksKept } = {}) {
   if (externalLinksKept > 0) return '인터넷이 될 때만 열립니다';
@@ -147,10 +147,10 @@ function slotsOf(w, f) {
     '파일 이름': w.name, '크기': w.html.length.toLocaleString('en-US') + '바이트', '든 것': contents(f.b, f.routes),
     '안내의 내용': f.blocks.length ? '여는 법과 고치는 법' : '여는 법', '화면 시계': clockWords(f.cfg.clock), '여는 시간': openWords(f.browser.firstLoadMs),
     '페이지 표': pageRows(f.paths, f.cfg.entry || f.paths[0], f.single.titles), '다른 페이지': inAddress(f.paths.find((p) => p !== (f.cfg.entry || f.paths[0])) || ''), '해시 화면 주소': f.hash, '편집기': w.html.length > BIG ? '큰 파일을 여는 텍스트 편집기' : '텍스트 편집기',
-    '블록 수': f.blocks.length + '개', '첫 블록': f.blocks[0], '블록 표': f.blocks.map((src) => '| `' + src + '` | ' + (f.pagesOf(src).map((p) => '`' + p + '`').join(', ') || '없음') + ' | {`' + src + '` 가 꾸미는 것} |'),
+    '블록 수': f.blocks.length + '개', '첫 블록': f.blocks[0], '블록 표': f.blocks.map((src) => '| `' + src + '` | ' + (f.pagesOf(src).map((p) => '`' + p + '`').join(', ') || '없음') + ' | {`' + src + '`가 꾸미는 것} |'),
     '빈 자료 블록': f.b.assetBlock && f.b.assetBlock.bytes ? '' : '이 파일에서는 비어 있습니다. ',
     '고칠 값': editWords(f.single.css), '글꼴 종류 자리': fontWords(f.single.css, '종류', 'font-family'), '글꼴 크기 자리': fontWords(f.single.css, '크기', 'font-size'),
-    '같은 규칙': s && '같은 규칙이 `' + s.a + '` 와 `' + s.b + '` 에 모두 있습니다(예: `' + s.name + '`). 그런 규칙은 둘 다 고치십시오. 한쪽만 고치면 페이지마다 모양이 달라집니다',
+    '같은 규칙': s && '같은 규칙이 `' + s.a + '`와 `' + s.b + '`에 모두 있습니다(예: `' + s.name + '`). 그런 규칙은 둘 다 고치십시오. 한쪽만 고치면 페이지마다 모양이 달라집니다',
     '그림 변수 목록': f.vars.length ? namesOf(f.vars) : null, '바깥 링크': linkWords(f.b.rewrites), '브라우저 저장소 키': f.keys.length ? f.keys.join('`, `') : null
   }, folderSlots(f.paths), dataSlots(f));
 }

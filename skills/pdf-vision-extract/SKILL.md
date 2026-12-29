@@ -7,6 +7,8 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 # pdf-vision-extract
 
+**Answer language:** write every message to the user in Korean (technical tokens, paths and commands as they are). Text taken from the PDF keeps its own language, in quotes and in `text.md`; translate it only when the user asks.
+
 ## When to use
 
 Trigger this skill when:
@@ -41,8 +43,10 @@ Claude image limits (https://platform.claude.com/docs/en/build-with-claude/visio
 
 ```bash
 ls -lh <pdf-path>
-(cd ~ && python3 -c "import fitz; d=fitz.open('<absolute-pdf-path>'); print('pages=', d.page_count)")   # from home: -c, -m and a stdin script import from the current folder first
+python3 "<S>/scripts/pdf_pages.py" "<pdf-path>"   # pages: N
 ```
+
+`<S>` is the absolute path of this skill folder. On Windows write `py` or `python` for `python3` (there is no `python3`). Any Python 3 can start the script: it picks one in which PyMuPDF renders. When there is none, it installs PyMuPDF into `~/.local/share/banker-pymupdf` and checks that it renders. Do not install `pymupdf` or `pymupdf4llm` with pip yourself: an old Python gets a broken or empty package. The first install can take minutes, so give the command a long timeout. In a Codex sandbox it needs approval.
 
 ### 2. Choose output directory
 
@@ -57,32 +61,12 @@ Tell the user the folder in the answer.
 PyMuPDF is the most reliable single-dependency path (no Poppler, no ImageMagick).
 
 ```bash
-(cd ~ && python3 - <<'PY'
-import fitz, math, os
-SRC = "<absolute-pdf-path>"
-OUT = "<absolute-output-dir>"  # the folder of step 2
-MAX_EDGE, MAX_TOKENS = 2576, 4784  # Claude 4.7 and later; older models: 1568, 1568
-
-def zoom(w, h):
-    px = MAX_EDGE - 1  # one px spare on each side: the renderer rounds up
-    while math.ceil((px + 1) / 28) * math.ceil((px * min(w, h) / max(w, h) + 1) / 28) > MAX_TOKENS:
-        px -= 1
-    return px / max(w, h)
-
-os.makedirs(OUT, exist_ok=True)
-doc = fitz.open(SRC)
-for i, page in enumerate(doc, start=1):
-    z = zoom(page.rect.width, page.rect.height)
-    pix = page.get_pixmap(matrix=fitz.Matrix(z, z), alpha=False)
-    pix.save(f"{OUT}/page-{i:03d}.png")
-    print(f"[{i}/{doc.page_count}] page-{i:03d}.png {pix.width}x{pix.height}")
-PY
-)
+python3 "<S>/scripts/pdf_pages.py" "<pdf-path>" "<output-dir>"   # the folder of step 2; add --older-models for models before Claude 4.7
 ```
 
-Install if missing: `(cd ~ && python3 -m pip install --user pymupdf)`
+`NOT RENDERED: <reason>` (exit 3) means no Python here can do it: use section 4 and give the reason in the answer. If no Python starts at all, do the same with "no Python"; the `setup-python` skill installs one.
 
-Offline (no network): do not install; look for the fallback tools of section 4 (`pdftoppm`, ImageMagick) instead and say "오프라인이라 설치하지 않음(필요한 것: pymupdf)". pip retries 5 times with a 15 s timeout by default before it fails.
+Offline (no network): do not install; look for the fallback tools of section 4 (`pdftoppm`, ImageMagick) instead and say "오프라인이라 설치하지 않음(필요한 것: pymupdf)". Add `--no-install` to the command; a PyMuPDF that is already there still works.
 
 ### 4. Fallback toolchain
 
@@ -91,19 +75,20 @@ If Python/PyMuPDF unavailable:
 | Tool | Command | Notes |
 |------|---------|-------|
 | `pdftoppm` (poppler-utils) | `pdftoppm -png -r 190 in.pdf out/page` | Fastest, very stable |
-| `pdf2image` (Python) | wraps pdftoppm | Needs Poppler binary too |
-| ImageMagick | `convert -density 190 in.pdf out/page-%03d.png` | Slow, but ubiquitous |
+| `pdf2image` (Python) | wraps pdftoppm | Needs Poppler binary too. Its list starts at 0: save page 1 as `page-001.png` |
+| ImageMagick | `magick -density 190 in.pdf -scene 1 out/page-%03d.png` | Slow. Linux and macOS without `magick` (ImageMagick 6): the same with `convert`. Not on Windows, where `convert` is a disk tool |
+
+The number in a file name is the page number, from 1. `pdftoppm` pads it only to the width of the page count (`page-1.png`, `page-01.png`), so take the names from `ls <OUT>`.
 
 190 DPI keeps A4 (about 1571×2222 px), Letter and 13.33 in wide 16:9 slides inside the limits. 200 DPI on A4 (1654×2339 px, 5040 tokens) is already over and gets downscaled.
 
 ### 5. Verify
 
 ```bash
-ls <OUT> | wc -l                # page count matches PDF
-(cd ~ && python3 -c "from PIL import Image; im=Image.open('<absolute-output-dir>/page-001.png'); print(im.size)")
+ls <OUT> | wc -l                # same number as the "pages:" line
 ```
 
-Expect a long edge of about 2270-2300 px for A4 and about 2575 px for 16:9 (`ceil(w/28) * ceil(h/28)` at most 4784).
+The script prints the size of each page. Expect a long edge of about 2270-2300 px for A4 and about 2575 px for 16:9 (`ceil(w/28) * ceil(h/28)` at most 4784).
 
 ### 6. Read pages
 
@@ -127,11 +112,10 @@ For multiple pages in one turn, batch multiple `Read` calls in parallel.
 For a hybrid pipeline (visual + searchable text), also extract markdown:
 
 ```bash
-(cd ~ && python3 -m pip install --user pymupdf4llm)
-(cd ~ && python3 -c "import pymupdf4llm; print(pymupdf4llm.to_markdown('<absolute-pdf-path>'))") > <OUT>/text.md
+python3 "<S>/scripts/pdf_pages.py" "<pdf-path>" --markdown "<output-dir>/text.md"
 ```
 
-The install needs the network too; offline, leave the markdown companion out and say so.
+This installs `pymupdf4llm` the same way and needs the network once; offline or on `NOT RENDERED`, leave the markdown companion out and say so.
 
 Then `grep` the `.md` for labels and cross-reference with the PNGs.
 

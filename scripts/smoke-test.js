@@ -484,7 +484,7 @@ try {
   ok(installed.includes('banker-trouble-shooting'), 'new trouble-shooting installed as banker-trouble-shooting');
   // ultra-chain runs its ledger, report, capture and preview server from the skill's own folder, so the Codex copy needs them.
   ok(installed.includes('banker-ultra-chain'), 'new ultra-chain installed as banker-ultra-chain');
-  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'chain-declare.mjs', 'chain-plan.mjs', 'chain-build.mjs', 'chain-ralph.mjs', 'chain-facts.mjs', 'chain-resume.mjs', 'chain-spec.mjs', 'chain-compare.mjs', 'chain-frame.mjs', 'chain-stop.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
+  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'chain-declare.mjs', 'chain-plan.mjs', 'chain-build.mjs', 'chain-ralph.mjs', 'chain-facts.mjs', 'chain-said.mjs', 'chain-resume.mjs', 'chain-spec.mjs', 'chain-compare.mjs', 'chain-frame.mjs', 'chain-stop.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
   ok(ucFiles.every((f) => fs.existsSync(path.join(instDir, 'banker-ultra-chain', 'references', f))),
      `banker-ultra-chain carries references/${ucFiles.join(' + references/')} into the Codex install`);
   // progress-mon runs scripts/progress-mon.mjs from the skill's own folder and reads its references and fixture; the
@@ -836,9 +836,9 @@ try {
     ...['init-dir', 'marker-block', 'service-template', 'templates']
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
-    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java', 'docs-setup'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'), path.join('skills', 'setup-python', 'scripts', 'rc-lines.test.mjs'),
+    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java', 'docs-setup', 'setup-tmux'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'), path.join('skills', 'setup-python', 'scripts', 'rc-lines.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
-    ...['agent-files', 'approval', 'briefing', 'briefing-shoot', 'briefing-viewer', 'browser-adapter', 'build-briefing', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
+    ...['agent-files', 'approval', 'briefing', 'briefing-shoot', 'briefing-viewer', 'browser-adapter', 'build-briefing', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'changed-values', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'look', 'modify', 'names', 'no-overlay', 'opinions',
       'panel', 'pf', 'picks', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'said-since', 'schema', 'static-server', 'turn', 'wording']
       .map((n) => path.join('skills', 'persona-feedback-ui', 'scripts', `${n}.test.mjs`)),
@@ -874,6 +874,7 @@ try {
     path.join('skills', 'ultra-chain', 'references', 'chain-build.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-ralph.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-facts.test.mjs'),
+    path.join('skills', 'ultra-chain', 'references', 'chain-said.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-resume.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-spec.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-compare.test.mjs'),
@@ -2233,6 +2234,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       [f, /\*\*합의는 마지막 회차의 판정 줄로만 정한다\.\*\*[^\n]*Architect 가 `BLOCK` 이 아닌 것이다\. Codex 에서 `codex-plan\.md` 로 계획했으면 같은 회차의 Architect 와 Critic 이 모두 `VERDICT: APPROVE`[^\n]*둘 다 새로 부른다\. `ITERATE`, `REJECT`, `BLOCK` 뒤에는[^\n]*Architect 와 Critic 에게 다시 보인다[^]*\*\*5회 안에 합의하지 못하면\*\* 3단계로 가지 않는다/, /계획에 반영하고, 그 지적을 3단계 critic 의 확인 항목/],
       [f, /`codex-plan\.md` 면 마지막 회차의 Architect 와 Critic 의 판정 줄이 모두 `VERDICT: APPROVE`/, /합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐/],
       [f, /^\| 계획 파일과 합의 \|[^\n]*`APPROVE`[^\n]*\| 2단계 \|$/m],
+      // The first round had no Critic, and after the commit two more were started on a plan written again from memory
+      [f, /^ +- \*\*3단계로 가기 직전, 코드를 고치기 전에 합의를 기록으로 확인한다\.\*\*[^\n]*지난 계획을 다시 쓰지 않는다[^]*^ +node "<F>\/plan-rounds\.mjs" "<저장소>\/\.omc\/plans"$[^]*^3\. /m],
       // The model kept leaving things out of a report it wrote itself (evidence without a file name, the order the reference had), so a script checks and writes it.
       [f, /^## 완료 보고\n\n보고를 손으로 쓰지 않는다\.[^]*^node "<F>\/front-qa-report\.mjs" "<저장소>\/\.omc\/plans\/front-qa-report\.json"$[^]*스크립트가 막았다며 보고를 손으로 써서 보내지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다/m, /Critic 의 마지막 판정 줄: <|\| 항목 \| 상태 \| 근거 \|/],
     ]),
@@ -2328,7 +2331,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a task with no dates was put in as a group (heading) row to get past check
     ['skills/wbs-gen/SKILL.md', /날짜가 정해지지 않은 작업은 `rows` 에 넣지 않고 `notes` 의 `\[미확정\]` 에/, /`pending` 칸에 기다리는 것을 적고/],
     // `omx --madmax` was reported as working in a session that never looked for omx, and the tmux version it had read was left out
-    ...['skills/setup-tmux/SKILL.md', 'codex/renamed-skills/setup-tmux/SKILL.md'].map((f) => [f, /^for c in omc omx; do command -v \$c [^\n]*--version[^\n]*없음[^]*이 세션에서 실행해 확인한 것만 판과 함께 적는다\(tmux 는 `tmux -V` 값\)[^]*`없음` 이면 [^\n]*`\$banker-setup-omx`[^\n]*확인하지 않았으면 "미확인"[^]*세션 안에서 실행해 보지 않았으면[^\n]*"미확인"/m]),
+    // a later session looked only for the file (Get-Command) and still said omx works, so a script now runs it
+    ...['skills/setup-tmux/SKILL.md', 'codex/renamed-skills/setup-tmux/SKILL.md'].map((f) => [f, /^## 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*^bash "<S>\/scripts\/setup-check\.sh"$[^]*-File "<S>\/scripts\/setup-check\.ps1"$[^]*글에 없는 것은 된다거나 안 된다고 적지 않는다/m]),
     // "only the ruff and bash servers" was read as "no bridge", and the report did not say Codex cannot use the servers yet
     ['skills/setup-lsp/SKILL.md', /서버를 골라 말한 것[^\n]*언어를 고른 것이다[^\n]*§6, §7-Codex[^]*### 7-Codex[^]*등록하지 않았으면 마지막 보고에 반드시 적는다: "서버 바이너리만 깔았고 Codex 에서 아직 도구로 쓰지 못함\(lsp_bridge 미등록\)"[^]*4-field 보고:[^\n]*lsp_bridge 미등록[^\n]*지우지 못해 남은 임시 폴더의 경로/],
     // Graphviz's Windows installer leaves PATH alone, and "works in a new terminal" was said of a dot only an env script could reach
@@ -2343,7 +2347,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/docs-setup/SKILL.md', /^bash "<S>\/scripts\/unix-setup\.sh"[^]*여기 든 것을 따로 치지 않는다[^]*`timeout` 을 붙이지 않는다[^]*그때도 5절로 간다/m, /^(?:curl|brew install|dnf install) /m],
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
     ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey[^]*^## 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^]*`env -i \.\.\. bash -c` 의 결과를 새 터미널에서 안 되는 것으로 적지 않는다/m, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
-    ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],
+    ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*오류 번호와 상관없이 `winget install --id Microsoft\.PowerShell -e --installer-type wix`[^\n]*한 번 다시[^\n]*관리자 권한[^]*두 번의 오류[^\n]*처음 실패한 줄을 다시 치라고 하지 않는다[^]*Windows Terminal 은 MSIX 뿐[^\n]*다시 치라고 하지 않는다/, /스스로 skip|`0x80073d19`[^\n]*로 실패하면 `winget/],
     // `rustc --version` was reported as working though it never ran, and the refused download command was in neither answer
     ['skills/setup-sandbox/SKILL.md', /winget install --id Rustlang\.Rustup -e[^]*글에 없는 것을 된다고 적지 않는다[^]*도구가 거절한 명령은 스크립트의 줄에 없으므로 스스로 적는다[^\n]*다른 방법으로 성공했어도 [^\n]*오류/],
     // right after winget, `python` is still the Store stub (exit 9009), so `python -m pip` installed nothing
