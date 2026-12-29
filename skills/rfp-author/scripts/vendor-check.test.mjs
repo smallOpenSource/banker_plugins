@@ -6,7 +6,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { budgetLine, decisionLines, findingsOf, openItems, openLine, privacyLine, problemsOf } from "./vendor-check.mjs";
+import { decisionLines, openItems } from "./open-items.mjs";
+import { budgetLine, judge, privacyLine, problemsOf, skippedReport } from "./vendor-check.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./vendor-check.mjs", import.meta.url));
 const TABLE = "| 산출물 | 검수 방법 | 합격 조건 |\n|---|---|---|\n| 질의응답 기능 | 합의한 질문 묶음으로 시험 | 정답 비율 〈OPEN: 발주자 확인〉 이상 |\n";
@@ -83,32 +84,57 @@ test("두 틀은 저마다 자기 구성의 절과 검수 표와 배점표 하�
   }
 });
 
-test("〈OPEN〉 은 문단과 표의 칸을 모두 센다", () => {
-  assert.equal(openLine("기한 〈OPEN: 발주자 확인〉\r\n\r\n| 화면 | 〈OPEN: 발주자 확인〉 | 〈OPEN〉% |\r\n|---|---|---|\r\n- 근거 〈OPEN: 법무 확인〉"), "〈OPEN〉 표시 4곳(그 가운데 표의 칸 2곳)");
-  assert.equal(openLine("OPEN 소스"), "〈OPEN〉 표시 0곳(그 가운데 표의 칸 0곳)");
+const labels = (text) => openItems(text).map((i) => [i.name, i.note, i.owner].filter(Boolean).join(" | "));
+
+test("정할 것의 이름은 줄의 머리말이 아니라 비어 있는 것 자체다", () => {
+  // 앞의 넷이 220ax 세션에서 "사업 기간" 으로 나오던 꼴. 나머지도 세션들의 원고에 있던 줄
+  for (const [line, ...want] of [
+    ["- 사업 기간: 6개월(착수일: 〈OPEN: 발주자 확인〉)", "착수일 | 사업 기간"],
+    ["- 사업 기간: 6개월 (착수일 〈OPEN: 발주자 확인〉)", "착수일 | 사업 기간"],
+    ["- 사업 기간: 6개월, 착수일은 〈OPEN: 발주자 확인〉", "착수일 | 사업 기간"],
+    ["- 사업 기간: 6개월 〈OPEN: 착수일 발주자 확인〉", "사업 기간 | 착수일"],
+    ["- 발주자: 〈OPEN: 발주자 명칭 확인〉", "발주자 명칭"],
+    ["- 하자보수: 검수 후 〈OPEN: 발주자 확인〉개월. 대응 시간은 제안받는다.", "하자보수 | 검수 후 몇 개월"],
+    ["- 품질: 정확도를 잰다. 목표 수치는 〈OPEN: 발주자 확인〉.", "목표 수치 | 품질"],
+    ["- 감사와 로그: 사용 기록을 남기고 보관 기간은 〈OPEN: 발주자 확인〉.", "보관 기간 | 감사와 로그"],
+    ["- 개인정보: 처리 위탁은 법의 기준을 따른다. 〈OPEN: 적용 여부와 조문 법무 확인〉", "적용 여부와 조문 | 개인정보"],
+    ["- 〈OPEN: 발주자 확인〉 (개인 업무 조회의 포함 여부)", "개인 업무 조회의 포함 여부"],
+    ["- 개인별 인사 정보 조회(예: 개인 휴가 잔여일 조회)의 포함 여부 〈OPEN: 발주자 확인〉", "개인별 인사 정보 조회(예: 개인 휴가 잔여일 조회)의 포함 여부"],
+    ["- 갱신 주기: 문서는 〈OPEN: 발주자 확인〉, 인사 데이터는 〈OPEN: 발주자 확인〉", "문서 | 갱신 주기", "인사 데이터 | 갱신 주기"],
+    ["〈OPEN: 발주자 확인〉 은 발주 전 발주자가 확정할 항목이다."],
+  ]) assert.deepEqual(labels(line), want, line);
+});
+
+test("표에서는 줄의 요구사항이나 산출물의 이름을 함께 낸다", () => {
+  const row = (head, cells) => labels(`| ${head.join(" | ")} |\n|${"---|".repeat(head.length)}\n| ${cells.join(" | ")} |`), O = "〈OPEN: 발주자 확인〉";
+  assert.deepEqual(row(["번호", "명칭", "검수"], ["SFR-002", "근거 표시", `답 샘플(수는 ${O})마다 합격선 ${O} 이상`]), ["답 샘플 수 | SFR-002", "합격선 | SFR-002"]);
+  assert.deepEqual(row(["산출물", "합격 조건"], ["보안점검", `등급 기준(${O})에 따른 취약점 0건, 차단 비율 ${O} 이상`]), ["등급 기준 | 보안점검", "차단 비율 | 보안점검"]);
+  assert.deepEqual(row(["단계", "지급"], ["M1 설계", O]), ["M1 설계 | 지급"]);
+  assert.deepEqual(labels(`| 항목 | 내용 |\n|---|---|\n| 고유번호 | MHR-001 |\n| 상세설명 | 지원 기간은 ${O}이다. |`), ["지원 기간 | MHR-001"]);
 });
 
 test("〈OPEN〉 마다 절과 이름을 뽑고, 발주자만 볼 파일에 써서 그 경로를 낸다", () => {
-  assert.deepEqual(openItems("〈OPEN〉 표시는 발주자가 확정할 항목이다.\n| 번호 | 요구사항 |\n|---|---|\n| SFR-004 | 권한을 지킨다. 체계는 〈OPEN: 발주자 확인〉이다. |").map((i) => i.name), ["SFR-004(요구사항)"]);
+  assert.deepEqual(openItems("〈OPEN〉 표시는 발주자가 확정할 항목이다.\n| 번호 | 요구사항 |\n|---|---|\n| SFR-004 | 권한을 지킨다. 체계는 〈OPEN: 발주자 확인〉이다. |").map((i) => i.name), ["체계"]);
   const doc = "# RFP\n## 1. 개요\n- 사업명: 챗봇 · 발주자: 〈OPEN: 발주자 확인〉\n- 위탁 조건은 〈OPEN: 적용 여부와 조문 발주자 확정〉이다. 표본 비율은 〈OPEN〉으로 둔다.\n- 비밀유지, 손해배상. 〈OPEN: 발주자 확정〉\n\n## 5. 품질\n| ①분류 | ②고유번호 | ③명칭 | ④상세설명(되어야 할 결과) |\n|---|---|---|---|\n| PER | PER-001 | 성능 | 〈OPEN: 발주자 확인〉초 |\n\n| 항목 | 규모 | 비고 |\n|---|---|---|\n| 화면 수 | 12 | 〈OPEN〉 |\n";
-  assert.deepEqual(openItems(doc).map((i) => [i.line, i.section, i.name]), [[3, "1. 개요", "발주자"], [4, "1. 개요", "위탁 조건(적용 여부와 조문)"], [4, "1. 개요", "표본 비율"], [5, "1. 개요", "비밀유지, 손해배상"], [10, "5. 품질", "PER-001 성능(상세설명)"], [14, "5. 품질", "화면 수"]]);
+  assert.deepEqual(openItems(doc).map((i) => [i.line, i.section, i.name, i.note]), [[3, "1. 개요", "발주자", ""], [4, "1. 개요", "위탁 조건", "적용 여부와 조문"], [4, "1. 개요", "표본 비율", ""], [5, "1. 개요", "비밀유지, 손해배상", ""], [10, "5. 품질", "PER-001 성능", "상세설명"], [14, "5. 품질", "화면 수", ""]]);
   const dir = mkdtempSync(join(tmpdir(), "vendor-check-"));
   try {
-    const file = join(dir, "references", "open-items.md"), rfp = join(dir, "발송본.md"), want = ["보내기 전에 정할 것(원고에 〈OPEN〉 으로 남은 것):", "- 1. 개요: 발주자, 위탁 조건(적용 여부와 조문), 표본 비율, 비밀유지, 손해배상", "- 5. 품질: PER-001 성능(상세설명), 화면 수"];
-    for (let i = 0; i < 2; i += 1) assert.deepEqual(decisionLines(doc, file, rfp, ["예산: 정함"]), [...want, `정할 것의 목록 파일(발주자만 봄, 업체에 보내지 않음): ${file}`]);
+    const file = join(dir, "references", "open-items.md"), rfp = join(dir, "발송본.md"), want = ["보내기 전에 정할 것(원고에 〈OPEN〉 으로 남은 6곳):", "- 1. 개요: 발주자 / 위탁 조건(적용 여부와 조문) / 표본 비율 / 비밀유지, 손해배상", "- 5. 품질: PER-001 성능(상세설명) / 화면 수"];
+    for (let i = 0; i < 2; i += 1) assert.deepEqual(decisionLines(doc, file, rfp, ["예산: 정함"]), [...want, `줄 번호가 있는 목록(발주자만 봄, 업체에 보내지 않음): ${file}`]);
     const text = readFileSync(file, "utf8");
     assert.match(text, /발주자만 봄\. 업체에 보내지 않음\.\n원고: [^\n]*발송본\.md\n\n- 예산: 정함\n- 1\. 개요 \(3행\): 발주자\n/);
     assert.equal(text.match(/^- /gm).length, 7);
-    assert.deepEqual(decisionLines(doc, undefined, rfp), [...want, "정할 것의 목록 파일: 쓰지 않음(`--decisions` 없이 돌림)"]);
-    assert.deepEqual(decisionLines("글", undefined, rfp)[0], "보내기 전에 정할 것: 원고에 〈OPEN〉 으로 남은 것이 없음");
+    assert.deepEqual(decisionLines("글", file, rfp)[0], "보내기 전에 정할 것: 원고에 〈OPEN〉 으로 남은 것이 없음");
+    const same = [1, 2, 3, 4, 5, 6].map((n) => `| M${n} | 착수일은 〈OPEN〉 |`).join("\n"), few = "| SFR-004 | 합격선은 〈OPEN〉 |\n| SER-003 | 합격선은 〈OPEN〉 |";
+    assert.equal(decisionLines(`## 7. 일정\n${same}\n${few}`, file, rfp)[1], "- 7. 일정: 착수일(6곳) / 합격선(SFR-004, SER-003)", "이름이 같은 것은 한 번만 적음");
     // 원고와 사람이 쓴 파일은 덮어쓰지 않음
     writeFileSync(rfp, doc);
-    const run = (to) => spawnSync(process.execPath, [SCRIPT, "--decisions", to, rfp], { encoding: "utf8" }), mine = join(dir, "내 메모.md");
+    const run = (to) => spawnSync(process.execPath, [SCRIPT, "final", rfp, "--decisions", to], { encoding: "utf8" }), mine = join(dir, "내 메모.md");
     writeFileSync(mine, "내 글\n");
     for (const to of [rfp, mine]) assert.equal(run(to).status, 2, to);
     assert.deepEqual([readFileSync(rfp, "utf8"), readFileSync(mine, "utf8")], [doc, "내 글\n"]);
     const made = run(join(dir, "새.md"));
-    assert.ok(existsSync(join(dir, "새.md")) && made.stdout.includes(`업체에 보내지 않음): ${join(dir, "새.md")}\n예산: `), made.stdout);
+    assert.ok(existsSync(join(dir, "새.md")) && made.stdout.includes(`업체에 보내지 않음): ${join(dir, "새.md")}\n\n예산: `), made.stdout);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -144,53 +170,87 @@ test("개인정보 처리 위탁은 〈OPEN〉 으로 남음, 적혀 있음, 없
   assert.match(privacyLine("- 개인정보 포함 여부: 〈OPEN〉"), /찾지 못했습니다\./);
 });
 
-test("반영했다고 적은 지적을 원고와 견주고, 맞지 않으면 수를 내지 않는다", () => {
-  const doc = "- 위탁 조항은 〈OPEN: 발주자 확인〉\n- 저작권: 〈OPEN: 법무 확인〉\n| 번호 | ⑤확인 방법 | ⑥산출정보 |\n- 권리를 발주자에게 양도한다. 오픈소스는 따로 적용한다.\n";
-  const check = (...items) => findingsOf({ total: items.length, items: items.map((item, i) => ({ no: i + 1, what: "지적", ...item })) }, doc);
-  const bad = (item) => check(item).bad.join("\n");
+test("고쳤다고 적은 지적은 자리와 적은 글을 원고와 견주고, 잰 것만 말한다", () => {
+  const doc = "- 위탁 조항은 〈OPEN: 발주자 확인〉 - 저작권: 〈OPEN: 법무 확인〉 | 번호 | ⑤확인 방법 | ⑥산출정보 | - 권리를 발주자에게 양도한다. 오픈소스는 따로 적용한다.";
+  const run = (item, places = [], brief = "지적") => judge({ no: 1, brief, places, item }, doc), bad = (...args) => run(...args).bad.join("\n");
   // 실제 세션에서 남아 있던 두 지적: 네 곳 가운데 한 곳만 바꾼 표시, 손대지 않은 열 순서
-  assert.match(bad({ done: true, before: "〈OPEN: 법무 확인〉", after: "〈OPEN: 발주자 확인〉" }), /검수 지적 1: 고치기 전의 글이 원고에 1곳 남음/);
+  assert.match(bad({ done: true, before: "〈OPEN: 법무 확인〉", after: "〈OPEN: 발주자 확인〉" }), /고치기 전의 글이 원고에 1곳 남음/);
   assert.match(bad({ done: true, before: "⑤확인 방법 | ⑥산출정보", after: "⑤산출정보 | ⑥관련" }), /고친 글이 원고에 없음[^]*고치기 전의 글이 원고에 1곳 남음/);
   assert.match(bad({ done: true, before: "양도한다", after: "양도한다" }), /고치기 전과 뒤가 같음/);
-  assert.match(bad({ done: true }), /있어야 반영을 확인함/);
   // 부록을 빼라는 지적에 제목만 바꾸고 반영했다고 적은 세션
-  assert.match(bad({ what: "부록 제목이 내부 확인처럼 읽힘", done: true, before: "## 부록. 발주 전 확정 항목", after: "## 부록. 확정 예정 항목" }), /제목만 바꾼 것은 반영이 아님/);
-  assert.match(bad({ what: "이 절을 빼야 함", done: true, before: "## 11. 메모", after: "## 11. 참고" }), /제목만 바꾼 것은 반영이 아님/);
-  assert.doesNotMatch(bad({ what: "7절의 이름이 틀과 다름", done: true, before: "## 7. 일정", after: "## 7. 일정 및 예산" }), /제목만/);
+  assert.match(bad({ done: true, before: "## 부록. 발주 전 확정 항목", after: "## 부록. 확정 예정 항목" }), /제목만 바꾼 것은 반영이 아님/);
+  assert.match(bad({ done: true, before: "## 11. 메모", after: "## 11. 참고" }, [], "이 절을 빼야 함"), /제목만 바꾼 것은 반영이 아님/);
+  assert.doesNotMatch(bad({ done: true, before: "## 7. 일정", after: "## 7. 일정 및 예산" }), /제목만/);
+  assert.match(bad({ done: true }), /가리지 못함/);
   assert.match(bad({ done: false, why: " " }), /까닭\(`why`\)이 없음/);
-  assert.match(bad({ done: "예" }), /true 나 false/);
-  assert.deepEqual(check({ done: true, before: "〈OPEN: 법무 확인〉", after: "〈OPEN: 발주자 확인〉" }).lines, ["검수 지적의 반영: 기록이 원고와 맞지 않아 세지 않음"]);
-  assert.deepEqual(check({ done: true, before: "양도한다.", after: ["양도한다.  오픈소스는 따로 적용한다."] }, { done: true, before: ["착수일 기준"] }, { done: true, after: "오픈소스는" }, { done: false, what: "열 순서", why: "틀의 순서를 지킴" }),
-    { bad: [], lines: ["검수 지적 4건: 반영 3건, 반영 안 함 1건", "반영하지 않은 지적 4: 열 순서 (까닭: 틀의 순서를 지킴)"] });
+  for (const item of [undefined, { done: null }, { done: "예" }]) assert.match(bad(item), /true 나 false/);
+  assert.deepEqual(run({ done: true, before: "착수일 기준", after: "양도한다.  오픈소스는" }), { bad: [], line: '- 지적 1 「지적」: 자리를 가리지 못해, 고쳤다고 적은 글이 원고와 맞는 것만 확인함' });
+  const [a, b] = [{ name: "ECR-001", same: false }, { name: "§2.3 KPI", same: true }];
+  assert.deepEqual(run({ done: true }, [a]), { bad: [], line: "" }, "모두 바뀐 지적은 번호만 센다");
+  assert.match(bad({ done: true }, [a, b]), /^검수 때와 글이 같은 자리 §2\.3 KPI\./);
+  assert.match(run({ done: true }, [a, b]).line, /바뀐 자리 ECR-001\. 그대로인 자리 §2\.3 KPI\(까닭: 적지 않음\)$/);
+  // 다른 자리에서 풀었거나 두기로 한 것은 까닭을 적으면 받고, 그 까닭을 사용자에게 보인다
+  for (const kept of [{ "§2.3 KPI": "§9 에서 풀었음" }, "§9 에서 풀었음"]) assert.deepEqual(run({ done: true, kept }, [a, b]), { bad: [], line: '- 지적 1 「지적」: 바뀐 자리 ECR-001. 그대로인 자리 §2.3 KPI(까닭: §9 에서 풀었음)' });
+  assert.deepEqual(run({ done: false, why: "틀의 순서를 지킴" }, [b]), { bad: [], line: '- 지적 1 「지적」: 반영하지 않음(까닭: 틀의 순서를 지킴).' });
 });
 
-test("기록에서 빠지거나 겹치거나 범위 밖인 지적 번호를 알린다", () => {
-  const item = (no) => ({ no, what: "지적", done: false, why: "까닭" });
-  assert.deepEqual(findingsOf({ total: 3, items: [item(1), item(1), item(4)] }, "글").bad, ["검수 지적 2: 기록이 없음", "검수 지적 3: 기록이 없음", "검수 지적 1: 번호가 겹치거나 1부터 3 사이가 아님", "검수 지적 4: 번호가 겹치거나 1부터 3 사이가 아님"]);
-  assert.deepEqual(findingsOf({ total: 0, items: [] }, "글"), { bad: [], lines: ["검수 지적 0건: 반영 0건, 반영 안 함 0건"] });
-  assert.throws(() => findingsOf({ items: [] }, "글"), /total/);
+test("웹 조사를 빼 달라는 말은 웹 조사가 아닌 단계의 까닭이 되지 못한다", () => {
+  const ok = skippedReport(["0: 사용자가 웹 조사를 빼 달라고 함", "2단계: 발주 방식이 정해져 결정할 것이 없음"]);
+  assert.deepEqual(ok, { bad: [], lines: ["건너뛴 단계:", "- 전문가 작업 방식 조사: 사용자가 웹 조사를 빼 달라고 함", "- 구조와 배점의 합의 검토: 발주 방식이 정해져 결정할 것이 없음"] });
+  const no = skippedReport(["2: 웹 조사를 빼 달라고 하셔서", "9: 까닭", "그냥"]);
+  assert.equal(no.bad.length, 3);
+  assert.deepEqual(no.lines, ["건너뛴 단계:", "- 구조와 배점의 합의 검토: 까닭을 확인하지 못함"]);
+  assert.deepEqual(skippedReport([]).lines, []);
 });
 
-test("명령: 검수 지적까지 보고, 답에 옮길 줄을 종료 0 과 1 에서 모두 낸다", () => {
+test("final 에 준 사실은 남아, 뒤의 턴에서 빼고 돌려도 같은 글이 나온다", () => {
   const dir = mkdtempSync(join(tmpdir(), "vendor-check-"));
   try {
-    const at = (name, body) => { const f = join(dir, name); writeFileSync(f, body); return f; };
-    const run = (...args) => { const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" }); return [r.status, r.stdout]; };
-    const doc = at("발송본.md", TABLE + ALL), one = (item) => JSON.stringify({ total: 1, items: [{ no: 1, what: "지적", ...item }] });
-    const done = at("반영.json", `\ufeff${one({ done: true, after: "합의한 질문 묶음으로 시험" })}`), left = at("남음.json", one({ done: true, before: "질의응답 기능" }));
-    let [status, out] = run(doc);
-    assert.equal(status, 0);
-    assert.match(out, /\n답에 그대로 옮길 줄:\n〈OPEN〉 표시 1곳\(그 가운데 표의 칸 1곳\)\n보내기 전에 정할 것\(.+\):\n- 머리글: 질의응답 기능\(합격 조건\)\n정할 것의 목록 파일: 쓰지 않음.+\n예산: .+ 보내기 전에 발주자가 .+\n개인정보 처리 위탁: .+\n검수 지적의 반영: 확인하지 않음/);
-    [status, out] = run("--findings", done, doc);
-    assert.equal(status, 0);
-    assert.match(out, /검수 지적 1건: 반영 1건, 반영 안 함 0건\n\n\[마지막 답\] [^\n]*부록[^\n]*\n$/);
-    assert.equal(run("--public", "--findings", done, at("공공.md", `${TABLE}\n${chapters(PUBLIC)}`))[0], 0);
-    [status, out] = run("--findings", left, doc);
-    assert.equal(status, 1);
-    assert.match(out, /검수 지적 1: 고치기 전의 글이 원고에 1곳 남음[^]*〈OPEN〉 표시 1곳[^]*맞지 않아 세지 않음\n\n\[마지막 답\] /);
-    assert.doesNotMatch(out, /반영 \d+건/);
-    for (const body of ["{", "null", "[]"]) assert.equal(run("--findings", at("깨짐.json", body), doc)[0], 2, body);
-    for (const args of [["--findings", join(dir, "없음.json"), doc], ["--findings", doc], ["--decisions", doc], ["--findings", "--public", doc], [doc, doc]]) assert.equal(run(...args)[0], 2, args.join(" "));
+    const rfp = join(dir, "발송본.md"), docx = join(dir, "발송본.docx"), research = join(dir, "references", "expert-practices.md");
+    writeFileSync(rfp, TABLE + ALL);
+    writeFileSync(docx, "x");
+    const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+    const sent = (r) => /\[보낼 글\]\r?\n([^]*)\[보낼 글 끝\]/.exec(r.stdout)[1];
+    // 0단계의 결과도 까닭도 없으면 걸린 줄로 알리고, 글에도 그대로 적음
+    const bare = run("final", rfp, "--file", docx, "--no-review", "맡길 도구가 없음");
+    assert.equal(bare.status, 1, bare.stdout);
+    assert.match(bare.stdout, /^0단계의 결과 .+ 가 없음/m);
+    assert.match(sent(bare), /- 전문가 작업 방식 조사: 한 기록이 없음\(까닭: 적지 않음\)/);
+    const full = run("final", rfp, "--skipped", "0: 사용자가 웹 조사를 빼 달라고 함", "--skipped", "3: 절이 짧음");
+    assert.equal(full.status, 0, full.stdout);
+    assert.match(readFileSync(research, "utf8"), /하지 않음\. 까닭: 사용자가 웹 조사를 빼 달라고 함/);
+    const again = /^\[다음 물음\].*: node "([^"]+)" final "([^"]+)"\r?$/m.exec(full.stdout);
+    assert.deepEqual(again?.slice(1), [SCRIPT, rfp]);
+    assert.equal(sent(run("final", again[2])), sent(full));
+    for (const part of [docx, "맡길 도구가 없음", "사용자가 웹 조사를", "절이 짧음"]) assert.ok(sent(full).includes(part), part);
+    // 단계 하나의 까닭을 바꿔도 다른 단계의 까닭은 남음
+    const changed = sent(run("final", rfp, "--skipped", "3: 절이 셋뿐임"));
+    assert.ok(changed.includes("절이 셋뿐임") && !changed.includes("절이 짧음") && changed.includes("사용자가 웹 조사를"), changed);
+    // 스크립트가 적은 까닭은 조사 결과가 아니라서, 까닭을 지우면 다시 걸림. 실제 결과는 건드리지 않음
+    assert.equal(run("final", rfp, "--skipped", "없음").status, 1);
+    writeFileSync(research, "# 전문가 작업 방식\n결과\n");
+    assert.equal(run("final", rfp).status, 0);
+    assert.equal(readFileSync(research, "utf8"), "# 전문가 작업 방식\n결과\n");
+    writeFileSync(research, "전문가 작업 방식 조사 못 함: 호스트 3곳이 모두 연결되지 않음\n");
+    assert.match(sent(run("final", rfp)), /- 전문가 작업 방식 조사: 하지 못함\(까닭: 호스트 3곳이 모두 연결되지 않음\)/);
+    writeFileSync(join(dir, "references", "vendor-check.json"), "{");
+    assert.equal(run("final", rfp).status, 1, "깨진 기록은 없는 것으로 봄");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("명령 이름은 첫 인자일 때만 받고, 옛 꼴의 호출은 표지 없는 도중의 점검으로 남는다", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vendor-check-"));
+  try {
+    const rfp = join(dir, "발송본.md"), list = join(dir, "정할 것.md"), run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+    writeFileSync(rfp, TABLE + ALL);
+    const late = run("--public", "final", rfp);
+    assert.equal(late.status, 2);
+    assert.ok(late.stdout.includes(`node "${SCRIPT}" final "--public" "${rfp}"`) || late.stdout.includes(`node "${SCRIPT}" final --public "${rfp}"`), late.stdout);
+    const old = run("--findings", join(dir, "없는.json"), "--decisions", list, rfp);
+    assert.equal(old.status, 0, old.stdout);
+    assert.match(old.stdout, /보내기 전에 정할 것[^]*`--findings` 는 보지 않음[^]*걸린 줄 없음/);
+    assert.doesNotMatch(old.stdout, /\[보낼 글/);
+    assert.ok(existsSync(list));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -201,7 +261,7 @@ test("명령: 0 걸린 줄 없음, 1 볼 줄 있음, 2 확인하지 못함", () 
     assert.equal(run("맞음.md", TABLE + ALL).status, 0);
     const open = run("공공.md", `${TABLE}\n${chapters(PUBLIC)}`, "--public");
     assert.equal(open.status, 0);
-    assert.match(open.stdout, /^예산: .+ 공고하기 전에 발주자가 .+$/m);
+    assert.match(run("공공.md", undefined, "final", "--public").stdout, /^예산: .+ 공고하기 전에 발주자가 .+$/m);
     assert.match(run("절.md", TABLE + ALL.replace("## 3. 기술 요구사항", "")).stdout, /^문서: "기술 요구사항" 절이 없음/m);
     assert.equal(run("맞음.md", undefined, "--publc").status, 2, "모르는 옵션을 파일로 읽지 않는다");
     const bad = run("남음.md", `예산 (결재 전)\n\n${TABLE}${ALL}`);
