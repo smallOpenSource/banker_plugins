@@ -349,10 +349,17 @@ function noted(kept, t, o, models) {
   ].filter(Boolean);
 }
 
-// What a line says of a weak test, or undefined. The marks round the label go (`**시험 약점(참고):** ...`, or one pair round
-// the whole line); a mark that opens the text itself (`a.mjs:1`) stays.
-function weakSpot(line) {
-  const m = /^(?:[\s>+-]|\*\s)*([*`]*)시험 약점\(참고\)([*`]*)\s*[:\uff1a]([*`]+(?=\s))?(\s*)(\S.*?)\s*$/.exec(line);
+// The lines a seat writes in a fixed form for the report to gather. `decide`: two rules that cannot both be kept (the
+// preamble of seat-files.mjs), which no seat blocks on and the user alone can settle.
+const LINES = {
+  weak: { form: /^(?:[\s>+-]|\*\s)*([*`]*)시험 약점\(참고\)([*`]*)\s*[:\uff1a]([*`]+(?=\s))?(\s*)(\S.*?)\s*$/, name: "시험 약점(참고)", gone: "고쳐졌는지 확인하지 않음" },
+  decide: { form: /([*`]*)두 기준이 부딪침[.\s*`]*사용자가 정할 것([*`]*)\s*[:\uff1a]([*`]+(?=\s))?(\s*)(?!<이쪽>|없음[.\s*`]*$)(\S.*?)\s*$/, name: "사용자가 정할 것(두 기준이 부딪침)", gone: "풀렸는지 확인하지 않음" },
+};
+
+// What a line says in one of those forms, or undefined. The marks round the label go (`**시험 약점(참고):** ...`, or one pair
+// round the whole line); a mark that opens the text itself (`a.mjs:1`) stays.
+function saidIn(line, form) {
+  const m = form.exec(line);
   if (!m) return undefined;
   const [, open, before, after, gap, said] = m, shut = [...open].reverse().join("");
   if (!open || before || after) return said;
@@ -360,18 +367,18 @@ function weakSpot(line) {
   return said.endsWith(shut) ? said.slice(0, -shut.length).trim() : said;
 }
 
-// The weak spots of the tests a later round's seats wrote down as notes (TEST_AGAIN), each once, by the last answer that
+// The lines of one form (weak spots of the tests by TEST_AGAIN, or what the user is to decide), each once, by the last answer that
 // names it: nothing blocks on them, so the report is the only place left that says so. One no answer of the last round
 // `last` names may be mended since: it says that nobody looked.
-function weakTests(dir, kept, last) {
+function gathered(dir, kept, last, { form, name, gone }) {
   const seen = new Map();
   for (const a of kept) {
     for (const l of readFileSync(join(dir, a.file), "utf8").split(/\r?\n/)) {
-      const what = weakSpot(l);
+      const what = saidIn(l, form);
       if (what && !(seen.get(what)?.iter > a.iter)) seen.set(what, a);
     }
   }
-  return [...seen].map(([what, a]) => `시험 약점(참고), 반복 ${a.iter} ${a.seat}${a.iter < last ? "(마지막 반복의 답에 없음. 고쳐졌는지 확인하지 않음)" : ""}: ${what}`);
+  return [...seen].map(([what, a]) => `${name}, 반복 ${a.iter} ${a.seat}${a.iter < last ? `(마지막 반복의 답에 없음. ${gone})` : ""}: ${what}`);
 }
 
 // Whether the run <v> has been sent back for `what` before; the first time writes it down.
@@ -499,7 +506,7 @@ export async function report(given, ctx) {
     ...seatText(t, o, reasons), ...seatLines,
     `외부 전송(선언): ${(o.sent || "").replace(/^외부 전송\(선언\): /, "") || (t.outer.length ? "미상" : "없음")}`,
     backbone(o, kept, ctx.env, models), axes(t, o, kept, authorRead(dir, t.iters)), ...held.lines, ...verdictText(t, end), countLine,
-    ...[...problems, ...[held.note, beside].filter(Boolean), ...notes, ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
+    ...[...problems, ...[held.note, beside].filter(Boolean), ...notes, ...(dir ? [LINES.decide, LINES.weak].flatMap((x) => gathered(dir, kept, t.iters, x)) : [])].map((p) => `알림: ${p}`),
   ];
   if (dir) writeFileSync(join(dir, FILE), `${text.join("\n")}\n`, { mode: 0o600 });
   const todo = todoOf(o, t.iters);
