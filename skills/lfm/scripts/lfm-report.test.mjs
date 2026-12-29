@@ -216,7 +216,7 @@ test("같은 결과 파일이면 new 를 다시 불러 목록을 바꿔도 처�
     assert.match(run("check", file, first).stdout, /줄이 없음: 이중 쓰기/);
     const r = run("check", file, again);
     assert.equal(r.status, 1, r.stdout);
-    assert.match(r.stdout, /^고칠 것 1개[^]*조사 전에 적은 방법의 줄이 없음: 이중 쓰기\. 목록을 바꾸지 않고, 못 찾았으면 "자료 못 찾음\(찾은 말: <[^>]*>\)" 으로 둠/);
+    assert.match(r.stdout, /^고칠 것 1개[^]*조사 전에 적은 방법의 줄이 없음: 이중 쓰기\. 목록을 바꾸지 않고, 못 찾았으면 "자료 못 찾음\(찾은 말: <영어 이름>, <[^>]*>\)" 으로 둠/);
     const other = join(dirname(file), "other.md");
     writeFileSync(other, GOOD);
     assert.doesNotMatch(run("check", other, again).stdout, /조사 전에 적은 방법/, "다른 결과 파일은 상관없음");
@@ -468,8 +468,9 @@ const idsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| /gm)].map((m) => m[1]
 const sheet = (dir, lines) => writeFileSync(join(dir, "read.md"), lines.map((l) => l.join(" | ")).join("\n"));
 const more = (dir, line) => appendFileSync(join(dir, "read.md"), `\n${line.join(" | ")}`);
 // 짝 [{ id, one, two }]. 두 쪽의 그룹과 구절
-const pairsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| 짝\n {2}1번 (.*)\n {5}구절: (.*)\n {2}2번 (.*)\n {5}구절: (.*)$/gm)].map(([, id, a, q, b, r]) => ({ id, one: `${a} ${q}`, two: `${b} ${r}` }));
-const differ = (p) => [p.id, "한 가지 일", "다른 일", "없음", "다름"];
+const pairsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| 짝\n {2}1번 (.*)\n {5}구절: (.*)\n {2}2번 (.*)\n {5}구절: (.*)$/gm)].map(([, id, a, q, b, r]) => ({ id, one: `${a} ${q}`, two: `${b} ${r}`, quotes: [q, r] }));
+const opening = (quote) => quote.replace(/^["\u201c]|["\u201d]$/g, "").split(" ").slice(0, 3).join(" "); // 구절의 첫 세 낱말
+const differ = (p) => [p.id, ...p.quotes.map(opening), "없음", "다름"];
 // 검사함. 공통 관행이 없어 짝을 물으면 모두 다르다고 적고 다시 검사함
 const checkApart = (dir, check) => {
   const r = check(), pairs = pairsIn(r.stdout);
@@ -1363,6 +1364,8 @@ const DENIED = /본문에서[^\n]*(?:확인 안 됨|확인하지 못함)|본문�
 const wordy = (text, back = FILL) => text.replace(/자료 못 찾음\(세 그룹 본문에서 이중[^)]*\)/, `자료 못 찾음(찾은 말: ${DUAL})`).replace(/자료 못 찾음\(세 그룹 본문에서 배치[^)]*\)/, `자료 못 찾음(찾은 말: ${back})`).replace(/^- "자료 못 찾음" 관행.*\n/m, "");
 const hitsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| (\S+) \| (https:\S+)\n {2}구절: (.*)$/gm)].map(([, id, group, url, quote]) => ({ id, group, url, quote }));
 const LOOK = /^"자료 못 찾음" 이라고 적은 적이 있는 방법을 부르는 말이 받은 글에 있음\./, WORK_OF = { GitHub: "incrementally copy data", Shopify: "reading each table", Stripe: "Bulk data import" };
+// "dual write" 의 write 하나만 든 줄. 두 곳에 쓴다는 말이 아니다
+const STOPS = /you stop writes/, noteStops = (dir, out) => hitsIn(out).filter((h) => STOPS.test(h.quote)).forEach((h) => more(dir, [h.id, "stop writes", "다름"]));
 
 test("본문에서 확인 안 됨이라고만 적은 방법은 다른 영어 말을 적게 하고, 그 말이 든 받은 글의 줄을 그룹마다 보임", () => withPages(LACK.text, ({ dir, file, check }) => {
   const form = check();
@@ -1371,16 +1374,19 @@ test("본문에서 확인 안 됨이라고만 적은 방법은 다른 영어 말
   writeFileSync(file, wordy(LACK.text, "backfill, copy data, in batches, bulk import"));
   assert.match(check().stdout, /^고칠 것 1개[^\n]*\n- 분야의 중심 방법 3번째 줄: [^\n]*지금 센 말: 3번째 줄 "copy data", "bulk import"\. 방법의 이름이나 앞의 말에 든 낱말뿐인 것은 세지 않음/);
   writeFileSync(file, wordy(LACK.text));
-  const r = check(), hits = hitsIn(r.stdout);
+  const r = check(), hits = hitsIn(r.stdout).filter((h) => !STOPS.test(h.quote));
   assert.equal(r.status, 1);
   assert.match(r.stdout, LOOK);
+  assert.match(r.stdout, /방법 "이중 쓰기\(dual write\)": 찾은 말이 든 줄 1개 가운데 1개\(낱말 하나만 든 줄도 셈: write\)/);
+  noteStops(dir, r.stdout);
   assert.deepEqual(hits.map((h) => h.group).sort(), ["GitHub", "Shopify", "Stripe"], r.stdout);
   for (const h of hits) assert.ok(h.quote.includes(WORK_OF[h.group]), h.quote);
   assert.match(r.stdout, /구절: Step 2: Bulk data import\n {2}다음 줄: We use a snapshot/);
-  assert.doesNotMatch(r.stdout, /방법 "이중 쓰기|보낼 글/);
+  assert.doesNotMatch(r.stdout, /보낼 글/);
   // 걸린 말을 지워도 계속 찾음
-  writeFileSync(file, wordy(LACK.text, "backfill, historical load, seed the table, catch-up job"));
-  assert.deepEqual(hitsIn(check().stdout).map((h) => h.id), hits.map((h) => h.id));
+  writeFileSync(file, wordy(LACK.text, "backfill, nightly refill, seed the table, catch-up job"));
+  const still = hitsIn(check().stdout).map((h) => h.id);
+  assert.ok(hits.every((h) => still.includes(h.id)), still.join());
   // 그 방법을 말한다고 적으면 공통 관행에 넣을 줄을 보임
   hits.forEach((h) => more(dir, [h.id, WORK_OF[h.group], "같음"]));
   const take = check().stdout;
@@ -1397,13 +1403,14 @@ test("본문에서 확인 안 됨이라고만 적은 방법은 다른 영어 말
   ask = checkApart(dir, check);
   assert.equal(ask.status, 0, ask.stdout);
   const answer = sent(ask.stdout);
-  assert.match(answer, /\n- 자료 못 찾은 방법: 이중 쓰기\(dual write\)\(찾은 말: dual write, double write, shadow write, both databases; 받은 글 3곳에서 0건\)\n/);
+  assert.match(answer, /\n- 자료 못 찾은 방법: 이중 쓰기\(dual write\)\(찾은 말: dual write, double write, shadow write, both databases; 낱말 하나로는 write; 받은 글 3곳에서 1줄이 나왔고 읽은 1줄은 다른 일로 봄\)\n/);
   assert.match(answer, /\| M-4 \| 기존 행을 나눠 복사 \| 적용 \|/);
   assert.doesNotMatch(answer, DENIED);
 }, LACK.pages));
 
 test("찾은 줄이 모두 다른 일이면 지나고, 건수와 다른 일로 본 줄의 수만 적음. 되풀이해도 같음", () => withPages(wordy(LACK.text), ({ dir, file, check }) => {
-  const hits = hitsIn(check().stdout), said = (i, ...cells) => { more(dir, [hits[i].id, ...cells]); return check().stdout; };
+  const out = check().stdout, hits = hitsIn(out).filter((h) => !STOPS.test(h.quote)), said = (i, ...cells) => { more(dir, [hits[i].id, ...cells]); return check().stdout; };
+  noteStops(dir, out);
   assert.match(said(0, "데이터를 옮김", "다름"), /적은 줄에 고칠 것 1개:\n- [0-9a-f]{6}: "데이터를 옮김" 이 구절에 없음/);
   assert.match(said(0, "다름"), /칸이 둘\(구절의 낱말, 같음이나 다름\)이 아님/);
   hits.forEach((h) => more(dir, [h.id, WORK_OF[h.group], "다름"]));
@@ -1420,12 +1427,13 @@ test("찾은 줄이 모두 다른 일이면 지나고, 건수와 다른 일로 �
 }, LACK.pages));
 
 test("가리지 않고 되풀이해도 끝나고, 못 가린 줄의 주소가 한계에 남으며 본문에 없다는 말은 나가지 않음", () => {
-  for (const [text, fact] of [[wordy(LACK.text), /받은 글 3곳에서 3줄이 나왔으나 같은 일인지 다 가리지 못함\)/], [LACK.text, /이중 쓰기\(dual write\)\(찾은 말: dual write; 받은 글 3곳에서 0건\)/]]) {
+  for (const [text, fact] of [[wordy(LACK.text), /받은 글 3곳에서 3줄이 나왔으나 같은 일인지 다 가리지 못함\)/], [LACK.text, /이중 쓰기\(dual write\)\(찾은 말: dual write; 낱말 하나로는 write; 받은 글 3곳에서 1줄이 나왔고 읽은 1줄은 다른 일로 봄\)/]]) {
     withPages(text, ({ dir, check }) => {
       let r = check(), times = 1;
       for (; r.status === 1 && times < 30; times += 1) {
         if (/ \| (?:그룹 고유|공통) 관행 \| /.test(r.stdout)) readRows(dir, r.stdout);
         pairsIn(r.stdout).forEach((p) => more(dir, differ(p)));
+        noteStops(dir, r.stdout);
         r = check();
       }
       assert.ok(r.status === 0 && times <= 15, `${times}\n${r.stdout}`);
@@ -1546,7 +1554,7 @@ test("찾기 전에 바꾼 말도 찾고, 그 말이 든 줄이 있으면 새로
   assert.match(ask, LOOK);
   assert.equal(both?.group, ANK, ask);
   assert.match(ask, /\n- "다름": 얻는 것이 비슷해도 하는 방식이 다름/);
-  hits.forEach((h) => more(dir, [h.id, h === both ? "Write to both" : "asynchronously applies them", "같음"]));
+  hits.forEach((h) => more(dir, [h.id, ...(h === both ? ["Write to both", "같음"] : /ceases writes/.test(h.quote) ? ["ceases writes", "다름"] : ["asynchronously applies them", "같음"])]));
   const take = check().stdout;
   assert.match(take, /방법 "dual write":\n"그룹 고유 관행" 표에 넣을 줄:\n[^\n]*\n\| <이름> \| <관점> \| strong_migrations \(ankane\) \| [^\n]* \| "Write to both tables" \|\n\n/);
   assert.ok(!take.includes(BINLOG), "이미 표에 있는 다른 일의 이름을 보이지 않음");
@@ -1583,8 +1591,70 @@ test("근거 표에 넣었다가 다름으로 가린 구절은, 방법이 다시
   writeFileSync(file, before);
   const { r, seen } = toEnd(dir, check);
   assert.ok(!seen.some((s) => s.includes("| <이름> |")), seen[0]);
-  assert.match(sent(r.stdout), /자료 못 찾은 방법: dual write\(찾은 말: [^)]*; 받은 글 3곳에서 2줄이 나왔고 읽은 2줄은 다른 일로 봄\)/);
+  assert.match(sent(r.stdout), /자료 못 찾은 방법: dual write\(찾은 말: [^)]*; 받은 글 3곳에서 4줄이 나왔고 읽은 4줄은 다른 일로 봄\)/);
 }, RAILS.pages));
+
+// 2026-12-29 두 세션(ea10cdce). 표의 줄과 칸은 그 결과의 것이고 원문은 그 구절의 둘레임
+// Windows: 실패 표의 컬럼 제거와 "옛 데이터를 마지막에 지움" 을 짝으로 보이지 않아 "겹치는 관행 없음" 으로 나갔고, 칸 뒤에 덧붙인 설명이 찾은 말로 나감
+// Rocky 8: "batch backfill" 로만 찾아 백필을 0건이라 적었고, 짝 10개를 반복문으로 "다름 | 다름 | 없음 | 다름" 이라 채웠고, 검색 세 번을 두 번이라 적음
+const POST = "https://gitlab.example/post", STEPS = "https://stripe.example/online", DROP = "컬럼을 제거하면 실행 중인 인스턴스가 그 컬럼에 의존해 다운타임이 생김", LAST = "옛 데이터 모델에 의존하는 데이터를 마지막에 지운다";
+const TAIL = {
+  text: zero([["GitLab", POST], ["Stripe", STEPS], ["GitHub", GH]], ["작업 순서, GitLab 은 배포를, Stripe 는 이중 쓰기를 말함"],
+    [["배포 후 이관으로 필요한 상태 변경을 분리한다", "작업 순서", "GitLab", "Post deployment migrations can be used to perform migrations that mutate state that an existing version of GitLab depends on."],
+      ["기존 경로와 새 경로에 함께 쓰고 동기화한다", "작업 순서", "Stripe", "Dual writing to the existing and new tables to keep them in sync."],
+      ["읽기 경로를 새 테이블로 바꾼다", "작업 순서", "Stripe", "Changing all read paths in our codebase to read from the new table."],
+      [LAST, "작업 순서", "Stripe", "Removing old data that relies on the outdated data model."],
+      ["전환 시점을 통제한다", "검토와 검증", "GitHub", "gh-ost will complete the row-copy but will not flip the tables."]])
+    .replace("\n## 고른 그룹", () => "| 배치 백필 | 자료 못 찾음(찾은 말: batch backfill, keyset batches, chunked update) - 단, GitLab 은 \"Post deployment migrations can be used to perform migrations\" 로 분리를 말함 |\n\n## 고른 그룹")
+    .replace(/(## 흔한 실패와 대응\n)[^#]*/, () => `## 흔한 실패와 대응\n| 실패 | 대응 | 그룹 | 출처 URL | 원문 구절 |\n|---|---|---|---|---|\n| ${DROP} | 새 버전을 먼저 배포하고 이관은 나중에 실행 | GitLab | ${POST} | "This requires downtime as a GitLab instance depends on this column being present while it's running." |\n\n`),
+  pages: {
+    [POST]: `${PAD}\n\nPost deployment migrations can be used to perform migrations that mutate state that an existing version of GitLab depends on. For example, say you want to remove a column from a table. This requires downtime as a GitLab instance depends on this column being present while it's running. ${PAD}`,
+    [STEPS]: `${PAD}\n\nDual writing to the existing and new tables to keep them in sync.\n\nChanging all read paths in our codebase to read from the new table.\n\nRemoving old data that relies on the outdated data model.\n\nWe\u2019ll then backfill missing data to the new store so the two stores hold identical information. ${PAD}`,
+    [GH]: `${PAD}\n\ngh-ost will complete the row-copy but will not flip the tables. ${PAD}`,
+  },
+};
+
+test("찾은 말은 괄호 안의 것만 세고, 두 낱말의 말로 0건이면 그 가운데 한 낱말이 든 줄을 보임", () => withPages(TAIL.text, ({ dir, check }) => {
+  const out = check().stdout;
+  assert.match(out, LOOK);
+  assert.deepEqual(hitsAll(out).map((h) => h.quote), ["We\u2019ll then backfill missing data to the new store so the two stores hold identical information."], out);
+  const { r } = toEnd(dir, check);
+  assert.match(sent(r.stdout), /배치 백필\(찾은 말: batch backfill, keyset batches, chunked update; 낱말 하나로는 backfill; 받은 글 3곳에서 1줄이 나왔고 읽은 1줄은 다른 일로 봄\)/);
+}, TAIL.pages));
+
+test("한 낱말로 찾기: 여러 낱말의 말이 걸리면 그 낱말로는 찾지 않고, 흔한 낱말보다 드문 낱말을 먼저 봄. 낱말이 아예 없을 때만 0건임", () => {
+  const find = (text, ...words) => findWords([{ group: "A", url: "https://a.example/1", text }], words, true), table = Array.from({ length: 20 }, (_, i) => `The table number ${i} is updated nightly.`).join("\n\n");
+  assert.deepEqual(find(`${table}\n\nWe backfill missing rows.`, "chunked update", "table backfill").alone, ["backfill"]);
+  const only = find(table, "chunked update");
+  assert.deepEqual([only.total, only.alone, only.hits.length], [20, ["update"], 5], "흔한 낱말뿐이어도 0건이라 하지 않음");
+  assert.deepEqual(find("We copy data in bulk. The data is large.", "copy data").alone, []);
+  assert.equal(find("We copy rows at night.", "batch backfill", "keyset batches").total, 0);
+  const crowd = find(`${Array.from({ length: 9 }, (_, i) => `Route ${i} is a parallel run.`).join("\n\n")}\n\nThe cutover takes one second.`, "parallel run", "blue-green cutover");
+  assert.ok(crowd.hits.length === 5 && crowd.hits.some((h) => /cutover/.test(h.quote)), "자리를 남김");
+});
+
+test("실패 표의 줄과 관행의 줄이 같은 일을 말하면 짝으로 보이고, 다름이어도 두 칸은 구절의 낱말이어야 함", () => withPages(TAIL.text, ({ dir, check }) => {
+  hitsAll(check().stdout).forEach((h) => more(dir, [h.id, "backfill missing data", "다름"]));
+  const asked = toPairs(dir, check).stdout, pairs = pairsIn(asked);
+  assert.match(asked, ASKS);
+  for (const other of [DROP, "배포 후 이관으로"]) assert.ok(pairs.some((p) => [p.one, p.two].some((s) => s.includes(LAST)) && [p.one, p.two].some((s) => s.includes(other))), `${other}\n${asked}`);
+  pairs.forEach((p) => more(dir, [p.id, "다름", "다름", "없음", "다름"]));
+  const back = check();
+  assert.equal(back.status, 1);
+  assert.match(back.stdout, new RegExp(`적은 줄에 고칠 것 ${pairs.length}개:\\n- [0-9a-f]{6}: 1번 칸\\("다름"\\)이 1번 구절에 없음, 2번 칸\\("다름"\\)이 2번 구절에 없음\\. "다름" 이어도`));
+  pairs.forEach((p) => more(dir, differ(p)));
+  assert.doesNotMatch(check().stdout, /짝/, "정말 다르면 0건도 지남");
+}, TAIL.pages));
+
+test("한계에 적은 검색 횟수가 기록과 다르면 그 횟수를 빼고, 맞거나 기록이 없으면 그대로 둠", () => {
+  const made = ["one", "two", "three failure"].map((query) => ["WebSearch", { query }]);
+  for (const [line, want] of [["됨. 검색 두 번 했으며 결과는 독립 블로그 위주였음", "됨. 검색 했으며 결과는 독립 블로그 위주였음"], ["됨. 2회 검색함", "됨. 검색함"], ["됨. 검색 세 번 했음", "됨. 검색 세 번 했음"], ["됨. 검색어 두 번째 것은 결과가 적음", "됨. 검색어 두 번째 것은 결과가 적음"]]) {
+    withPages(TAIL.text.replace("- 웹 검색: 됨", `- 웹 검색: ${line}`), ({ dir, file, check }) => {
+      assert.ok(sent(toEnd(dir, () => recorded(dir, file, ...made)).r.stdout).split("\n").includes(`- 웹 검색: ${want}`), line);
+      if (line.includes("두 번 했")) { writeFileSync(file, readFileSync(file, "utf8").replace(/^- 웹 검색: .*$/m, `- 웹 검색: ${line}`)); assert.ok(sent(check().stdout).includes(line), "기록이 없음"); }
+    }, TAIL.pages);
+  }
+});
 
 // 2026-12-28 Windows 의 Claude Code 세션(196w): 공통 관행이 이미 둘이라 짝을 묻지 않았고, 이름까지 같은 두 그룹의 줄이 "그룹 고유 관행" 으로 나감
 const LAG = "복제 지연이 임계값을 넘으면 복사를 멈춘다", PERC = "Percona Toolkit 유지 조직", GHT = "GitHub gh-ost 팀", STR = "Stripe 엔지니어링", PT = "https://percona.example/ptosc", THR = "https://gh.example/throttle";
