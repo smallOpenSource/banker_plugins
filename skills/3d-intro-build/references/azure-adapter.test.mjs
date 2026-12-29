@@ -763,7 +763,7 @@ test('3d-intro-setup: keys are written by the person into a private file, never 
   assert.match(doc, /umask 077/, 'the key file is created private');
   assert.match(doc, /Model Studio[^\n]*(교체|재발급)/, 'WAN keys get rotation advice too');
   assert.doesNotMatch(doc, /key 를 물어본다/, 'the FLUX key is not asked for in chat either');
-  assert.ok(doc.includes('[ -e ~/.config/banker/3d-intro/env ] || (umask 077 && touch .env.3d-intro.local)'),
+  assert.match(doc, /elif \[ -e ~\/\.config\/banker\/3d-intro\/env \]; then echo "[^"\n]*만들지 않음"; elif [^\n]*\(umask 077 && touch \.env\.3d-intro\.local\)/,
     'an empty project key file is not created over a home key file');
 });
 

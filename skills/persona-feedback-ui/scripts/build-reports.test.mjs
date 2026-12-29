@@ -60,7 +60,7 @@ test('report writes both pages from the answers, the pictures and the comparison
   }
 
   const one = cardOf(pages[F01], 1);
-  for (const text of ['문제 1', '제안 1', '승인한 안 A: 파랑', '메모 화면: 단추의 색', 'S01-1 의 문제가 보이지 않음', 'href="mirror.html#memo"']) assert.ok(one.includes(text), text);
+  for (const text of ['문제 1', '제안 1', '승인한 안 A: 파랑', '메모 화면: 단추의 색', 'S01-1 의 문제가 보이지 않음', '화면 열기: <a href="mirror.html#memo">대조</a> <a href="modify.html#memo">개선제안본</a> <a href="mock.html#memo">원본</a></p>']) assert.ok(one.includes(text), text);
   assert.match(one, /class="syn" href="02-persona-feedback\.html#syn-O01">합성 01<\/a><span class="pq">저장 단추가/);
   assert.deepEqual([...new Set([...one.matchAll(/data-box="([^"]+)"/g)].map((m) => m[1]))], ['cur-1', 'aft-1']);
   assert.match(cardOf(pages[F01], 3), /<td>저장<\/td><td>메모 저장<\/td>/);
@@ -69,6 +69,16 @@ test('report writes both pages from the answers, the pictures and the comparison
   assert.match(pages[F01], /\.idb\{[^}]*white-space:nowrap/, 'the number of an item does not break into two lines');
   assert.match(pages[F01], /개선 항목 8건 가운데 5건을 구현/);
   assert.match(limitsOf(pages[F01]), /시안과 같음 5건, 의도한 차이 0건, 시안과 다름 0건/);
+});
+
+test('a finding that became no item stands in 01 with its reason, and nothing is said when there is none', async (t) => {
+  const dir = await reported(t, { before: (f) => { f['screen-plan.json'].screens[0].observed = ['저장한 시각이 없음']; f['items.json'].items[1].opinions = ['O01']; f['items.json'].items[3].userObservations = []; f['items.json'].excluded = [{ sources: ['O02', 'U01', 'S01:observed1'], why: '업무 규칙을 <화면> 에서 알 수 없음' }]; } });
+  const good = pagesOf(dir), part = between(good[F01], '<h2 id="excluded">', '<h2 id="');
+  assert.match(textOf(part), /항목으로 만들지 않은 지적 .*합성 02 .*실제 사용자 관찰 U01: 저장 뒤 아무 안내가 없었다는 전달 S01 조사 기록: 저장한 시각이 없음 업무 규칙을 &lt;화면&gt; 에서 알 수 없음/);
+  assert.match(good[F01], /<a href="#excluded">항목으로 만들지 않은 지적<\/a>/);
+  assert.match(without(dir, good, '업무 규칙을 &lt;화면&gt; 에서'), /01 항목으로 만들지 않은 지적이나 그 이유가 없음/);
+  change(dir, 'items.json', (v) => { delete v.excluded; }); // a run of an older version
+  assert.equal(readMaterial(dir).excluded.length, 0);
 });
 
 test('the table of opinions has every column, the settings as assumptions and the opinions word by word', async (t) => {
@@ -240,6 +250,21 @@ test('an approval of a proposal that no browser showed is told in the limits of 
   assert.deepEqual(reportProblems(dir, pages), []);
   assert.match(reportProblems(dir, { ...pages, [F01]: pages[F01].replace(/<li>확인 2의 제시본을[^<]*<\/li>/, '') }).join('\n'), /01 한계 항목에 빠지거나 바뀐/);
   assert.doesNotMatch(pagesOf(await reported(t))[F01], line);
+});
+
+test('a consensus on the words that ended at its limit is told in the limits of 01', async (t) => {
+  const rounds = (n, left, dir) => {
+    writeJson(join(dir, 'wording/map.json'), { applied: true });
+    for (let i = 1; i <= n; i++) writeJson(join(dir, `wording/round-0${i}/round.json`), { newConsensus: left });
+  };
+  for (const [n, left, isTold] of [[5, 2, true], [5, 0, false], [2, 0, false]]) {
+    const dir = await reported(t), was = pagesOf(dir)[F01];
+    rounds(n, left, dir);
+    assert.equal(/멈춤/.test(limitsOf(was)), false);
+    await rm(join(dir, 'out', F01)); // written again, although no input is new
+    assert.equal((await pf(dir, 'report')).code, 0);
+    assert.equal(limitsOf(pagesOf(dir)[F01]).includes('문안 합의를 5회차 상한에서 멈춤. 마지막 회차의 새 합의 2건은 넣었고 더 검토하지 않음'), isTold, `${n} ${left}`);
+  }
 });
 
 test('what the run could not show and what lies outside the items is told', async (t) => {
@@ -950,6 +975,14 @@ test('a name of a person in a report removes both pages, and a run folder with a
   assert.doesNotMatch(r.err, /나래/);
   for (const f of [F01, F02]) assert.equal(existsSync(join(moved, 'out', f)), false, f);
   assert.throws(() => reportProblems(moved), /보고서가 없음/);
+});
+
+test('report asks for the slides of a screen that has none, and leaves no page', async (t) => {
+  const dir = await finishedRun(t);
+  await rm(join(dir, 'briefing/S02.json'));
+  const r = await pf(dir, 'report');
+  assert.deepEqual([r.code, existsSync(join(dir, 'out', F01)), existsSync(join(dir, 'out', F02))], [1, false, false]);
+  assert.match(r.err, /장이 없는 화면: S02\. briefing\/S02\.json 을 references\/briefing\.md 대로 쓰고, briefing shoot 와 장의 검토를 마친 뒤 이어감/);
 });
 
 test('report refuses unknown arguments, a run without an answer and a run without comparison', async (t) => {

@@ -1,17 +1,22 @@
 // finish and verify-run on a complete run: every check passes, and every check fails for its own reason. Plan 6.2 and 10.5.
 import { strict as assert } from 'node:assert';
-import { execFile } from 'node:child_process';
-import { appendFileSync, copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
 import { change, pf } from './checkpoint-fixtures.mjs';
+import { madeLines } from './lib/agent-files.mjs';
+import { dataOf } from './lib/build-mirror.mjs';
 import { CHECKS, closingOf, exitCodeOf, observationsOf, runChecks, signalsOf } from './lib/gates.mjs';
 import { jsonText } from './lib/html-inject.mjs';
 import { sourceLines } from './lib/report-kit.mjs';
-import { hashPath, readJson, readRun, updateRun } from './lib/run-state.mjs';
+import { hashPath, nextPhase, readJson, readRun, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
+import { unsent } from './lib/to-send.mjs';
 import { TIP, TITLE, edit, record } from './modify-fixtures.mjs';
+import { removeTree } from './remove-tree.mjs';
 import { goOn, openComplete, refuseAll } from './run-fixture.mjs';
 
 const SLOW = { timeout: 300000 };
@@ -24,12 +29,36 @@ function swap(dir, file, from, to) {
   assert.ok(text.includes(from), `${file}: ${from}`);
   writeFileSync(path, text.replace(from, () => to));
 }
-/** A command on a PC without a browser. It has a process of its own, because the tests beside it need the browser. */
-function without(dir, ...argv) {
+/** A command in a process of its own: the tests beside it need the browser, or have no session. */
+function alone(dir, argv, more) {
   return new Promise((done, fail) => {
-    const env = { ...process.env, CHROME: join(import.meta.dirname, 'no-browser-here') }, args = [join(import.meta.dirname, 'pf.mjs'), ...argv];
+    const env = { ...process.env, ...more }, args = [join(import.meta.dirname, 'pf.mjs'), ...argv];
     execFile(process.execPath, args, { cwd: dir, env, maxBuffer: 1 << 26 }, (e, out, err) => { if (e && typeof e.code !== 'number') fail(e); else done({ code: e?.code ?? 0, out, err }); });
   });
+}
+const NO_BROWSER = { CHROME: join(import.meta.dirname, 'no-browser-here') }, IN_SESSION = { CLAUDE_CODE_SESSION_ID: 'gates-session' };
+const without = (dir, ...argv) => alone(dir, argv, NO_BROWSER);
+/** The lines at the end of `finish` that the answer has to carry. */
+const copiedOf = ({ out }) => out.slice(out.lastIndexOf('\n결과 보고에 그대로 옮길 줄\n')).trim().split('\n').slice(1).map((l) => l.replace(/^ {2}/, ''));
+/** `finish` ran in a session: the line is among those to copy, and the Stop hook sends an answer back that lacks it. */
+function heldBack(dir, r, line) {
+  const kept = { ...read(dir, 'to-send.json'), looked: false }, lines = copiedOf(r);
+  updateRun(dir, (v) => { v.phases.finish.status = 'done'; }); // the hook looks at a run that passed, and the changed files here do not
+  const ask = (reply) => { writeJson(join(dir, 'to-send.json'), kept); return unsent(dir, { session_id: IN_SESSION.CLAUDE_CODE_SESSION_ID, last_assistant_message: reply.join('\n') }); };
+  assert.equal(kept.text, lines.join('\n'));
+  assert.ok(lines.includes(line), `${line}\n${r.out}`);
+  assert.equal(ask(lines), null);
+  assert.ok(ask(lines.filter((l) => l !== line))?.includes(`1줄이 빠지거나 바뀜(예: ${line})`), line);
+}
+/** One round of the wording with the real tools: every seat proposes `edits` and every voter accepts, as in wording.test.mjs. */
+function round(dir, n, edits) {
+  const root = join(dir, 'wording'), at = join(root, `round-0${n}`), seats = (...names) => names.map((seat) => ({ seat, model: 'sonnet', effort: 'low' })), say = (seat, list) => writeFileAtomic(join(at, `${seat}.md`), `${JSON.stringify(list)}\nMODEL: claude-sonnet-4-5`);
+  const run = (...args) => execFileSync(process.execPath, [join(import.meta.dirname, 'consensus.mjs'), ...args, '--root', root]);
+  writeJson(join(root, 'seats.json'), { scope: 'full', proposers: seats('p1', 'p2', 'p3'), voters: seats('v1', 'v2', 'v3') });
+  for (const p of ['p1', 'p2', 'p3']) say(p, edits.map(([from, to]) => ({ file: 'text.md', from, to, kind: '어색함', reason: '자연스럽게' })));
+  run('merge', at);
+  for (const v of ['v1', 'v2', 'v3']) say(v, read(dir, `wording/round-0${n}/candidates.json`).candidates.map((c) => ({ id: c.id, vote: 'accept', preferredTo: c.to[0] })));
+  run('tally', at, '--apply');
 }
 const resultsOf = ({ out }) => Object.fromEntries([...out.matchAll(/^([a-z-]+): (통과|실패|실행 못 함|확인 못 함)/gm)].map((m) => [m[1], m[2]]));
 const failedOf = (r) => Object.entries(resultsOf(r)).filter(([, v]) => v === '실패').map(([k]) => k);
@@ -70,8 +99,12 @@ const BROKEN = [
   ['reports', 'a limit taken out of 01', (d) => swap(d, 'out/01-uiux-improvement.html', '실제 사용자 시험은 하지 않음', ''), /한계/, ['compare-coverage', 'documents']],
   ['privacy', 'the name of a panel person in the last report', (d) => change(d, 'report.json', (v) => { v.closing.supplements[0].why = '김보름 의견'; }), /report\.json/, ['compare-coverage']],
   ['privacy', 'a text in the observations', (d) => change(d, 'report.json', (v) => { v.observations.phases.compare.note = '제목'; }), /observations/, []],
-  ['documents', 'a sixth document', (d) => writeFileSync(join(d, 'out/more.html'), ''), /more\.html/, []],
+  ['documents', 'a file that is none of the documents', (d) => writeFileSync(join(d, 'out/more.html'), ''), /more\.html/, []],
   ['documents', 'a document that is not there', (d) => rmSync(join(d, 'out/mirror.html')), /mirror\.html/, []],
+  ['documents', 'no briefing', (d) => rmSync(join(d, 'out/presentational.html')), /presentational\.html/, []],
+  ['documents', 'one letter of the briefing written by hand', (d) => swap(d, 'out/presentational.html', '정렬 단추는 그대로임', '정렬 단추도 그대로임'), /2번째 장\(S01 목록\): 글이나 항목, 상자의 수가 briefing\/S01\.json 의 2번째 장과 다름/, []],
+  ['documents', 'an improved page of before in the briefing', (d) => { const path = join(d, 'out/presentational.html'), html = readFileSync(path, 'utf8'), data = dataOf(html); data.pages.modify = data.pages.modify.replace('이름으로 찾음', '이름으로 찾기'); writeFileSync(path, html.replace(/(id="data">)[^]*?(<\/script>)/, (_, open, close) => open + jsonText(data) + close)); }, /브리핑에 든 개선제안본 문서가 out\/modify\.html 과 다름/, []],
+  ['privacy', 'the name of a panel person on a slide', (d) => swap(d, 'out/presentational.html', '무엇을 기준으로 정렬하는지는 아직 화면에 나오지 않음', '김보름 의견'), /out\/presentational\.html: P0\d 의 이름/, ['documents']],
 ];
 const BROKEN_LIVE = [
   ['rerender', 'a mark that is gone after coming back', (d) => swap(d, 'out/modify.html', TIP, `\${window.shown ? '' : (window.shown = 1, '${TIP}')}`), /S04:a .*사라짐/],
@@ -151,6 +184,55 @@ test('unknown arguments and a missing folder stop both commands', async () => {
   }
 });
 
+/** A list of seats without addresses: a script hides and shows its two screens, a select filters it, and a dialog lies over it. */
+const SEATS = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>예약</title><style>#done { display: none; }</style></head><body>
+<section id="list"><select id="floor"><option value="">모든 층</option><option value="2">2층</option><option value="3">3층</option></select><div id="seats"></div></section>
+<section id="done"><h2>처리함</h2><button id="again">처음으로</button></section>
+<dialog id="book"><h2>예약 창</h2><button id="ok">확인</button><button id="close">확인 안 함</button></dialog>
+<script>
+const $ = (id) => document.getElementById(id), draw = () => { $('seats').innerHTML = [['A1', '2'], ['A2', '2'], ['B1', '3']].filter(([, f]) => !$('floor').value || f === $('floor').value).map(([id, f]) => '<p>' + f + '층 ' + id + ' <button data-seat="' + id + '">선택</button></p>').join(''); };
+const show = (list, done) => { $('list').style.display = list; $('done').style.display = done; };
+$('floor').onchange = draw; $('seats').onclick = (e) => { if (e.target.dataset.seat) $('book').showModal(); }; $('close').onclick = () => $('book').close();
+$('ok').onclick = () => { $('book').close(); show('none', 'block'); }; $('again').onclick = () => show('block', 'none');
+draw();
+</script></body></html>`;
+/** A run with only what rerender reads. `edits` change the improved page, `more` the run, and `own` is how it shows S01:full. */
+async function seatRun(edits, { own = {}, more = () => {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-seats-')), at = (screen, state, selector, text) => ({ screen, state, probe: null, visible: true, selector, text, item: null, rect: { x: 0, y: 0, w: 1, h: 1 } });
+  const press = (selector) => ({ do: 'click', selector }), state = (key, ...steps) => ({ key, caption: key, steps, ready: null }), screens = [{ id: 'S01', viewport: 'desktop', states: [state('floor3', { do: 'fill', selector: '#floor', value: '3' }), state('full', press('[data-seat="A2"]'))] }, { id: 'S02', viewport: 'desktop', states: [state('done', press('[data-seat="A1"]'), press('#ok'))] }];
+  const items = [at('S01', 'floor3', '#seats > p', '3층 B1'), at('S01', 'full', '#book > h2', '예약 창'), at('S02', 'done', '#done > h2', '처리함')], improved = [['<title>예약', '<title>예약 (개선안)'], ...edits].reduce((s, [from, to]) => { assert.equal(s.split(from).length, 2, from); return s.replace(from, () => to); }, SEATS);
+  for (const d of ['out', 'shots/cur', 'shots/aft']) mkdirSync(join(dir, d), { recursive: true });
+  writeFileSync(join(dir, 'out/mock.html'), SEATS);
+  writeFileSync(join(dir, 'out/modify.html'), improved);
+  const files = { 'run.json': { schemaVersion: 1, viewports: [{ id: 'desktop', w: 900, h: 700, dpr: 2, mobile: false, touch: false }], clock: { startAt: '2026-01-02T03:04:05.000Z', timezone: 'Asia/Seoul' }, randomSeed: 'aa' }, 'screen-plan.json': { screens }, 'elements.json': { items, unstable: [] }, 'shots/aft/elements.json': { items }, 'shots/cur/index.json': { states: [] },
+    'after-plan.json': { states: [{ screen: 'S01', key: 'full', aftSteps: [], aftReady: null, ...own }] }, 'approval-2.json': { approvedItems: [{ item: 'S01-1' }, { item: 'S01-2' }] },
+    'items.json': { items: [{ id: 'S01-1', screen: 'S01', state: 'floor3', wording: [] }, { id: 'S01-2', screen: 'S01', state: 'full', wording: [{ selector: '#close', before: '확인 안 함', after: '닫기' }] }] } };
+  for (const [name, value] of Object.entries(files)) writeJson(join(dir, name), value);
+  more(dir);
+  try { return await only('rerender', dir); } finally { removeTree(dir); }
+}
+
+describe('rerender on two screens that a script hides and shows', { skip: SKIP }, () => {
+  const MARK = ["'<p>' + f", "'<p data-mx-item=\"S01-1\">' + f"], CLOSE = ['확인 안 함', '닫기'], FULL = ["if (e.target.dataset.seat)", "if (e.target.dataset.seat && e.target.dataset.seat !== 'A2')"];
+  test('it comes back to a filtered list and to a dialog whose button got the approved name', SLOW, async () => {
+    const r = await seatRun([MARK, CLOSE]);
+    assert.deepEqual([r.problems, r.unchecked, r.notes], ['', [], '다시 그린 뒤를 확인한 상태 2개']);
+  });
+  test('it sees there that a mark is gone', SLOW, async () => {
+    const r = await seatRun([["'<p>' + f", "'<p' + ((window.drawn = (window.drawn ?? 0) + 1) > 6 ? '' : ' data-mx-item=\"S01-1\"') + '>' + f"], CLOSE]);
+    assert.match(r.problems, /S01:floor3 에서 다른 화면에 다녀온 뒤 표시가 사라짐: S01-1/);
+  });
+  test('a name that nobody approved is another button', SLOW, async () => {
+    const r = await seatRun([MARK, ['확인 안 함', '나가기']]);
+    assert.deepEqual([r.problems, r.unchecked], ['', ['S01:full: 나가는 메뉴가 바뀜: 확인 안 함. 개선본에서 다녀오는 동작을 정하지 못함']]);
+  });
+  test('an approved change that shows the state without its dialog leaves out what closed it, and no other state does', SLOW, async () => {
+    const good = await seatRun([MARK, FULL], { own: { aftReady: { selector: '#seats' } } });
+    assert.deepEqual([good.problems, good.unchecked, good.notes], ['', [], '다시 그린 뒤를 확인한 상태 2개']);
+    assert.match((await seatRun([MARK, FULL])).problems, /^S01:full 에서 다른 화면에 다녀오지 못함\. 보이지 않는 요소: #close/);
+  });
+});
+
 describe('on a complete run', { skip: SKIP }, () => {
   let space, done, finished;
   before(async () => {
@@ -209,13 +291,20 @@ describe('on a complete run', { skip: SKIP }, () => {
     test('an approval that only the path was told for stands in the record, in the last message and in the limits of 01', () => {
       assert.equal(read(done, 'approval-2.json').opened, 'path-only');
       const line = /확인 2의 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받음/;
-      assert.match(finished.out.slice(finished.out.indexOf('시험용 응답')), line);
+      assert.match(copiedOf(finished).join('\n'), line);
+      assert.match(readFileSync(join(done, 'out/01-uiux-improvement.html'), 'utf8').split('<h2 id="limits">')[1], line);
+    });
+
+    test('pictures that nobody looked at before the approval stand in the record, in the last message and in the limits of 01', () => {
+      const { look } = read(done, 'approval-2.json'), line = /시안 그림 \d+장을 사용자에게 보이기 전에 아무도 보지 않음/;
+      assert.ok(look.pictures > 0 && look.unseen === look.pictures, JSON.stringify(look));
+      assert.match(copiedOf(finished).join('\n'), line);
       assert.match(readFileSync(join(done, 'out/01-uiux-improvement.html'), 'utf8').split('<h2 id="limits">')[1], line);
     });
 
     test('the last message names the files, every item with its status and reason, and the data set, in the words of 01', () => {
-      const { items } = read(done, 'items.json'), { source } = read(done, 'panel.json'), { out } = finished, last = out.slice(out.indexOf('시험용 응답'));
-      for (const f of ['reviews.html', 'mirror.html', '01-uiux-improvement.html', '02-persona-feedback.html', 'modify.html', 'mock.html']) assert.ok(last.includes(`: ${join(done, 'out', f)}\n`), f);
+      const { items } = read(done, 'items.json'), { source } = read(done, 'panel.json'), { out } = finished, last = out.slice(out.indexOf('\n결과 파일\n'));
+      for (const f of ['reviews.html', 'mirror.html', '01-uiux-improvement.html', '02-persona-feedback.html', 'modify.html', 'mock.html', 'presentational.html']) assert.ok(last.includes(`: ${join(done, 'out', f)}\n`), f);
       assert.match(last, /\n구현 항목 5건\n(?: {2}.*\n)*? {2}S01-1 개선 S01-1\n/);
       assert.match(last, /\n하지 않음 항목 \d건\n(?: {2}.*\n)*? {2}S01-2 개선 S01-2\. 사용자가 거절\. 권고는 .*\n/);
       for (const x of items) assert.equal(last.split(`\n  ${x.id} ${x.title}`).length, 2, x.id);
@@ -225,26 +314,37 @@ describe('on a complete run', { skip: SKIP }, () => {
         assert.ok(page.includes(v), `02 ${v}`);
       }
       // the lines to copy are the very end of the output, the license last
-      const copied = out.slice(out.lastIndexOf('\n결과 보고에 그대로 옮길 줄\n')).trim().split('\n');
-      assert.deepEqual([copied[1], ...copied.slice(-3)], ['  합성 의견은 가설이고 실제 사용자 조사가 아님', ...sourceLines(source).slice(0, 3).map((l) => `  ${l}`)]);
-      assert.equal(copied.length, sourceLines(source).length + 2);
+      assert.match(out, /\n답의 첫머리: [^\n]*통째로 먼저 붙인 뒤[^\n]*\n결과 보고에 그대로 옮길 줄\n/);
+      const copied = copiedOf(finished), told = copied.indexOf('합성 의견은 가설이고 실제 사용자 조사가 아님'), made = madeLines(done), { signals, closing } = read(done, 'report.json');
+      assert.deepEqual(copied.slice(told - made.length, told), made, 'who wrote the opinions and what became of them, as counted');
+      const unusual = copied.slice(0, told - made.length);
+      assert.deepEqual(unusual.slice(0, 2), ['시험용 응답으로 진행한 실행. 사용자가 승인한 결과가 아님', '확인 2의 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받음']);
+      assert.match(unusual[2], /^시안 그림 \d+장을 [^\n]*아무도 보지 않음/);
+      assert.equal(unusual.at(-1), `평소와 다른 값: ${signals.join(', ')}`);
+      assert.deepEqual(copied.slice(-3), sourceLines(source).slice(0, 3));
+      assert.equal(copied.length, unusual.length + made.length + 1 + sourceLines(source).length);
+      // every limit is told once: whole in the lines to copy, or further up with its reason
+      for (const l of closing.limits) assert.equal(out.split(`\n  ${l}\n`).length, 2, l);
       // what the comparison calls by selector and property is told as 01 tells it
       const raw = read(done, 'report.json').closing.differences.find((l) => l.startsWith('S01-1 의도한 차이'));
       assert.match(raw, /span:nth-of-type.* 의 color: rgb/);
       assert.match(last, /\n시안과 다른 점이 있는 항목 \d건\n(?: {2}.*\n)*? {2}S01-1 의도한 차이\. .*지난 일이 더 잘 읽힘.*글자색/);
       assert.match(last, /\n승인 뒤 더한 보완 \d건\n(?: {2}.*\n)*? {2}S01-1 .*보완 4/);
       assert.doesNotMatch(last, /nth-of-type|\bcolor:|S0\d[:]\w/);
-      assert.equal(last.split('보지 못한 조합').length, 2, 'told once, by the limits of 01');
+      assert.equal(last.split('보지 못한 조합').length, 2, 'told once');
+      assert.ok(copied.some((l) => l.startsWith('보지 못한 조합: 권고와 다르게 정해')), copied.join('\n'));
+      for (const l of [/^확인한 화면 폭: /, /^시안과 비교한 결과: /, /^누르지 않은 요소 \d+건: S01/]) assert.equal(copied.filter((x) => l.test(x)).length, 1, l);
+      assert.doesNotMatch(copied.join('\n'), /확인 조작 \d+개 가운데|되돌릴 수 없음/, 'nothing is missing there, and the reasons stay further up');
     });
 
-    test('a page that moves by path is said to need a web server beside the files, once', async () => {
+    test('a page that moves by path is said to need a web server in the lines to copy, once', async () => {
       const dir = space.copy(done), said = (out) => out.split('웹 서버에 올려 열어야 함').length - 1;
       assert.equal(said(finished.out), 0);
       change(dir, 'preflight.json', (v) => { v.routing = 'history-path'; });
-      for (const name of ['report', 'mirror', 'reviews']) assert.equal((await pf(dir, name)).code, 0, name);
+      for (const command of [['report'], ['mirror'], ['briefing', 'build'], ['reviews']]) assert.equal((await pf(dir, ...command)).code, 0, command.join(' '));
       const r = await without(dir, 'finish');
       assert.equal(r.code, 2, r.err);
-      assert.match(r.out, /\n {2}[^\n]*mock\.html\n {2}mock\.html 과 modify\.html 은 주소의 경로로 화면을 옮김\. [^\n]*웹 서버에 올려 열어야 함\n구현 항목/);
+      assert.ok(copiedOf(r).some((l) => /^mock\.html 과 modify\.html 은 주소의 경로로 화면을 옮김\. .*웹 서버에 올려 열어야 함/.test(l)), r.out);
       assert.equal(said(r.out), 1);
       space.drop(dir);
     });
@@ -266,12 +366,17 @@ describe('on a complete run', { skip: SKIP }, () => {
       const closing = closingOf(dir);
       assert.deepEqual(closing.withoutPreview, ['S01-3']);
       assert.deepEqual(closing.unchecked, ['상태 S05:kept', '확인 조작 X01: 상한', 'S04:a: 들어가지 못함']);
-      const r = await without(dir, 'finish');
+      const page = join(dir, 'out/01-uiux-improvement.html'), html = readFileSync(page, 'utf8');
+      writeFileSync(page, html.replace('<td>구현</td>', '<td>미해소</td>').replace(/확인 조작 (\d+)개 가운데 \1개가/, '확인 조작 $1개 가운데 0개가'));
+      const r = await alone(dir, ['finish'], { ...NO_BROWSER, ...IN_SESSION });
       assert.equal(r.code, 1);
       const { caption } = read(dir, 'screen-plan.json').screens.find((s) => s.id === 'S05').states.find((s) => s.key === 'kept');
       assert.match(r.out, /시안 없이 승인한 항목 1건\n {2}S01-3 개선 S01-3\n/);
       assert.ok(r.out.includes(`조합 미점검 3건\n  상태 S05 ${caption}\n`), r.out);
       assert.match(r.out, /평소와 다른 값[^]*시안 없이 승인 1건/);
+      heldBack(dir, r, '조합 미점검 3건: S05, 확인 조작 X01, S04');
+      for (const start of ['보지 못한 조합: ', '미해소 항목 1건: S01-1', '확인 조작 ']) heldBack(dir, r, copiedOf(r).find((l) => l.startsWith(start)));
+      assert.equal(copiedOf(r).filter((l) => l.includes('조합 미점검')).length, 1, 'not among the unusual values too');
       space.drop(dir);
     });
 
@@ -415,6 +520,26 @@ describe('on a complete run', { skip: SKIP }, () => {
       space.drop(dir);
     });
 
+    test('the texts of the slides are agreed on before the briefing is made, and only finish is left after it', SLOW, async () => {
+      const dir = space.copy(), run = async (...argv) => { const r = await pf(dir, ...argv); assert.equal(r.code, 0, `${argv.join(' ')}: ${r.err}`); return r.out; };
+      updateRun(dir, (r) => { r.phases['after-wording'].status = 'pending'; });
+      assert.equal(nextPhase(dir).name, 'after-wording');
+      await run('wording', 'extract');
+      round(dir, 1, [['글자를 더 진하게 함', '글자를 더 짙게 함']]);
+      round(dir, 2, []);
+      await run('wording', 'apply');
+      assert.equal(read(dir, 'briefing/S01.json').slides[0].head, '지남 표시의 바탕과 글자를 더 짙게 함');
+      assert.match(await run('briefing', 'shoot'), /찍은 그림 0개/);
+      for (const argv of [['report'], ['mirror'], ['briefing', 'build'], ['reviews']]) await run(...argv);
+      assert.ok(readFileSync(join(dir, 'out/presentational.html'), 'utf8').includes('더 짙게 함'));
+      assert.equal(nextPhase(dir).name, 'finish');
+      change(dir, 'briefing/S01.json', (v) => { v.slides[0].head = '지남 표시를 눈에 띄게 함'; });
+      const late = await pf(dir, 'briefing', 'build');
+      assert.equal(late.code, 1);
+      assert.match(late.err, /합의/);
+      space.drop(dir);
+    });
+
     test('viewer-live is no pass when no screen can be followed: it names each screen and why, at the end too', SLOW, async () => {
       const dir = space.copy(done);
       change(dir, 'screen-plan.json', (v) => { for (const s of v.screens) for (const x of s.states) if (s.id === 'S04') x.steps = [...x.steps, { do: 'hover', selector: '.entry' }]; });
@@ -422,21 +547,23 @@ describe('on a complete run', { skip: SKIP }, () => {
       const some = await only('viewer-live', dir);
       assert.deepEqual([some.problems, some.unchecked, some.notes], ['', ['S01: 대조의 틀 안에서 원본과 다르게 보이거나 열리지 않음', 'S04: 대조에서 따라 할 수 없는 동작: hover'], '대조에서 좌우를 확인한 상태 1개']);
       change(dir, 'preflight.json', (v) => { v.srcdocParity.mismatchedStates.push('S04:a', 'S05:kept'); });
-      const r = await pf(dir, 'finish');
+      const r = await alone(dir, ['finish'], IN_SESSION);
       assert.equal(resultsOf(r)['viewer-live'], '확인 못 함', r.out);
       assert.match(r.out, /확인 못 함 1\n/);
       assert.ok(r.out.includes(`대조 화면에서 좌우가 함께 움직이는지 확인 못 함. 화면 3건\n  S01 할 일: 대조의 틀 안에서 원본과 다르게 보이거나 열리지 않음\n`), r.out);
+      for (const l of ['대조 화면에서 좌우가 함께 움직이는지 확인 못 함. 화면 3건: S01, S04, S05', '대조 화면에서 다르게 보이거나 열리지 않는 상태 4건: S01, S04, S05']) heldBack(dir, r, l);
       assert.equal(read(dir, 'report.json').checks.find((c) => c.name === 'viewer-live').result, 'unchecked');
       space.drop(dir);
     });
 
-    test('a run in which the user refused everything has no mark to look for: rerender is no pass, names each state and why, and still reads the titles', { timeout: 600000 }, async () => {
+    test('E13: a run in which the user refused everything has its briefing and no mark to look for: rerender is no pass, names each state and why, and still reads the titles', { timeout: 600000 }, async () => {
       const dir = space.copy(space.first), script = edit("document.title = `${TITLES[now]} - 온자리 업무실`;", "document.title = `${TITLES[now]} - 온자리 업무실 (개선안)`;", 'logic'), why = '승인한 항목이 없어 다시 그린 뒤에 볼 표시가 없음';
       await refuseAll(dir, [TITLE, script]);
       const r = await pf(dir, 'finish'), check = () => read(dir, 'report.json').checks.find((c) => c.name === 'rerender');
       assert.equal(r.code, 0, r.err);
       assert.deepEqual([resultsOf(r).rerender, check().result, check().unchecked], ['확인 못 함', 'unchecked', ['S01:a', 'S01:detail', 'S04:a', 'S05:kept'].map((s) => `${s}: ${why}`)], r.out);
-      assert.ok(r.out.includes(`다시 그린 뒤를 확인하지 못한 상태 4건\n  S01 a: ${why}\n`), r.out);
+      assert.ok(r.out.includes(`다시 그린 뒤를 확인하지 못한 상태 4건\n  S01 목록: ${why}\n`), r.out);
+      assert.deepEqual(dataOf(readFileSync(join(dir, 'out/presentational.html'), 'utf8')).slides.map((s) => s.result), ['left', 'left', null, 'left', 'left', null]);
       // only the <title> says that it is the improved page, and the script of the mock writes over it
       await refuseAll(dir, [TITLE]);
       const undone = await pf(dir, 'finish');
@@ -528,9 +655,10 @@ describe('on a complete run', { skip: SKIP }, () => {
     test('a state that rerender could not look at is told at the end, and leaving it out fails', SLOW, async () => {
       const dir = space.copy(done), line = 'S01:a: 다녀올 다른 화면이 없음';
       oneScreen(dir);
-      const r = await pf(dir, 'finish');
+      const r = await alone(dir, ['finish'], IN_SESSION);
       const { caption } = read(dir, 'screen-plan.json').screens[0].states[0];
       assert.ok(r.out.includes(`다시 그린 뒤를 확인하지 못한 상태 1건\n  S01 ${caption}: 다녀올 다른 화면이 없음\n`), r.out);
+      heldBack(dir, r, '다시 그린 뒤를 확인하지 못한 상태 1건: S01');
       assert.ok(read(dir, 'report.json').closing.unchecked.includes(line));
       const compared = async () => linesOf(await without(dir, 'verify-run', dir), 'compare-coverage');
       assert.doesNotMatch(await compared(), /unchecked/);

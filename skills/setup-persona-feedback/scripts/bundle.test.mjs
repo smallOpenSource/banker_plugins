@@ -615,6 +615,109 @@ test('occupations --out 은 화면과 같은 값을 UTF-8 파일로 씀', async 
   assert.ok(saved.text.includes(`저장: ${out}`));
 });
 
+/* ---------- 출처 글 ---------- */
+
+// 네트워크를 쓰면서 동봉 묶음의 설명을 출처로 적은 세션이 있음(2026-12-28 macOS)
+const creditIn = (text) => {
+  const found = [...text.matchAll(/^\[출처 글: ([^\]\n]+)\]\n([^]*?)\n\[출처 글 끝\]$/gm)];
+  assert.equal(found.length, 1, text);
+  assert.match(text.trimEnd().split('\n').at(-1), /^\[지금 할 일\] [^\n]*글자 그대로 옮김/, '지시가 맨 끝에 있음');
+  return { title: found[0][1], body: found[0][2] };
+};
+/** use 가 낸 출처 글. list 도 같은 글을 낸다. */
+async function creditOf(at, ...args) {
+  const run = args.includes('--run') ? args.slice(args.indexOf('--run')) : [];
+  const used = creditIn((await ok(at.run('use', ...args))).text);
+  assert.deepEqual(creditIn((await ok(at.run('list', ...run))).text), used);
+  return used;
+}
+const KOREA_URL = `https://huggingface.co/datasets/nvidia/Nemotron-Personas-Korea/tree/${SHA}`;
+
+test('출처 글은 고른 원천마다 다르고, 네트워크의 글에 묶음의 설명이 없음', async () => {
+  const at = pc({ online: true, attachedDir: ATTACHED_DIR });
+  const network = await creditOf(at, 'Korea');
+  assert.equal(network.title, '한국판, 원천 네트워크');
+  assert.match(network.body, /^쓴 자료: 공개 데이터셋 전체 960행\(분할 train\)에서 필요한 행과 열만 네트워크로 읽어 씀$/m);
+  assert.doesNotMatch(network.body, /묶음|3,?000|시드|10개/);
+
+  const attached = await creditOf(at, 'Korea', '--source', readBundle({ registry }, join(ATTACHED_DIR, 'Korea.json.gz')).id);
+  assert.match(attached.title, /^한국판, 원천 동봉 한국판 묶음 [0-9a-f]{12}$/);
+  assert.match(attached.body, /^쓴 자료: 스킬에 든 한국판 묶음 [0-9a-f]{12}, 분할 train\. 전체 1,000,000행의 일부를 읽어 시드로 고르게 3,000명을 고르고, 열 10개만 담음\. 값은 고치지 않음$/m);
+
+  const file = await exported('Korea', '--people', '300');
+  await ok(at.run('import', file));
+  const own = await creditOf(at, 'Korea', '--source', idIn(file));
+  assert.match(own.body, new RegExp(`^쓴 자료: 다른 PC 에서 만들어 등록한 묶음 ${idIn(file)}, 분할 train\\. 전체 960행의 일부를 읽어 시드로 고르게 300명을`, 'm'));
+  for (const { body } of [network, attached, own]) {
+    for (const s of [`인물 데이터: NVIDIA, Nemotron-Personas-Korea, CC BY 4.0. ${KOREA_URL}\n`, '라이선스: https://creativecommons.org/licenses/by/4.0/\n', ...registry.editions.Korea.notices, '모두 합성']) assert.ok(body.includes(s), s);
+  }
+
+  await ok(at.run('import', '--remove', idIn(file)));
+  const gone = (await ok(at.run('list'))).text;
+  assert.match(gone, /^Korea 의 출처 글을 내지 못함: 등록한 묶음 [0-9a-f]{12} 이 없음\. use Korea /m);
+  assert.doesNotMatch(gone, /\[출처 글: /);
+});
+
+test('출처 글의 쉼표는 행과 명 앞의 수에만 넣고, 묶음에 적힌 연도, 시드, 커밋은 그대로 둠', async () => {
+  const at = pc();
+  const file = remade((c) => { c.changes = `2026년 12월에 시드 20261228, 커밋 ${SHA}, 묶음 0c2dc17663ea 로 1000000행에서 3000명을 고르고 999명을 뺌`; });
+  await ok(at.run('import', file));
+  const { body } = await creditOf(at, 'Korea');
+  assert.ok(body.includes(`. 2026년 12월에 시드 20261228, 커밋 ${SHA}, 묶음 0c2dc17663ea 로 1,000,000행에서 3,000명을 고르고 999명을 뺌\n`), body);
+});
+
+test('출처 글의 이름, 주소, 라이선스, 고지는 그 국가의 것이고, 규칙 묶음은 그 실행의 글에만 나옴', async () => {
+  const mexico = await creditOf(pc({ online: true }), 'Mexico');
+  assert.match(mexico.body, /^인물 데이터: Danielbrdz, Barcenas-Personas-Mexico, CC BY-SA 4\.0\. https:\/\/huggingface\.co\/datasets\/Danielbrdz\/Barcenas-Personas-Mexico\/tree\/[0-9a-f]{40}\n라이선스: https:\/\/creativecommons\.org\/licenses\/by-sa\/4\.0\/$/m);
+  assert.ok(mexico.body.includes(`고지: ${registry.editions.Mexico.notices[0]}`));
+  assert.doesNotMatch(mexico.body, /NVIDIA|Korea/);
+
+  const at = pc({ attachedDir: ATTACHED });
+  const file = await exported('--rule', rulesFile({}));
+  await ok(at.run('import', file));
+  const ruled = await creditOf(at, 'Korea', '--source', idIn(file), '--run', fresh());
+  assert.match(ruled.body, /^쓴 자료: 다른 PC [^\n]*정한 대상에 맞는 사람 가운데 \d+명을 고르고/m);
+  assert.match((await creditOf(at, 'Korea')).title, /동봉 한국판 묶음/);
+  assert.doesNotMatch((await ok(pc().run('list'))).text, /출처 글/, '확인한 국가가 없으면 내지 않음');
+});
+
+test('패널의 바꾼 것 줄은 묶음에서 골랐으면 묶음의 인원을 적고, 보고서의 출처 줄이 그대로 옮김. 옛 panel.json 도 읽음', async () => {
+  const { sourceLines } = await import('../../persona-feedback-ui/scripts/lib/report-kit.mjs');
+  const { validate } = await import('../../persona-feedback-ui/scripts/lib/schema.mjs');
+  const [country, ruled] = [await exported('Korea', '--people', '300'), await exported('--rule', rulesFile({ size: 6 }))];
+  const inRule = readBundle({ registry }, ruled).people.length;
+  const cases = [
+    [{ online: true }, null, /^전체 960행에서 6명을 고르고 필요한 열만 씀$/],
+    [{ attachedDir: ATTACHED_DIR }, null, /^묶음을 만들 때 전체 1000000행의 일부를 읽어 시드로 고르게 3000명을 고르고, 열 10개만 담음\. 값은 고치지 않음\. 그 묶음의 3000명에서 6명을 고르고 필요한 열만 씀$/],
+    [{}, country, /^묶음을 만들 때 전체 960행의 일부를 읽어 시드로 고르게 300명을 [^]*\. 그 묶음의 300명에서 6명을 고르고 필요한 열만 씀$/],
+    [{}, ruled, new RegExp(`^묶음을 만들 때 [^]*정한 대상에 맞는 사람 가운데 ${inRule}명을 [^]*\\. 그 묶음의 ${inRule}명에서 6명을 고르고 필요한 열만 씀$`)],
+  ];
+  for (const [options, file, words] of cases) {
+    const at = pc(options), dir = fresh(), out = join(dir, 'c.json'), panelFile = join(dir, 'panel.json');
+    if (file) await ok(at.run('import', file));
+    await ok(at.run('use', 'Korea', ...(file ? ['--source', idIn(file), '--run', dir] : [])));
+    await ok(at.run('plan', '--rules', rulesFile({ size: 6 }), '--out', out, '--run', dir));
+    const fetchAgain = async () => {
+      await ok(at.run('fetch', '--candidates', out, '--id', 'A', '--out', dir, '--run', dir));
+      return JSON.parse(readFileSync(panelFile, 'utf8'));
+    };
+    const panel = await fetchAgain();
+    assert.match(panel.source.changes, words);
+    assert.ok(sourceLines(panel.source).some((l) => l.startsWith(`바꾼 것: ${panel.source.changes}. `)));
+
+    for (const p of panel.personas) Object.assign(p, { summary: '요약', nameCheck: 'none-confirmed' });
+    assert.deepEqual(validate('panel', panel), []);
+    const changes = '전체 1000000행에서 6명을 고르고 필요한 열만 씀'; // 이 고침 앞의 글
+    const old = { ...panel, source: { ...panel.source, changes } };
+    assert.deepEqual(validate('panel', old), []);
+    assert.ok(sourceLines(old.source).some((l) => l.startsWith(`바꾼 것: ${changes}. `)));
+    writeFileSync(panelFile, JSON.stringify(old));
+    const renewed = await fetchAgain();
+    assert.match(renewed.source.changes, words);
+    assert.ok(renewed.personas.every((p) => p.summary === '요약'), '채운 요약을 지킴');
+  }
+});
+
 /* ---------- 스킬에 든 한국판 ---------- */
 
 test('동봉 한국판은 3 MB 이하이고, 등록표와 고지 파일에 적은 것과 같음', () => {

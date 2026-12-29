@@ -128,7 +128,7 @@ async function grayFrames(file, filter, [w, h]) {
 }
 
 // 장마다 작은 회색 그림. 밝기와 장 사이 차이를 재는 재료
-const thumbs = (file) => grayFrames(file, `scale=${THUMB.join(':')}:flags=area`, THUMB);
+const small = (file, size) => grayFrames(file, `scale=${size.join(':')}:flags=area`, size);
 
 const mean = (a) => a.reduce((s, x) => s + x, 0) / (a.length || 1);
 export function median(a) {
@@ -164,6 +164,47 @@ export function flicker(frames, cuts = []) {
   return mean(wave);
 }
 
+// ---------- 한 장만 다른 곳 ----------
+
+const [ODD, CELL] = [[160, 88], 4]; // 재는 그림의 크기와 칸 한 변. 칸은 화면 폭의 1/40
+const [ACROSS, DOWN] = ODD.map((n) => n / CELL);
+const NEAR = 5; // 둘레로 볼 칸 수. 화면 높이의 약 23%. 한 장에 12% 까지 움직이는 물건의 앞뒤 자리가 들어옴
+
+// 칸마다 두 장의 차이(0~255)
+function cellGaps(a, b) {
+  const out = new Float32Array(ACROSS * DOWN);
+  for (let i = 0; i < a.length; i += 1) {
+    out[Math.floor(i / ODD[0] / CELL) * ACROSS + Math.floor((i % ODD[0]) / CELL)] += Math.abs(a[i] - b[i]) / CELL ** 2;
+  }
+  return out;
+}
+// 칸 k 의 둘레에서 가장 큰 값
+function around(gaps, k) {
+  const [x, y] = [k % ACROSS, Math.floor(k / ACROSS)];
+  let top = 0;
+  for (let v = Math.max(0, y - NEAR); v <= Math.min(DOWN - 1, y + NEAR); v += 1) {
+    for (let u = Math.max(0, x - NEAR); u <= Math.min(ACROSS - 1, x + NEAR); u += 1) top = Math.max(top, gaps[v * ACROSS + u]);
+  }
+  return top;
+}
+// 한 장만 다른 곳: 앞뒤 장은 서로 같은데 그 장만 한 칸이 크게 다름. 장면마다 첫 장과 끝 장은 견줄 짝이 없어 못 봄
+// 지나가거나 튀어 오르는 물건은 둘레의 칸이나 앞뒤 두 장 안에서도 움직이므로 뺌
+export function oddFrames(frames, cuts = []) {
+  const step = frames.map((f, i) => (i && !cuts.includes(i) ? cellGaps(frames[i - 1], f) : null));
+  return frames.flatMap((_, i) => {
+    const [before, after] = [step[i], step[i + 1]];
+    if (!before || !after) return [];
+    const calm = [cellGaps(frames[i - 1], frames[i + 1]), ...[i - 2, i - 1, i + 2, i + 3].map((n) => step[n]).filter(Boolean)];
+    const odd = before.some((x, k) => {
+      const least = Math.min(x, after[k]);
+      return least > LIMIT.odd && calm.every((c) => least > 3 * around(c, k));
+    });
+    return odd ? [i] : [];
+  });
+}
+
+// ---------- 가장자리 띠 ----------
+
 // 이웃한 줄의 밝기 차 d 에서 k 번째가 앞뒤의 차를 벗어난 정도. 앞뒤가 가파르면 덜 셈
 // 그림자는 차가 조금씩 커지고 작아지며, 띠의 경계는 한 자리만 큼
 function sharpStep(d, k) {
@@ -189,7 +230,7 @@ async function bandOf(file, size, total) {
   return median(frames.map((f) => edgeBand(f, ...size)));
 }
 
-const LIMIT = { flicker: 1.2, band: 3 };
+const LIMIT = { flicker: 1.2, band: 3, odd: 6 };
 
 function formatFaults(s, want) {
   const out = [];
@@ -200,15 +241,16 @@ function formatFaults(s, want) {
   if (want && s.size.join() !== want.size.join()) out.push(`크기가 다름: ${s.size.join('x')}, 기대 ${want.size.join('x')}`);
   return out;
 }
-function frameFaults(frames, want) {
-  const cuts = want ? want.cuts : [];
+function frameFaults(frames, cuts, want, fine) {
   const black = blackFrames(frames);
   const jump = jumpFrames(frames, cuts).filter((i) => !black.includes(i) && !black.includes(i - 1));
   const out = [];
   if (want && frames.length !== want.frames) out.push(`장 수가 다름: ${frames.length}, 기대 ${want.frames}`);
   if (black.length) out.push('검은 장: ' + black.join(', '));
   if (jump.length) out.push('튀는 장: ' + jump.join(', '));
-  return out;
+  const odd = oddFrames(fine, cuts).filter((i) => !black.includes(i) && !jump.includes(i));
+  if (odd.length) out.push('한 장만 다른 곳: ' + odd.join(', '));
+  return { out, odd };
 }
 
 // 자료 상자(mdat)가 적힌 길이보다 먼저 끝난 mp4 인지. 장의 경계에서 잘리면 ffmpeg 는 오류 없이 읽으므로 따로 봄
@@ -236,16 +278,18 @@ export async function inspect(file, want) {
   const info = await run(needProgram('ffmpeg'), ['-hide_banner', '-nostdin', '-i', file]);
   const s = readStream(info.err);
   if (!s.size) throw new ToolError(EXIT.input, '영상으로 읽을 수 없음: ' + path.resolve(file));
-  const { frames, error: said } = await thumbs(file);
+  const { frames, error: said } = await small(file, THUMB);
   const error = said || (cutShort(file) ? '파일이 적힌 길이보다 짧음' : '');
   if (error || !frames.length) {
     const cut = `영상을 끝까지 읽지 못함(잘렸거나 깨짐). 읽힌 장 ${frames.length}. ${error}`;
     return { size: s.size, fps: s.fps, frames: frames.length, broken: true, faults: [...formatFaults(s, want), cut] };
   }
-  const faults = [...formatFaults(s, want), ...frameFaults(frames, want)];
-  const wave = flicker(frames, want ? want.cuts : []);
+  const cuts = want ? want.cuts : [];
+  const { out, odd } = frameFaults(frames, cuts, want, (await small(file, ODD)).frames);
+  const faults = [...formatFaults(s, want), ...out];
+  const wave = flicker(frames, cuts);
   const band = await bandOf(file, s.size, frames.length);
   if (wave > LIMIT.flicker) faults.push('깜박임: ' + wave.toFixed(2));
   if (band > LIMIT.band) faults.push('가장자리 띠: ' + band.toFixed(1));
-  return { size: s.size, fps: s.fps, frames: frames.length, flicker: Number(wave.toFixed(2)), band: Number(band.toFixed(1)), faults };
+  return { size: s.size, fps: s.fps, frames: frames.length, flicker: Number(wave.toFixed(2)), band: Number(band.toFixed(1)), odd, faults };
 }

@@ -1,12 +1,13 @@
 // wp-pptx.mjs: draws the wide-pptx model as a 16:9 PPTX (13.333 x 7.5 in) with the bundled PptxGenJS. Text sets no
 // font of its own; the theme carries the fonts: Latin Noto Sans, Hangul (and other East Asian text) Noto Sans KR.
-// PptxGenJS writes the theme's Hangul font as 맑은 고딕 and chart text as Arial, so those parts are patched after
-// writing.
+// PptxGenJS writes the theme's Hangul font as 맑은 고딕 and chart text as Arial, and has no side per chart value, so
+// those parts are patched after writing.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { PALETTE } from "./wp-model.mjs";
+import { GRID } from "./wp-values.mjs";
 
 const BUNDLE = join(dirname(fileURLToPath(import.meta.url)), "..", "vendor", "pptxgen.bundle.js");
 export const LATIN = "Noto Sans";
@@ -121,8 +122,9 @@ const DRAW = {
     const opts = {
       x: BODY.x, y: BODY.y, w: BODY.w, h: BODY.h - 0.5, chartColors: colors, showLegend: c.series.length > 1 || c.kind === "pie",
       legendPos: "b", legendFontSize: 12, catAxisLabelFontSize: 12, valAxisLabelFontSize: 12, barDir: "col", barGapWidthPct: 60,
-      valAxisTitle: c.unit || undefined, showValAxisTitle: !!c.unit, lineSize: 2, lineDataSymbolSize: 7,
-      showPercent: c.kind === "pie", showValue: false, dataLabelColor: "FFFFFF", dataLabelFontSize: 12,
+      valAxisTitle: c.unit || undefined, showValAxisTitle: !!c.unit, lineSize: 2, lineDataSymbolSize: 7, valGridLine: { color: GRID, size: 0.75, style: "solid" },
+      showPercent: c.kind === "pie", showValue: !!c.values, dataLabelColor: c.kind === "pie" ? "FFFFFF" : model.theme.dark,
+      dataLabelFontSize: c.values?.pt ?? 12, dataLabelFormatCode: c.values?.format,
     };
     s.addChart(p.ChartType[c.kind], data, opts);
     caption(s, slide, model);
@@ -171,6 +173,23 @@ export function patchChart(xml) {
   return xml.replace(/<a:latin typeface="[^"]*"\/>(?!<a:ea )/g, `<a:latin typeface="${LATIN}"/><a:ea typeface="${KR}"/>`);
 }
 
+/**
+ * The side each value is on. Bars: outEnd (above, and below a negative bar), which PptxGenJS drops. Lines: above (t),
+ * and the points of values.below get a label of their own that says b.
+ */
+export function patchValues(xml, { kind, values }) {
+  if (!values) return xml;
+  const put = (s, side) => s.replace(/<c:showLegendKey/g, `<c:dLblPos val="${side}"/><c:showLegendKey`);
+  const all = xml.replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/g, (d) => put(d, kind === "bar" ? "outEnd" : "t"));
+  if (kind === "bar") return all;
+  let k = 0;
+  return all.replace(/(<c:ser>[\s\S]*?<c:dLbls>)([\s\S]*?)(?=<\/c:dLbls>)/g, (_, head, body) => {
+    const own = body.replace(/\s*<c:showLeaderLines[^>]*\/>/, "").replace('<c:dLblPos val="t"/>', '<c:dLblPos val="b"/>');
+    const points = values.below[k++].map((b, i) => (b ? `<c:dLbl><c:idx val="${i}"/>${own}</c:dLbl>` : "")).join("");
+    return head + points + body;
+  });
+}
+
 /** PptxGenJS 4.0.1 writes the chart data table as ref="A1:C6'" (a stray quote); Excel wants a plain range. */
 export const patchTable = (xml) => xml.replace(/ ref="([A-Z]+\d+:[A-Z]+\d+)'"/g, ' ref="$1"');
 
@@ -209,6 +228,12 @@ export async function toPptx(model) {
   });
   const raw = await p.write({ outputType: "nodebuffer", compression: true });
   const zip = await JSZip.loadAsync(raw);
+  // Chart files are numbered in the order the slides added them (the first number rises from build to build).
+  const number = (f) => Number(/\d+/.exec(f)[0]);
+  const files = Object.keys(zip.files).filter((f) => /^ppt\/charts\/chart\d+\.xml$/.test(f)).sort((a, b) => number(a) - number(b));
+  for (const [i, { chart }] of model.slides.filter((s) => s.type === "chart").entries()) {
+    zip.file(files[i], patchValues(await zip.file(files[i]).async("string"), chart));
+  }
   for (const f of Object.keys(zip.files)) {
     const fix = PATCHES.find(([re]) => re.test(f));
     if (!fix) continue;

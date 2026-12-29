@@ -36,9 +36,12 @@ export const COMMANDS = {
   'shoot aft': 'capture.mjs',
   'panel candidates': 'panel.mjs',
   'panel fetch': 'panel.mjs',
+  'opinions assign': 'opinions.mjs',
   'opinions check': 'opinions.mjs',
   'items check': 'opinions.mjs',
   'wording extract': 'wording.mjs',
+  'wording merge': 'wording.mjs',
+  'wording tally': 'wording.mjs',
   'wording apply': 'wording.mjs',
   'preview check': 'preview.mjs',
   'preview build': 'preview.mjs',
@@ -54,9 +57,12 @@ export const COMMANDS = {
   compare: 'compare.mjs',
   report: 'build-reports.mjs',
   mirror: 'build-mirror.mjs',
+  'briefing shoot': 'briefing-shoot.mjs',
+  'briefing build': 'build-briefing.mjs',
   reviews: 'build-reviews.mjs',
   finish: 'gates.mjs',
   'verify-run': 'gates.mjs',
+  stop: 'turn.mjs',
 };
 
 const HELP = `사용법: node pf.mjs <명령> [인자]
@@ -67,6 +73,24 @@ ${Object.keys(COMMANDS).map((c) => `  ${c}`).join('\n')}
 명령별 인자: node pf.mjs <명령> --help
 종료 코드: 0 정상, 1 검사 실패, 2 사용법 또는 파일 오류, 3 동봉 코드 또는 네트워크 오류
 `;
+
+// These end with lines of their own: the next phase, the models of the seats, and what the report has to copy.
+const OWN_END = ['start', 'briefing shoot', 'wording extract', 'wording merge', 'wording tally', 'finish', 'verify-run', 'stop'];
+/** What a session does after this command, in the last lines: an agent acts on what it read last. '' outside a run folder. */
+async function goOnAfter(name, code, options, cwd) {
+  if (code > 1 || OWN_END.includes(name)) return '';
+  const { goOn, resolveRun } = await import('./lib/run-state.mjs');
+  try { return goOn(resolveRun({ options, cwd })); } catch { return ''; } // the command itself is done and has its exit code
+}
+
+/** Notes the session that works on the run, for the Stop hook. `stop` keeps what it wrote itself. */
+async function noteAfter(name, code, options, cwd) {
+  if (['stop', 'verify-run'].includes(name)) return;
+  try {
+    const [{ resolveRun }, { noteTurn }] = [await import('./lib/run-state.mjs'), await import('./lib/turn.mjs')];
+    noteTurn(resolveRun({ options: { run: options.run ?? options.resume }, cwd }), code);
+  } catch { /* no run folder, or it cannot be written */ }
+}
 
 /** Runs one command and returns its exit code. libDir is replaced only by tests. */
 export async function main(argv, { cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr, libDir = LIB } = {}) {
@@ -91,8 +115,11 @@ export async function main(argv, { cwd = process.cwd(), stdout = process.stdout,
       return stop(`${e.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' ? '모르는 인자' : '값이 잘못된 인자'}: ${arg}\n${usage}`);
     }
     if (args.values.help) { stdout.write(`${usage}\n`); return 0; }
-    const code = await command.run({ positionals: args.positionals, options: { ...args.values }, cwd, stdout, stderr });
-    return Number.isInteger(code) ? code : stop(`${name} 명령이 종료 코드를 돌려주지 않음`);
+    let code = 2;
+    try { code = await command.run({ positionals: args.positionals, options: { ...args.values }, cwd, stdout, stderr }); } finally { await noteAfter(name, code, args.values, cwd); }
+    if (!Number.isInteger(code)) return stop(`${name} 명령이 종료 코드를 돌려주지 않음`);
+    stdout.write(await goOnAfter(name, code, args.values, cwd));
+    return code;
   } catch (e) {
     stderr.write(`오류: ${e?.message ?? e}\n`);
     return Number.isInteger(e?.exitCode) && e.exitCode > 0 ? e.exitCode : 2;

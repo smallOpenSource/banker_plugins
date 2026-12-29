@@ -120,7 +120,7 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | `play-qa` | 웹 기반 동작 컨텐츠를 실제 브라우저에서 직접 플레이하는 QA |
 | `ultra-ui-qa` | UI를 기준(디자인 PDF/스펙)과 1:1 대조 QA |
 | `visual-ralph` | 레퍼런스(생성/정적/URL) 기준 프론트 UI를 Visual Verdict(≥90)로 측정 빌드 |
-| `persona-feedback-ui` | 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토. 확인은 패널 구성과 개선 항목 두 번이고, 승인 전에 시안 그림을 보여 줌. 승인한 항목만 소스에 구현해 보고서 2개, 개선본, 전후 대조 화면, 모두를 묶은 `reviews.html` 을 만듦. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않음 |
+| `persona-feedback-ui` | 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토. 확인은 패널 구성과 개선 항목 두 번이고, 승인 전에 시안 그림을 보여 줌. 승인한 항목만 소스에 구현해 보고서 2개, 개선본, 전후 대조 화면, 브리핑, 모두를 묶은 `reviews.html` 을 만듦. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않음 |
 | `build-testbox` | 이 PC 의 자원으로 시험 환경을 꾸림. 127.0.0.1 서비스를 브라우저 행렬(Playwright Chromium, WebKit 의 데스크톱과 모바일 기기 에뮬레이션)로, 배포 명령을 컨테이너 OS(Rocky Linux 8, 9. docker 나 podman)로 병렬 실행하고 칸마다 통과, 실패, 미검증과 사유를 남김. `run` 은 내려받지 않고, 받기는 확인 뒤 `setup --yes` 로만. macOS 칸은 없음 |
 
 ### 스킬: 문서 · 디자인 · 위키
@@ -190,21 +190,21 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 
 | 스킬 | 설명 |
 |---|---|
-| `video-gen` | 만들 수 있는 영상 목록을 보이고 고르게 한 뒤, 빠진 내용은 인터뷰로 받아 MP4 를 만듦. 내장 종류 9개(제목, 키네틱 타이포, 글머리, 차트, 카운터, 이름 자막, 인용, 사진, 크레디트)와 장면 전환 4개, `wide-pptx` 덱 변환, 정지 화면 확인. 번들한 WASM 엔진(Skia CanvasKit, H.264 MP4 인코더)과 Noto 글꼴로 Chrome, ffmpeg, 설치, 내려받기 없이 모든 OS 에서 같게 렌더. 다른 종류는 `motion-graphic-make`, `codebase-video`, `editable-motion-graphic`, `video-build-guide`, `3d-intro-build`, `motion-sites` 로 넘김 |
-| `presentation-graphic-gen` | 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML 두 벌(검토용, 발표용)과, 고르면 PPTX 두 벌(단계마다 자동 재생 영상, 섹션마다 슬라이드 하나에 단계마다 클릭 하나인 PowerPoint 고유 애니메이션의 편집 가능한 도형). 애니메이션은 브라우저 내장 Web Animations API, 번들한 Noto 글꼴과 글꼴 서브셋(HarfBuzz WASM), H.264 MP4 인코더(WASM), PptxGenJS 로 설치와 내려받기 없이 오프라인에서 동작(Node 22 이상과 Chromium 계열 브라우저 필요). 대본의 수치와 인용을 지어내지 않고, 정적 16:9 슬라이드는 `wide-pptx`, MP4 영상만은 `video-gen`, 10초 안팎 클립은 `motion-graphic-make` 로 넘김 |
-| `motion-graphic-make` | 10초 내외 내레이션 없는 무료 모션 그래픽 제작 (hyperframes 위임). 계획 승인, 스냅숏과 렌더 검토 페이지, 독립 검증, 사이트 배치는 선택 |
+| `video-gen` | 영상을 만들어 달라는 부탁을 맡아(소개, 안내, 짧은 영상 포함) MP4 를 만듦. 만들 수 있는 영상 목록을 보이고 고르게 한 뒤, 빠진 내용은 인터뷰로 받음. 내장 종류 9개(제목, 키네틱 타이포, 글머리, 차트, 카운터, 이름 자막, 인용, 사진, 크레디트)와 장면 전환 4개, `wide-pptx` 덱 변환, 정지 화면 확인. 번들한 WASM 엔진(Skia CanvasKit, H.264 MP4 인코더)과 Noto 글꼴로 Chrome, ffmpeg, 설치, 내려받기 없이 모든 OS 에서 같게 렌더. 다른 종류는 `motion-graphic-make`, `codebase-video`, `editable-motion-graphic`, `video-build-guide`, `3d-intro-build`, `motion-sites` 로 넘김 |
+| `presentation-graphic-gen` | 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML 두 벌(검토용, 발표용)과, 고르면 PPTX 두 벌(단계마다 자동 재생 영상, 섹션마다 슬라이드 하나에 단계마다 클릭 하나인 PowerPoint 고유 애니메이션의 편집 가능한 도형). 애니메이션은 브라우저 내장 Web Animations API, 번들한 Noto 글꼴과 글꼴 서브셋(HarfBuzz WASM), H.264 MP4 인코더(WASM), PptxGenJS 로 설치와 내려받기 없이 오프라인에서 동작(Node 22 이상과 Chromium 계열 브라우저 필요). 대본의 수치와 인용을 지어내지 않고, 정적 16:9 슬라이드는 `wide-pptx`, MP4 영상만은 `video-gen`, 10초 안팎의 모션 그래픽은 `motion-graphic-make` 로 넘김 |
+| `motion-graphic-make` | 모션 그래픽이나 hyperframes 라고 말한 부탁에 씀. 10초 내외 내레이션 없는 무료 모션 그래픽 제작 (hyperframes 위임). 계획 승인, 스냅숏과 렌더 검토 페이지, 독립 검증, 사이트 배치는 선택 |
 | `codebase-video` | 주제를 받아 3차원 모형 장면을 Blender 파이썬 코드로 짓고 렌더해 MP4 와 대표 그림을 만듦. 이름은 코드로 만드는 영상이라는 뜻이고 저장소를 설명하는 스킬이 아님. 유료 API, 내려받기, GPU 없이 내 PC 의 CPU 로 그림. 장면표와 시안과 렌더 시간을 먼저 보여 주고 확인받은 뒤 본 렌더. 겹친 면, 파고듦, 튐, 화면 밖을 수치로 검사하고, 멈춘 렌더는 빠진 장만 이어 그림 |
 | `editable-motion-graphic` | 웹 페이지에 얹는 투명한 입체 모션 그래픽을 Blender, HTML, 파이썬 소스로 만듦. 글자, 색, 시각, 물건을 고치면 바뀐 층과 장만 다시 렌더. 결과는 투명 WebM, 첫 그림, 끝 그림, 의존성 없는 재생 코드. 유료 API 와 생성 모델은 쓰지 않음. 시안과 예상 시간을 보여 주고 확인받은 뒤 정식 렌더 |
 | `video-build-guide` | Muse, Google Flow 같은 바깥 AI 영상 서비스에 사용자가 넣을 글과 그림을 만들고, 받은 조각을 재고 편집해 MP4 하나로 합침. 서비스를 대신 부르거나 로그인하지 않고, 서비스가 넣은 AI 표시를 지우지 않음. 글을 복사하고 받은 파일을 올리는 작업 페이지를 내 PC 에 띄움. 자르기, 덮기, 글자, 해설, 음악은 ffmpeg 로 처리 |
-| `motion-sites` | MotionSites 의 `motionsites-web-builder` 스킬을 짧은 이름으로 부름. 첫 실행 때 원본 플러그인을 MotionSites 마켓플레이스에서 설치하고 Playwright 와 Chromium 을 갖춘 뒤 프롬프트를 그대로 넘김. 원본은 banker 에 복사하지 않음(예시와 미디어 재배포 금지), 첫 실행에 네트워크 필요 |
+| `motion-sites` | MotionSites 의 `motionsites-web-builder` 스킬을 짧은 이름으로 부름. 첫 실행 때 원본 플러그인을 MotionSites 마켓플레이스에서 설치하고 Playwright 와 Chromium 을 갖춘 뒤 프롬프트를 그대로 넘김. 만든 페이지는 데스크톱과 모바일에서 슬라이드 상태마다 찍어 명암비, 가려진 글, 넘침, 콘솔 오류, 사용자가 말하지 않은 값을 검사함. 원본은 banker 에 복사하지 않음(예시와 미디어 재배포 금지), 첫 실행에 네트워크 필요 |
 | `3d-intro-build` | 스크롤-스크럽 3D 인트로 사이트 제작 (Azure gpt-image 스틸 + WAN 키 풀 영상, 소진 시 Sora-2 폴백, 유료). 단계별 검토 페이지, 엄격한 CSP 에서 도는 페이지, 실제 브라우저 독립 검증. 영상 모드는 chain, dive 나가기 없음(기본), dive 나가기 있음 가운데 고름. 장면 단위 이동(장면 시작점에 멈춤, Home, End, 장면 점은 바로 이동)은 기본 켬이고 끌 수 있음, 기존 사이트 통합은 선택. 결과 페이지는 데스크톱의 Chrome, Edge, Safari(같은 엔진인 WebKit 으로 잼), Firefox 를 지원하고 휴대폰 재생은 지원하지 않음 |
 
 영상 스킬 다섯은 아래처럼 나눠 맡고, 맞지 않는 요청은 서로에게 넘깁니다.
 
 | 원하는 것 | 스킬 | 미리 있어야 하는 것 |
 |---|---|---|
-| 글, 차트, 숫자, 사진, 슬라이드로 바로 만드는 MP4. 저장소나 소스 코드를 설명하는 영상도 | `video-gen` | 없음 |
-| 10초 안팎의 평면 모션 그래픽(키네틱 타이포, 차트, 로고, 지도) | `motion-graphic-make` | HyperFrames, ffmpeg |
+| 그냥 영상(소개, 안내, 짧은 영상). 글, 차트, 숫자, 사진, 슬라이드로 바로 만드는 MP4. 저장소나 소스 코드를 설명하는 영상도 | `video-gen` | 없음 |
+| 모션 그래픽이라고 말한 10초 안팎의 평면 그래픽(키네틱 타이포, 차트, 로고, 지도) | `motion-graphic-make` | HyperFrames, ffmpeg |
 | 물건이나 사람이 나오는 3차원 장면의 MP4 | `codebase-video` | Blender, ffmpeg |
 | 웹 페이지에 얹는 투명한 입체 그래픽. 나중에 고칠 것 | `editable-motion-graphic` | Blender, Python, ffmpeg |
 | 바깥 AI 영상 서비스에 넣을 글과, 받은 조각 합치기 | `video-build-guide` | 서비스 계정, ffmpeg |
@@ -330,6 +330,9 @@ banker uninstall        # 제거
 | SessionStart | `update-notify` | 업데이트 알림 |
 | SessionStart | `retired-notify` | banker 가 지우기로 한 다른 플러그인(`humanize-korean@im-not-ai`)이 있으면 지우는 명령을 한 번 알림 |
 | SessionStart | `gptaku-pypatch` | 설치된 gptaku-core 판의 `hooks/py.sh` 가 Python 3.6 을 고르면 3.8 이상을 고르게 고치고 검증(3.5초 안, `BANKER_NO_GPTAKU_PATCH=1` 로 끔, 되돌리기 `banker gptaku-patch --revert`) |
+| Stop | `chain-stop` | `ultra-chain` 을 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 이 세션의 실행이 진행 중인데 턴이 끝나려 하면 막고 다음 할 일을 냄. 사용자의 답을 기다리거나 백그라운드 작업이 돌면 막지 않음. `BANKER_NO_CHAIN_CONTINUE=1` 로 끔 |
+| Stop | `run-stop` | `persona-feedback-ui` 를 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 확인 1에 답한 뒤 확인 2까지, 그 뒤 마감까지 턴이 끝나려 하면 막고 다음 단계를 냄. 확인의 답을 기다리거나, 멈춤을 적었거나, 백그라운드 작업이 돌면 막지 않음. 확인을 묻는 답과 마지막 보고에 프로그램이 낸 글이 그대로 없으면 한 번 막고 그 글을 돌려줌. `BANKER_NO_PERSONA_CONTINUE=1` 로 끔 |
+| Stop | `reply-check` | `lfm`, `deep-research`, `rfp-author`, `video-build-guide`, `ultra-interview`, `visual-ralph`, `play-qa`, `single-mockup` 과 설치 스킬 6개(`motion-graphic-setup`, `setup-java`, `setup-node`, `setup-python`, `setup-sandbox`, `vertical-pptx-setup`)를 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 이번 턴에 스크립트가 낸 보낼 글이 마지막 답에 없으면 막고 그 글을 돌려줌. 다시 쓴 답에도 빠졌으면 설치 스킬, `rfp-author`, `video-build-guide`, `single-mockup` 은 한 번 더 막음. 글 없이 끝내려는 턴도 막음: `ultra-interview` 는 질문 글, `lfm` 은 검사를 지난 결과 글, `deep-research` 는 검증을 거친 보고서, `play-qa` 는 돌린 게임의 보고 글이 나오지 않은 때(한 턴에 세 번까지), 설치 스킬은 확인 스크립트를 돌리지 않은 때(한 번). `lfm` 이나 `deep-research` 만 부른 턴과, `ultra-chain` 이나 `all-in-one` 없이 `visual-ralph` 나 `rfp-author` 를 부른 턴은 스크립트가 낸 글 말고 다른 글이 더 있어도 한 번 막음. `rfp-author`, `video-build-guide`, `single-mockup` 은 스크립트가 내지 않은 글을 보낼 글처럼 만들어 보내도 한 번 막고 다시 돌리게 함 |
 
 **setup 스킬이 사용자 설정 파일을 패치 (해당 스킬 실행 시)**
 
@@ -366,7 +369,8 @@ banker uninstall        # 제거
 - 일부 스킬은 별도 의존성이 필요하며 `/banker:setup` 으로 설치합니다. 의존성이 없으면 각 스킬이 실행 전에 설치부터 안내합니다.
   - `all-in-one`, `ultra-chain`, `ultra-init`, `visual-ralph`, `/banker:front-qa`: oh-my-claudecode(OMC) 5 와 같은 버전대의 `omc` CLI(`ralph` 가 `omc ralph verify` 를 부르므로 4.x CLI 로는 멈춤). Codex에서는 계획 단계에 OMX(`$ralplan`)가 필요하고(`visual-ralph` 는 계획 단계가 없음. 하위 에이전트에 역할을 지정할 수 없는 Codex 0.179.0 등에서는 OMX 없이 banker 의 대체 절차로 계획함), 구현 단계는 banker 의 Codex 전용 `ralph` 라 OMX 가 필요 없습니다. 마지막 QA 의 `ralph-qa` 는 banker 에 들어 있습니다.
   - `ralph`(Codex 전용): git 저장소. 기록은 저장소 밖 게이트 폴더에 두므로 `workspace-write` 샌드박스에서는 실행기 호출에 승인이 필요할 수 있습니다.
-  - `audit-web-page`, `play-qa`, `ultra-ui-qa`: playwright. `3d-intro-build` 의 독립 검증(`verify-intro.mjs`)도 Node 용 playwright 패키지(1.64 는 Node 20 이상)와 Chromium 을 씁니다(`npm i -g playwright && npx playwright install chromium`). Linux 에서는 먼저 `setup-playwright` 3절의 라이브러리와 글꼴을 설치합니다. Safari 와 Firefox 로도 재려면 `webkit`, `firefox` 도 받습니다.
+  - `play-qa`: Node 18 이상과 Chrome, Edge, Chromium 가운데 하나(playwright 가 받은 Chromium 도 됨). playwright 꾸러미는 쓰지 않습니다.
+  - `audit-web-page`, `ultra-ui-qa`: playwright. `3d-intro-build` 의 독립 검증(`verify-intro.mjs`)도 Node 용 playwright 패키지(1.64 는 Node 20 이상)와 Chromium 을 씁니다(`npm i -g playwright && npx playwright install chromium`). Linux 에서는 먼저 `setup-playwright` 3절의 라이브러리와 글꼴을 설치합니다. Safari 와 Firefox 로도 재려면 `webkit`, `firefox` 도 받습니다.
   - `single-mockup`: 녹화 변환과 빌드, 정적 검사는 Node 16.7 이상만으로 됩니다(npm 의존 없음). 브라우저 검사와 원본 비교에는 Node 용 playwright 패키지(1.64 는 Node 20 이상)와 Chromium 이 필요하고, 없으면 "브라우저 검사 안 함" 으로 알립니다. 입력은 서비스의 정적 빌드 결과(HTML, JS, CSS)이고, 여러 청크로 나뉜 빌드는 단일 청크로 다시 빌드해야 합니다.
   - `payload-mon`: OMC 커스텀 HUD 래퍼(`setup-hud` 로 설치).
   - `omc-patch`: Node 18 이상과 `git`(OMC 마켓플레이스 고정과 확인에 사용).
@@ -377,7 +381,7 @@ banker uninstall        # 제거
   - `presentation-graphic-gen`: Node 22 이상과 Chromium 계열 브라우저(Chrome, Edge, Chromium). 그보다 낮은 Node 에서는 필요한 판을 알리고 끝납니다.
   - `motion-graphic-setup`, `motion-graphic-make`: Node 22 이상과 `ffmpeg`, `ffprobe`, hyperframes 가 화면을 찍을 Chromium, 스킬셋을 받을 `git`.
   - `codebase-video`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Node 16.7 이상, Blender 4.5 이상 6.0 미만(4.5, 5.2, 5.3 으로 시험. Intel Mac 은 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함), libx264 가 든 ffmpeg 4.4 이상. 스킬이 내려받거나 설치하지 않고, 없으면 `references/install.md` 의 설치 안내를 보여 주고 멈춥니다. 인터넷이 없는 PC 에는 압축 파일을 옮겨 풉니다. 렌더는 CPU 로 하며 몇 분에서 몇십 분 걸립니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
-  - `editable-motion-graphic`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Blender 4.5 이상 6.0 미만(4.5, 5.2, 5.3 으로 시험. Intel Mac 은 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함), `libvpx-vp9` 가 든 ffmpeg 4.4 이상, Python 3.11 부터 3.15 와 Pillow, numpy. HTML 화면을 쓰면 HyperFrames 0.8.216, Node(22.21 이상, 24.5 이상, 26.13 이상. Windows 의 24 는 24.13.1 이상), chrome-headless-shell, ffprobe 도 필요합니다. 스킬이 말없이 내려받지 않고, `doctor` 가 빠진 도구와 그것이 막는 일을 알립니다. 만든 영상은 데스크톱의 Chromium 계열과 Firefox 에서 투명하게 재생되고, 투명 영상을 풀지 못하는 브라우저에서는 그림 둘로 바뀝니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
+  - `editable-motion-graphic`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Blender 4.5 이상 6.0 미만(4.5, 5.2, 5.3 으로 시험. Intel Mac 은 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함), `libvpx-vp9` 가 든 ffmpeg 4.4 이상, Python 3.11 부터 3.15 와 Pillow, numpy. HTML 화면을 쓰면 HyperFrames 0.8.216, Node(22.21 이상, 24.5 이상, 26.13 이상. Windows 의 24 는 24.13.1 이상), chrome-headless-shell, ffprobe 도 필요합니다. 완성한 영상의 재생을 확인하는 서버도 Node 로 돕니다. 스킬이 말없이 내려받지 않고, `doctor` 가 빠진 도구와 그것이 막는 일을 알립니다. 만든 영상은 데스크톱의 Chromium 계열과 Firefox 에서 투명하게 재생되고, 투명 영상을 풀지 못하는 브라우저에서는 그림 둘로 바뀝니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
   - `video-build-guide`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Node 16.7 이상(macOS 는 22.23 이상). 재기, 편집, 합치기에는 ffmpeg 가 필요합니다(Linux 4.4 이상, Windows 와 macOS 6.1 이상). 없으면 종료 코드 3 과 설치 안내로 끝나고, 글과 작업 페이지는 ffmpeg 없이도 됩니다. 그림, 영상, 음악을 만들 서비스의 계정과 비용은 사용자의 것입니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
   - `build-testbox`: Node 18 이상. 브라우저 칸의 Playwright(전역 설치. 저장소 의존성 아님. 1.64 는 Node 20 이상)와 컨테이너 칸의 docker 또는 podman 은 선택이며, 없으면 그 칸은 `unverified` 와 사유로 끝납니다. macOS 칸은 지원하지 않습니다(`--os macos` 는 안내를 내고 끝남).
   - `init-dir`: 만든 틀(서비스 시작, 정지 스크립트와 시험 실행기)은 대상 프로젝트에 Node 18 이상이 필요합니다.
@@ -581,7 +585,7 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
 | Node | pptxgenjs | MIT | `vertical-pptx` |
 | Node | Playwright | Apache-2.0 | `3d-intro-build`(독립 검증, `verify-intro.mjs`), `single-mockup`(브라우저 검사) |
 | Python | python-docx | MIT | `rfp-author` |
-| Python | Playwright | Apache-2.0 | `audit-web-page`·`play-qa`·`ultra-ui-qa` |
+| Python | Playwright | Apache-2.0 | `audit-web-page`·`ultra-ui-qa` |
 | Python | detect-secrets | Apache-2.0 | `lineage`(시크릿 스캔) |
 | 브라우저·렌더링 | Chromium | BSD-3-Clause | `setup-playwright`·브라우저 QA |
 | 브라우저·렌더링 | SwiftShader | Apache-2.0 | `setup-playwright`·브라우저 QA |

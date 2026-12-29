@@ -7,18 +7,18 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises'; // rmSync ends Node 24 on Windows without a message when the path is not ASCII
 import { basename, join, win32 } from 'node:path';
+import { PREVIEWS, lookAt, toLook } from './look.mjs';
 import { exposures } from './names.mjs';
 import { badge, captionOf, compare, esc, frame, groupsOf, imagesIn, legendOf, list, newPage, opinionLine, pageProblems, pairProblems, partsOf, pieceOf, pngSize, row, table, tellProblems, textsIn, wordingTable } from './report-kit.mjs';
 import { exampleAnswer, presentedHash, requireApproval, unsettled } from './checkpoint.mjs';
+import { COUNTED, HELD, NOT_COUNTED, picksOf, recommendedOf, targetsOf } from './picks.mjs';
 import { PfError, assertInputUnchanged, beginPhase, finishPhase, hashInputs, hashPath, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
-import { DOC_ITEM, checkRun, loadRun } from './schema.mjs';
+import { DOC_ITEM, NO_PREVIEW, checkRun, loadRun } from './schema.mjs';
 
 const NOTICE = '시안은 승인용 미리보기이며 최종 화면은 승인 뒤 새로 캡처';
 const COMBINED = '시안: 권고대로 승인했을 때의 모습';
 const TITLES = [['현재 화면'], ['시안', COMBINED]];
-const NO_PREVIEW = { anchor: '고칠 위치를 찾지 못함', 'script-error': '스크립트 오류', state: '화면 상태에 들어가지 못함', 'no-change': '차이가 보이지 않음', copy: '확정한 문구가 없음', unstable: '화면이 계속 흔들림', limit: '시간이나 장수 상한' };
 const FIXED = ['시안 없음(대안)', '시안 없음', '현재 화면', '화면 변화 없음']; // what preview build writes when an option has no reason of its own
-const HELD = { 'no-preview': '시안 없음', 'below-threshold': '확신 미달', dependency: '의존 항목 보류', conflict: '남은 충돌' };
 const OMITTED = { limit: '상한', 'not-replayed': '재생하지 못함' };
 const NEEDED = ['screen-plan.json', 'items.json', 'decisions-2.json', 'copy.json', 'previews.json', 'opinions.json'];
 
@@ -28,7 +28,7 @@ function readMaterial(runDir) {
   if (absent.length) throw new PfError(`제시본에 필요한 파일이 없음: ${absent.join(', ')}`, 2);
   const items = of('items.json').items, { decisions } = of('decisions-2.json'), previews = of('previews.json');
   if (!previews.combination) throw new PfError('권고 조합을 점검하지 않음. preview combine --set recommended 를 먼저 실행');
-  const targets = new Map(decisions.flatMap((d) => d.targets.map((t) => [t.item, { ...t, decision: d }])));
+  const targets = targetsOf(decisions);
   const entryOf = (id, option) => previews.entries.find((e) => e.kind !== 'combined' && e.items[0] === id && e.option === option);
   const recommended = (id) => entryOf(id, targets.get(id).decision.pick);
   return { run: readRun(runDir), plan: of('screen-plan.json'), docOf: of, items, decisions, previews, targets, entryOf, recommended, copy: of('copy.json').entries,
@@ -41,6 +41,13 @@ const actionOf = (t) => ({ implement: '권고: 구현', none: '권고: 현재 �
 const openWords = (d) => `${esc(d.openQuestion.question)}${list(d.openQuestion.choices.map((c) => `${esc(c.text)}: ${c.leadsTo === 'hold' ? '보류' : `안 ${esc(c.leadsTo)}`}`), 'ol')}`;
 
 // ---------- the parts ----------
+
+const pickNumber = (m, x) => { const at = recommendedOf(m).findIndex((y) => y.id === x.id) + 1; return at ? badge(`권고 ${at}번`, 'new') : ''; };
+/** The numbered recommendations, as the question of the checkpoint lists them, and what is not among them. */
+function picksPart(m) {
+  const { chosen, rest, example } = picksOf(m), lines = (part) => part.map((x) => `<a href="#item-${x.id}">${x.id}</a> ${esc(x.text)}`);
+  return `<div class="lead" data-picks><b>권고(구현) ${chosen.length}건</b>${chosen.length ? `<p class="note">${COUNTED}. 그림 위의 번호는 항목 번호의 뒷자리라 이 번호와 다름${example && `<br>번호로 고르는 예: ${example}`}</p>${list(lines(chosen), 'ol')}` : ''}${rest.length ? `<b>권고에 들지 않음 ${rest.length}건</b><p class="note">${NOT_COUNTED}</p>${list(lines(rest))}` : ''}</div>`;
+}
 
 /** What the user has to know first: [title, why there is a list, lines]. The missing previews come before all others. */
 function warningsOf(m) {
@@ -128,7 +135,7 @@ function details(m, x) {
 function card(m, page, x) {
   const t = m.targets.get(x.id), d = t.decision, about = `, 항목 ${x.id}`, wide = m.plan.screens.find((s) => s.id === x.screen).scope === 'wide';
   const others = d.options.filter((o) => o.id !== d.pick).map((o) => [o, m.entryOf(x.id, o.id)]).filter(([, e]) => e?.status === 'ready');
-  return `<article class="item" id="item-${x.id}"><h3><span class="idb">${x.id}</span>${esc(x.title)}</h3><p>${labelOf(m, x)}${badge(actionOf(t), t.defaultAction === 'hold' ? 'bad' : '')}${x.irreversible ? badge('되돌리기 어려움', 'bad') : ''}${wide ? badge('화면 전체에 걸친 항목. 대표 상태의 그림') : ''}<span class="note">결정 ${esc(d.id)}${x.dependsOn.length ? `, 먼저 필요한 항목 ${x.dependsOn.join(', ')}` : ''}</span></p>${list(x.fix.map(esc))}`
+  return `<article class="item" id="item-${x.id}"><h3><span class="idb">${x.id}</span>${esc(x.title)}</h3><p>${labelOf(m, x)}${badge(actionOf(t), t.defaultAction === 'hold' ? 'bad' : '')}${pickNumber(m, x)}${x.irreversible ? badge('되돌리기 어려움', 'bad') : ''}${wide ? badge('화면 전체에 걸친 항목. 대표 상태의 그림') : ''}<span class="note">결정 ${esc(d.id)}${x.dependsOn.length ? `, 먼저 필요한 항목 ${x.dependsOn.join(', ')}` : ''}</span></p>${list(x.fix.map(esc))}`
     + `${x.wording.length ? wordingTable(x, m.plan) : ''}${examplesOf(m, x.id)}${shownFor(m, page, x, about)}${d.openQuestion ? `<div class="ask"><b>남은 질문</b> ${openWords(d)}</div>` : ''}`
     + others.map(([o, e]) => `<h4>다른 안 ${esc(o.id)}: ${esc(o.text)} ${badge('시안', 'new')}</h4>${otherState(m, x, e)}${pair(m, page, e, { only: x.id, about: `${about}, 다른 안 ${o.id}` })}`).join('')
     + `${details(m, x)}</article>`;
@@ -150,6 +157,7 @@ function render(m, files) {
   const page = Object.assign(newPage(), { files }), count = (type) => m.items.filter((x) => x.display.final === type).length;
   const body = [`<p class="lead"><b>${NOTICE}</b></p>`, `<p>${esc(m.run.title)}. 전체 ${m.items.length}건, 화면 변경 항목 ${count('visual')}건, 문구 변경 항목 ${count('wording')}건, 권고대로 승인하면 구현 ${[...m.targets.values()].filter((t) => t.defaultAction === 'implement').length}건</p>`,
     `<p class="note">답은 대화에서 함. 권고대로 승인, 일부 변경, 중단 가운데 하나. 일부 변경의 예: ${esc(exampleAnswer(m.decisions, 2))}</p>`,
+    picksPart(m),
     '<h2 id="first">먼저 볼 것</h2>', ...warningsOf(m).map(([title, why, lines]) => `<div class="warn" data-list="${title}"><b>${title} ${lines.length}건</b>${lines.length && why ? `<p class="note">${why}</p>` : ''}${list(lines)}</div>`),
     examplesOf(m, DOC_ITEM), legendOf('시안'),
     ...groupsOf(m.plan).map((g) => { const blocks = g.screens.flatMap((s) => s.states.map((x) => stateBlock(m, page, s, x))).join(''); return blocks && `<h2>${esc(g.name)}</h2>${blocks}`; })];
@@ -168,6 +176,8 @@ export function draftProblems(runDir, html = readFileSync(join(runDir, 'checkpoi
     const known = images.find((i) => i.file === url);
     if (!known || hashPath(join(runDir, 'checkpoint-2', url)) !== known.sha256) out.push(`그림이 없거나 기록과 다름: ${url}`);
   }
+  const numbered = markup.includes('data-picks'); // pages from before the numbers have none
+  if (numbered) need(markup, picksPart(m), '권고 번호의 목록이 항목과 다름');
   for (const [title, , lines] of warningsOf(m)) {
     const piece = pieceOf(markup, `data-list="${title}"`, '</div>');
     for (const line of [`${title} ${lines.length}건`, ...lines]) need(piece, line, `맨 앞에 알리지 않은 내용: ${title}`);
@@ -179,6 +189,7 @@ export function draftProblems(runDir, html = readFileSync(join(runDir, 'checkpoi
     const piece = pieceOf(markup, `<article class="item" id="item-${x.id}">`, '</article>'), t = m.targets.get(x.id), status = m.recommended(x.id)?.status ?? 'missing';
     if (!piece) { out.push(`제시본에 없는 항목: ${x.id}`); continue; }
     need(piece, actionOf(t), `${x.id} 의 기본 처리가 없음`);
+    if (numbered) need(piece, pickNumber(m, x), `${x.id} 의 권고 번호가 없음`);
     for (const [name, texts] of [['문제', x.problem], ['제안', x.fix], ['의견', x.opinions.map((id) => m.opinions.get(id).text)], ['관찰', x.userObservations.map((id) => m.observations.get(id).text)], ['선택지', t.decision.options.map((o) => o.text)]]) {
       for (const text of texts) need(piece, esc(text), `${x.id} 에 빠진 ${name}: ${text}`);
     }
@@ -264,7 +275,8 @@ async function build(runDir, { stdout, stderr }) {
   if (problems.length) return tellProblems(problems, stderr);
   const written = ['items.json', 'decisions-2.json', 'copy.json', 'previews.json', 'previews/cross-probes.json', `${FOLDER}/draft.html`];
   finishPhase(runDir, 'proposal', [...written, ...(readdirSync(join(runDir, FOLDER)).includes('img') ? [`${FOLDER}/img`] : [])].filter((f) => existsSync(join(runDir, f))));
-  stdout.write(`제시본: ${draft}\n그림 ${images.length}장, 항목 ${m.items.length}건, 시안 없음 ${m.missing.length}건\n다음: draft open\n`);
+  const left = toLook(lookAt(runDir, PREVIEWS));
+  stdout.write(`제시본: ${draft}\n그림 ${images.length}장, 항목 ${m.items.length}건, 시안 없음 ${m.missing.length}건\n${left ? `시안 ${left}. 그 뒤 고칠 점이 없으면 draft open. 적기 전에는 checkpoint open 2 가 열리지 않음` : '다음: draft open'}\n`);
   return 0;
 }
 
@@ -292,14 +304,19 @@ function openFile(file) {
   });
 }
 
+/** A picture that the model opens for itself is on no screen of the user, and sessions said that they had shown it. */
+const unseenWords = (file) => `사용자에게 그대로 할 말: 제시본을 브라우저로 열지 못해 그림을 보여 드리지 못했습니다. ${file} 을 직접 열어 보신 뒤 답해 주십시오. 다른 PC 에서 보시려면 checkpoint-2 폴더를 통째로 옮기시면 됩니다.
+그림을 읽는 도구로 연 그림은 모델만 봄. 사용자에게 보였다고 말하지 않음`;
+
 async function show(runDir, { stdout, open }) {
   const file = join(runDir, FOLDER, 'draft.html'), manifestFile = join(runDir, FOLDER, 'manifest.json');
   if (!existsSync(file) || !existsSync(manifestFile)) throw new PfError('제시본이 없음. draft build 를 먼저 실행', 2);
   const manifest = readJson(manifestFile);
   if (hashPath(file) !== manifest.draftSha256) throw new PfError('제시본이 만든 뒤 바뀜. draft build 를 다시 실행');
   const reason = await open(file);
-  writeJson(manifestFile, { ...manifest, opened: { method: reason ? 'path-only' : 'browser', ok: !reason } });
-  stdout.write(`제시본: ${file}\n${reason ? `브라우저로 열지 못함(${reason}). 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것` : '기본 브라우저로 열었음'}\n`);
+  // the first time counts: an answer that came after it stays one when the same page is opened again
+  writeJson(manifestFile, { ...manifest, opened: { method: reason ? 'path-only' : 'browser', ok: !reason, at: manifest.opened.at ?? new Date().toISOString() } });
+  stdout.write(`제시본: ${file}\n${reason ? `브라우저로 열지 못함(${reason}). 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것\n${unseenWords(file)}` : '기본 브라우저로 열었음'}\n`);
   return 0;
 }
 

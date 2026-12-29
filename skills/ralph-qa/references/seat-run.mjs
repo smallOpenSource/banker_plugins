@@ -4,14 +4,27 @@
  * payload and its checks, the seats with their read-only guards and time limit, and the cleanup. The skill gives it
  * paths and choices; no seat command or git chain is put together by hand.
  *
- *   node seat-run.mjs init                                         the payload folder <d> and the answer folder <o>
+ *   node seat-run.mjs init                                         the payload folder <d> and the answer folder <o>,
+ *                     and `next`: what to write there and the prepare command for it
  *   node seat-run.mjs untracked --repo <repo> [--folder <folder>]  the new files git does not track, by exact name
  *   node seat-run.mjs prepare --dir <d> --repo <repo> --base <base|auto> --id <id>   short.md + spec.md -> prompt.md
+ *                     and the instruction file of every internal seat (seat-files.mjs): [--agents <n>] [--lens critic|plan|both]
+ *                     [--verdicts <v>] [--no-gates '<why>'] [--author-file <path> ...] [--adversarial]
  *   node seat-run.mjs check --dir <d>                              prompt.md again, after the author masked it
  *   node seat-run.mjs send --dir <d> --runtime claude|codex --seat <cli>=<model|@cli-default> ...
  *                     [--effort <v>] [--allow-large] [--split <cli>=<n>] [--limit <s>] [--dry-run]
- *   node seat-run.mjs cleanup --dir <d> [--force]                  the seat records, old runs' folders, <d> and <o>
+ *   node seat-run.mjs cleanup --dir <d> [--force]                  the seat records, old runs' folders, <d> and <o>;
+ *                     `message` and `next` when no seat has judged from <d>
  *   node seat-run.mjs put --dir <d> --name short.md|spec.md        writes the file from standard input
+ *   node seat-run.mjs verdicts [--dir <v>] [--max <n>] [--iter <k> --from <d> --answer '<seat>=<agent id>' ... --seat '<seat>=<verdict>' ...]
+ *                     the seats' verdicts and answers, kept in a folder <v> of the whole run (seat-verdicts.mjs); cleanup --dir <v>
+ *                     removes it once a report tells of its rounds (else the stop `not-reported`; --force drops them)
+ *   node seat-run.mjs report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>) [--reason <token> ...]
+ *                     [--external <cli>=<model> ...] [--probe, --choice, --sent, --model, --strength, --reported, --scenarios,
+ *                     --cleaned, --plan <file> ..., --plan-by, --author-tests, --framing-broken, --same-issue '<text>', --user-decides '<why>'] [--blockers <n>]
+ *                     [--unproven '<k>=<seat>' ...] [--not-session <seat> ...] [--split <cli>=<n> ...]
+ *                     the head of the report as finished text, <v>/report.md (seat-report.mjs); while rounds are left to fix a
+ *                     blocker in, the stop `not-over` with the next commands in its place
  *
  * Out: one JSON object on stdout, the same in <d>/result-<command>.md (a PowerShell 5.1 console may garble it), and
  * `ralph-qa: ` lines on stderr. Exit 0 done, 1 secret-like lines, 2 a usage or internal error, 3 a stop (`stop` in
@@ -23,10 +36,13 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, utim
 import { constants as osConstants } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Stop as RunStop, bases, isFile, listDir, lstatOr, makeRunFolder, norm, realOr, removeMarked, runFolder } from "./run-folder.mjs";
+import { Stop as RunStop, bases, isFile, listDir, lstatOr, makeRunFolder, norm, realOr, removeMarked, removeRunFolder, runFolder } from "./run-folder.mjs";
 import { POLICY, cleanSeat, policyIntact, strayEnvFiles, sweepBase } from "./gemini-seat.mjs";
 import { scan } from "./payload-scan.mjs";
 import { MAX_BYTES, Stop, buildPayload, checkPayload, gitAt, markerCount, readRun, splitPayload, untracked } from "./seat-payload.mjs";
+import { verdictLines } from "./seat-answers.mjs";
+import { nextStep, report as reportHead, untold } from "./seat-report.mjs";
+import { VERDICTS_KIND, numberOf, commandLine, priorOf, unjudged, verdicts } from "./seat-verdicts.mjs";
 import { cmdLine, runLimited, stopAll, which } from "./seat-spawn.mjs";
 import { CLI_DEFAULT, probe as localProbe, safeModel } from "./verifier-probe.mjs";
 import { removeFile, removeTree } from "./remove-tree.mjs";
@@ -34,7 +50,7 @@ import { removeFile, removeTree } from "./remove-tree.mjs";
 // The stops a command may end with, as `stop` in its JSON; the skill's table of what to do holds the same set.
 export const STOP_CODES = ["index-missing", "no-diff", "list", "binary-diff", "range-source", "range-link", "range-outside", "file", "markers",
   "spec", "not-a-repo", "base-invalid", "git-failed", "git-timeout", "scan", "too-large", "sent", "sent-mark", "sandboxed", "base-not-private",
-  "base-not-writable", "inside-repo", "busy", "not-prepared", "not-a-run-folder", "split", "cleanup-left"];
+  "base-not-writable", "inside-repo", "busy", "not-prepared", "not-a-run-folder", "split", "cleanup-left", "author-text", "seat-verdict", "not-over", "not-reported"];
 const EXIT_OF = { scan: 1, "too-large": 4, busy: 5 };
 
 const DAY_MS = 86400 * 1000;
@@ -53,14 +69,19 @@ const STALE_TAKING_MS = 60 * 1000;
 
 class Usage extends Error {}
 const USAGE = "usage: node seat-run.mjs init | untracked --repo <repo> [--folder <f>] | prepare --dir <d> --repo <repo> --base <base|auto> --id <id>"
-  + " | check --dir <d> | send --dir <d> --runtime claude|codex --seat <cli>=<model> ... | cleanup --dir <d> [--force] | put --dir <d> --name short.md|spec.md\n";
+  + " | check --dir <d> | send --dir <d> --runtime claude|codex --seat <cli>=<model> ... | cleanup --dir <d> [--force] | put --dir <d> --name short.md|spec.md"
+  + " | verdicts [--dir <v>] [--max <n>] [--iter <k> --from <d> --answer '<seat>=<agent id>' ... --seat '<kind>(<lens>)=<verdict>' ...]"
+  + " | report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>)\n";
 
 // The flags of each command: a plain name takes one value, `*` takes many, `!` takes none.
 const FLAGS = {
-  init: [], untracked: ["repo", "folder"], prepare: ["dir", "repo", "base", "id"], check: ["dir"],
+  init: [], untracked: ["repo", "folder"], prepare: ["dir", "repo", "base", "id", "agents", "lens", "verdicts", "no-gates", "author-file*", "adversarial!"], check: ["dir"],
   send: ["dir", "runtime", "seat*", "effort", "allow-large!", "split*", "limit", "dry-run!"], cleanup: ["dir", "force!"], put: ["dir", "name"],
+  verdicts: ["dir", "max", "iter", "from", "seat*", "answer*"],
+  report: ["dir", "max", "runtime", "gates", "no-gates", "reason*", "external*", "probe", "choice", "sent", "model", "strength", "reported", "scenarios", "cleaned", "plan*", "plan-by", "author-tests",
+    "framing-broken", "same-issue", "user-decides", "blockers", "unproven*", "not-session*", "split*"],
 };
-const REQUIRED = { untracked: ["repo"], prepare: ["dir", "repo", "base", "id"], check: ["dir"], send: ["dir", "runtime", "seat"], cleanup: ["dir"], put: ["dir", "name"] };
+const REQUIRED = { untracked: ["repo"], prepare: ["dir", "repo", "base", "id"], check: ["dir"], send: ["dir", "runtime", "seat"], cleanup: ["dir"], put: ["dir", "name"], report: ["runtime"] };
 
 function takeFlag(o, flag, name, value) {
   if (flag.endsWith("*")) (o[name] = o[name] || []).push(value);
@@ -136,13 +157,31 @@ function insideRepo(ctx, dir) {
   }
 }
 
+// The top of the repo the command is called in, or null: the author fills it in then.
+function repoHere(ctx, d) {
+  try {
+    const r = gitAt(process.cwd(), ctx.env, d)(["rev-parse", "--show-toplevel"], { ok: [0, 128] });
+    return r.status === 0 ? String(r.stdout).replace(/\r?\n$/, "") || null : null;
+  } catch {
+    return null;
+  }
+}
+
+// What comes after init: a run that was told nothing here fixed what it saw itself, removed the empty folder and ended
+// with no seat. The id is the folder's own random part, new in every round.
+function afterInit(ctx, d) {
+  const command = commandLine("prepare", [["dir", d], ["repo", repoHere(ctx, d) || "<저장소>"], ["base", "auto"], ["id", basename(d).split(".")[1]], ["no-gates", "<까닭>"]], ctx.platform);
+  return [`부른 스킬이 short.md 를 만드는 명령을 주었으면 그 명령으로 만들고 손으로 쓰지 않는다. 아니면 지금 ${join(d, "short.md")} 에 '사용자 요청:' 으로 시작해 요청 문장을 그대로 쓰고, 그 아래 '수용 기준:' 줄 하나와 기준을 쓴다. ${join(d, "spec.md")} 에는 변경에 속한 새 파일을 'new <파일>' 줄로 쓴다(없으면 빈 파일). 그 뒤 아래 prepare 를 부르고 그 출력의 next 대로 좌석을 띄운다. 변경이 작거나 결함을 이미 찾았어도 좌석을 띄운다. `
+    + "둘째 반복부터는 아래 대신 앞 verdicts 출력의 next 에 있는 prepare 명령(--verdicts 가 든 것)을 이 --dir 와 --id 로 부른다. --gates 로 돌면 --no-gates 를 빼고, 이미 커밋한 작업이면 --base 를 작업 전 커밋으로 바꾸고, 받은 --agents, --lens, --author-file, --adversarial 을 더한다", command];
+}
+
 function init(_o, ctx) {
   const made = makeFolders(ctx);
   if (insideRepo(ctx, made.d)) {
     for (const p of [made.d, made.o]) removeTree(p);
     throw new Stop("inside-repo", `기준 폴더가 git 저장소 안이다: ${made.base}`);
   }
-  return [{ ok: true, dir: made.d, out: made.o, base: made.base }, 0, made.d];
+  return [{ ok: true, dir: made.d, out: made.o, base: made.base, next: afterInit(ctx, made.d) }, 0, made.d];
 }
 
 function listUntracked(o, ctx) {
@@ -197,8 +236,16 @@ function verdict(result) {
 function prepare(o, ctx) {
   const { d } = runPair(o.dir, ctx);
   refuseSent(d);
-  const built = buildPayload({ dir: d, repo: o.repo, base: o.base, id: o.id, env: ctx.env });
-  const [result, code] = verdict({ dir: d, prompt: join(d, "prompt.md"), raw: join(d, "raw.md"), unsentFile: join(d, "unsent.md"), ...built });
+  if (o.lens && !["critic", "plan", "both"].includes(o.lens)) throw new Usage(`--lens 는 critic, plan, both 가운데 하나다: ${o.lens.slice(0, 40)}`);
+  if (/[\r\n]/.test(o["no-gates"] || "")) throw new Usage("--no-gates 는 한 줄이다");
+  const prior = o.verdicts ? priorOf(o.verdicts, ctx) : null;
+  const built = buildPayload({
+    dir: d, repo: o.repo, base: o.base, id: o.id, env: ctx.env, lens: o.lens, agents: numberOf("agents", o.agents) ?? undefined, adversarial: o.adversarial,
+    noGates: o["no-gates"], authorFiles: (o["author-file"] || []).map((p) => fromMsys(p, ctx.platform)), prior,
+  });
+  const record = commandLine("verdicts", [["dir", o.verdicts], ["iter", String((prior?.iter ?? 0) + 1)], ["from", d]], ctx.platform);
+  const next = built.seats.length ? { next: [`seats 의 좌석을 prompt 한 줄로 모두 띄우고, 다 끝난 뒤 고치거나 cleanup 하기 전에 그대로 부른다${prior ? "" : "(사용자가 --max 를 줬으면 --max <n> 을 더한다)"}`, record] } : {};
+  const [result, code] = verdict({ dir: d, prompt: join(d, "prompt.md"), raw: join(d, "raw.md"), unsentFile: join(d, "unsent.md"), ...built, ...next });
   return [result, code, d];
 }
 
@@ -429,10 +476,41 @@ const readIdOr = (d) => {
   }
 };
 
+// What cleanup says of a folder no seat has judged from. It stops nothing: a round given up before its seats, and a run
+// that can seat nobody, clean up too.
+const noVerdict = (ctx) => ({
+  message: "ralph-qa: 이 폴더로 좌석이 판정한 것이 없다. 이 스킬은 좌석의 판정 없이 끝나지 않는다. 변경이 작거나, 결함을 이미 고쳤거나, 좌석 순환이 크다는 것은 까닭이 아니다. 사용자에게 돌릴지 묻지 않고 next 대로 이어 한다",
+  next: ["아래 init 을 부르고 그 출력의 next 대로 좌석을 띄운다. 좌석을 정말 띄울 수 없거나 prepare 가 풀 수 없는 까닭으로 멈췄을 때만 report --runtime <claude 나 codex> --no-gates '<까닭>' 이 내는 INCONCLUSIVE 글과 그 까닭으로 끝낸다", commandLine("init", [], ctx.platform)],
+});
+
+// What the last `verdicts` said to do next: it knew the payload folder, the repo and the no-gate reason.
+function lastNext(v, ctx) {
+  try {
+    return JSON.parse(readFileSync(join(v, "result-verdicts.md"), "utf8")).next;
+  } catch {
+    return nextStep({}, ctx, v);
+  }
+}
+
+// The record <v> goes once a report tells of its rounds. A run once removed it after three rounds, began a new one, and
+// reported the last 3 of its 7 as all there were.
+function cleanupRecord(o, ctx) {
+  const { d } = runFolder(o.dir, ctx, [VERDICTS_KIND]);
+  const rounds = untold(d);
+  if (rounds && !o.force) {
+    const message = `ralph-qa: 판정 기록을 지우지 않았다. 반복 ${rounds}회의 판정이 있는데 그것을 담은 보고가 없다. 지우면 보고가 돈 횟수를 잃는다. 새 기록으로 다시 시작하지 않고 next 대로 이 기록을 이어 쓴다(이미 부른 명령은 건너뛴다). 사용자가 이 실행을 버리라고 했을 때만 같은 명령에 --force 를 더한다`;
+    return [{ ok: false, stop: "not-reported", message, next: lastNext(d, ctx) }, 3, d];
+  }
+  const dropped = rounds ? { message: `ralph-qa: 보고하지 않은 반복 ${rounds}회의 판정 기록을 버렸다. 마지막 답에 이 횟수와 버린 까닭을 적는다. 다시 돌면 report 의 횟수에 이 반복은 들지 않는다` } : {};
+  return [{ ok: true, ...removeRunFolder(d, ctx, [VERDICTS_KIND]), ...dropped }, 0, null];
+}
+
 async function cleanup(o, ctx) {
+  if (basename(resolve(o.dir)).startsWith(`${VERDICTS_KIND}.`)) return cleanupRecord(o, ctx);
   const { d, o: out } = runPair(o.dir, ctx);
   const pid = o.force ? null : liveLock(d, ctx.now());
   if (pid) throw new Stop("busy", `이 폴더의 send 가 아직 돈다(pid ${pid}). 끝난 뒤 다시 한다`);
+  const undone = unjudged(d, ctx);
   const { known } = bases(ctx);
   const all = [...new Set([dirname(d), ...known])];
   const gemini = cleanSeat(join(d, "gemini"), { env: ctx.env, platform: ctx.platform });
@@ -442,7 +520,7 @@ async function cleanup(o, ctx) {
   for (const p of gemini.skipped) ctx.stderr.write(`ralph-qa: gemini 기록 폴더를 남겼다(두 프로젝트가 그 이름을 씀): ${p}\n`);
   const opencode = await opencodeSessions({ ...ctx, d, id: readIdOr(d) }, all);
   removeOwn([d, out]);
-  return [{ ok: true, removed: [d, out].filter(Boolean), swept, left, gemini, opencode }, 0, null];
+  return [{ ok: true, removed: [d, out].filter(Boolean), swept, left, gemini, opencode, ...(undone ? noVerdict(ctx) : {}) }, 0, null];
 }
 
 // ---- send
@@ -455,7 +533,6 @@ const LIMIT_S = 600;
 const CHECK_LIMIT_MS = 120000;
 // Lines of a seat's errors that say the provider refused the model (the author may then seat another, before a first verdict).
 const REJECT_HINT = /\b40[34]\b|model_not_found|model not found|does not exist|PERMISSION_DENIED|permission denied/i;
-const VERDICT_LINE = /^VERDICT: (APPROVE|ITERATE|REJECT|ERROR)\s*$/;
 const RANK = { APPROVE: 0, ITERATE: 1, REJECT: 2, ERROR: 3 };
 
 function seatArg(v) {
@@ -601,19 +678,6 @@ const readText = (file) => {
     return "";
   }
 };
-
-// The standalone verdict lines of an answer. A line inside a code fence (``` or ~~~) is quoted text, not the seat's verdict.
-export function verdictLines(out) {
-  let fence = null;
-  const found = [];
-  for (const line of out.split(/\r?\n/)) {
-    const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
-    if (mark && (!fence || (mark[1][0] === fence[0] && mark[1].length >= fence.length))) { fence = fence ? null : mark[1]; continue; }
-    const m = !fence && VERDICT_LINE.exec(line);
-    if (m) found.push(m[1]);
-  }
-  return found;
-}
 
 // What a seat's answer and errors say.
 function factsOf(cli, plan) {
@@ -866,9 +930,14 @@ async function send(o, ctx) {
   }
 }
 
-const COMMANDS = { init, untracked: listUntracked, prepare, check, send, cleanup, put };
+function record(o, ctx) {
+  const [result, code, dir] = verdicts(o, ctx);
+  return [{ ...result, next: nextStep(o, ctx, dir) }, code, dir];
+}
 
-// The JSON on stdout and in <d>/result-<command>.md (not for cleanup: the folder is gone).
+const COMMANDS = { init, untracked: listUntracked, prepare, check, send, cleanup, put, verdicts: record, report: reportHead };
+
+// The JSON on stdout and in <d>/result-<command>.md (not for a cleanup that removed the folder).
 function report(ctx, command, dir, result, code, name = command) {
   const json = resultJson(command, result);
   ctx.stdout.write(json);
@@ -974,7 +1043,7 @@ async function runCommand(argv, ctx) {
   } catch (e) {
     return failed(ctx, { command: argv[0], o: {} }, e);
   }
-  for (const k of ["repo", "dir"]) if (k in parsed.o) parsed.o[k] = fromMsys(parsed.o[k], ctx.platform);
+  for (const k of ["repo", "dir", "from", "verdicts", "gates"]) if (k in parsed.o) parsed.o[k] = fromMsys(parsed.o[k], ctx.platform);
   try {
     const [result, code, dir] = await COMMANDS[parsed.command](parsed.o, ctx);
     return report(ctx, parsed.command, dir, result, code);

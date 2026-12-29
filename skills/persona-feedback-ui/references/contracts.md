@@ -38,10 +38,10 @@
 
 아래는 읽기만 한다. 고치면 해시 검사가 실패한다.
 
-- `run.json`, `status.json`, `preflight.json`, `base.html`, `elements.json`, `agents/screens/`, `shots/`, `spec/`
+- `run.json`, `turn.json`, `to-send.json`, `status.json`, `preflight.json`, `base.html`, `elements.json`, `agents/screens/`, `agents/writers.json`, `agents/brief-*.md`, `shots/`(`shots/look.json` 은 제외), `spec/`
 - `panel-candidates.json`, `approval-1.json`, `approval-2.json`
 - `previews.json`, `previews/img/`, `previews/elements/`, `checkpoint-2/`
-- `modify/approved-*`, `out/`, `diff-catalog.json`, `preview-compare.json`, `report.json`
+- `modify/approved-*`, `out/`, `diff-catalog.json`, `preview-compare.json`, `recheck.json`, `report.json`
 
 `panel.json` 은 `summary` 와 `assumptions` 만, `after-plan.json` 은 `reason` 만 채운다. `status.json` 은 승인했지만 만들지 못한 항목을 `unresolved` 로 적을 때만 고친다(`modify.md` 의 "만들지 못한 항목").
 
@@ -172,6 +172,7 @@
 | `answeredBy` | 꼭 적음. 사용자가 직접 답했으면 `user`, 시험 실행의 답은 `test`. 기본값 없음 |
 | `userText` | 꼭 적음. 사용자가 한 말 그대로. 선택지를 눌렀으면 그 글. 승인 기록에 남고 승인 해시에 들어감 |
 | `changes` | `changed` 일 때만. 바꿀 대상마다 하나 |
+| `recommended` | 확인 2의 `changed` 에만. 할 권고 번호의 목록(예: `[1, 2]`). 순서나 개수로 고른 답에 씀. 나머지 권고는 거절로 기록 |
 
 | 확인 | 대상 하나를 바꾸는 방법(하나만 적음) |
 |---|---|
@@ -219,8 +220,8 @@
   "uncoveredScreens": [] }
 ```
 
-- `task` 는 `screen-plan.json` 의 그 화면 `tasks` 와 글자가 같다.
-- 사람이 모자라 배정하지 못한 화면은 `uncoveredScreens` 에 `{ "screen", "reason" }` 으로 적는다.
+- `opinions assign` 이 쓴다. `task` 는 `screen-plan.json` 의 그 화면 `tasks` 와 글자가 같다.
+- 사람이 모자라 과업을 다 배정하지 못한 화면은 `uncoveredScreens` 에 `{ "screen", "reason" }` 으로 적는다.
 
 ## 5, 6단계: opinions.json
 
@@ -228,10 +229,10 @@
 { "schemaVersion": 1, "frozenSha256": "",
   "opinions": [
     { "id": "O01", "personaId": "P01", "synthetic": true, "stance": "no-issue", "screen": "S01", "state": "a",
-      "selector": "", "objectLabel": "", "shotRef": "S01:a", "text": "시간이랑 가격이 한 줄에 있어서 고르기 쉬워요",
+      "selector": "", "objectLabel": "", "shotRef": "S01:a", "text": "점심시간에 잠깐 보는데 시간이랑 가격이 한 줄이라 고르기 쉬워요",
       "evidence": { "kind": "text", "value": "" }, "verdict": "screen-wide", "verdictReason": "화면 전체에 대한 의견", "attempt": 1 },
     { "id": "O02", "personaId": "P02", "synthetic": true, "stance": "issue", "screen": "S02", "state": "error",
-      "selector": "#page > p", "objectLabel": "오류 안내", "shotRef": "S02:error", "text": "뭐가 틀렸다는 건지 몰라서 이름부터 다시 봤어요",
+      "selector": "#page > p", "objectLabel": "오류 안내", "shotRef": "S02:error", "text": "손주 것을 넣는데 뭐가 틀렸다는 건지 몰라 이름부터 다시 봤어요",
       "evidence": { "kind": "text", "value": "형식이 올바르지 않습니다" }, "verdict": "confirmed", "verdictReason": "", "attempt": 1 }],
   "discarded": [],
   "userObservations": [{ "id": "U01", "text": "생년월일을 어떻게 쓰는지 묻는 전화가 많음", "source": "" }] }
@@ -266,9 +267,12 @@
   { "id": "S02-3", "screen": "S02", "state": "a", "title": "이름과 생년월일의 순서", "opinions": ["O02"], "userObservations": [],
     "selectors": ["#name", "#birth"], "problem": ["틀린 칸이 아래에 있는데 이름부터 다시 봄"], "fix": ["생년월일을 먼저 받음"],
     "decisionId": "D03", "irreversible": false, "dependsOn": [],
-    "display": { "declared": "visual", "final": null, "reason": "", "promoted": false }, "wording": [] }] }
+    "display": { "declared": "visual", "final": null, "reason": "", "promoted": false }, "wording": [] }],
+  "excluded": [{ "sources": ["S01:observed1"], "why": "남은 자리가 없는 강좌도 상세 화면은 볼 수 있어야 하므로 그대로 둠" }] }
 ```
 
+- `excluded` 에는 항목으로 만들지 않은 지적의 번호와 까닭을 적는다. 까닭이 같으면 번호를 한 줄에 모은다. 없으면 `[]` 다.
+- `observed` 의 번호는 화면과 순서다. `S01:observed1` 은 `screen-plan.json` 의 S01 에 적은 첫 번째 글이다. 항목에 넣을 때는 그 항목에 `"observed": ["S01:observed1"]` 을 더한다.
 - `display.declared` 만 적는다. `final`, `reason`, `promoted` 는 `preview build` 가 채운다.
 - `wording` 의 `kind`: `text`, `placeholder`, `aria-label`, `title`, `alt`.
 - `before` 는 `elements.json` 의 값 그대로다. 없던 속성은 `null` 이다. `text` 에는 `null` 을 쓰지 못한다.
@@ -326,6 +330,7 @@
 ```
 
 - `item` 은 항목 번호, 또는 문서 전체면 `DOC` 다. `option` 이 `null` 이면 그 항목의 모든 선택지에 쓴다.
+- 값이 끼는 글은 값 앞뒤의 조각마다 한 줄이다. 방법은 `previews.md` 의 "새 문구".
 - 화면을 채우려고 지어낸 값(예: 이름, 전화번호)에는 `"example": true` 를 더한다. 제시본과 01 이 예시 값이라고 밝힌다.
 
 ## 9단계: 변경 묶음
@@ -395,6 +400,19 @@
 - `like` 의 값이 같은 후보는 모양이 같은 요소의 같은 차이다. 하나에만 적으면 비어 있는 나머지에 같은 판정이 들어간다.
 - `why` 에 선택자, CSS 속성 이름(예: `color`, `font-size`), 확인 조작 번호, `fix`, `pixels` 를 적으면 `preview combine` 과 `modify compose` 가 거부한다. "글자색", "글자 크기", "제안" 처럼 풀어 쓴다. 화면에 있는 낱말은 따옴표로 묶으면 적을 수 있다.
 
+## 2, 9, 10, 14단계: 그림을 본 기록에 채울 칸
+
+`shots/look.json`(현재 화면 캡처)과 `previews/look.json`(시안)에는 그림마다 한 줄이 있다. 프로그램이 줄을 만들고, 그림을 본 쪽은 `saw` 를 채우고, 시안이면 `fix` 도 채운다.
+
+```json
+{ "id": "V001", "file": "previews/img/V001.png", "sha256": "...", "saw": "신청 단추가 파란 바탕에 흰 글자. 박스가 단추를 가리킴. 아래 안내 글이 오른쪽에서 잘림", "fix": "안내 글이 잘리지 않게 칸을 넓힘" }
+```
+
+- 그림마다 그 그림에서만 보이는 것을 적는다. 빈 칸과 여러 그림에 똑같이 적은 글(예: `이상 없음`)은 보지 않은 것으로 센다.
+- `fix` 에는 고칠 점을 적고, 없으면 `없음` 이라고 적는다. 확인 2의 글과 결과 보고에 고치지 않은 점으로 나온다.
+- 그림이 바뀌면 그 줄의 `saw` 와 `fix` 가 비워진다. 그 그림만 다시 본다.
+- 브리핑은 `agents/briefing-look-<화면>.json` 에 장마다 한 줄이 있다. `saw` 와 `fix` 를 채운다. 장이나 그림이 바뀌면 비워진다. 문안 합의로 바뀐 글은 비우지 않는다.
+
 ## 11단계: 보완 기록
 
 `modify/supplements/<순번>-<항목>.json`(예: `1-DOC.json`, `2-S02-1.json`). 앞에 0을 붙여도 되지만 `seq` 와 같은 수여야 한다. 적용 순서는 `seq` 를 따른다. 규칙은 `modify.md` 에 있다.
@@ -449,7 +467,7 @@
 
 ## 13단계: recheck.json
 
-`modify/recheck-input.json` 의 항목마다 하나씩 답한다.
+검토 에이전트가 이 꼴로 `agents/recheck-<번호>.json` 에 항목마다 하나씩 답하고, 프로그램이 `recheck.json` 을 만든다.
 
 ```json
 { "schemaVersion": 1, "checks": [
@@ -459,6 +477,47 @@
 - `order` 는 `recheck-input.json` 의 값 그대로다.
 - `result`: `resolved`(해소), `partly`(일부), `unresolved`(미해소).
 - `withinApprovedFix`: 바뀐 내용이 `recheck-input.json` 의 `fix`(승인한 내용) 안에 있으면 `true`.
+
+## 14단계: briefing/S01.json
+
+화면마다 파일 하나. 장을 고르고 글을 쓰는 규칙은 `briefing.md`.
+
+```json
+{ "schemaVersion": 1,
+  "slides": [
+    { "state": "a", "opinion": "", "items": ["S01-1"], "who": "", "when": "",
+      "now": "남은 자리가 없는 강좌도 상세 단추가 같은 모양",
+      "head": "신청할 수 없는 강좌에 마감 표시를 붙임", "body": "신청할 수 있는 강좌의 모양은 그대로 둠",
+      "cur": [], "aft": [], "aftBy": "", "curSteps": [], "aftSteps": [] },
+    { "state": "a", "opinion": "O01", "items": [], "who": "돌봄 종사자", "when": "이동 중에 한 손으로 봄",
+      "now": "", "head": "시간과 가격을 한 줄에 그대로 둠", "body": "마감 표시는 단추 자리에만 붙임",
+      "cur": [], "aft": [], "aftBy": "", "curSteps": [], "aftSteps": [] }] }
+```
+
+| 칸 | 값 |
+|---|---|
+| `state` | 그 화면의 상태. `after-plan.json` 에서 `origin` 이 `new` 인 상태도 씀 |
+| `opinion` | 의견 번호 또는 `""`. 의견의 화면과 상태가 이 장과 같아야 함 |
+| `items` | 장에 더 이을 항목 번호. 의견이 이어진 항목은 저절로 들어가므로 적지 않아도 됨 |
+| `who`, `when` | 의견이 있는 장에는 꼭 적음. 없는 장에는 비움. 16자, 30자 이하 |
+| `now` | 의견이 없는 장에는 꼭 적음. 있는 장에는 비움. 60자 이하 |
+| `head`, `body` | 모든 장에 꼭 적음. 42자, 110자 이하 |
+| `cur`, `aft` | 현재 화면과 개선 화면에서 짚을 상자. 상자 하나는 선택자의 배열이고, 여럿이면 모두를 감쌈. 예: `[["#list"], ["#sort", "#clear"]]` 는 상자 둘. `cur` 의 마지막 상자에는 의견이 가리킨 것을 둠. `cur` 의 선택자는 `agents/screens/<화면>.json`, `aft` 의 선택자는 `shots/aft/elements.json` 의 그 화면과 상태에서 찾음 |
+| `aftBy` | `"review"` 면 `after-plan.json` 의 `aftSteps` 로 만든 개선 화면을 찍음. `origin` 이 `existing` 이고 `aftSteps` 가 있는 상태에만. 그 밖은 `""` |
+| `curSteps`, `aftSteps` | 상태를 만든 뒤 더 하는 동작. 모양은 `steps` 와 같음 |
+
+짚는 자리
+
+| 장 | `cur` | `aft` |
+|---|---|---|
+| 판정이 `confirmed` 이고 `selector` 가 있는 의견 | 필수 | 필수 |
+| 자리를 정하지 못한 의견(`screen-wide`, `route-mismatch`, `not-found`) | 비움 | 비움 |
+| 의견이 없는 장 | 둘 다 적거나 둘 다 비움 | 왼쪽과 같음 |
+| 개선 화면에서 만들 수 없는 상태 | 위와 같음 | 비움 |
+| 개선 화면에만 있는 상태(`origin` 이 `new`) | 현재 화면에 없으면 비워도 됨 | 위와 같음 |
+
+- 그 화면의 의견은 한 번씩, 상태는 한 번 이상 나와야 한다. 화살표, 가운뎃점, 줄임표, 느낌표, 긴 줄표, 그림 문자는 거부한다.
+- `origin` 이 `existing` 이고 `aftSteps` 가 있는 상태에는 `aftBy` 가 `"review"` 인 장이 있어야 한다. `originalReplay` 가 `intended-change` 면 그 상태의 모든 장이 그래야 한다.
 
 ## 이어질 스킬을 위한 접점
 

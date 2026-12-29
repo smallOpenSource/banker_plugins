@@ -534,6 +534,12 @@ describe('shoot cur and shoot aft', { skip: SKIP }, () => {
       assert.ok(errors.every((e) => /이유 없이 실패함/.test(e)) && errors[0] === errors[1], errors.join(''));
       assert.deepEqual(validate('after-plan', readJson(join(runDir, 'after-plan.json'))), []);
       const write = (reason) => { const doc = readJson(join(runDir, 'after-plan.json')); doc.states.find((s) => s.key === 'b').reason = reason; writeJson(join(runDir, 'after-plan.json'), doc); };
+      for (const none of ['없음', '-', 'N/A']) {
+        write(none);
+        const r = await pf(runDir, 'shoot', 'aft');
+        assert.deepEqual([r.code, r.err], [1, errors[0]], none);
+      }
+      assert.match(errors[0], /reason 에 [^\n]*적고 shoot aft 를 다시 실행/);
       write('버튼을 메뉴로 옮김');
       const told = await pf(runDir, 'shoot', 'aft');
       assert.deepEqual([told.code, plan(runDir).originalReplay, plan(runDir).reason], [0, 'intended-change', '버튼을 메뉴로 옮김'], told.err);

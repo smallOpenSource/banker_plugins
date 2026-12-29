@@ -81,10 +81,41 @@ DEFAULTS = {
 MEDIA = ("film.webm", "first.webp", "last.webp")
 # 결과가 바뀐 build 의 마지막 줄. 작은 모델이 확인을 건너뛰고 완료라 하는 것을 막는다
 CHECK_LEFT = (
-    "마지막 답에 적을 것: 이 결과를 새로 본 확인 에이전트의 판정, 못 본 항목의 이름(없으면 없음), "
-    "확인용 서버를 껐는지. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
+    "지금 할 일: 확인 에이전트를 새로 띄워 이 결과의 판정을 받음. 줄 글은 cache/check.md 에 채워져 있음. 글자만 고쳤어도, 앞 판정이 REJECT 였어도 새로 받음. "
+    "그 마지막 줄을 report --verdict 에 주면 마지막 답에 적을 글이 완성됨. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
 )
+COPY = "마지막 답: 이 줄을 뺀 위의 글 전부를 첫 줄부터 그대로 적음. 표로 바꾸거나 골라 쓰지 않음. 덧붙일 말은 그 아래에 적음"
+LINES = "report-lines.json"  # 마지막 build 의 보고에 옮길 줄과 그 결과의 번호
 MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상의 것인지 적는다
+CHECK_FORM = HERE.parent / "references" / "check.md"  # 확인 에이전트에게 줄 글의 틀
+CHECK_DIR = "emg-check-"  # 확인 에이전트가 쓰는 시스템 임시 폴더의 이름 앞
+CHECK_MARK = "check-dir.json"  # cache/ 에는 그 폴더의 자리, 그 폴더에는 어느 프로젝트의 것인지
+# 못 본 항목에 적을 수 있는 이름과 그 다른 꼴. references/check.md 의 1부터 4까지
+ITEMS = {
+    "첫 그림과 끝 그림": "첫 그림과 끝 그림",
+    "가운데 장": "가운데 장",
+    "영상 가운데 장": "가운데 장",
+    "재생": "재생",
+    "대체 그림": "대체 그림",
+    "대체": "대체 그림",
+}
+ASKED = "asked.json"  # 이 결과의 판정을 까닭마다 몇 번 다시 받게 했는지
+# 까닭마다 다시 받는 횟수의 끝, 그 전의 마지막 줄, 끝난 뒤의 마지막 줄
+ASK = {
+    "names": (
+        2,
+        "지금 할 일: 판정한 확인 에이전트에게 이어서 마지막 줄만 다시 받음. 이을 수 없으면 새로 띄움. build 는 다시 하지 않음. "
+        "넘길 글: 'cache/check.md 의 못 본 항목 규칙을 다시 읽고 마지막 줄만 다시 적을 것. 네 항목 가운데 못 본 것이 있으면 그 이름을 적을 것'. "
+        "받은 줄은 고치지 않고 report --verdict 에 줌. 사용자에게 묻지 않음",
+        "- 못 본 항목이 바르게 적힌 판정을 다시 받지 못함. 완료가 아님",
+    ),
+    "unseen": (
+        1,
+        "지금 할 일: 같은 결과로 확인 에이전트를 한 번 더 새로 띄워 처음부터 모두 판정받음. 줄 글은 cache/check.md 에 채워져 있음. build 는 다시 하지 않음. "
+        "받은 줄은 고치지 않고 report --verdict 에 줌. 사용자에게 묻지 않음",
+        "- 판정을 다시 받아도 못 본 항목이 남음. 완료가 아님",
+    ),
+}
 PAGE_FILES = ("player.js", "player.css", "index.html")
 # HyperFrames 는 모르는 글꼴을 Google Fonts 에서 받으면서 화면의 글자를 주소에 싣는다.
 # 닫힌 프록시를 줘서 node 가 밖으로 나가는 길을 막는다. 자기 PC 안의 주소는 그대로 둔다.
@@ -776,7 +807,7 @@ class Project:
     def screen_times(self, name, times):
         """영상의 시각마다 그 화면의 시각. 화면의 끝을 지나면 마지막 그림의 것."""
         s = self.cfg["screens"][name]
-        end = duration(self.root / s["src"]) - 1 / self.cfg["fps"]
+        end = max(0, duration(self.root / s["src"]) - 1 / self.cfg["fps"])
         return [round(min(max(t - s["start"], 0), end), 3) for t in times]
 
     def screen_at(self, t):
@@ -1133,6 +1164,13 @@ def layer_secs(plan):
 def tell_notes(project):
     for note in project.notes:
         print("알림:", note)
+    for name, s in project.cfg["screens"].items():
+        if s["src"].lower().endswith(".png"):
+            print(
+                f"화면 {name}: {s['src']} 은 그림이라 나중에 글자를 고칠 원본이 없음. 글자를 그려 넣은 것이면 "
+                f"screens/{name}/index.html 로 다시 씀(references/authoring.md 5절에 본보기). "
+                "받은 사진이나 화면이면 그대로 둠"
+            )
 
 
 # ---- draft ----
@@ -1363,11 +1401,12 @@ def _build(project, plan, threads, force=False):
         # 결과를 바꾸다 끊기면 옛 보고서 옆에 새 영상이 남는다. 그래서 내용까지 견준다
         if old.get("output") == output and old.get("files") == _media(project.out):
             _middle(c, project, project.out / "film.webm", tmp, ffmpeg)
-            return _swap_page(project, tmp)
+            return _swap_page(project, tmp, secs, _drawn(layers, screens))
         film = _compose(c, project, plan, tmp, secs, ffmpeg)
-        _middle(c, project, tmp / "film.webm", tmp, ffmpeg)
+        check = _check(c, project, tmp, film["frames"], ffmpeg)
         report = {
             "output": output,
+            "check": check,
             "files": _media(tmp),
             "layers": layers,
             "screens": screens,
@@ -1386,8 +1425,231 @@ def _build(project, plan, threads, force=False):
         for name in (*MEDIA, *PAGE_FILES, "report.json"):
             os.replace(tmp / name, project.out / name)
     print(f"끝남: {project.out}. 영상 {film['bytes']}바이트, crf {film['crf']}")
+    _tell_report(project, report, secs)
+    print(*check, sep="\n")
     print(CHECK_LEFT)
     return 0
+
+
+def _drawn(layers, screens):
+    """새로 그린 장과 다시 쓴 장. 보고에 그대로 옮길 글."""
+
+    def count(word):
+        solid = sum(r[word] for n, r in layers.items() if n != "still")
+        rows = [
+            f"화면 {n} {s['frames'] if s['new'] == (word == 'new') else 0}장"
+            for n, s in screens.items()
+        ]
+        still = layers["still"][word]
+        return ", ".join([*rows, f"입체 층 {solid}장", f"정지 그림 {still}장"])
+
+    return f"{count('new')}. 다시 쓴 장: {count('reused')}"
+
+
+def _took(secs):
+    """걸린 시간의 합과 나눈 것. 보고에 그대로 옮길 글."""
+    names = {
+        "screens": "화면",
+        "blender": "입체 층",
+        "compose": "합성",
+        "encode": "영상",
+    }
+    rows = ", ".join(f"{word} {secs[k]:g}초" for k, word in names.items() if k in secs)
+    return f"{round(sum(secs.values()), 1):g}초({rows})"
+
+
+def _tell_report(project, report, secs, now=None):
+    """보고에 옮길 줄. secs 는 이번 build 의 시간. now 는 영상을 그대로 둔 build 가 그린 장이고, report 는 그 영상을 만든 build 의 것."""
+    cfg, film = project.cfg, report["film"]
+    (w, h), made = cfg["size"], _drawn(report["layers"], report["screens"])
+    big = "x".join(str(round(n * cfg["stillScale"])) for n in cfg["size"])
+    notes = dict.fromkeys([*report["notes"], *project.notes])
+    lines = [
+        f"- 결과 폴더: {project.out}",
+        f"- 영상: {film['bytes']}바이트, {cfg['length']:g}초({film['frames']}장), {w}x{h}. "
+        f"첫 그림과 끝 그림은 {big}",
+        f"- 이번 build 에서 새로 그린 장: {now or made}",
+        *([f"- 지금 영상을 만든 build 에서 새로 그린 장: {made}"] if now else []),
+        f"- 이번 build 에 걸린 시간: {_took(secs)}",
+        *(
+            [f"- 지금 영상을 만든 build 에 걸린 시간: {_took(report['secs'])}"]
+            if now
+            else []
+        ),
+        f"- 알림: {' / '.join(notes) or '없음'}",
+    ]
+    number = _result_number(project.out)
+    saved = json.dumps({"number": number, "lines": lines}, ensure_ascii=False)
+    _write(project.cache / LINES, saved)
+    _write_number(project, report, number)
+    print("보고에 옮길 줄. 아직 마지막 답이 아님. 판정을 받아 report 로 완성함")
+    print(*lines, sep="\n")
+    print(f"- 확인 판정: 비어 있음. 결과 {number} 를 본 판정이 필요함")
+
+
+def _write_number(project, report, number):
+    """같은 번호를 report.json 과 확인 에이전트에게 줄 글에 적는다. 손으로 옮기면 다른 값을 번호로 적는다."""
+    if report.get("number") != number:
+        rest = {k: v for k, v in report.items() if k != "number"}
+        text = json.dumps({"number": number, **rest}, ensure_ascii=False, indent=1)
+        _write(project.out / "report.json", text)
+    form = re.search(r"```text\n(.*?)```", CHECK_FORM.read_text("utf-8"), re.S)[1]
+    room = _new_check_dir(project)
+    known = {"폴더": project.root, "확인 폴더": room, "S": HERE.parent}
+    for word, path in known.items():
+        form = form.replace(f"<{word}>", path.as_posix())
+    _write(project.cache / "check.md", form.replace("<결과 번호>", number))
+
+
+def _new_check_dir(project):
+    """확인 에이전트가 쓸 폴더. 에이전트가 /tmp 를 직접 고르면 샌드박스가 막을 수 있어 여기서 TMPDIR 을 따라 만든다."""
+    _drop_check_dir(project.root)
+    room = pathlib.Path(tempfile.mkdtemp(prefix=CHECK_DIR)).resolve()
+    _write(room / CHECK_MARK, json.dumps({"project": str(project.root)}))
+    _write(project.cache / CHECK_MARK, json.dumps({"dir": str(room)}))
+    (room / "no-film").mkdir()
+    for name in (*MEDIA[1:], *PAGE_FILES, "report.json"):
+        shutil.copyfile(project.out / name, room / "no-film" / name)
+    return room
+
+
+def _drop_check_dir(root):
+    """앞의 확인용 폴더를 지운다. 이 프로젝트가 만든 것이라는 표가 안에 있을 때만."""
+    saved = _read_json(root / "cache" / CHECK_MARK) or {}
+    room = pathlib.Path(saved.get("dir", ""))
+    owner = _read_json(room / CHECK_MARK) or {}
+    if not room.name.startswith(CHECK_DIR) or owner.get("project") != str(root):
+        return
+    for state in (s for s in ("play.json", "still.json") if (room / s).is_file()):
+        _stop_server(room / state)
+    shutil.rmtree(room, ignore_errors=True)
+
+
+def _stop_server(state):
+    """확인하다 끊겨 남은 서버를 끈다. 끄지 못해도 요청이 없으면 스스로 꺼진다."""
+    node = shutil.which("node")
+    if node:
+        args = [node, str(HERE / "serve.mjs"), "--stop", "--state", str(state)]
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            # Windows 에서 콘솔 창을 띄우지 않는다
+            quiet = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.run(args, capture_output=True, timeout=30, creationflags=quiet)
+
+
+def _result_number(out):
+    """결과의 번호. 판정이 지금의 결과를 본 것인지 견준다. 파일 하나만 바뀌어도 달라진다."""
+    return _sha(*[_hash(out / n) for n in (*MEDIA, *PAGE_FILES)])[:8]
+
+
+def report(folder, verdict):
+    """마지막 답에 적을 글. verdict 는 확인 에이전트의 마지막 줄 그대로."""
+    root = pathlib.Path(folder).resolve()
+    saved = _read_json(root / "cache" / LINES)
+    if not saved or saved["number"] != _result_number(root / "out"):
+        raise Stop(1, "마지막 build 가 낸 결과가 아님. build 를 다시 돌릴 것")
+    why, left = _verdict_gap(verdict, saved["number"]), CHECK_LEFT
+    known, odd = _unseen(verdict)
+    if odd and not why:
+        why = f"못 본 항목에 정해진 이름이 아닌 것이 있음({', '.join(odd)})"
+        _, left = _ask_again(root, saved["number"], "names")
+    lost = "" if why else _left_unseen(verdict)
+    head = f"미완료: {why}" if why else f"판정은 APPROVE. {lost}" if lost else "완료"
+    print(f"editable-motion-graphic {head}", *saved["lines"], sep="\n")
+    print(f"- 확인 판정: {verdict or '받지 않음'}")
+    again = bool(why)
+    if known and not why:
+        again, left = _ask_again(root, saved["number"], "unseen")
+    elif not why:
+        left = ""
+    if left:
+        print(left)
+    if not left.startswith("지금 할 일"):
+        print(COPY)
+    if not why and not lost:
+        _drop_check_dir(root)
+    return 1 if again else 0
+
+
+def _unseen(verdict):
+    """판정의 못 본 항목을 정해진 이름과 그 밖의 것으로 나눈다. 둘 다 비어야 모두 본 것이다."""
+    fields = re.findall(r"못 본 항목 *: *(.*?)(?:,? *서버 *:|$)", verdict, re.M)
+    if not fields:
+        return [], ["못 본 항목 칸이 없음"]
+    known, odd = [], []
+    for field in fields:
+        # 괄호 안은 까닭이다. 그 안의 쉼표로 나누지 않는다
+        for row in re.sub(r"\([^()]*\)", "", field).split(","):
+            name = re.sub(r"^\d+\. *", "", row.strip(" .*`"))
+            if name in ITEMS:
+                known.append(ITEMS[name])
+            elif name != "없음":
+                odd.append(name or "빈 칸")
+    return known, odd
+
+
+def _ask_again(root, number, kind):
+    """이 결과의 판정을 다시 받게 할지와 report 의 마지막 줄. 결과가 바뀌면 처음부터 센다."""
+    limit, todo, over = ASK[kind]
+    path = root / "cache" / ASKED
+    asked = _read_json(path) or {}
+    if asked.get("number") != number:
+        asked = {"number": number}
+    times = asked.get(kind, 0)
+    if times >= limit:
+        return False, over
+    _write(path, json.dumps({**asked, kind: times + 1}))
+    return True, todo
+
+
+def _verdict_gap(verdict, number):
+    """이 결과의 승인으로 볼 수 없는 까닭. 승인이면 빈 글."""
+    said = set(re.findall(r"\b(?:APPROVE|REJECT)\b", verdict))
+    if not verdict:
+        return "확인 에이전트의 판정을 받지 않음"
+    if len(said) != 1:
+        return "판정이 APPROVE 나 REJECT 하나로 나오지 않음"
+    if number not in verdict:
+        # 지금의 번호를 여기서 말하면 그것을 판정에 채워 넣는다
+        if re.search(r"결과 *[0-9a-f]{8}\b", verdict):
+            return "판정한 결과의 번호가 지금 결과의 번호가 아님. 앞의 결과를 본 판정임"
+        return "판정에 결과 번호가 없음. 채워 넣지 말고 새 에이전트에게 판정받을 것"
+    if said == {"REJECT"}:
+        return "판정이 REJECT 임. 고쳐서 다시 build 할 것"
+    return _not_watched(verdict, number) or ""
+
+
+def _seen_code(number, kind):
+    """이 결과의 재생(play)이나 대체 그림(still)을 본 사람만 아는 번호. watch.mjs 의 seenCode 와 같은 셈."""
+    digest = hashlib.sha256(f"{number} {kind}".encode()).hexdigest()
+    return f"{int(digest[:8], 16) % 10000:04d}"
+
+
+def _not_watched(verdict, number):
+    """못 본 것이 없다는 판정에서, 그림 속의 확인 번호로 드러난 보지 않은 것."""
+    if any(_unseen(verdict)):
+        return ""
+    lost = [
+        word
+        for word, kind in (("재생", "play"), ("대체", "still"))
+        if not re.search(rf"{word} 확인 *{_seen_code(number, kind)}\b", verdict)
+    ]
+    # 맞는 번호를 여기서 말하면 그것을 판정에 채워 넣는다
+    return lost and (
+        f"못 본 항목이 없다면서 {', '.join(lost)} 확인 번호가 없거나 다름. "
+        "채워 넣지 말고 새 에이전트에게 판정받을 것"
+    )
+
+
+def _left_unseen(verdict):
+    """승인한 줄에서 아직 완료라 할 수 없는 것."""
+    seen = not any(_unseen(verdict))
+    servers = re.search(r"띄움 *(\d+) *끔 *(\d+)", verdict)
+    closed = servers and servers[1] == servers[2]
+    rows = [
+        "" if seen else "못 본 항목이 있어 완료는 아님",
+        "" if closed else "확인용 서버를 모두 껐는지 볼 것",
+    ]
+    return ". ".join(filter(None, rows))
 
 
 def _media(folder):
@@ -1414,11 +1676,20 @@ def _middle(c, project, film, tmp, ffmpeg):
     _write(project.cache / "middle.json", json.dumps(pair))
 
 
+def _check(c, project, tmp, count, ffmpeg):
+    """새 영상의 투명도를 재고 가운데 장을 푼다. 확인하는 에이전트에게 넘길 글."""
+    alpha = c.film_alpha(tmp / "film.webm", count, ffmpeg)
+    _middle(c, project, tmp / "film.webm", tmp, ffmpeg)
+    stills = [tmp / name for name in MEDIA[1:]]
+    ratio = project.cfg["stillScale"]
+    return c.check_lines(alpha, project.cache / MIDDLE, stills, ratio)
+
+
 def _hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _swap_page(project, tmp):
+def _swap_page(project, tmp, secs, now):
     """영상과 그림이 최신일 때. 대체 글이나 재생 코드만 바뀌었으면 그 파일만 바꾼다."""
     new = [
         n
@@ -1433,6 +1704,7 @@ def _swap_page(project, tmp):
         if new
         else "바뀐 것이 없어 결과를 그대로 둠"
     )
+    _tell_report(project, project.report, secs, now)
     if new:
         print(CHECK_LEFT)
     return 0
@@ -1564,6 +1836,9 @@ def _parser():
     p.add_argument("--json", action="store_true")
     p.add_argument("--smoke", action="store_true")
     sub.add_parser("init").add_argument("folder")
+    p = sub.add_parser("report")
+    p.add_argument("folder")
+    p.add_argument("--verdict", default="")
     for name in ("draft", "build"):
         p = sub.add_parser(name)
         p.add_argument("folder")
@@ -1582,6 +1857,8 @@ def _run(a):
         return doctor(a.json, a.smoke)
     if a.cmd == "init":
         return init(a.folder)
+    if a.cmd == "report":
+        return report(a.folder, a.verdict.strip())
     if a.cmd == "draft":
         return draft(a.folder, a.at, a.threads)
     return build(a.folder, a.plan, a.force, a.threads)

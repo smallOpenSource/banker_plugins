@@ -1,6 +1,6 @@
 ---
 name: video-gen
-description: "만들 수 있는 영상 목록을 보여 주고 고르게 한 뒤, 내용을 받지 않았으면 인터뷰해서 영상을 만듦. 내장 종류는 타이틀, 키네틱 타이포, 슬라이드 영상, 차트, 카운터, 이름 자막, 인용, 사진, 크레딧. 스킬 안의 WASM 엔진과 Noto 글꼴로 설치와 내려받기 없이 MP4 를 만듦. HTML 모션 그래픽, 3차원 장면, 투명한 입체 그래픽, 바깥 AI 서비스 영상, AI 3D 인트로, 모션 웹사이트는 해당 banker 스킬로 넘김. 'video-gen'/'영상 만들어'/'동영상 생성'/'소개 영상'/'모션 영상' 시 사용."
+description: "영상을 만들어 달라는 부탁을 맡아 설치와 내려받기 없이 MP4 를 만듦. 소개, 홍보, 안내 영상과 몇 초짜리 짧은 영상도 이 스킬이 맡음. 종류를 고르게 하고, 모자란 내용은 인터뷰로 받음. 내장 종류는 타이틀, 키네틱 타이포, 슬라이드 영상, 차트, 카운터, 이름 자막, 인용, 사진, 크레딧. 스킬 안의 WASM 엔진과 Noto 글꼴을 씀. 사용자가 모션 그래픽이나 hyperframes 라고 말한 부탁, 3차원 장면, 투명한 입체 그래픽, 바깥 AI 서비스 영상, AI 3D 인트로, 모션 웹사이트는 해당 banker 스킬로 넘김. 'video-gen'/'영상 만들어'/'동영상 생성'/'소개 영상'/'짧은 영상'/'모션 영상' 시 사용."
 argument-hint: "[<종류>] [--dir <폴더>] [--scene <scene.json>] [--deck <deck.json>] [--size 1280x720|1920x1080|1080x1920|1080x1080]"
 ---
 
@@ -92,7 +92,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | type | 칸 |
 |---|---|
 | `title` | `title`, `subtitle` |
-| `kinetic` | `lines`(1~6줄) |
+| `kinetic` | `lines`(1~6줄). 마지막 글자 하나는 늘 강조색(`accent`) |
 | `bullets` | `title`, `bullets`(7개까지 권장) |
 | `chart` | `title`, `chart`(`kind`: bar, line / `labels` / `series`: `[{ "name", "values" }]` / `unit`). 값은 숫자만 |
 | `counter` | `label`, `from`(기본 0), `to`, `unit` |
@@ -122,6 +122,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ### 4. 미리 보기
 - 장면마다 가운데 시각과 끝나기 0.1초 전 시각(마지막 장면은 끝이 사라지므로 0.6초 전)을 골라 `still` 로 PNG 를 만들고 본다(그림을 볼 수 있으면). 글이 넘치거나 겹치면 장면 파일을 고친다.
+- `kinetic` 의 마지막 글자는 색만 다르다. 아직 들어오는 중이라는 뜻이 아니다. 글자나 그림이 움직이는 중인지는 시각이 다른 `still` 둘을 견줘서만 말한다(뒤이은 물음에 답할 때도 같음).
 - 미리 보기 PNG 는 출력 폴더 안 `<이름>-preview/` 에 두고, 보고에 경로를 적는다.
 
 ### 5. 렌더

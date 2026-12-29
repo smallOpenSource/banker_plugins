@@ -1,6 +1,12 @@
 ---
 name: setup-node
 description: "nvm 과 현재 Node LTS(22 이상)를 설치(Windows 는 winget 이나 nvm-windows). Claude Code 의 npm 설치, Codex 와 OMX, npx 로 도는 MCP 서버의 전제. 'setup-node'/'Node 설치'/'nvm 설치' 또는 `/banker:setup` 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -8,7 +14,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 # setup-node: nvm + 현재 Node LTS(22 이상) 런타임 설치
 
 Claude Code·Codex/OMX 및 다수 npx 기반 MCP 서버가 딛고 서는 Node.js 런타임을 설치한다.
-버전 고정 대신 **현재 LTS**를 설치하는 것이 원칙(2026-07 기준 최소 22 이상). 멱등(이미 있으면 확인만). 답변은 한글.
+22 이상의 `node` 와 `npm` 이 이미 돌면, nvm 으로 깐 것이 아니어도 아무것도 깔지 않고 확인만 한다(0절의 판정). 설치할 때는 버전 고정 대신 **현재 LTS**를 설치하는 것이 원칙(2026-07 기준 최소 22 이상). 답변은 한글.
 
 ## 런타임 배선
 - **Claude Code**: 네이티브 인스톨러 자체는 Node가 불필요하지만, npm 설치 경로(v2.1.198+)는 Node 22+를 요구한다. `context7`·`sequential-thinking`·`playwright` 등 다수 MCP 서버가 `npx -y ...`로 구동되어 Node에 의존한다.
@@ -18,17 +24,35 @@ Claude Code·Codex/OMX 및 다수 npx 기반 MCP 서버가 딛고 서는 Node.js
 ## 0. 감지 (먼저, 추정 금지)
 ```bash
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) A="암호가 필요함(sudo 줄은 사용자가 직접 돌려야 함)"; command -v sudo >/dev/null || A="sudo 없음"; sudo -n true 2>/dev/null && A="암호 없이 됨"; [ "$(id -u)" != 0 ] || A="이미 root(sudo 가 없으면 떼고 돌림)"
+  echo "관리자 권한: $A" ;; esac   # sudo 줄에만 필요함(brew 는 아님). sudo -n -v 는 NOPASSWD 여도 실패할 수 있어 쓰지 않음
 uname -s                                                     # Linux / Darwin
-[ -s "$HOME/.nvm/nvm.sh" ] && echo "nvm=설치됨" || echo "nvm=미설치"
-command -v node >/dev/null && echo "node=$(node -v)" || echo "node=미설치"
-command -v npm  >/dev/null && echo "npm=$(npm -v)"
+N=$(node -v 2>/dev/null); M=$(npm -v 2>/dev/null); OK=
+case "$N" in v2[2-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) [ -z "$M" ] || OK=1 ;; esac   # node 22 이상이고 npm 도 돎
+if [ -n "$OK" ]; then echo "판정: 이미 있음 - 아무것도 깔지 않음. node $N ($(command -v node)), npm $M ($(command -v npm))"
+else
+  W=; case "$(uname -s):$(command -v nvm)" in MINGW*:*/*|MSYS*:*/*|CYGWIN*:*/*) W=". nvm-windows 가 있으니 winget 으로 깔지 않고, 네트워크 확인 뒤 5절의 nvm 명령 둘(install lts, use)만 침" ;; esac
+  if [ -n "$W" ]; then echo "nvm-windows=설치됨"; elif [ -s "$HOME/.nvm/nvm.sh" ]; then echo "nvm=설치됨"; else echo "nvm=미설치"; fi
+  H=; X=; for t in curl git; do if command -v "$t" >/dev/null; then H="$H $t"; else X="$X $t"; fi; done
+  echo "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것:${H:- 없음}. 없던 것:${X:- 없음}"
+  echo "판정: 설치 필요 - node ${N:-없음}, npm ${M:-없음} (node 22 이상과 npm 이 함께 있어야 함)$W"
+fi
 ```
 ```powershell
 $PSVersionTable.PSVersion
 winget --version
-if (Get-Command node -ErrorAction SilentlyContinue) { node -v } else { "node: 미설치" }
-if (Get-Command nvm  -ErrorAction SilentlyContinue) { nvm version } else { "nvm-windows: 미설치" }
+$n = if (Get-Command node -ErrorAction SilentlyContinue) { node -v 2>$null }
+$m = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { npm.cmd -v 2>$null }   # npm.ps1 은 실행 정책에 막힐 수 있음
+if ("$n" -match '^v(\d+)\.' -and [int]$Matches[1] -ge 22 -and $m) {
+  "판정: 이미 있음 - 아무것도 깔지 않음. node $n ($((Get-Command node).Source)), npm $m ($((Get-Command npm.cmd).Source))"
+} else {
+  if (Get-Command nvm -ErrorAction SilentlyContinue) { "nvm-windows: $(nvm version)"; $w = ". nvm-windows 가 있으니 winget 으로 깔지 않고, 네트워크 확인 뒤 5절의 nvm 명령 둘(install lts, use)만 침" } else { 'nvm-windows: 미설치' }
+  "판정: 설치 필요 - node $(if ($n) { $n } else { '없음' }), npm $(if ($m) { $m } else { '없음' }) (node 22 이상과 npm 이 함께 있어야 함)$w"
+}
 ```
+- **`판정: 이미 있음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다.** nvm 이 없어도 nvm 과 Node 를 깔지 않고, 기본 버전과 rc 파일을 바꾸지 않는다. 네트워크 확인도 하지 않는다. 판정 줄의 판과 자리도 적고 변경은 "없음" 으로 적는다.
+  - 사용자가 `--version` 을 주었거나 nvm 이나 현재 LTS 를 새로 깔라고 분명히 말한 때만 아래로 간다. `/banker:setup` 의 목록에서 이 항목을 고른 것은 그런 말이 아니다.
+- `판정: 설치 필요` 면 아래로 간다. 22 미만의 Node 가 앞서거나(nvm 으로 깐 것도) `npm` 이 없는 때도 여기 든다.
 
 ### 네트워크 확인 (내려받기 전)
 
@@ -42,7 +66,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https://nodejs.org/dist/            # nvm 이 받는 Node
 ```
 
-- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
+- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). 종료 127 은 `curl` 이 없는 것이라 오프라인이 아니다. OS 꾸러미 관리자로 깔고 다시 보거나, 깔 수 없으면 "curl 이 없어 확인하지 못함" 으로 적는다. `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
 - Windows PowerShell 에서는 같은 주소를 `curl.exe --ssl-no-revoke -sSI -o NUL --connect-timeout 5 --max-time 10 <주소>` 로 보고 `$LASTEXITCODE` 가 0 인지 본다(PowerShell 5.1 의 `curl` 은 `Invoke-WebRequest` 별칭이다). `curl.exe` 는 Windows 시스템 프록시를 따르지 않고 `HTTPS_PROXY` 만 따른다. `--ssl-no-revoke` 는 폐지 목록 서버에 닿지 못하는 망에서 Schannel 의 폐지 확인 실패를 오프라인으로 읽지 않게 한다. 닿는지만 보고 받은 내용은 쓰지 않으므로 이 확인에만 준다. `curl.exe` 가 없으면 `$LASTEXITCODE` 에 앞 명령의 값이 남으므로 `Get-Command curl.exe -ErrorAction SilentlyContinue` 로 먼저 보고, 없으면 확인하지 못한 것으로 적는다.
 - 사내 미러만 열린 망이면 확인 주소를 그 미러로 바꿔 본다.
 - OS 패키지 관리자(dnf, apt, brew, winget)의 단계는 자기 설정의 미러를 쓰므로 이 확인과 관계없이 시도하고, 실패하면 그 단계를 실패로 보고한다.
@@ -54,30 +78,40 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 ## 1. Rocky Linux 8
 ```bash
-command -v curl >/dev/null && command -v git >/dev/null || sudo dnf install -y curl git
-/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo dnf install -y libatomic || echo "libatomic 을 깔지 못함"
+for p in curl git libatomic; do   # libatomic: nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않음(빈 Rocky 8 컨테이너 실측)
+  has() { case "$p" in libatomic*) /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' ;; *) command -v "$p" >/dev/null ;; esac; }
+  if has; then A="이미 있었음"; elif sudo dnf install -y "$p" && has; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 ```
-- nvm 이 까는 Node 26 은 `libatomic.so.1` 이 없으면 뜨지 않는다(빈 Rocky 8 컨테이너 실측). sudo 가 없거나 거절되면 그 사실과 `sudo dnf install -y libatomic` 을 보고한다.
+- 찍힌 세 줄을 보고에 글자 그대로 넣는다. `못 깖` 이면(sudo 가 없거나 거절된 때도) 오류와 `sudo dnf install -y <이름>` 을 함께 보고한다. 2, 3절도 같다.
 
 이후 아래 "nvm 공통 설치"를 그대로 실행.
 > ⚠️ Rocky8/RHEL8 glibc는 정확히 2.28. Node 최신 메이저의 prebuilt 바이너리 glibc 최저요구치가 이보다 올라가면(예: 2.31+) 설치 실패 가능 → `ldd --version`으로 사전 확인, 실패 시 nvm이 소스빌드로 폴백하거나 에러를 낸다(정직 보고).
 
 ## 2. Ubuntu 20.04~24.04
 ```bash
-command -v curl >/dev/null && command -v git >/dev/null || sudo apt install -y curl git
-/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
+for p in curl git libatomic1; do   # libatomic1: nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않음(빈 Rocky 8 컨테이너 실측)
+  has() { case "$p" in libatomic*) /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' ;; *) command -v "$p" >/dev/null ;; esac; }
+  if has; then A="이미 있었음"; elif sudo apt install -y "$p" && has; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 ```
 이후 "nvm 공통 설치" 그대로. 최소 서버 이미지가 아니면 대개 이미 충족.
 
 ## 3. Debian 12
 ```bash
-command -v curl >/dev/null && command -v git >/dev/null || sudo apt install -y curl git
-/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
+for p in curl git libatomic1; do   # libatomic1: nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않음(빈 Rocky 8 컨테이너 실측)
+  has() { case "$p" in libatomic*) /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' ;; *) command -v "$p" >/dev/null ;; esac; }
+  if has; then A="이미 있었음"; elif sudo apt install -y "$p" && has; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 ```
 이후 "nvm 공통 설치" 그대로.
 
 ## nvm 공통 설치 (Rocky8·Ubuntu·Debian·macOS)
 ```bash
+. "<S>/scripts/rc-lines.sh"; rc_save   # 아래 설치가 스스로 고치는 셸 설정 파일을 앞뒤로 견줌
 # 최신 nvm 릴리스 태그 자동확인(하드코딩 회피). 실패 시 수동 확인 안내
 NVM_LATEST=$(curl -fsSL --connect-timeout 10 --max-time 30 https://api.github.com/repos/nvm-sh/nvm/releases/latest \
   | grep -m1 '"tag_name":' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
@@ -90,8 +124,14 @@ else
 fi
 
 # 설치 스크립트가 rc 파일을 자동 갱신하나, 컨테이너 등 미반영 환경 대비 idempotent 마커도 병행(nvm 이 깔렸을 때만)
-RC_FILE="$HOME/.bashrc"    # macOS는 $HOME/.zshrc
-[ -s "$HOME/.nvm/nvm.sh" ] && { grep -q '### BANKER_NODE_BEGIN ###' "$RC_FILE" || cat >> "$RC_FILE"; } <<'EOF'
+RC_FILE="$HOME/.bashrc"   # 새 터미널이 읽는 파일. macOS 의 bash 는 셋 가운데 처음 있는 것만 읽으므로 있는 것에 적음
+case "${SHELL:-}:$(uname -s)" in
+  */zsh:* | :Darwin) RC_FILE="${ZDOTDIR:-$HOME}/.zshrc" ;;
+  *:Darwin) RC_FILE="$HOME/.bash_profile"; for F in .profile .bash_login .bash_profile; do [ ! -r "$HOME/$F" ] || RC_FILE="$HOME/$F"; done ;;
+esac
+if [ ! -s "$HOME/.nvm/nvm.sh" ]; then L="적지 않음(nvm 이 깔리지 않음)"
+elif grep -q '### BANKER_NODE_BEGIN ###' "$RC_FILE" 2>/dev/null; then L="이 명령 전에 이미 nvm 을 읽는 블록이 있어 바꾸지 않음"
+elif cat >> "$RC_FILE" <<'EOF'
 
 ### BANKER_NODE_BEGIN ###
 export NVM_DIR="$HOME/.nvm"
@@ -99,7 +139,11 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
 ### BANKER_NODE_END ###
 EOF
-source "$RC_FILE"
+then L="이번에 nvm 을 읽는 블록을 더함"
+else L="블록을 쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi
+printf '%s\n' "답에 그대로 옮길 줄: $RC_FILE: $L"
+rc_added
+[ ! -s "$HOME/.nvm/nvm.sh" ] || . "$HOME/.nvm/nvm.sh"   # rc 파일을 읽지 않음. Ubuntu 의 .bashrc 는 대화형 셸이 아니면 앞에서 끝나 nvm 이 잡히지 않음
 
 nvm install --lts          # 2026-07 기준 22 이상의 현재 LTS 자동 설치
 nvm alias default 'lts/*'
@@ -108,11 +152,11 @@ node -v && npm -v || { echo "node 나 npm 이 뜨지 않음. 설치된 것으로
 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 
 ## 4. macOS (Apple Silicon / Intel)
-curl은 기본 내장. Apple Silicon/Intel 차이는 Homebrew prefix 정도로 nvm 자체엔 영향 없음. 위 "nvm 공통 설치"를 zsh(`~/.zshrc`)에 그대로 적용.
+curl은 기본 내장. Apple Silicon/Intel 차이는 Homebrew prefix 정도로 nvm 자체엔 영향 없음. 0절이 `설치 필요` 일 때 위 "nvm 공통 설치"를 그대로 적용. rc 파일은 블록이 고른다.
 - Homebrew의 `nvm` formula도 존재하나 `NVM_DIR` 캐비어트가 있어 **공식 curl 스크립트를 우선** 권장(공식 문서 기준).
 
 ## 5. Windows 10/11
-멀티버전 전환이 불필요하면 winget 단일 설치가 가장 단순:
+nvm-windows 가 이미 있으면(0절의 판정 줄에 나옴) winget 줄은 치지 않고 아래의 `nvm install lts` 와 `nvm use` 만 친다. 없고 멀티버전 전환이 불필요하면 winget 단일 설치가 가장 단순:
 ```powershell
 winget install --id OpenJS.NodeJS.LTS -e
 node -v; npm -v
@@ -126,20 +170,31 @@ nvm use <설치된 버전>
 ```
 > ⚠️ **winget Node와 nvm-windows를 동시에 설치하지 않는다.** 두 경로가 PATH에 동시 등록되면 `node.exe`가 어느 쪽을 가리키는지 꼬인다. 하나만 선택.
 
-## 검증 (보고 의무)
+## 선택: corepack (사용자가 pnpm 이나 yarn 이 필요하다고 한 때만)
+켰으면 보고의 변경에 적는다. nvm 을 읽지 않은 셸에서는 시스템 Node 가 바뀐다.
 ```bash
-node -v      # v22.x.x 이상 기대(현재 LTS)
-npm -v
-corepack enable 2>/dev/null && corepack --version   # pnpm/yarn 필요 시만(선택, Node 버전에 따라 기본 포함 여부 상이)
+. "$HOME/.nvm/nvm.sh" && { command -v corepack >/dev/null || npm install -g corepack; } && corepack enable && corepack --version   # Node 판에 따라 corepack 이 들어 있지 않음
 ```
-`node -v` 가 판을 찍어야 설치된 것이다. 파일이 있거나 `nvm install` 이 끝난 것만으로는 됐다고 하지 않는다.
+
+## 검증 (보고 의무)
+설치 뒤의 첫 보고에도, "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다(이 세션이 띄운 셸은 세션의 PATH 를 물려받아 새 터미널과 다르다). `<S>` 는 이 스킬 폴더의 절대 경로다. 아무것도 내려받지 않는다. 도구의 시간 제한을 600초로 준다.
+```bash
+bash "<S>/scripts/setup-check.sh"
+```
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
+```
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 자리, 종료 코드를 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. 글에 없는 것은 새 터미널에서 된다거나 안 된다고 적지 않는다.
+- 글의 `node` 줄이 되는 것에 있어야 설치된 것이다. 파일이 있거나 `nvm install` 이 끝난 것만으로는 됐다고 하지 않는다.
+- 스크립트가 `[보낼 글 끝]` 을 내지 못했으면 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
+
 `Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다. nvm 의 `install.sh` 는 이 절차에서 체크섬을 검증하지 않으므로, 설치 스크립트를 검증했다고 적지 않는다.
-4-field 보고: 변경(nvm 설치 경로·rc 마커·설치된 Node 버전) / Evidence(위 출력) / 검증(`node -v` ≥22 확인) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
+4-field 보고: 변경(nvm 설치 경로·설치된 Node 버전, 위 명령이 낸 `답에 그대로 옮길 줄:` 뒤의 글 모두(설치가 고친 셸 설정 파일이 여기 있음)) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
 
 ## 함정
 - **새 셸에만 반영**: nvm은 현재 셸에 `source ~/.bashrc`(또는 `~/.zshrc`) 하지 않으면 안 보임.
 - **Windows PATH 충돌**: winget Node와 nvm-windows 동시 설치 금지(위 참조).
-- **corepack**: pnpm/yarn 격리 관리용. Node 메이저에 따라 기본 포함 여부가 바뀔 수 있어 `corepack --version` 미동작 시 `npm install -g corepack`.
 - **EL8 glibc 2.28**: 향후 Node 메이저가 최저 glibc 요구치를 올리면 prebuilt 설치 실패 가능(사전 `ldd --version` 확인).
 - **버전 기준 재확인**: "22 이상"은 2026-07 시점 기준선. `nvm install --lts`는 항상 그 시점 현재 LTS를 설치하므로 자연히 충족되지만, 특정 메이저 고정이 필요하면 `--version` 인자 사용.
 

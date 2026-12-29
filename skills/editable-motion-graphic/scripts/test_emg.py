@@ -15,12 +15,14 @@ python -B test_emg.py --watch         자동으로 다룰 수 없는 브라우�
 """
 
 import ast
+import atexit
 import contextlib
 import copy
 import functools
 import hashlib
 import http.server
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -144,6 +146,15 @@ HERE = pathlib.Path(__file__).resolve().parent
 SKILL = HERE.parent
 ASSETS = SKILL / "assets"
 TMP = os.environ.get("EMG_TEST_TMP") or None
+
+
+@atexit.register
+def sweep():
+    """시험이 만든 프로젝트는 지워졌으므로, 그 확인 폴더도 지운다."""
+    for folder in pathlib.Path(tempfile.gettempdir()).glob(emg.CHECK_DIR + "*"):
+        owner = emg._read_json(folder / emg.CHECK_MARK).get("project")
+        if owner and not pathlib.Path(owner).exists():
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def start(root):
@@ -300,6 +311,11 @@ def section(text, title):
     if not hit:
         raise AssertionError(f"절이 없음: {title}")
     return hit[2]
+
+
+def short_screen():
+    """authoring.md 에 실은, 글자 한 줄만 있는 화면."""
+    return re.search(r"```html\n(<!doctype html>.*?)```", documents()["authoring.md"], re.S)[1]
 
 
 def imports(path):
@@ -1504,9 +1520,9 @@ class Cli(unittest.TestCase):
             (HERE / f).read_text("utf-8")
             for f in ("emg.py", "emg_tools.py", "emg_smoke.py")
         )
-        # 명령 묶음은 다른 프로그램의 것이고, 뒤의 셋은 npm, pip, http.server 의 것
+        # 명령 묶음은 다른 프로그램의 것이고, others 는 npm 의 것
         prose = re.sub(r"```text.*?```", "", text, flags=re.S)
-        others = {"--prefix", "--ignore-scripts", "--directory", "--bind"}
+        others = {"--prefix", "--ignore-scripts"}
         for flag in set(re.findall(r"(?<![\w-])--[a-z-]+", prose)) - others:
             self.assertIn(flag, code, flag)
         for name in re.findall(r"\b(?:EMG|BANKER|HYPERFRAMES)_[A-Z_]+", text):
@@ -1558,11 +1574,35 @@ class Cli(unittest.TestCase):
         """emg: 못 본 것을 완료라 하지 않고, 물을 수 없으면 멈출 자리가 있음"""
         skill = documents()["SKILL.md"]
         self.assertEqual(skill.count("못 본 항목은 이름을 적어"), 1)
+        self.assertRegex(section(skill, "절차"), "맨 끝이 `지금 할 일` 이면 아직 마지막 답이 아니다.*사용자에게 묻지 않는다")
         last = section(skill, "절차").strip().split("\n")[-1]
         self.assertRegex(last, "새 프로젝트.*시안.*수정.*build --plan")
         self.assertRegex(section(skill, "런타임"), "request_user_input")
+        self.assertIn("`run_in_background: false`", section(skill, "절차"))
+        self.assertRegex(section(skill, "절차"), "화면의 글자를 바꾸면 .*`alt`")
+        self.assertRegex(section(skill, "보고"), "`report <폴더> --verdict .*전부를 마지막 답에 그대로.*`마지막 답:` 줄만")
+        self.assertTrue(emg.COPY.startswith("마지막 답:"))
+        self.assertRegex(section(skill, "런타임"), "확인하는 에이전트 .*`general-purpose`.*읽기만 하는 유형은 쓰지 않음")
+        line = re.search(r"\n(APPROVE, 결과 .*)\n", documents()["check.md"])[1]
+        line = line.replace("<결과 번호>", "0a1b2c3d").replace("<이름. 없으면 없음>", "없음")
+        for kind in ("play", "still"):
+            line = line.replace("<네 자리>", emg._seen_code("0a1b2c3d", kind), 1)
+        line = line.replace("<수>", "2")
+        self.assertEqual(emg._verdict_gap(line, "0a1b2c3d") + emg._left_unseen(line), "")
         for name in ("motion-graphic-make", "codebase-video", "video-gen", "video-build-guide"):
             self.assertIn(f"| `{name}` |", section(skill, "언제 쓰나"))
+
+    def test_words_on_a_panel_are_html(self):
+        """emg: 글자가 있는 판은 움직이지 않아도 HTML 로 쓰게 하고, 글에 실은 본보기가 화면 검사를 통과함"""
+        docs = documents()
+        for name in ("SKILL.md", "authoring.md"):
+            self.assertIn("받은 사진이나 화면을 그대로 비출 때만", docs[name])
+            self.assertNotRegex(docs[name], "움직이지 않(으면|는 화면은) .*(png|PNG)")
+        self.assertRegex(section(docs["SKILL.md"], "절차"), "판에 비칠 화면\\. 글자가 있으면 움직이지 않아도 HTML")
+        (self.root / "screens/main/index.html").write_text(short_screen(), "utf-8")
+        self.assertEqual(emg.load_config(self.root)["screens"]["main"]["size"], [1280, 800])
+        self.edit(fps=4)  # 한 장보다 짧은 화면
+        self.assertEqual(emg.Project(self.root).screen_times("main", [0, 1.5]), [0, 0])
 
     def test_links_in_the_documents(self):
         """emg: 문서가 가리키는 참조 파일과 절이 있고, 참조 파일은 모두 SKILL.md 에서 갈 수 있음"""
@@ -3056,6 +3096,28 @@ class Comp(unittest.TestCase):
         said = emg.run_quiet([tool, "-hide_banner", "-i", out]).stderr
         self.assertRegex(said, r"yuva?420p\(tv, smpte170m/bt709/bt709")
 
+    def test_i5_film_alpha(self):
+        """투명한 영상은 잰 값을 주고, 알파가 없거나 막혔거나 표시가 없는 영상은 1"""
+        tool, film = self.ffmpeg(), self.tmp / "film.webm"
+        make_film(tool, film, True)
+        self.assertEqual(comp.film_alpha(film, FRAMES, tool), (0, 255))
+        # 표시만 지운 영상. 브라우저는 알파를 읽지 않는다
+        good, bare = film.read_bytes(), self.tmp / "bare.webm"
+        bare.write_bytes(good.replace(comp.ALPHA_MODE, bytes.fromhex("53c08100"), 1))
+        self.assertIn("ALPHA_MODE 0", self.stop(1, comp.film_alpha, bare, FRAMES, tool))
+        make_film(tool, film, False)
+        message = self.stop(1, comp.film_alpha, film, FRAMES, tool)
+        self.assertIn("투명하지 않습니다", message)
+        self.assertIn("255, ALPHA_MODE 0", message)
+        folder, _ = self.frames(3)
+        for path in folder.glob("*.png"):  # 알파는 있으나 배경이 칠해진 그림
+            with Image.open(path) as image:
+                comp._flat(image).convert("RGBA").save(path)
+        comp.encode(folder, 3, 30, 10**8, film, tool)
+        message = self.stop(1, comp.film_alpha, film, 3, tool)
+        self.assertIn("255, ALPHA_MODE 1", message)
+        self.assertIn("재지 못했", self.stop(1, comp.film_alpha, film, 4, tool))
+
     def test_i5_size_limit(self):
         tool = self.ffmpeg()
         folder, _ = self.frames(3, noise=True)
@@ -3609,6 +3671,261 @@ class Result(Cutting, unittest.TestCase):
         text = self.built(root)
         self.assertIn("바꾼 파일: player.js", text)
         self.assertEqual(text.splitlines()[-1], emg.CHECK_LEFT)
+        self.assertIn("report --verdict", emg.CHECK_LEFT)
+
+    def test_lines_for_the_report(self):
+        """emg: 보고에 옮길 줄이 build 마다 다 있고, 대체 글만 고쳐도 앞서 그린 장 수가 남음"""
+
+        def lines(text):
+            """보고에 옮길 줄. 이름마다 내용."""
+            rows = text.split("보고에 옮길 줄", 1)[1].splitlines()[1:]
+            rows = itertools.takewhile(lambda n: n.startswith("- "), rows)
+            return dict(n[2:].split(": ", 1) for n in rows)
+
+        root = self.small()
+        self.paint(root, stillScale=1.5)
+        first = lines(self.built(root))
+        self.assertRegex(first.pop("확인 판정"), r"^비어 있음\. 결과 [0-9a-f]{8} 를 본 판정이 필요함$")
+        size = (root / "out/film.webm").stat().st_size
+        self.assertEqual(first["결과 폴더"], str((root / "out").resolve()))
+        self.assertEqual(
+            first["영상"],
+            f"{size}바이트, 0.5초(3장), 96x60. 첫 그림과 끝 그림은 144x90",
+        )
+        drawn = first.pop("이번 build 에서 새로 그린 장")
+        self.assertRegex(drawn, r"^입체 층 [1-9]\d*장, 정지 그림 \d+장\. 다시 쓴 장: 입체 층 \d+장, ")
+        self.assertEqual(first["알림"], "없음")
+        secs = json.loads((root / "out/report.json").read_text("utf-8"))["secs"]
+        took = first.pop("이번 build 에 걸린 시간")
+        whole = re.fullmatch(r"([\d.]+)초\(화면 [\d.]+초, 입체 층 [\d.]+초, 합성 [\d.]+초, 영상 [\d.]+초\)", took)
+        self.assertAlmostEqual(float(whole[1]), sum(secs.values()), places=1)
+        kept = {
+            **first,
+            "지금 영상을 만든 build 에서 새로 그린 장": drawn,
+            "지금 영상을 만든 build 에 걸린 시간": took,
+        }
+        self.assertEqual(len(kept), len(first) + 2)
+        self.paint(root, alt="다른 글")
+        for word in ("바꾼 파일: index.html", "바뀐 것이 없어"):  # 다시 돌려도 같은 줄이 나온다
+            text = self.built(root)
+            self.assertIn(word, text)
+            again = lines(text)
+            self.assertRegex(again.pop("확인 판정"), "^비어 있음")
+            now = again.pop("이번 build 에서 새로 그린 장")
+            self.assertRegex(now, r"^입체 층 0장, 정지 그림 0장\. ")
+            now = again.pop("이번 build 에 걸린 시간")
+            self.assertRegex(now, r"^[\d.]+초\(화면 [\d.]+초, 입체 층 [\d.]+초\)$")
+            self.assertEqual(again, kept)
+
+    def test_number_is_filled_in(self):
+        """emg: 결과 번호는 build 가 report.json 과 확인 에이전트에게 줄 글에 채우고, 번호 없는 판정은 새로 받게 함"""
+        root = self.small()
+
+        def told():
+            """build 가 낸 번호. 에이전트가 읽는 두 자리와 같아야 한다."""
+            number = re.search(r"결과 (\w{8}) 를 본", self.built(root))[1]
+            report = json.loads((root / "out/report.json").read_text("utf-8"))
+            self.assertEqual((next(iter(report)), report["number"]), ("number", number))
+            form = (root / "cache/check.md").read_text("utf-8")
+            self.assertIn(f"\nAPPROVE, 결과 {number}, 재생 확인 <네 자리>, 대체 확인 <네 자리>, 못 본 항목: ", form)
+            for word in ("<폴더>", "<확인 폴더>", "<S>", "<결과 번호>", "```"):
+                self.assertNotIn(word, form)
+            place = root.resolve().as_posix()
+            room = json.loads((root / "cache/check-dir.json").read_text("utf-8"))["dir"]
+            room = pathlib.Path(room).as_posix()
+            self.assertIn(f'serve.mjs" "{place}/out" --state "{room}/play.json"', form)
+            self.assertIn(f'serve.mjs" "{room}/no-film" --state "{room}/still.json"', form)
+            self.assertTrue(pathlib.Path(re.search(r'node "(.+?serve\.mjs)"', form)[1]).is_file())
+            return number, report["output"]
+
+        first, output = told()
+        self.paint(root, alt="다른 글")
+        second, same = told()
+        self.assertNotEqual(first, second)
+        self.assertEqual(output, same)
+        rest = "못 본 항목: 없음, 서버: 띄움 1 끔 1"
+        for given in (f"APPROVE, 결과 {output}, {rest}", f"APPROVE, {rest}"):
+            code, text = inside("report", root, "--verdict", given)
+            head = text.splitlines()[0]
+            self.assertEqual(code, 1)
+            self.assertIn("결과 번호가 없음. 채워 넣지 말고 새 에이전트", head)
+            self.assertNotIn(second, head)
+
+    @staticmethod
+    def said(word, of, unseen="없음", servers="띄움 2 끔 2", codes=None):
+        """확인 에이전트의 마지막 줄."""
+        play, still = codes or [emg._seen_code(of, k) for k in ("play", "still")]
+        return f"{word}, 결과 {of}, 재생 확인 {play}, 대체 확인 {still}, 못 본 항목: {unseen}, 서버: {servers}"
+
+    def test_unseen_pictures(self):
+        """emg: 그림 속의 확인 번호가 없거나 다르면 못 본 항목이 없다는 승인을 받지 않고, 맞는 번호를 말하지 않음"""
+        root = self.small()
+        of = re.search(r"비어 있음\. 결과 (\w{8}) ", self.built(root))[1]
+        play, still = (emg._seen_code(of, k) for k in ("play", "still"))
+        # 2026-12-28 세션: 대체 그림을 "해당 없음" 이라 하고도 못 본 항목이 없다고 함
+        for line, lost in (
+            (f"APPROVE, 결과 {of}, 못 본 항목: 없음, 서버: 띄움 1 끔 1", "재생, 대체"),
+            (self.said("APPROVE", of, codes=(play, "없음")), "대체"),
+            (self.said("APPROVE", of, codes=(play, play)), "대체"),
+            (self.said("APPROVE", of, codes=(still, still)), "재생"),
+        ):
+            with self.subTest(line):
+                code, text = inside("report", root, "--verdict", line)
+                head = text.splitlines()[0]
+                self.assertEqual(code, 1)
+                self.assertIn(f"미완료: 못 본 항목이 없다면서 {lost} 확인 번호가 없거나 다름", head)
+                self.assertFalse({play, still} & set(re.findall(r"\d+", head)))
+        line = self.said("APPROVE", of, "3. 재생", codes=("없음", still))
+        for want in (1, 0):  # 한 번 더 받게 하고, 그래도 남으면 그대로 보고한다
+            code, text = inside("report", root, "--verdict", line)
+            self.assertEqual(code, want)
+            self.assertIn("못 본 항목이 있어 완료는 아님", text.splitlines()[0])
+            told = [emg.ASK["unseen"][1]] if want else [emg.ASK["unseen"][2], emg.COPY]
+            self.assertEqual(text.splitlines()[-len(told) :], told)
+
+    def test_unseen_names(self):
+        """emg: 못 본 항목에 정해진 이름이 아닌 것이 있으면 완료로 받지 않고, 묻지 말고 다시 받게 하며, 그 횟수에 끝이 있음"""
+        root = self.small()
+        of = re.search(r"비어 있음\. 결과 (\w{8}) ", self.built(root))[1]
+        # 2026-12-28 Rocky 8 세션의 두 줄. 네 항목을 다 보고도 report.json 의 알파를 다시 재지 않은 것을 못 본 것으로 셈
+        again = "알파 최솟값 직접 재측정"
+        over = "투명 바탕 합성의 직접 판정(알파 수치는 report.json 으로만 확인)"
+        for turn, unseen in enumerate((again, over, again)):
+            code, text = inside("report", root, "--verdict", self.said("APPROVE", of, unseen))
+            head = text.splitlines()[0]
+            told = [emg.ASK["names"][1]] if turn < 2 else [emg.ASK["names"][2], emg.COPY]
+            self.assertEqual(code, 1)
+            self.assertIn(f"미완료: 못 본 항목에 정해진 이름이 아닌 것이 있음({unseen.split('(')[0]})", head)
+            self.assertEqual(text.splitlines()[-len(told) :], told)
+        code, text = inside("report", root, "--verdict", self.said("APPROVE", of))
+        self.assertEqual((code, text.splitlines()[0]), (0, "editable-motion-graphic 완료"))
+        self.paint(root, alt="다른 글")
+        of = re.search(r"비어 있음\. 결과 (\w{8}) ", self.built(root))[1]
+        text = inside("report", root, "--verdict", self.said("APPROVE", of, again))[1]
+        self.assertEqual(text.splitlines()[-1], emg.ASK["names"][1], "새 결과는 처음부터 셈")
+
+    def test_unseen_field(self):
+        """emg: 못 본 항목 칸을 읽는 법. 없음 뒤에 붙은 것과 빠진 칸도 다 봤다는 말로 세지 않음"""
+        for field, want in (
+            ("못 본 항목: 없음, 서버: 띄움 2 끔 2", ([], [])),
+            ("못 본 항목: 없음", ([], [])),
+            ("못 본 항목: 3. 재생(서버가 안 뜸, 두 번), 대체, 서버: 띄움 0 끔 0", (["재생", "대체 그림"], [])),
+            ("못 본 항목: 영상 가운데 장, 첫 그림과 끝 그림", (["가운데 장", "첫 그림과 끝 그림"], [])),
+            ("못 본 항목: 없음, 재생, 서버: 띄움 2 끔 2", (["재생"], [])),
+            ("못 본 항목: 재생, ALPHA_MODE 태그, 서버: 띄움 2 끔 2", (["재생"], ["ALPHA_MODE 태그"])),
+            ("못 본 항목: 재생\nAPPROVE, 못 본 항목: 없음, 서버: 띄움 2 끔 2", (["재생"], [])),
+            ("못 본 항목: , 서버: 띄움 2 끔 2", ([], ["빈 칸"])),
+            ("서버: 띄움 2 끔 2", ([], ["못 본 항목 칸이 없음"])),
+        ):
+            with self.subTest(field):
+                self.assertEqual(emg._unseen(field), want)
+        form = documents()["check.md"]
+        names = ", ".join(dict.fromkeys(emg.ITEMS.values()))
+        self.assertIn(f"못 본 항목에는 이 네 이름만 쓴다: {names}. ", form)
+        for number, name in enumerate(("첫 그림과 끝 그림", "영상 가운데 장", "재생", "대체 그림"), 1):
+            self.assertRegex(form, rf"\n{number}\. {name}[(:]")
+        self.assertIn("알파와 크기는 본 것", form)
+
+    def test_check_folder(self):
+        """emg: 확인 폴더는 build 가 TMPDIR 안에 만들고, 다음 build 와 완료 보고가 지움. 남의 폴더는 지우지 않음"""
+        # 2026-12-28 세션: 에이전트가 /tmp 를 직접 골라 macOS 의 샌드박스에 막힘
+        root = self.small()
+        place = root.parent / "임시 자리"
+        place.mkdir()
+        mark = root / "cache/check-dir.json"
+
+        def room():
+            text = self.built(root)
+            number = re.search(r"비어 있음\. 결과 (\w{8}) ", text)[1]
+            folder = pathlib.Path(json.loads(mark.read_text("utf-8"))["dir"])
+            self.assertEqual(folder.parent, place.resolve())
+            return folder, number
+
+        with mock.patch.dict(os.environ, {"TMPDIR": str(place)}), mock.patch.object(tempfile, "tempdir", None):
+            first, _ = room()
+            names = sorted(p.name for p in (first / "no-film").iterdir())
+            self.assertEqual(names, sorted([*emg.MEDIA[1:], *emg.PAGE_FILES, "report.json"]))
+            second, number = room()
+            self.assertEqual([p.name for p in place.iterdir()], [second.name])
+            copied = json.loads((second / "no-film/report.json").read_text("utf-8"))
+            self.assertEqual(copied["number"], number)
+            codes = [emg._seen_code(number, k) for k in ("play", "still")]
+            line = "APPROVE, 결과 {}, 재생 확인 {}, 대체 확인 {}, 못 본 항목: 없음, 서버: 띄움 2 끔 {}"
+            self.assertEqual(inside("report", root, "--verdict", "REJECT")[0], 1)
+            inside("report", root, "--verdict", line.format(number, *codes, 1))
+            self.assertTrue(second.is_dir(), "새 에이전트가 다시 쓴다")
+            code, text = inside("report", root, "--verdict", line.format(number, *codes, 2))
+            self.assertEqual((code, second.exists()), (0, False), text)
+            other = place / "emg-check-other"
+            other.mkdir()
+            for owner in (None, {"project": str(root.parent)}):
+                if owner:
+                    (other / mark.name).write_text(json.dumps(owner), "utf-8")
+                mark.write_text(json.dumps({"dir": str(other)}), "utf-8")
+                room()
+                self.assertTrue(other.is_dir())
+
+    def test_report_needs_a_verdict(self):
+        """emg: 지금 결과를 본 APPROVE 를 받아야 보고가 완성되고, 글자를 고치면 앞 판정은 쓰지 못함"""
+        root, said = self.small(), self.said
+
+        def number():
+            return re.search(r"비어 있음\. 결과 (\w{8}) ", self.built(root))[1]
+
+        self.assertIn("build 를 다시 돌릴 것", inside("report", root)[1])
+        first = number()
+        for line, why in (
+            ("", "판정을 받지 않음"),
+            (f"보류(APPROVE, REJECT 미결정), 결과 {first}", "하나로 나오지 않음"),
+            (said("REJECT", first), "REJECT 임"),
+            (said("APPROVE", "00000000"), "앞의 결과를 본 판정"),
+        ):
+            with self.subTest(line):
+                code, text = inside("report", root, "--verdict", line)
+                self.assertEqual(code, 1)
+                self.assertRegex(text, rf"^editable-motion-graphic 미완료: [^\n]*{why}")
+                self.assertEqual(text.splitlines()[-1], emg.CHECK_LEFT)
+        code, text = inside("report", root, "--verdict", said("APPROVE", first))
+        self.assertEqual(code, 0)
+        self.assertEqual(text.splitlines()[0], "editable-motion-graphic 완료")
+        self.assertRegex(text, r"\n- 영상: \d+바이트, 0\.5초[^\n]*\n- 이번 build 에서 새로 그린 장: ")
+        # 2026-12-28 Rocky 8 세션: 완료 뒤에 할 일이 적혀 있지 않아 줄을 골라 표현을 바꿔 답함
+        self.assertEqual(text.splitlines()[-2:], ["- 확인 판정: " + said("APPROVE", first), emg.COPY])
+        for line, want, why in (
+            (said("APPROVE", first, "3. 재생"), 1, "못 본 항목이 있어 완료는 아님"),
+            (said("APPROVE", first, servers="띄움 2 끔 1"), 0, "서버를 모두 껐는지"),
+        ):
+            code, text = inside("report", root, "--verdict", line)
+            self.assertEqual(code, want)
+            self.assertRegex(text, rf"^editable-motion-graphic 판정은 APPROVE\. [^\n]*{why}")
+        self.assertEqual(number(), first)  # 바뀐 것이 없으면 앞 판정이 그대로 맞는다
+        self.paint(root, alt="다른 글")
+        self.assertNotEqual(number(), first)
+        code, text = inside("report", root, "--verdict", said("APPROVE", first))
+        self.assertEqual(code, 1)
+        self.assertIn("앞의 결과를 본 판정", text)
+        (root / "out/index.html").write_text("손으로 고침", "utf-8")
+        self.assertEqual(inside("report", root)[0], 1)
+
+    def test_check_values(self):
+        """emg: 확인 에이전트에게 넘길 잰 값. 알파 없는 영상은 결과로 내지 않음"""
+        root = self.small()
+        self.paint(root, stillScale=1.5, params={"ball": "#ff0000"})
+        text = self.built(root)
+        report = json.loads((root / "out/report.json").read_text("utf-8"))
+        clear, pixel, size = report["check"]
+        self.assertRegex(clear, r"알파 최솟값 [0-8], 최댓값 2\d\d, ALPHA_MODE 1\. ")
+        self.assertIn("yuv420p 로 보이는 것은 투명 VP9 의 정상 표시", pixel)
+        self.assertIn("영상 96x60, first.webp 144x90, last.webp 144x90", size)
+        self.assertIn("stillScale 1.5", size)
+        self.assertEqual(text.splitlines()[-4:-1], report["check"])
+        before = hashes(root / "out")
+        self.paint(root, params={"ball": "#00ff00"})
+        # 알파를 버리는 ffmpeg
+        drop = "sys.argv = [a.replace('yuva420p', 'yuv420p') for a in sys.argv]"
+        with env(EMG_FFMPEG=self.wrapped(f"if '-pass' in sys.argv: {drop}")):
+            self.assertIn("배경이 투명하지 않습니다", self.built(root, 1))
+        self.assertEqual(before, hashes(root / "out"))
 
     def test_plan_without_sizes(self):
         """층의 크기를 적지 않은 옛 계획은 처음 볼 때 채운다."""
@@ -3887,6 +4204,21 @@ class Hyper(unittest.TestCase):
             for command_ in ("draft", "build"):
                 self.runs(0, command_, self.root)
 
+    def test_picture_has_no_words_to_edit(self):
+        """emg: 화면이 PNG 면 draft 와 build 가 글자를 고칠 원본이 없다고 알리되 막지 않고, HTML 이면 말하지 않음"""
+        told = "화면 main: screens/main.png 은 그림이라 나중에 글자를 고칠 원본이 없음"
+        steps = (("draft",), ("build",), ("build", "--plan"))
+        for step in steps:
+            self.assertNotIn("고칠 원본", self.runs(0, step[0], self.root, *step[1:]))
+        Image.new("RGB", (64, 40), "#ffffff").save(self.root / "screens/main.png")
+        self.edit(screens={"main": {"src": "screens/main.png"}})
+        for step in steps:
+            text = self.runs(0, step[0], self.root, *step[1:])
+            self.assertIn(told, text)
+            self.assertIn("받은 사진이나 화면이면 그대로 둠", text)
+            self.assertNotRegex(text, "(?m)^- 알림: .*원본")
+        self.assertRegex(text, "screens/main/index.html 로 다시 씀.*5절에 본보기")
+
     def test_relative_paths(self):
         """emg: 상대 경로의 EMG 변수"""
         home = self.tmp / "here"
@@ -4075,6 +4407,8 @@ class Smoke(Hyper):
         with env(EMG_BLENDER=none, EMG_FAKE_HYPER="0.8.217"):
             text = self.runs(0, "build", self.root)
             self.assertIn("알림: HyperFrames 0.8.217 은 돌려 보지 않은 판", text)
+            self.assertRegex(text, r"새로 그린 장: 화면 main [1-9]\d*장, 입체 층 0장, 정지 그림 0장")
+            self.assertRegex(text, r"(?m)^- 알림: .*HyperFrames 0\.8\.217")
             self.assertIn("motion-graphic-make 도", " ".join(self.notes()))
             self.assertEqual(self.checked(), 2)
             self.edit_page("다음 주")
@@ -4339,6 +4673,20 @@ class Page(unittest.TestCase):
                     self.assertIn(address, text)
             server.shutdown()
         self.assertEqual(asked, [])
+
+    def test_short_screen(self):
+        """화면: 글에 실은 글자 한 줄짜리 본보기가 draft 와 build 에서 그대로 나옴"""
+        root = self.copy("short", made=False)
+        (root / "screens/main/index.html").write_text(short_screen(), "utf-8")
+        for command_ in ("draft", "build"):
+            code, text = cli(command_, root)
+            self.assertEqual(code, 0, text)
+        picture = pixels(next((root / "cache/screens").rglob("*.png")))
+        self.assertEqual(picture.shape[:2], (800, 1280))
+        dark = np.argwhere(picture[..., :3].max(axis=2) < 90)
+        self.assertGreater(len(dark), 20_000)
+        middle = (dark.min(axis=0) + dark.max(axis=0)) / 2
+        np.testing.assert_allclose(middle, (400, 640), atol=25)
 
     def test_font_name_with_a_space(self):
         """HyperFrames 가 미리 싣지 못하는 글꼴 주소도 브라우저가 읽으면 잘못이 아니다."""

@@ -13,9 +13,12 @@
  * - Files open before any header goes out, so one that cannot be read gets 403 and the server
  *   stays up, and a download the browser drops closes its file.
  * - An optional Content-Security-Policy header, so a page is checked under the policy it ships with.
+ * - A server started as a process of its own, which outlives the command that started it and ends by
+ *   itself once nobody has asked it for anything for a while.
  *
- * Runtime: Node >=18 builtins only (node:fs / node:http / node:net / node:path). No shell.
+ * Runtime: Node >=18 builtins only (node:child_process / node:fs / node:http / node:net / node:path). No shell.
  */
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -264,6 +267,51 @@ export function thisMachine(host) {
 export async function isRunning(stateFile) {
   const st = readState(stateFile);
   return Boolean(st && st.port) && recordedHere(st) && (await askPid(st.port, 1500, st.host)) === st.pid;
+}
+
+export const IDLE_MINUTES = 720;
+
+// The --minutes of a start: how long the server stays without a request.
+export function idleMinutes(value) {
+  const n = Number(value ?? IDLE_MINUTES);
+  if (!(n > 0 && n <= 10_080)) throw new Error('--minutes 는 0보다 크고 10080(7일) 이하인 수입니다');
+  return n;
+}
+
+/** Calls `quit` once `server` has had no request for `minutes`. The timer keeps no closed server's process alive. */
+export function endWhenIdle(server, minutes, quit) {
+  const idle = setTimeout(quit, minutes * 60_000).unref();
+  server.on('request', () => idle.refresh());
+}
+
+// Codex's Linux sandbox ends every process a command started when the command ends: the server would be gone with it.
+function insideSandbox() {
+  let init = '';
+  try { init = fs.readFileSync('/proc/1/cmdline', 'latin1'); } catch { return false; }
+  return /^(codex-linux-sandbox|bwrap)$/.test(path.basename(init.split('\0')[0]));
+}
+
+const ESCALATE = 'Codex 면 승인 요청(sandbox_permissions: "require_escalated")으로 띄우세요';
+
+/**
+ * Runs `script` with `args` and --foreground as a process of its own, and resolves to the state it records in
+ * `stateFile` once it answers there. detached is setsid() on Linux and macOS and a process without this console on
+ * Windows. It works in the temporary folder: started in the user's folder it would keep Windows from moving or deleting that.
+ */
+export async function launch(script, args, stateFile) {
+  const by = ['node', script, ...args].map((a) => (/^[\w./:=@-]+$/.test(a) ? a : `"${a}"`)).join(' ');
+  if (insideSandbox()) throw new Error(`서버를 띄우지 않았습니다. 이 샌드박스는 명령이 끝나면 서버도 끕니다. ${ESCALATE}: ${by}`);
+  const child = spawn(process.execPath, [script, ...args, '--foreground'], { cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: true });
+  let ended = false;
+  child.once('error', () => { ended = true; });
+  child.once('exit', () => { ended = true; });
+  child.unref();
+  for (const until = Date.now() + 20_000; Date.now() < until && !ended;) {
+    if (await isRunning(stateFile)) return readState(stateFile);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!ended) child.kill();
+  throw new Error(`서버가 뜨지 않았습니다. 까닭은 ${by} --foreground 로 봅니다(뜨면 멈춰 있으니 끕니다). ${ESCALATE}`);
 }
 
 function signal(pid, sig) {

@@ -93,6 +93,7 @@
 | `navSkipped` | 건너뛴 이동 시험. 진입 페이지에 이 창에서 다른 페이지로 가는 링크가 없으면 `link`(나머지는 스크립트로 이동), 페이지가 하나면 모두 |
 | `detail[].ms` | 그 대상의 첫 방문에 걸린 시간 |
 | `storedDetail[]`, `storedMs` | 저장소를 이어 쓰는 방문의 대상별 결과와 걸린 시간. 7절 |
+| `detail[].shots` | `--shots` 폴더에 남긴 그 화면의 그림 이름. 눈으로 견줄 것은 `-single` 과 `-original-1` |
 | `detail[].settleStable` | `false` 면 `--settle-max-ms`(기본 8000)까지 화면이 멈추지 않음 |
 
 `partial` 이 `true` 면 브라우저 검사를 하지 않은 것. 까닭은 `browser.reason`.
@@ -173,7 +174,7 @@ storage	big-cache	크기 한도를 넘는 캐시. 화면은 다시 만듦
 
 ## 8. 모자란 녹화
 
-`har-to-mock` 의 요약과 5단계 보고의 `recording`. `--mock` 을 주지 않았거나 옛 응답 표면 `null`. `lostBodies` 만 `har-to-mock` 의 종료 1 이 될 수 있고, 나머지는 종료 코드를 바꾸지 않음.
+`har-to-mock` 의 요약과 5단계 보고의 `recording`. `null` 인 까닭은 셋: `--mock` 을 주지 않음, 옛 응답 표, 녹화 파일의 요청에 자원 종류(`_resourceType`)와 `Accept` 머리가 없어 도구가 연 문서를 가리지 못함. 셋째는 명령을 다시 돌려도 같고 결함이 아님. 녹화한 페이지와 조회를 직접 대조해 장부에 `녹화 틈` 으로 한 줄 적음. `lostBodies` 만 `har-to-mock` 의 종료 1 이 될 수 있고, 나머지는 종료 코드를 바꾸지 않음.
 
 | `gaps[].kind` | 뜻 | 할 일 |
 |---|---|---|

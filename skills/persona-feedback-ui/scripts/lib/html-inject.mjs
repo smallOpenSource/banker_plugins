@@ -1,6 +1,7 @@
 // html-inject.mjs: puts code into a page at the right place without touching anything else.
 //   headTags(html)               the real <head> tags; the same letters in a script, a comment or an attribute do not count
 //   injectHead(html, code)       code right after <head>, else after <html>, else after the doctype
+//   withoutSpelling(html)        the page without the red line under words; one without an <html> tag stays as it is
 //   injectShim(html, settings)   the shared viewer shim; settings: { clock, seed, file } with the clock and the seed of
 //                                run.json and the file name of the mock, which its own links may use; or nothing
 //   stripShim(html)              the page as it was before injectShim
@@ -26,6 +27,11 @@ export function injectHead(html, code) {
   if (heads.length > 1) throw new PfError(`<head> 태그가 ${heads.length}개라 코드를 넣을 자리를 정할 수 없음`);
   const at = (heads[0] ?? openTags(html, 'html')[0])?.end ?? /^(?:\s|<!--[^]*?-->)*(?:<!doctype[^>]*>)?/i.exec(html)[0].length;
   return html.slice(0, at) + code + html.slice(at);
+}
+
+export function withoutSpelling(html) {
+  const at = openTags(html, 'html')[0]?.start;
+  return at === undefined ? html : `${html.slice(0, at + 5)} spellcheck="false"${html.slice(at + 5)}`;
 }
 
 const SHIM = new URL('../../assets/viewer/shim.js', import.meta.url), OPEN = '<script data-pf-shim>', CLOSE = '</script>';

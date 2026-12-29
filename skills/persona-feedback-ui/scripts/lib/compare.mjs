@@ -5,7 +5,8 @@
 //   2. modify/compare-review.json: a reviewer accepts or refuses each declared difference and says why
 //   3. what is still a mismatch may be repaired once: change the records, modify compose, modify check, compare
 //   4. what is then a mismatch loses the quality records that cause it, unless the page without them fails the regression test
-//   5. modify/recheck-input.json: a reviewer says in recheck.json whether the first problem of each item is solved
+//   5. modify/recheck-input.json: a reviewer says whether the first problem of each item is solved, in agents/recheck-<page>.json,
+//      from which recheck.json is made
 // The result is preview-compare.json and the final state of each item in status.json.
 //   coverageProblems(runDir)   compares the stored measurements and pictures again: is every difference recorded as it is?
 //   reportLines(runDir)        what the last report to the user has to name
@@ -13,13 +14,15 @@
 // modify/compare-work.json is no contract: causes found so far, and what repair and removal were used.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { rechecksOf } from './agent-files.mjs';
+import { handOver, recheckBrief } from './briefs.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { captureState, commands as captureCommands, elementsDoc } from './capture.mjs';
 import { composeSets, documentText, mergeStateSteps, removeRecords } from './change-set.mjs';
 import { wordedOption } from './checkpoint.mjs';
 import { approvedMaterial, approvedPage, isApproval, modifyProblems, probesOf, writePage } from './modify.mjs';
 import { afterRemoval, belongs, compareElements, declares, entryVerdict, interactions, judge, pairNodes, placeOf, readPages, refusal, removable, residualPixels, sideEffects } from './preview-compare.mjs';
-import { PfError, beginPhase, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, recordMetrics, resolveRun, sha256, writeJson } from './run-state.mjs';
+import { NO_REASON, PfError, beginPhase, filledIn, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, recordMetrics, resolveRun, sha256, writeJson } from './run-state.mjs';
 import { checkRun, layoutProps, validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { agreedTexts, insideWords } from './wording.mjs';
@@ -207,7 +210,7 @@ function reviews(m, questions) {
   if (questions.length || old.length) writeJson(file, { schemaVersion: 1, modifySha256: m.modifySha256, candidates: [...byKey.values()] });
   for (const c of byKey.values()) {
     const what = `${c.item ?? '대상 밖'} ${c.places.join(', ')} ${c.property === 'probe' ? `확인 조작 ${c.selector} 의 기대 변경` : evidenceOf(c)}`;
-    if (typeof c.accepted !== 'boolean' || !c.evidence.trim() || !c.reviewer.trim()) open.push(`검토할 차이: ${what}. 기록 ${c.seq ?? '없음'}: ${c.why}`);
+    if (typeof c.accepted !== 'boolean' || !filledIn(c.evidence) || !filledIn(c.reviewer)) open.push(`검토할 차이: ${what}. 기록 ${c.seq ?? '없음'}: ${c.why}${typeof c.accepted === 'boolean' ? `. evidence 나 reviewer 가 비어 있음. ${NO_REASON}` : ''}`);
     else if (c.reviewer === c.author) open.push(`기록의 작성자가 아닌 검토자가 필요함: ${what}`);
     else if (insideWords(c.evidence).length) open.push(`근거에 내부 말이 있음(${insideWords(c.evidence).join(', ')}): ${what}. 보고서에 그대로 나오므로 evidence 를 화면의 말로 고침`);
     else answers.set(c.key, { accepted: c.accepted, evidence: c.evidence, reviewer: c.reviewer });
@@ -405,15 +408,21 @@ function recheckInput(m) {
     return { item: x.id, screen, state: key, problem: x.problem, fix: approvedFix(m.approval, decisions, x), order, pictures: i % 2 ? pictures.reverse() : pictures };
   }) };
 }
-/** What is missing in recheck.json, or []. A recheck of an older page is thrown away. */
+/**
+ * What is missing in recheck.json, or []. It is made here from the file of the agent: a session that built the page wrote
+ * it by itself. Words that were agreed on later stay. A recheck of an older page is thrown away.
+ */
 function recheckProblems(m) {
   const [input, file] = [RECHECK, 'recheck.json'].map((f) => join(m.runDir, f));
   if (!existsSync(input) || readJson(input).modifySha256 !== m.modifySha256) { removeFile(file); writeJson(input, recheckInput(m)); }
-  if (!m.items.length) writeJson(file, { schemaVersion: 1, checks: [] });
-  if (!existsSync(file)) return ['recheck.json 이 없음'];
-  const recheck = readJson(file), problems = validate('recheck', recheck);
-  if (problems.length) return problems.map((p) => `recheck.json ${p}`);
-  return readJson(input).items.filter((x) => !recheck.checks.some((c) => c.item === x.item && c.order === x.order)).map((x) => `해소 확인이 없는 항목: ${x.item}(${x.order})`);
+  if (!m.items.length) { writeJson(file, { schemaVersion: 1, checks: [] }); return []; }
+  const { items } = readJson(input), id = m.modifySha256.slice(0, 8), { checks, refused, by } = rechecksOf(m.runDir, id, items), agreed = agreedTexts(m.runDir, 'recheck.json');
+  const recheck = { schemaVersion: 1, checks: checks.map((c) => ({ item: c.item, order: c.order, result: c.result, withinApprovedFix: c.withinApprovedFix, evidence: typeof c.evidence === 'string' ? agreed.of(c.evidence) : c.evidence })) }, wrong = validate('recheck', recheck);
+  const left = items.filter((x) => !checks.some((c) => c.item === x.item)), out = [...wrong.map((p) => `agents/recheck-${id}.json ${p}`), ...left.map((x) => `해소 확인이 없는 항목: ${x.item}(${x.order})${refused.includes(x.item) ? '. 세션이 쓴 답은 받지 않음' : ''}`)];
+  if (out.length) return [...out, ...handOver('개선본을 만들지 않은 검토 에이전트', [recheckBrief(m.runDir, id)]), '하위 에이전트를 띄울 수 없는 실행이면 세션이 그 파일대로 하고, 보고에 그 사실이 나옴. recheck.json 은 프로그램이 만드니 쓰지 않음. 그 뒤 compare 를 다시 실행'];
+  writeJson(file, recheck);
+  recordMetrics(m.runDir, 'compare', { recheckByAgent: by === 'agent', recheckBySession: by === 'session' });
+  return [];
 }
 
 /** Approved items become implemented, or unresolved with the reason. One whose record could not be written stays as it is. */
@@ -524,7 +533,7 @@ async function compare({ runDir, stdout, stderr }) {
     }
     if (a.seqs.length && !work.removal) { await takeOut(m, a, stdout); continue; }
     const missing = recheckProblems(m);
-    if (missing.length) return stop([...missing, `${RECHECK} 의 문제와 두 그림을 적힌 순서대로 보고, 처음 문제가 풀렸는지 recheck.json 에 적은 뒤 compare 를 다시 실행`]);
+    if (missing.length) return stop(missing);
     settleStatus(m, doc);
     const differences = [...doc.entries.flatMap((e) => e.differences), ...doc.sideEffects];
     recordMetrics(runDir, 'compare', { ...countsOf(doc), derived: differences.filter((d) => d.derivedFrom).length,

@@ -46,17 +46,20 @@ test('a model family other than the seat\'s is a mismatch; unknown or missing is
   assert.equal(modelMismatch('sonnet', 'I do not know'), false);
 });
 
-test('seats.json: three proposers and three voters or more, own names, effort none, low or medium', () => {
+test('seats.json: three proposers and three voters or more, own names, effort none, low, medium or that of the session', () => {
   const bad = (seats, re) => {
     const { dir, round } = work(`seats-${Math.random().toString(16).slice(2)}`, seats);
     assert.throws(() => readSeats(round), re);
     rmSync(dir, { recursive: true, force: true });
   };
   bad({ ...SEATS, proposers: SEATS.proposers.slice(0, 2) }, /proposers needs three seats/);
-  bad({ ...SEATS, voters: [...SEATS.voters.slice(0, 2), { seat: 'v3', model: 'sonnet', effort: 'high' }] }, /effort must be one of none, low, medium/);
+  bad({ ...SEATS, voters: [...SEATS.voters.slice(0, 2), { seat: 'v3', model: 'sonnet', effort: 'high' }] }, /effort must be one of none, low, medium, session/);
   bad({ ...SEATS, voters: [...SEATS.voters.slice(0, 2), { seat: 'p1', model: 'sonnet', effort: 'low' }] }, /a voter is never a proposer/);
   const { round } = work('seats-ok');
   assert.equal(readSeats(round).scope, 'full');
+  // a tool without a field for the effort: the record says what ran, not what the table asks for
+  const inherited = work('seats-session', { ...SEATS, proposers: SEATS.proposers.map((s) => ({ ...s, effort: 'session' })) });
+  assert.deepEqual(readSeats(inherited.round).proposers.map((s) => s.effort), ['session', 'session', 'session']);
 });
 
 test('protected text: fences, inline code, numbers, paths and quotes come through unchanged', () => {
@@ -330,7 +333,21 @@ test('report: one row per seat and per round as round.json has them, and rounds 
     '| 1 | v2 | 투표 | haiku | low | claude-haiku-5-5 | 셈 |', '| 1 | v3 | 투표 | sonnet | low | 밝히지 않음 | 셈 |', '',
     '| 회차 | 제안 | 버림 | 버림 가운데 보호 글 | 후보 | 채택 | 기각 | 보류 | 사실 오류로 뺌 | SKIP | 새 합의 |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |', '| 1 | 3 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |',
-    '', '집계하지 않은 회차: round-02']);
+    '', '집계하지 않은 회차: round-02',
+    '', '적용한 수정: 1곳', '1. 1회차, text.md', `   - 앞: ${EDIT.from}`, `   - 뒤: ${EDIT.to}`]);
+});
+
+test('report: the applied count leaves out what was rejected, skipped or never applied, and an edit over two lines stays one item', () => {
+  const { dir, round } = work('report-count');
+  const c = (id, from, decision, file = 'text.md') => ({ id, file, from, to_final: `${from} 뒤`, to: [], decision });
+  const rec = (n, candidates, more) => ({ round: n, proposers: [], voters: [], dropped: [], skipped: [], candidates, applied: 0, newConsensus: 0, ...more });
+  const same = [c(1, '첫\n둘', 'accepted'), c(2, '같은 글', 'accepted'), c(3, '같은 글', 'accepted', 'b.md'), c(4, '기각', 'rejected'), c(5, '뺌', 'excluded')];
+  writeFileSync(join(round, 'round.json'), JSON.stringify(rec(1, same, { applied: 2, skipped: [{ file: 'b.md', from: '같은 글', reason: 'x' }] })));
+  mkdirSync(join(dir, 'round-02'));
+  writeFileSync(join(dir, 'round-02', 'round.json'), JSON.stringify(rec(2, [c(1, '집계만', 'accepted')], { applied: null })));
+  const lines = run(['report', dir]);
+  assert.deepEqual(lines.slice(lines.indexOf('적용한 수정: 2곳')), ['적용한 수정: 2곳',
+    '1. 1회차, text.md', '   - 앞: 첫 둘', '   - 뒤: 첫 둘 뒤', '2. 1회차, text.md', '   - 앞: 같은 글', '   - 뒤: 같은 글 뒤']);
 });
 
 test('init refuses common code and config files (.py, .sh, .ps1, .yaml, ...), and takes prose (.md, .html, plain text)', () => {

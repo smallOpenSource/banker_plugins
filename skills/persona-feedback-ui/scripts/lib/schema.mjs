@@ -10,7 +10,7 @@
 // Unknown keys are refused, so a misspelt field cannot pass as a missing optional one.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { PHASES, PfError, assertInputUnchanged, hashJson, parseJson, readJson, readRun, resolveRun, sha256, writeJson } from './run-state.mjs';
+import { PHASES, PfError, assertInputUnchanged, hashJson, parseJson, readJson, readRun, resolveRun, sha256, writeJson, filledIn } from './run-state.mjs';
 
 // ---------- names shared with the measuring and comparing modules ----------
 
@@ -173,6 +173,8 @@ const phase = obj({ status: oneOf('pending', 'running', 'done', 'failed', 'skipp
   if (p.totalElapsedMs < p.elapsedMs) problem('누적 시간이 이번 실행의 시간보다 짧음');
   if (p.status === 'failed' && !p.note?.trim()) problem('실패한 단계에 사유가 없음');
 });
+// How many previews there were when checkpoint 2 was shown, and how many of them nobody had looked at.
+const look = obj({ pictures: count, unseen: count }, (v, problem) => { if (v.unseen > v.pictures) problem('보지 않은 그림이 모든 그림보다 많음'); });
 const LIMIT_KEYS = ['single', 'combined', 'alternative', 'total', 'comboStates', 'comboProbes', 'singleProbes', 'probesPerItem', 'rewrite', 'minutes', 'comboMinutes', 'finalMinutes', 'missingMin'];
 const run = doc({ runId: text, title: text, kind: oneOf('ui'), input: obj({ path: text, sha256: sha, bytes: count }),
   base: nullable(obj({ sha256: sha, byteIdentical: bool, transforms: arr(obj({ kind: text, ref: str, sha256: sha })) }, (b, problem) => {
@@ -183,7 +185,7 @@ const run = doc({ runId: text, title: text, kind: oneOf('ui'), input: obj({ path
   clock: obj({ startAt: time, timezone: text }), randomSeed: text,
   request: obj({ country: nullable(text), audience: nullable(text), panel: nullable(count), observations: arr(obj({ id: text, text, source: str })) }),
   previewLimits: obj({ ...Object.fromEntries(LIMIT_KEYS.map((k) => [k, count])), missingShare: share }),
-  checkpoints: arr(obj({ n: oneOf(1, 2), openedAt: time, closedAt: orEmpty(time), inputFollowUps: oneOf(0, 1), presentedSha256: opt(sha) }, (c, problem) => {
+  checkpoints: arr(obj({ n: oneOf(1, 2), openedAt: time, closedAt: orEmpty(time), inputFollowUps: oneOf(0, 1), sentBack: opt(bool), presentedSha256: opt(sha), shownAt: opt(time), look: opt(look) }, (c, problem) => {
     if (c.closedAt && Date.parse(c.closedAt) < Date.parse(c.openedAt)) problem('답을 받은 시각이 연 시각보다 빠름');
   })),
   phases: map(phase) }, (d, problem) => {
@@ -291,7 +293,8 @@ const elements = doc({ source: obj({ set: oneOf('current', 'single', 'recommende
 // ---------- 7.4 items, decisions, previews ----------
 
 const display = nullable(oneOf('visual', 'wording'));
-const items = doc({ items: arr(obj({ id: itemId, screen: screenId, state: text, title: text, opinions: arr(text), userObservations: arr(text),
+// observed, excluded: a run of an older version has neither
+const items = doc({ excluded: opt(arr(obj({ sources: arr(text, 1), why: text }))), items: arr(obj({ id: itemId, screen: screenId, state: text, title: text, opinions: arr(text), userObservations: arr(text), observed: opt(arr(matching(/^S\d{2,}:observed[1-9]\d*$/, 'S01:observed1 형식의 번호여야 함'))),
   selectors: arr(text, 1), problem: arr(text, 1), fix: arr(text, 1), decisionId: text, irreversible: bool, dependsOn: arr(itemId),
   display: obj({ declared: oneOf('visual', 'wording'), final: display, reason: str, promoted: bool }, (v, problem) => {
     if (v.declared === 'visual' && v.final === 'wording') problem('visual 을 wording 으로 낮출 수 없음');
@@ -362,7 +365,9 @@ const crossProbes = doc({ candidates: arr(obj({ token: text, writer: itemOrDoc, 
 });
 
 const picture = nullable(obj({ file: under('shots/cur', 'previews'), sha256: sha }));
-const MISSING = ['anchor', 'script-error', 'state', 'no-change', 'copy', 'unstable', 'limit'];
+/** Why an item has no preview, in the words of the user. `unwritten`: nobody wrote its change set, although there was time. */
+export const NO_PREVIEW = { anchor: '고칠 위치를 찾지 못함', 'script-error': '스크립트 오류', state: '화면 상태에 들어가지 못함', 'no-change': '차이가 보이지 않음', copy: '확정한 문구가 없음', unstable: '화면이 계속 흔들림', unwritten: '변경 묶음을 쓰지 않음', limit: '시간이나 장수 상한' };
+const MISSING = Object.keys(NO_PREVIEW);
 const previews = doc({ baseSha256: sha, settings: obj({ format: oneOf('png'), dpr: size, clockStartAt: time, randomSeed: text }),
   entries: arr(obj({ id: previewId, kind: oneOf('single', 'combined', 'alternative'), label: oneOf('시안'), items: arr(itemId, 1), withDependencies: arr(itemId),
     option: nullable(text), ...place, viewport: text, heldItems: arr(itemId), changesSha256: arr(sha), stepsSha256: orEmpty(sha), current: picture, preview: picture,
@@ -392,7 +397,7 @@ const approvedCheck = doc({ conflicts, combination });
 
 const OPENED = oneOf('browser', 'path-only', 'not-tried'); // path-only: tried, and no browser showed it
 const manifest = doc({ presentedSha256: sha, draftSha256: sha, images: arr(obj({ file: matching(/^img\/[^/\\]+$/, 'img/ 안의 파일이어야 함'), sha256: sha, label: oneOf('시안', '현재 화면') })),
-  opened: obj({ method: OPENED, ok: bool }) });
+  opened: obj({ method: OPENED, ok: bool, at: opt(time) }) });
 
 // ---------- 7.5 approval and status ----------
 
@@ -418,6 +423,7 @@ const approval = doc({ checkpoint: oneOf(1, 2), presentedSha256: sha, approvedSh
   answer: oneOf('approved', 'changed', 'stopped'), changes: arr(obj({ target: text, from: str, to: str, userText: str, confidence: opt(share), confidenceWhy: opt(text) })),
   approvedPanel: opt(obj({ rule: panelRule, seed: text, sha: revision, origin })), // checkpoint 1 only
   opened: opt(OPENED), // how the draft had been shown when the answer came
+  look: opt(look), // absent in the approvals of runs from before it
   approvedItems: opt(arr(obj({ item: itemId, option: text, changesSha256: nullable(sha), appliedBy: oneOf('change-set', 'combo', 'supplement'), previewId: nullable(previewId),
     requiredReasons: arr(oneOf('combo', 'no-preview-option', 'user-instruction')) }, (a, problem) => {
     if (a.appliedBy !== 'supplement' && !a.changesSha256) problem('변경 묶음을 쓰는 항목에 해시가 없음', '.changesSha256');
@@ -425,7 +431,7 @@ const approval = doc({ checkpoint: oneOf(1, 2), presentedSha256: sha, approvedSh
   }))),
   approvedCombos: opt(arr(obj({ items: arr(itemId, 2), changesSha256: sha }))), sameAsRecommended: opt(bool), approvedWithoutPreview: opt(arr(itemId)),
   heldByDependency: opt(arr(obj({ item: itemId, because: itemId }))) }, (d, problem) => {
-  const present = APPROVED_FIELDS.filter((f) => d[f] !== undefined);
+  const present = [...APPROVED_FIELDS, 'look'].filter((f) => d[f] !== undefined);
   if (d.checkpoint === 1 && present.length) problem(`확인 1에는 쓰지 않는 항목: ${present.join(', ')}`);
   if ((d.answer === 'changed') !== d.changes.length > 0) problem('changes 는 일부 변경일 때만, 이때는 반드시 적음', '.changes');
   if (d.checkpoint === 1) return;
@@ -551,11 +557,43 @@ const previewCompare = doc({ modifySha256: sha, approvedSetSha256: sha,
 });
 const recheck = doc({ checks: arr(obj({ item: itemId, order: oneOf('before-first', 'after-first'), result: oneOf('resolved', 'partly', 'unresolved'), withinApprovedFix: bool, evidence: text })) });
 
+// ---------- 7.7 briefing ----------
+
+/** The texts of a slide: the name of each place and how many characters it may have. */
+export const SLIDE_TEXTS = { who: ['직업', 16], when: ['보는 때', 30], now: ['지금 화면', 60], head: ['제목', 42], body: ['설명', 110] };
+const BANNED = /[→⇒←↑↓·…※★✓✗●■—–!]|\p{Extended_Pictographic}/u;
+/** Why the place `k` of a slide cannot hold a text, or ''. */
+export function slideTextProblem(k, text) {
+  const [, max] = SLIDE_TEXTS[k], n = [...text].length, bad = BANNED.exec(text);
+  return n > max ? `${n}자임. ${max}자까지` : bad ? `쓰지 않는 글자 ${bad[0]}` : '';
+}
+const boxes = arr(arr(text, 1));
+const slide = obj({ state: text, opinion: str, items: arr(itemId), ...Object.fromEntries(Object.keys(SLIDE_TEXTS).map((k) => [k, str])), cur: boxes, aft: boxes, aftBy: oneOf('', 'review'), curSteps: steps, aftSteps: steps }, (s, problem) => {
+  for (const [k, [name]] of Object.entries(SLIDE_TEXTS)) {
+    const unused = s.opinion ? k === 'now' : ['who', 'when'].includes(k), wrong = slideTextProblem(k, s[k]);
+    if (unused && s[k]) problem(`${name}: 의견이 ${s.opinion ? '있는' : '없는'} 장에서는 비움`, `.${k}`);
+    if (!unused && !filledIn(s[k])) problem(`${name}: 비었음`, `.${k}`);
+    if (wrong) problem(`${name}: ${wrong}`, `.${k}`);
+  }
+});
+/** Says which slide a problem is in, counted as the readers of text.md do. */
+const slides = (v, at, out) => {
+  const own = [];
+  arr(slide, 1)(v, at, own);
+  out.push(...own.map((p) => p.replace(/^(\S+?\[(\d+)\]\S*): /, (_, path, i) => `${path}: ${Number(i) + 1}번째 장. `)));
+};
+const briefing = doc({ slides });
+// Places are CSS pixels from the top left of the document. A box is [x, y, w, h].
+const briefingShots = doc({ source: obj({ cur: sha, aft: sha }), shots: arr(obj({ name: matching(/^(cur|aft)-S\d{2,}-\S+$/, 'cur-S01-a 형식이어야 함'), file: matching(/^shots\/briefing\/[0-9a-f]{12}\.(webp|png)$/, 'shots/briefing/ 안의 그림이어야 함'), sha256: sha, input: sha,
+  viewport: text, width: size, dpr: size, top: size, height: type((v) => v > 0, '0보다 커야 함'), boxes: map(type((v) => Array.isArray(v) && v.length === 4 && v.every(Number.isFinite), '[x, y, w, h] 여야 함')) }, (s, problem) => {
+  if (s.file.slice(15, 27) !== s.input.slice(0, 12)) problem('파일 이름이 입력 해시와 다름', '.file');
+})) }, (d, problem) => uniqueBy(d.shots, (s) => s.name, problem, '그림 이름'));
+
 function placeKey(p) { return `${p.screen}:${p.state}${p.probe ? `#${p.probe}` : ''}`; }
 
 export const CONTRACTS = { source, run, preflight, 'panel-candidates': candidates, panel, assignments, opinions, 'screen-plan': screenPlan, coverage, elements, items, copy, decisions,
   'change-set': changeSet, 'cross-probes': crossProbes, previews, 'approved-check': approvedCheck, manifest, approval, status, supplement, 'after-plan': afterPlan, spec,
-  'diff-catalog': diffCatalog, 'preview-compare': previewCompare, recheck };
+  'diff-catalog': diffCatalog, 'preview-compare': previewCompare, recheck, briefing, 'briefing-shots': briefingShots };
 
 /** Problems of one document as '<path>: <reason>' lines. An empty list means it follows its contract. */
 export function validate(kind, value) {
@@ -578,6 +616,7 @@ const FILES = [
   [/^checkpoint-2\/manifest\.json$/, 'manifest', true], [/^approval-1\.json$/, 'approval', true], [/^approval-2\.json$/, 'approval', true], [/^status\.json$/, 'status', true],
   [/^modify\/supplements\/[^/]+\.json$/, 'supplement'], [/^after-plan\.json$/, 'after-plan', true], [/^spec\/[^/]+\.json$/, 'spec', true],
   [/^diff-catalog\.json$/, 'diff-catalog', true], [/^preview-compare\.json$/, 'preview-compare', true], [/^recheck\.json$/, 'recheck', true],
+  [/^briefing\/S\d{2,}\.json$/, 'briefing', true], [/^shots\/briefing\/index\.json$/, 'briefing-shots', true],
 ];
 
 /** Reads every contract file: Map of path to { kind, value, sha256 }. A file that is not JSON has value undefined. */
@@ -598,6 +637,17 @@ export function loadRun(runDir) {
   walk('');
   return docs;
 }
+
+/** What an item may be made from: Map of number to { text, screen, finding }. A finding needs an item or a reason in `excluded`. */
+export function sourcesOf(plan, { opinions, userObservations }) {
+  return new Map([
+    ...opinions.map((o) => [o.id, { text: o.text, screen: o.screen, opinion: o, finding: o.stance === 'issue' && ['confirmed', 'screen-wide'].includes(o.verdict) }]),
+    ...userObservations.map((u) => [u.id, { text: u.text, screen: '', finding: true }]),
+    ...plan.screens.flatMap((s) => s.observed.map((t, i) => [`${s.id}:observed${i + 1}`, { text: t, screen: s.id, finding: true }])),
+  ]);
+}
+/** The numbers that an item was made from. */
+export const sourcesIn = (x) => [...x.opinions, ...x.userObservations, ...x.observed ?? []];
 
 const placesOf = (plan) => new Set(plan.screens.flatMap((s) => s.states.map((x) => `${s.id}:${x.key}`)));
 /** item id to { decision, action } of checkpoint 2. */
@@ -641,7 +691,9 @@ const RULES = [
     for (const id of people) if (!o.opinions.some((x) => x.personaId === id)) problem(`의견이 없는 페르소나: ${id}`);
     for (const x of o.opinions) {
       if (!people.includes(x.personaId)) problem(`${x.id} 의 페르소나가 없음: ${x.personaId}`);
-      for (const ref of new Set([`${x.screen}:${x.state}`, x.shotRef])) if (!places.has(ref)) problem(`${x.id} 의 화면 상태가 없음: ${ref}`);
+      const ref = `${x.screen}:${x.state}`;
+      if (!places.has(ref)) problem(`${x.id} 의 화면 상태가 없음: ${ref}`);
+      if (x.shotRef !== ref) problem(`${x.id} 의 shotRef 가 screen, state 와 다름: ${x.shotRef}. ${ref} 로 적음`);
     }
   }],
   ['opinions', ['opinions.json', 'elements.json'], (o, e, problem) => {
@@ -662,12 +714,18 @@ const RULES = [
     }
   }],
   ['items', ['items.json', 'opinions.json', 'screen-plan.json'], (v, o, plan, problem) => {
-    const places = placesOf(plan), ids = v.items.map((x) => x.id);
+    const places = placesOf(plan), ids = v.items.map((x) => x.id), known = sourcesOf(plan, o), used = new Set(v.items.flatMap(sourcesIn)), left = (v.excluded ?? []).flatMap((x) => x.sources);
+    uniqueBy(left, (id) => id, problem, 'excluded 의 번호');
+    for (const id of new Set(left)) {
+      if (!known.has(id)) problem(`excluded 가 가리킨 의견이나 관찰이 없음: ${id}`);
+      if (used.has(id)) problem(`항목에 넣었는데 excluded 에도 있음: ${id}`);
+    }
     for (const x of v.items) {
       if (!places.has(`${x.screen}:${x.state}`)) problem(`${x.id} 의 화면 상태가 없음: ${x.screen}:${x.state}`);
       for (const w of x.wording) if (w.at && !places.has(w.at)) problem(`${x.id} 의 문구가 있는 화면 상태가 없음: ${w.at}`);
       for (const id of x.opinions) if (!o.opinions.some((y) => y.id === id)) problem(`${x.id} 의 의견이 없음: ${id}`);
       for (const id of x.userObservations) if (!o.userObservations.some((y) => y.id === id)) problem(`${x.id} 의 관찰이 없음: ${id}`);
+      for (const id of x.observed ?? []) if (!known.has(id)) problem(`${x.id} 의 observed 가 없음: ${id}`);
       for (const id of x.dependsOn) if (!ids.includes(id)) problem(`${x.id} 의 의존 항목이 없음: ${id}`);
     }
   }],
@@ -893,11 +951,40 @@ const RULES = [
     if (!sameSet(inactive, c.removedRecords.map((r) => r.seq))) problem('뺀 보완 기록과 removedRecords 가 다름');
     for (const [path, s] of all('spec')) if (s.states.some((x) => x.aft && x.aft.source.sha256 !== c.modifySha256)) problem(`비교한 개선본과 다른 문서의 캡처: ${path}`);
   }],
+  // Only screens that have their slides already: before they are written this says nothing.
+  ['briefing', ['screen-plan.json', 'after-plan.json', 'opinions.json', 'items.json'], (plan, after, o, v, problem, all) => {
+    for (const [path, { slides: list }] of all('briefing')) {
+      const id = path.slice(9, -5), screen = plan.screens.find((s) => s.id === id);
+      if (!screen) { problem(`${path}: 없는 화면의 장`); continue; }
+      const own = after.states.filter((s) => s.screen === id), added = own.filter((s) => s.origin === 'new').map((s) => s.key), ways = own.filter((s) => s.origin === 'existing' && s.aftSteps.length).map((s) => s.key);
+      const replaced = own.filter((s) => ways.includes(s.key) && s.originalReplay === 'intended-change').map((s) => s.key); // the current steps do not lead there any more
+      const keys = [...screen.states.map((s) => s.key), ...added], notImproved = all('spec').filter(([, s]) => s.id === id).flatMap(([, s]) => s.states.filter((x) => !x.aft).map((x) => x.key));
+      list.forEach((s, i) => {
+        const say = (message) => problem(`${path} ${i + 1}번째 장: ${message}`), opinion = o.opinions.find((x) => x.id === s.opinion);
+        if (!keys.includes(s.state)) say(`없는 상태: ${s.state}`);
+        if (s.opinion && !opinion) say(`없는 의견: ${s.opinion}`);
+        if (opinion && (opinion.screen !== id || opinion.state !== s.state)) say(`${s.opinion} 은 ${opinion.screen}:${opinion.state} 를 보고 쓴 의견임`);
+        for (const x of s.items) if (!v.items.some((y) => y.id === x)) say(`없는 항목: ${x}`);
+        if (s.aftBy && !ways.includes(s.state)) say('개선 화면만의 동작이 없는 상태임. aftBy 를 비움');
+        if (!s.aftBy && replaced.includes(s.state) && !notImproved.includes(s.state)) say('개선 화면에서는 원래 동작으로 들어갈 수 없는 상태임. aftBy 를 "review" 로 적음');
+        const cur = s.cur.length > 0, aft = s.aft.length > 0, onlyAft = aft && added.includes(s.state); // a new state may show what the current page lacks
+        if (['screen-wide', 'route-mismatch', 'not-found'].includes(opinion?.verdict)) { if (cur || aft) say('자리를 정하지 못한 의견임. cur 와 aft 를 비움'); return; }
+        if (opinion?.verdict === 'confirmed' && opinion.selector && !cur && !onlyAft) say('의견이 가리킨 자리를 cur 에 적음');
+        else if (notImproved.includes(s.state)) { if (aft) say('개선 화면이 없는 상태임. aft 를 비움'); } else if (cur !== aft && !onlyAft) say('cur 와 aft 를 함께 적거나 함께 비움');
+      });
+      for (const { id: opinion } of o.opinions.filter((x) => x.screen === id)) {
+        const at = list.flatMap((s, i) => (s.opinion === opinion ? [i + 1] : []));
+        if (at.length !== 1) problem(`${path}: ${opinion} 의 장이 ${at.length}개임${at.length ? `(${at.join(', ')}번째)` : ''}. 하나여야 함`);
+      }
+      for (const key of keys) if (!list.some((s) => s.state === key)) problem(`${path}: 장이 없는 상태: ${key}`);
+      for (const key of ways) if (!list.some((s) => s.state === key && s.aftBy)) problem(`${path}: aftBy 가 "review" 인 장이 없는 상태: ${key}`);
+    }
+  }],
 ];
 
 /** What a finished run must have. A missing file is reported by its path, so its rules are left out here. */
 function unfinished(docs, one) {
-  const out = FILES.filter(([re, , required]) => required && ![...docs.keys()].some((p) => re.test(p))).map(([re]) => `${re.source.replace(/[\\^$]/g, '')}: 파일이 없음`);
+  const out = FILES.filter(([re, , required]) => required && ![...docs.keys()].some((p) => re.test(p))).map(([re]) => `${re.source.replace('\\d{2,}', 'xx').replace(/[\\^$]/g, '')}: 파일이 없음`);
   const [run, items, previews, approval, compare] = ['run.json', 'items.json', 'previews.json', 'approval-2.json', 'preview-compare.json'].map(one);
   if (run && !(run.checkpoints.length === 2 && run.checkpoints.every((c) => c.closedAt))) out.push('run.json: 두 확인의 답이 모두 있어야 함');
   const open = run ? PHASES.filter((p) => p !== 'finish' && !['done', 'skipped'].includes(run.phases[p].status)) : []; // finish runs this check

@@ -1,12 +1,14 @@
-// wording.mjs: the link to the consensus loop. pf.mjs wording extract, wording apply.
-// extract writes the texts of a run into one text.md, one block for each text. The seats work on it with the copies of
-// consensus.mjs and apply-fix.mjs beside pf.mjs (merge, tally --apply). apply puts the result back into the same places.
+// wording.mjs: the link to the consensus loop. pf.mjs wording extract, wording merge, wording tally, wording apply.
+// extract writes the texts of a run into one text.md, one block for each text. The seats work on it: merge and tally run
+// the copies of consensus.mjs and apply-fix.mjs beside pf.mjs on the last round, once the models in seats.json are ones
+// that ran. apply puts the result back into the same places.
 //
 // Passes: wording/ is the first, wording/after-1/ and so on follow for texts that came later. Each has map.json,
 // text.md, seats.json and round-NN/. A text agreed once is not taken out again; wording/agreed.json holds the hashes.
 //   before the answer to checkpoint 2   items.json, decisions-2.json, copy.json
 //   after it, while the page is made    copy.json only: the items are approved
-//   after the page is made              the new sentences of the reports; screen texts stay as they are
+//   after the page is made              the new sentences of the reports and the slides of the briefing, whose number lines
+//                                       show how many characters fit; screen texts stay as they are
 // The opinions, the approval and the improved page keep their hashes through every pass.
 //   openWording(runDir)        what the consensus still has to do before draft, checkpoint 2 or report may go on
 //   lateTexts(runDir)          screen texts that came after the first pass and are not agreed on, with the commands to run
@@ -14,8 +16,13 @@
 //   insideWords(text)          numbers, selectors and property names that a sentence for the user may not hold
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { PfError, beginPhase, canSkip, finishPhase, hashInputs, hashJson, hashPath, noteOutput, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
-import { STYLE_PROPS, checkDocs, loadRun } from './schema.mjs';
+import { slidesBy } from './agent-files.mjs';
+import { missingSlides, slideFiles } from './briefing.mjs';
+import { keepSlides, slidesLeft } from './look.mjs';
+import { PfError, beginPhase, canSkip, filledIn, finishPhase, goOn, hashInputs, hashJson, hashPath, noteOutput, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
+import { codexModel, codexRanOn } from './said-since.mjs';
+import { SLIDE_TEXTS, STYLE_PROPS, checkDocs, loadRun, slideTextProblem } from './schema.mjs';
+import { readSeats, runMerge, runTally } from '../consensus.mjs';
 
 const ROUNDS = 5;
 const FIXED = ['opinions.json', 'approval-2.json', 'out/modify.html'];
@@ -27,7 +34,7 @@ export const ADDED = { document: '문서 전체', supplement: '구현하며 더�
 
 // ---------- where the texts are ----------
 
-/** Every text of a document that readers see: [{ path, label, text }]. Words quoted from the mock, `before`, are left out. */
+/** Every text of a document that readers see: [{ path, label, text }], and `max` where only so many characters fit. Words quoted from the mock, `before`, are left out. */
 const PLACES = {
   'items.json': (d) => d.items.flatMap((x, i) => [
     { path: ['items', i, 'title'], label: `${x.id} 제목` },
@@ -46,6 +53,7 @@ const PLACES = {
   // The other entries repeat approved titles and screen texts. The name of a state stays the one of the screen plan.
   'diff-catalog.json': (d) => d.entries.flatMap((x, i) => (Object.values(ADDED).includes(x.where) ? [{ path: ['entries', i, 'text'], label: `${x.item} 변경 설명` }] : [])),
 };
+const slidePlaces = (d, file) => d.slides.flatMap((_, i) => Object.entries(SLIDE_TEXTS).map(([k, [name, max]]) => ({ path: ['slides', i, k], label: `${file.slice(9, -5)} ${i + 1}번째 장 ${name}`, max })));
 const at = (doc, path) => path.reduce((v, k) => v?.[k], doc);
 const put = (doc, path, text) => { at(doc, path.slice(0, -1))[path.at(-1)] = text; };
 
@@ -54,11 +62,11 @@ function stageOf(runDir) {
   const run = readRun(runDir);
   if (!run.checkpoints.find((c) => c.n === 2)?.closedAt) return { files: ['items.json', 'decisions-2.json', 'copy.json'], phase: 'wording' };
   if (run.phases.modify.status !== 'done') return { files: ['copy.json'], phase: null };
-  return { files: ['preview-compare.json', 'recheck.json', 'diff-catalog.json'], phase: 'after-wording' };
+  return { files: ['preview-compare.json', 'recheck.json', 'diff-catalog.json', ...slideFiles(runDir)], phase: 'after-wording' };
 }
 const textsIn = (runDir, files) => files.filter((f) => existsSync(join(runDir, f))).flatMap((file) => {
   const doc = readJson(join(runDir, file));
-  return PLACES[file](doc).map((p) => ({ ...p, file, text: at(doc, p.path) })).filter((p) => typeof p.text === 'string' && p.text.trim());
+  return (PLACES[file] ?? slidePlaces)(doc, file).map((p) => ({ ...p, file, text: at(doc, p.path) })).filter((p) => typeof p.text === 'string' && p.text.trim());
 });
 
 const agreedFile = (runDir) => join(runDir, 'wording', 'agreed.json');
@@ -144,27 +152,40 @@ function closeStage(runDir, { files, phase }, pass) {
 }
 
 // Said right before the seats start: a run read the reference long before, and took the first and largest model listed.
-const SEAT_MODELS = '좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 모델 목록에서 이름에 luna 가 든 것(맨 앞의 큰 모델이 아님). 고르는 법은 references/wording-loop.md 의 "좌석"\n';
+// Another started its seats again with a large model, because a seat had named that one as its own.
+const SEAT_MODELS = '좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 모델 목록에서 이름에 luna 가 든 것(맨 앞의 큰 모델이 아님). Codex 에서 세션의 모델로 띄우면 seats.json 의 model 에 이름 대신 session 을 적음. Codex 의 좌석이 답에 적은 모델 이름은 실제와 다를 수 있음. 그 이름으로 seats.json 을 고치거나 다시 띄우지 않음. 고르는 법은 references/wording-loop.md 의 "좌석"\n';
 
-function extract(runDir, stdout) {
+/** Stops before the seats when a slide was not looked at: a slide that is mended after they agreed needs them again. */
+function reviewSlides(runDir, why) {
+  if (why !== undefined && !/[\p{L}\p{N}]/u.test(filledIn(why))) throw new PfError("--no-look 에는 이 실행이 그림을 열 수 없는 까닭을 적음. '없음' 은 까닭이 아님", 2);
+  const left = slidesLeft(runDir), by = slidesBy(runDir);
+  if (left && !why) throw new PfError(`${lateTexts(runDir)[0] ?? `${left}\n그 뒤 wording extract 를 다시 실행. 에이전트를 띄울 수 없으면 세션이 직접 열어 봄. 그림을 열 수 없는 실행이면 wording extract --no-look '<까닭>'. 그러면 최종 보고에 아무도 검토하지 않은 장이라고 나옴`}`);
+  recordMetrics(runDir, 'after-wording', { slidesByAgent: by === 'agent', slidesBySession: by === 'session' });
+}
+
+function extract(runDir, stdout, { 'no-look': noLook } = {}) {
   const { opinions, frozenSha256 } = readJson(join(runDir, 'opinions.json'));
   if (!frozenSha256 || frozenSha256 !== hashJson(opinions)) throw new PfError('의견을 동결하지 않았거나 동결한 뒤 바뀜. opinions check --freeze 를 먼저 실행');
-  const stage = stageOf(runDir), before = passes(runDir), last = before.at(-1);
+  const stage = stageOf(runDir), before = passes(runDir), last = before.at(-1), [noSlides] = stage.phase === 'after-wording' ? missingSlides(runDir) : [];
+  if (noSlides) throw new PfError(lateTexts(runDir)[0] ?? noSlides);
   if (isOpen(runDir, last)) {
     if (sameSources(runDir, readJson(join(runDir, last, 'map.json')))) { stdout.write(`진행 중인 문안 합의를 이어감: ${last}\n${SEAT_MODELS}`); return 0; }
     if (roundsOf(runDir, last).length) throw new PfError(`합의하는 동안 원본 문안이 바뀜: ${last}. 원본을 되돌리거나 이 폴더를 지우고 다시 시작`);
   }
+  if (stage.phase === 'after-wording') reviewSlides(runDir, noLook);
   const agreed = agreedOf(runDir), byText = new Map();
-  for (const { text, label, file, path } of textsIn(runDir, stage.files)) {
+  for (const { text, label, max = Infinity, file, path } of textsIn(runDir, stage.files)) {
     const t = clean(text);
     if (agreed.has(key(t))) continue;
-    if (!byText.has(t)) byText.set(t, { n: byText.size + 1, label, text: t, places: [] }); // equal texts stay equal
-    byText.get(t).places.push({ file, path });
+    if (!byText.has(t)) byText.set(t, { n: byText.size + 1, label, max, text: t, places: [] }); // equal texts stay equal
+    const e = byText.get(t);
+    e.max = Math.min(e.max, max);
+    e.places.push({ file, path });
   }
-  const entries = [...byText.values()];
+  const entries = [...byText.values()].map(({ n, label, max, ...e }) => ({ n, label: max < Infinity ? `${label}, ${max}자까지` : label, ...e }));
   const late = stage.phase === 'after-wording' && !entries.length ? lateTexts(runDir) : [];
   if (late.length) throw new PfError(late[0]);
-  if (!entries.length) { closeStage(runDir, stage, null); stdout.write('새로 합의할 문안이 없음\n'); return 0; }
+  if (!entries.length) { closeStage(runDir, stage, null); stdout.write(`새로 합의할 문안이 없음\n${goOn(runDir)}`); return 0; }
   const pass = isOpen(runDir, last) ? last : before.length ? `wording/after-${before.length}` : 'wording';
   const markdown = render(entries);
   if (parse(markdown, entries)?.some((t, i) => t !== entries[i].text) !== false) throw new PfError('문안에 번호 줄과 같은 줄이 있어 뽑지 못함');
@@ -173,8 +194,59 @@ function extract(runDir, stdout) {
   const seats = join(runDir, 'wording', 'seats.json');
   if (pass !== 'wording' && existsSync(seats)) writeJson(join(runDir, pass, 'seats.json'), readJson(seats));
   writeJson(join(runDir, pass, 'map.json'), { schemaVersion: 1, applied: false, fixed: fixedNow(runDir), entries });
-  stdout.write(`문안 ${entries.length}개를 뽑음: ${pass}/text.md\n합의 회차는 ${pass}/round-01 부터 만들고, 끝나면 wording apply 를 실행\n${SEAT_MODELS}`);
+  stdout.write(`문안 ${entries.length}개를 뽑음: ${pass}/text.md\n합의 회차는 ${pass}/round-01 부터 만들고, 끝나면 wording apply 를 실행\n${ROUNDS}회차에도 새 합의가 있으면 회차만 그만두고 wording apply 를 실행한 뒤 다음 단계로 계속함. 실행 전체를 멈추지 않음\n${goOn(runDir)}${SEAT_MODELS}`);
   return 0;
+}
+
+/** The new agreements of the last round of a pass that ended at the limit of rounds, else 0. */
+function leftAtLimit(runDir, pass) {
+  const rounds = roundsOf(runDir, pass), last = rounds.length >= ROUNDS && join(runDir, pass, rounds.at(-1), 'round.json');
+  return last && existsSync(last) ? readJson(last).newConsensus : 0;
+}
+const CAPPED = `문안 합의를 ${ROUNDS}회차 상한에서 멈춤`;
+/** What the user is told about the passes that ended there: a line, or null. */
+export function cappedLine(runDir) {
+  const left = passes(runDir).filter((p) => readJson(join(runDir, p, 'map.json')).applied).map((p) => leftAtLimit(runDir, p)).reduce((a, b) => a + b, 0);
+  return left ? `${CAPPED}. 마지막 회차의 새 합의 ${left}건은 넣었고 더 검토하지 않음` : null;
+}
+
+/**
+ * Codex: a sub-agent does not know its model, and a session that believed the name in an answer started large models that
+ * nobody had asked for. So `session` becomes the name in the record of the session, and only a small model, the one of the
+ * session or one that the user named may stand in seats.json.
+ */
+function checkSeatModels(file, env = process.env) {
+  const seats = readJson(file), rows = [...seats.proposers, ...seats.voters], own = rows.filter((s) => s.model === 'session');
+  const name = own.length && codexModel(env);
+  for (const s of own) s.model = name || '모름';
+  if (own.length) writeJson(file, seats);
+  const wrong = [...new Set(rows.map((s) => s.model))].filter((m) => m !== '모름' && !/luna/i.test(m) && !(seats.userModels ?? []).includes(m) && codexRanOn(env, m) === false);
+  if (wrong.length) throw new PfError(`좌석의 모델이 아닌 이름: ${wrong.join(', ')}. 좌석이 답에 적은 이름은 근거가 아님. ${file} 의 model 을 띄울 때 준 luna id 로, model 을 주지 않고 띄웠으면 session 으로 고치고 같은 명령을 다시 실행. 그 이름으로 띄운 좌석만 다시 띄움. 사용자가 그 모델을 직접 고른 때만 맨 앞에 "userModels": ${JSON.stringify(wrong)} 를 더함`, 2);
+}
+/** Runs a step of the consensus tool on the last round of the open pass. */
+function onRound(runDir, stdout, step) {
+  const pass = passes(runDir).at(-1);
+  if (!isOpen(runDir, pass)) throw new PfError('진행 중인 문안 합의가 없음. wording extract 를 먼저 실행', 2);
+  const root = join(runDir, pass), round = roundsOf(runDir, pass).at(-1);
+  if (!round) throw new PfError(`회차 폴더가 없음. 제안 좌석의 답을 ${join(root, 'round-01')} 에 씀`, 2);
+  const dir = join(root, round), file = [dir, root].map((d) => join(d, 'seats.json')).find(existsSync);
+  try {
+    const byName = readSeats(dir).modelCheck === 'reply'; // Codex says none
+    if (!byName) checkSeatModels(file);
+    // a name that a seat gave is not shown where it says nothing
+    stdout.write(`${step(dir, { root }).map((line) => (byName ? line : line.replace(/^(proposer \S+ \([^)]*?), reported [^)]*\)/, '$1)'))).join('\n')}\n`);
+  } catch (e) { throw e.exit ? new PfError(e.message, e.exit) : e; }
+  return 0;
+}
+const merge = (runDir, stdout) => onRound(runDir, stdout, (dir, at) => {
+  // the voters voted on what the first merge gave
+  if (existsSync(join(dir, 'round.json'))) throw new PfError(`집계를 끝낸 회차: ${dir}. 다음 회차면 제안 좌석의 답을 새 round 폴더에 쓰고 다시 실행`, 2);
+  return runMerge(dir, at);
+});
+function tally(runDir, stdout, { 'dry-run': dryRun = false, exclude = '' }) {
+  const ids = exclude ? exclude.split(',').map(Number) : [];
+  if (ids.some((n) => !Number.isInteger(n) || n < 1)) throw new PfError('--exclude 는 후보 번호: 3 또는 3,5', 2);
+  return onRound(runDir, stdout, (dir, at) => runTally(dir, { ...at, apply: true, dryRun, exclude: ids }));
 }
 
 /** text.md as the rounds must have left it: the extracted texts with every accepted edit, and nothing else. */
@@ -205,6 +277,9 @@ function givenByUser(runDir) {
   return (e) => e.places.some((p) => p.file === 'copy.json' && changes.some((c) => [entries[p.path[1]].item, items.find((x) => x.id === entries[p.path[1]].item)?.decisionId].includes(c.target) && clean(c.userText).includes(e.text)));
 }
 
+/** Why a slide cannot hold a text, or ''. Its own text did fit when the pictures were taken. */
+const unfit = (e, text) => (text === e.text ? '' : e.places.filter((p) => p.file.startsWith('briefing/')).map((p) => slideTextProblem(p.path.at(-1), text)).find(Boolean) ?? '');
+
 function apply(runDir, stdout) {
   const pass = passes(runDir).at(-1), map = pass && readJson(join(runDir, pass, 'map.json'));
   if (!map || map.applied) throw new PfError('되돌려 넣을 문안이 없음. wording extract 를 먼저 실행', 2);
@@ -218,6 +293,8 @@ function apply(runDir, stdout) {
   if (!texts || texts.some((t) => !t)) throw new PfError(`${pass}/text.md 의 번호 줄이 없거나 바뀌었거나 빈 문안이 있음`);
   const given = givenByUser(runDir), kept = map.entries.flatMap((e, i) => (texts[i] !== e.text && given(e) ? [[i, texts[i]]] : []));
   for (const [i] of kept) texts[i] = map.entries[i].text;
+  const long = map.entries.flatMap((e, i) => (unfit(e, texts[i]) ? [`장에 넣을 수 없어 원래 글로 둠: ${e.label}. ${unfit(e, texts[i])}. 합의한 제안: ${texts[i]}\n`] : []));
+  map.entries.forEach((e, i) => { if (unfit(e, texts[i])) texts[i] = e.text; });
 
   const docs = new Map();
   const load = (file) => { if (!docs.has(file)) docs.set(file, readJson(join(runDir, file))); return docs.get(file); };
@@ -232,22 +309,28 @@ function apply(runDir, stdout) {
   });
   const all = loadRun(runDir);
   for (const [file, value] of docs) all.set(file, { ...all.get(file), value });
-  const problems = checkDocs(all, { groups: ['items', 'compare'], only: [...docs.keys()] });
-  if (problems.length) throw new PfError(`합의한 문안을 넣으면 검사에 실패함. 원본은 그대로임\n${problems.join('\n')}`);
-  for (const [file, value] of docs) writeJson(join(runDir, file), value);
+  const problems = checkDocs(all, { groups: ['items', 'compare', 'briefing'], only: [...docs.keys()] });
+  if (problems.length) throw new PfError(`합의한 문안을 넣으면 검사에 실패함. 원본은 그대로임\n${problems.join('\n')}${problems.some((p) => p.startsWith('briefing/')) ? `\n할 일: ${pass} 폴더를 지우고 장을 고친 뒤 briefing shoot 부터 다시 함` : ''}`);
+  keepSlides(runDir, () => { for (const [file, value] of docs) writeJson(join(runDir, file), value); });
   writeJson(agreedFile(runDir), { schemaVersion: 1, sha256: [...new Set([...agreedOf(runDir), ...texts.map(key)])].sort() });
   writeJson(join(runDir, pass, 'map.json'), { ...map, applied: true });
   closeStage(runDir, stage, pass);
-  stdout.write(`합의한 문안을 넣음: ${pass}, 바뀐 문안 ${texts.filter((t, i) => t !== map.entries[i].text).length}개. 의견 해시는 그대로임\n${kept.map(([i, other]) => `사용자가 정한 문구라 고치지 않음: ${texts[i]}. 합의한 제안: ${other}. 오류이면 보고에 적음\n`).join('')}`);
+  stdout.write(`합의한 문안을 넣음: ${pass}, 바뀐 문안 ${texts.filter((t, i) => t !== map.entries[i].text).length}개. 의견 해시는 그대로임\n${kept.map(([i, other]) => `사용자가 정한 문구라 고치지 않음: ${texts[i]}. 합의한 제안: ${other}. 오류이면 보고에 적음\n`).join('')}${long.join('')}`);
+  if (leftAtLimit(runDir, pass)) stdout.write(`${CAPPED}. 실행은 멈추지 않고 다음 단계로 계속함. 멈춘 사실은 01 의 한계와 finish 의 옮길 줄에 나옴\n`);
   return 0;
 }
 
-const command = (work) => ({
-  usage: '[--run <실행 폴더>]',
-  options: { run: { type: 'string' } },
+const command = (work, usage = '', options = {}) => ({
+  usage: `${usage}[--run <실행 폴더>]`,
+  options: { run: { type: 'string' }, ...options },
   async run({ positionals, options, cwd, stdout }) {
     if (positionals.length) throw new PfError(`모르는 인자: ${positionals.join(' ')}`, 2);
-    return work(resolveRun({ options, cwd }), stdout);
+    return work(resolveRun({ options, cwd }), stdout, options);
   },
 });
-export const commands = { 'wording extract': command(extract), 'wording apply': command(apply) };
+export const commands = {
+  'wording extract': command(extract, "[--no-look '<장의 그림을 볼 수 없는 까닭>'] ", { 'no-look': { type: 'string' } }),
+  'wording merge': command(merge),
+  'wording tally': command(tally, '[--dry-run] [--exclude <후보 번호,...>] ', { 'dry-run': { type: 'boolean' }, exclude: { type: 'string' } }),
+  'wording apply': command(apply),
+};

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { EXIT, ToolError, dropFile, makeDir, readJson, realPath, say, writeJson } from './common.mjs';
 import { bake, evenly, grab, inspect } from './media.mjs';
 import { CHANGED, blenderOf, fingerprint, missingFrames, openProject, readState, standing, wholeFrames } from './project.mjs';
+import { filmFacts, pasteFilm } from './report.mjs';
 
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 
@@ -78,11 +79,12 @@ function swap(parts, files) {
 // 세 파일을 임시 이름으로 만들고 영상을 검사함
 async function make(p, want, parts, poster) {
   await bake(path.join(p.out, 'frames'), p.shots.map((s) => s.name), want, parts.video);
-  await grab(parts.video, [poster === undefined ? want.frames >> 1 : Math.min(want.frames - 1, Math.round(poster * want.fps))], parts.poster);
-  await grab(parts.video, evenly(12, want.frames), parts.sheet, 480);
   const r = await inspect(parts.video, want);
   if (r.broken) throw new ToolError(EXIT.bad, '구운 영상을 읽을 수 없어 버림: ' + r.faults.join(', '));
-  return r;
+  await grab(parts.video, [poster === undefined ? want.frames >> 1 : Math.min(want.frames - 1, Math.round(poster * want.fps))], parts.poster);
+  const shown = [...new Set([...evenly(12, want.frames), ...r.odd.slice(0, 12)])].sort((a, b) => a - b);
+  await grab(parts.video, shown, parts.sheet, 480);
+  return { ...r, shown };
 }
 
 export async function bakeAll(o) {
@@ -98,22 +100,25 @@ export async function bakeAll(o) {
   const want = { size: p.video.size, fps: p.video.fps, frames: sum(totals), cuts: totals.slice(1).map((_, i) => sum(totals.slice(0, i + 1))) };
   const parts = partsOf(files);
   let r;
+  let facts;
   try {
     fs.writeFileSync(parts.video, '', { flag: 'wx' }); // 쓸 수 없는 자리를 ffmpeg 의 실패(1)가 아니라 파일 오류(2)로 알림
     r = await make(p, want, parts, o.poster);
+    facts = filmFacts(p, (await blenderOf(p)).version, want.frames, r.shown);
     // 굽는 동안 사용자가 바꾼 파일도 덮지 않게 다시 봄
-    writeJson(recordOf(out), { tool: 'cbv', ...want, made: hashes(parts), before: keepOthers(files) });
+    writeJson(recordOf(out), { tool: 'cbv', ...want, facts, made: hashes(parts), before: keepOthers(files) });
     swap(parts, files);
   } finally { Object.values(parts).forEach(dropFile); }
-  say(`영상 ${out}\n대표 그림 ${files.poster}\n모음 그림 ${files.sheet}`);
-  return judge({ ...r, judgedCuts: true, changedAfterBake: false, file: out, poster: files.poster, sheet: files.sheet });
+  say(`영상 ${out}\n대표 그림 ${files.poster}\n모음 그림 ${files.sheet} (${want.frames}장 가운데 ${r.shown.length}장: ${r.shown.join(', ')})`);
+  return judge({ ...r, judgedCuts: true, changedAfterBake: false, file: out, poster: files.poster, sheet: files.sheet }, out, { ...want, facts });
 }
 
-function judge(r) {
+// 통과하면 보고에 붙일 글을 냄. record 는 굽기 기록. 기록의 영상이 아니면 주지 않음
+function judge(r, file, record) {
   r.faults.forEach((f) => say('흠: ' + f));
   if (r.faults.length) throw new ToolError(EXIT.bad, `흠 ${r.faults.length}개`, r);
   say(`영상 검사 통과: ${r.size.join('x')}, ${r.frames}장, 깜박임 ${r.flicker}, 가장자리 ${r.band}`);
-  return r;
+  return { ...r, next: record ? pasteFilm(file, record) : undefined };
 }
 
 // 영상이 기록의 것인지. 'before' 는 기록이 새 영상의 것인데 바꾸기가 끝나지 않은 때
@@ -131,5 +136,5 @@ export async function verify(o) {
   const version = versionOf(record, hash(file));
   const same = version === 'made';
   if (!same) say(UNSURE[version] + '. 장 수와 컷은 판정 안 함');
-  return judge({ ...(await inspect(file, same ? record : null)), judgedCuts: same, changedAfterBake: version === 'changed' });
+  return judge({ ...(await inspect(file, same ? record : null)), judgedCuts: same, changedAfterBake: version === 'changed' }, file, same ? record : null);
 }

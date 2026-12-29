@@ -29,6 +29,11 @@ export class Stop extends Error {
 }
 export const wrong = (reason, next, more) => new Stop(CODE.input, reason, next, more);
 
+/** 사용자에게 보낼 글을 두 표지 사이에 냄. */
+export const printReply = (lines) => console.log(['[보낼 글]', ...lines, '[보낼 글 끝]'].join('\n'));
+/** 답의 처음과 끝을 짚는 말. 그대로 보내라는 말만으로는 새로 쓴 요약을 보내므로 할 일의 맨 끝에 둠. 첫 줄과 끝 줄에는 경로를 두지 않음. */
+export const replyEnds = (lines) => `마지막 답의 첫 줄은 '${lines[0]}', 끝 줄은 '${lines[lines.length - 1]}' 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님`;
+
 /** 이름이 물려받은 것이 아니라 바로 거기 있는가. */
 export const has = (o, name) => Object.prototype.hasOwnProperty.call(o, name);
 

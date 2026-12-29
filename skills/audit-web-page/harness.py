@@ -28,6 +28,7 @@ import threading
 import time
 import traceback
 import zlib
+from collections import Counter
 from urllib.parse import urlsplit
 
 URL = os.environ.get("AUDIT_URL", "https://127.0.0.1:33006/")
@@ -50,6 +51,7 @@ WATCH_MS = 1000  # 동작 앞과 뒤에 똑같이 지켜보는 시간
 ANSWER_SEC = 5  # 동작 뒤에 요청의 답을 기다리는 한도
 READY_SEC = 10  # 처음에 항목 수가 멈추기를 기다리는 한도
 SHOTS_SEC = 60  # 한 번에 그림을 찍는 데 쓰는 한도
+SAME_LINE = 10  # 옮길 줄 하나에 묶는 그림의 한도
 
 # 모든 요소를 받아 누를 것과 볼 것을 고른다. 요소마다 WeakMap 에 번호를 매겨 이름이 같아도 가른다.
 COLLECT_JS = r"""els => {
@@ -90,7 +92,7 @@ COLLECT_JS = r"""els => {
       const named = (text) => ([e.getAttribute("aria-label"), label && label.textContent, push && e.value, text && e.innerText, e.getAttribute("alt"), inner && inner.alt, e.getAttribute("title"),
         e.getAttribute("placeholder"), e.getAttribute("name"), e.id, e.getAttribute("class")].find((x) => x && x.trim()) || tag).trim().replace(/\s+/g, " ");
       // face 는 같은 요소가 다른 것으로 바뀌었는지 견주는 이름. 입력에서는 넣은 글을 뺀다.
-      found.push({ uid: `${memo.doc}:${idOf(e)}:${kind}`, index, kind, to, id: e.id, face: named(kind !== "입력"),
+      found.push({ uid: `${memo.doc}:${idOf(e)}:${kind}`, index, kind, to, id: e.id, choice: tag === "select", face: named(kind !== "입력"),
         name: named(!["select", "textarea"].includes(tag)).slice(0, 60),
         visible: box.width > 0 && box.height > 0 && css.visibility !== "hidden", disabled: e.matches(":disabled") });
     }
@@ -111,6 +113,80 @@ IMAGE_JS = """async (e) => {
   const late = new Promise((done) => setTimeout(() => done("3초 안에 불러오지 못함"), 3000));
   const why = e.decode ? await Promise.race([e.decode().then(() => "", () => "그림을 불러오지 못함"), late]) : "";
   return { why, left: side("Left"), top: side("Top"), right: side("Right"), bottom: side("Bottom") };
+}"""
+# 화면의 스크립트보다 먼저 돌아 canvas 에 그리는 글자를 적어 둔다. 원래 함수를 먼저 그대로 부르고, 적다가 난 오류는 삼킨다.
+# 지우거나 불투명한 색으로 덮은 자리, 크기를 다시 정한 canvas 의 글자는 뺀다. fill() 로 덮은 것은 알지 못한다.
+WATCH_JS = r"""(() => {
+  const slot = Symbol.for("audit-web-page:drawn"), two = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+  if (!two || window[slot]) return;
+  const seen = new WeakMap(), { getTransform, measureText } = two;
+  Object.defineProperty(window, slot, { value: seen });
+  const after = (owner, name, note) => {
+    const was = Object.getOwnPropertyDescriptor(owner, name);
+    if (!was || typeof was.value !== "function") return;
+    Object.defineProperty(owner, name, { ...was, value: new Proxy(was.value, { apply(f, self, args) {
+      const out = Reflect.apply(f, self, args);
+      try { note(self, args, out); } catch (e) { /* 화면의 동작을 바꾸지 않는다 */ }
+      return out;
+    } }) });
+  };
+  const of = (g) => {
+    const d = seen.get(g.canvas);
+    if (d.watch.takeRecords().length) d.wipe();
+    return d;
+  };
+  const at = (g, x, y) => { const m = getTransform.call(g); return [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]; };
+  const cover = (g, box) => {
+    const [x, y, w, h] = box.map(Number), d = of(g), [a, b] = [at(g, x, y), at(g, x + w, y + h)];
+    const inside = ([p, q]) => p >= Math.min(a[0], b[0]) && p <= Math.max(a[0], b[0]) && q >= Math.min(a[1], b[1]) && q <= Math.max(a[1], b[1]);
+    d.texts = d.texts.filter((t) => !inside(t.center));
+    if (inside([0, 0]) && inside([g.canvas.width, g.canvas.height])) d.wipe();
+  };
+  const write = (g, [text, x, y]) => {
+    const d = of(g);
+    if (typeof text === "object" && text) { d.copied = true; return; } // 글로 바꾸면 화면의 toString 을 한 번 더 부른다
+    text = String(text).trim().replace(/\s+/g, " ");
+    if (!text || !g.globalAlpha || !Number.isFinite(+x) || !Number.isFinite(+y)) return;
+    const m = measureText.call(g, text), spot = at(g, +x, +y);
+    const center = at(g, +x + (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, +y + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2);
+    d.texts = d.texts.filter((t) => Math.hypot(t.spot[0] - spot[0], t.spot[1] - spot[1]) >= 1).slice(-499);
+    d.texts.push({ text, spot, center });
+  };
+  after(HTMLCanvasElement.prototype, "getContext", (canvas, [kind], g) => {
+    if (!g || seen.has(canvas)) return;
+    const d = { kind: String(kind), texts: [], copied: false, wipe() { d.texts = []; d.copied = false; } };
+    d.watch = new MutationObserver(() => d.wipe());
+    d.watch.observe(canvas, { attributeFilter: ["width", "height"] });
+    seen.set(canvas, d);
+  });
+  for (const name of ["fillText", "strokeText"]) after(two, name, write);
+  for (const name of ["drawImage", "putImageData"]) after(two, name, (g) => { of(g).copied = true; });
+  after(two, "clearRect", cover);
+  after(two, "fillRect", (g, box) => { if (g.globalAlpha === 1 && g.globalCompositeOperation === "source-over" && /^#[0-9a-f]{6}$/.test(g.fillStyle)) cover(g, box); });
+  after(two, "reset", (g) => of(g).wipe());
+})()"""
+# 그림 하나에 적힌 글자. 개인 정보가 든 글이 길게 나오지 않게 하나에 30자, 그림마다 24개까지만 준다.
+DRAWN_JS = r"""e => {
+  const tag = e.localName, HEAD = "h1, h2, h3, h4, h5, h6, [role=heading]", flat = (x) => (x || "").trim().replace(/\s+/g, " ");
+  const cut = (x) => { const all = [...x]; return all.length > 30 ? all.slice(0, 30).join("") + "..." : x; };
+  const caption = e.closest("figure") && e.closest("figure").querySelector("figcaption");
+  let head = caption;
+  for (let up = e.parentElement, n = 0; !head && up && up !== document.body && n < 3; up = up.parentElement, n++)
+    head = [...up.querySelectorAll(HEAD)].filter((h) => h.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
+  const answer = (texts, note) => {
+    const all = [...new Set(texts.map(flat).filter(Boolean))];
+    return { head: cut(flat(head && head.textContent)), texts: all.slice(0, 24).map(cut), more: Math.max(0, all.length - 24), note };
+  };
+  if (tag === "svg") {
+    const seen = [...e.querySelectorAll("text, foreignObject")].filter((x) => x.getBoundingClientRect().width > 0 && getComputedStyle(x).visibility !== "hidden");
+    return answer(seen.map((x) => x.textContent), seen.length ? "" : "글자로 적힌 것이 없음(선으로 그린 글자는 모으지 못함)");
+  }
+  if (tag !== "canvas") return answer([], "그림 파일이라 글자를 모으지 못함");
+  const d = (window[Symbol.for("audit-web-page:drawn")] || new WeakMap()).get(e);
+  if (!d) return answer([], "2d 로 그린 기록이 없어 글자를 모으지 못함");
+  if (d.kind !== "2d") return answer([], `${d.kind} 로 그려 글자를 모으지 못함`);
+  if (d.copied) return answer(d.texts.map((t) => t.text), "모으지 못한 글자가 있을 수 있음(옮겨 붙인 그림 등)");
+  return answer(d.texts.map((t) => t.text), d.texts.length ? "" : "글자를 그리지 않음(선으로 그린 글자는 모으지 못함)");
 }"""
 
 results = []
@@ -362,6 +438,27 @@ def verdict(results, items, late=False):
     return 0, f"판정: 통과 {tally}"
 
 
+def headline(results, items, late=False):
+    """답의 첫 줄로 옮길 문장. 실패가 0개여도 개수를 적고, 판정 안 함은 확인하지 못한 항목으로 센다."""
+    states = [i["status"] for i in items]
+    done, failed = states.count(DONE), states.count(FAILED)
+    broken = sum(not r["pass"] for r in results)
+    text = (
+        f"실패 {failed}개, 확인하지 못한 항목 {states.count(UNKNOWN) + states.count(TODO)}개, "
+        f"누르지 않은 항목 {states.count(SKIPPED)}개"
+    )
+    if broken:
+        text += f", 화면 전체의 검사(로드, 콘솔 오류 등) 실패 {broken}개"
+    text += "."
+    if late:
+        text += f" 전체 한도 {LIMIT:g}초를 넘겨 끝까지 점검하지 못했습니다."
+    if failed or broken:
+        return text
+    if not done:
+        return text + " 확인한 항목이 없어 결함이 있는지 알 수 없습니다."
+    return text + f" 확인한 항목 {done}개에서는 결함을 찾지 못했습니다."
+
+
 def pick(items, kind, name, nth=None):
     """이름이 똑같은 항목, 없으면 이름에 name 이 든 항목. 둘 이상이면 nth(-1 은 마지막)를 줘야 한다."""
     name = " ".join(name.split())[:60]
@@ -375,13 +472,24 @@ def pick(items, kind, name, nth=None):
     return hits[nth or 0]
 
 
+# 까닭 칸에 적어도 까닭이 아닌 말("없음", "-", "N/A"). 빈 칸과 같게 본다
+NOTHING = re.compile(
+    r"^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n/?a|not applicable|null|nothing|false|[-–—]*)$",
+    re.I,
+)
+
+
 def mark(item, status, why):
     """항목의 판정을 적는다. status 는 DONE, FAILED, UNKNOWN, SKIPPED. 까닭은 꼭 적는다.
 
     같은 실행에서 실패로 적힌 항목은 다른 판정으로 덮이지 않고 까닭만 붙는다.
     """
-    if status not in (DONE, FAILED, UNKNOWN, SKIPPED) or not why.strip():
-        raise ValueError(f"판정이나 까닭이 없음: {title(item)}")
+    if status not in (DONE, FAILED, UNKNOWN, SKIPPED) or NOTHING.match(
+        why.strip().rstrip(" .!")
+    ):
+        raise ValueError(
+            f"판정이나 까닭이 없음(적은 값: {status}, {why!r}): {title(item)}. 본 것이나 누르지 않은 까닭을 적음"
+        )
     if item["status"] == FAILED and status != FAILED:
         status, why = FAILED, f"{item['why']} | {status} 으로 바꾸지 않음: {why}"
     item.update(status=status, why=why, touched=True)
@@ -470,6 +578,15 @@ def locate(page, item):
     return page.frames[hit["frame"]].locator("*").nth(hit["index"])
 
 
+def written(target):
+    """그림에 적힌 글자. 모으지 못해도 그림을 찍는 일과 판정은 그대로다."""
+    try:
+        return target.evaluate(DRAWN_JS)
+    except Exception as e:
+        why = f"글자를 모으지 못함: {str(e).splitlines()[0]}"
+        return dict(head="", texts=[], more=0, note=why)
+
+
 def shoot(page, item):
     """그림 하나를 찍는다. 한도에 걸렸거나 안 보이던 그림은 checks() 에서 다시 부른다."""
     kind = "video" if item["kind"] == "영상" else "image"
@@ -492,11 +609,12 @@ def shoot(page, item):
         clip = dict(
             x=x, y=y, width=max(1, int(right - x)), height=max(1, int(bottom - y))
         )
+        drawn = written(target) if item["kind"] == "그림" else None
         blank = solid(grab(page, path, clip))
     except Exception as e:
         item["why"] = f"찍지 못함: {str(e).splitlines()[0]}"
         return
-    item["touched"] = True
+    item.update(touched=True, drawn=drawn and dict(drawn, blank=blank, path=path))
     item["why"] = (
         "한 가지 색뿐이라 비어 보임" if blank else "아직 눈으로 보지 않음"
     ) + f". 열어 볼 것: {path}"
@@ -511,6 +629,8 @@ def extend(page, items, after=""):
     remember(raw)
     for item in merge(raw, items, after):
         state = " (안 보임)" * (not item["visible"]) + " (꺼져 있음)" * item["disabled"]
+        if item.get("choice"):
+            state += " (선택 칸: el.select_option 으로 고름)"
         print(f"[목록] {title(item)}{state} {item['to'][:100]}".rstrip(), flush=True)
         if item["kind"] in ("그림", "영상"):
             item["why"] = "한도가 다 되어 찍지 못함. checks() 에서 shoot 로 다시 찍음"
@@ -577,7 +697,10 @@ def perform(page, item, do):
         state += "꺼져 있음. " * (not target.is_enabled(timeout=STEP_MS))
         do(target) if do else target.click(timeout=STEP_MS)
     except Exception as e:
-        return f"{state}하지 못함: {str(e).splitlines()[0]}"
+        why = str(e).splitlines()[0]
+        if item.get("choice") and "Locator.fill" in why:
+            why += ". 선택 칸은 fill 이 아니라 el.select_option 으로 고름"
+        return f"{state}하지 못함: {why}"
     return ""
 
 
@@ -636,6 +759,7 @@ def checks(page, items):
 
     act(page, items, pick(items, "버튼", "새로 고침"))
     act(page, items, pick(items, "입력", "수량"), lambda el: el.fill("2"))
+    act(page, items, pick(items, "입력", "창고"), lambda el: el.select_option("대전"))
     act(page, items, pick(items, "버튼", "로그인"), expect=[401])  # 틀린 비밀번호를 넣은 뒤
     act(page, items, add(items, "버튼", "지도의 핀", "#map .pin"))
     mark(pick(items, "버튼", "새로 고침"), DONE, "불러온 시각이 바뀌고 GET /api 200")
@@ -700,8 +824,79 @@ def open_page(page):
     grab(page, f"{OUT}/page.png")
 
 
+def tell(name, lines):
+    """줄을 빠짐없이 찍는다. 똑같은 줄은 횟수로 묶는다. 주소의 물음표 뒤 값에는 토큰이 들 수 있어 가린다."""
+    lines = [re.sub(r"([?&][^=&#\s]*)=[^&#\s)]*", r"\1=*", x) for x in lines]
+    print(f"\n== {name} {len(lines)} ==")
+    for line, times in Counter(lines).items():
+        print(line + f" ({times}번)" * (times > 1))
+
+
+def traffic():
+    """이 실행에서 나온 모든 요청의 상태와 모든 콘솔 오류. 보고에는 여기에 찍힌 것만 적는다.
+
+    favicon.ico 와 WebSocket 은 playwright 가 요청으로 알리지 않는다.
+    """
+    tell(
+        "이 화면의 요청",
+        [
+            f"{s['line'].split()[0]} {s['url']} {'예상한 ' * s['expected']}{s['status'] or '답 없음'}"
+            for s in list(sent)
+        ],
+    )
+    tags = {"error": "", "pageerror": "", "expected": "(예상한 것) "}
+    tell(
+        "이 화면의 콘솔 오류",
+        [
+            f"{'(무해) ' * benign(text) or tags[kind]}{' '.join(text.split())}"
+            for kind, text in list(console)
+            if kind in tags
+        ],
+    )
+    print()
+
+
+def picture_lines(items):
+    """그림마다 보고에 옮길 줄. 글자가 없는 그림은 까닭이 같은 것끼리 묶는다."""
+    lines, rest = [], {}
+    for item in items:
+        drawn = item.get("drawn")
+        if not drawn:
+            continue
+        note = "한 가지 색뿐이라 비어 보임. " * drawn["blank"] + drawn["note"]
+        if not drawn["texts"]:
+            rest.setdefault(note, []).append(title(item))
+            continue
+        head = drawn["head"]
+        near = f' (제목 "{head}")' if head and head != item["name"] else ""
+        texts = ", ".join(f'"{x}"' for x in drawn["texts"])
+        more = f" 외 {drawn['more']}개 이상" if drawn["more"] else ""
+        tail = f". {note.rstrip('. ')}" if note else ""
+        lines.append(
+            f"{title(item)}{near}: 적힌 글자 {texts}{more}{tail}. {drawn['path']}"
+        )
+    for note, names in rest.items():
+        more = f" 외 {len(names) - SAME_LINE}개" * (len(names) > SAME_LINE)
+        lines.append(f"{', '.join(names[:SAME_LINE])}{more}: {note}")
+    return lines
+
+
+def tell_pictures(items):
+    lines = picture_lines(items)
+    if not lines:
+        return
+    print("그림마다 답에 옮길 줄(찍은 때 그림에 적혀 있던 글자):")
+    for line in lines:
+        print(f"- {line}")
+    print(
+        "그림이 무엇을 보이는지는 위에 적힌 글자와 제목의 말로만 적음. 거기 없는 단위나 기간(월, 원, 건 등)을 붙이지 않음. "
+        "글자를 모으지 못한 그림은 열어서 읽힌 것만 적음."
+    )
+
+
 def report(items, late=False):
     excuse()
+    traffic()
     for address, code in FIRST:
         hits = [s for s in sent if s["expected"] and not s["acting"]]
         came = any(address in s["url"] and s["status"] == code for s in hits)
@@ -717,8 +912,17 @@ def report(items, late=False):
     passed = sum(1 for r in results if r["pass"])
     code, text = verdict(results, items, late)
     print(f"\n=== {passed}/{len(results)} PASS · shots={OUT} ===\n{text}")
+    print(f"답의 첫 줄: {headline(results, items, late)}")
+    print(
+        "이 실행 뒤에 직접 보고 판정을 바꾼 항목이 있으면 첫 줄의 개수를 그만큼 고침. "
+        '실패가 1개 이상이 되면 "결함을 찾지 못했습니다" 문장은 뺌.'
+    )
+    tell_pictures(items)
     print(
         f"보고에 적을 것: 결함마다 그림 파일의 경로({OUT} 아래). 보고에 적은 그림은 지우지 않음."
+    )
+    print(
+        "요청의 상태와 콘솔 오류는 위 목록에 찍힌 것만 적음. 앞에 본 화면의 값을 옮기지 않음."
     )
     print(
         "※ 캔버스/비주얼은 스크린샷을 Read로 직접 보고 판정. 글로우/애니메이션 정량은"
@@ -741,6 +945,7 @@ def audit(p, items):
     ctx = browser.new_context(
         ignore_https_errors=True, viewport={"width": 1680, "height": 950}
     )
+    ctx.add_init_script(WATCH_JS)
     ctx.on("page", on_page)
     ctx.on("request", on_request)
     ctx.on("response", lambda r: on_answer(r.request, lambda old: r.status))

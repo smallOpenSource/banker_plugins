@@ -14,7 +14,8 @@
 //   모듈 스크립트는 UTF-8. 태그가 부르지 않은 CSS, JS 는 UTF-8 로 풀리면 UTF-8, 아니면 진입 페이지의 charset(UTF-8 이면 다른 charset 을 쓰는 첫 페이지의 것).
 //   못 푼 바이트는 경고 encoding-replaced(count 는 바이트 수). 그런 JS 는 원래 바이트 그대로 넣음
 //   --storage 파일: {"local":{"키":"값"},"session":{"키":"값"}}. 값은 문자열. 부트가 앱보다 먼저, 키가 없을 때만 넣음
-// 종료: 0 성공(경고 포함), 1 멈춤(상대 청크 import, 바깥 주소, 사이트 폴더 밖을 가리키는 링크, 인코딩을 알 수 없는 페이지),
+//   --out 의 폴더 이름이 out 이면 본 빌드. 그 위 폴더의 ledger.jsonl 에 1묶음 답(A1~A4)이 있어야 함. 그 밖의 자리는 시험 빌드라 보지 않음
+// 종료: 0 성공(경고 포함), 1 멈춤(착수 답 없음, 상대 청크 import, 바깥 주소, 사이트 폴더 밖을 가리키는 링크, 인코딩을 알 수 없는 페이지),
 //       2 인자 오류, 입력 못 읽음(사이트 폴더, 진입이나 --pages 페이지, --design-css, --mock, --storage), 응답 표 형식 틀림,
 //       EUC-KR 파일이 있는데 이 Node 에 변환표가 없음,
 //       --out 이나 --report 가 입력이나 사이트의 원본을 덮어씀, 쓰기 실패, 예상 못 한 예외
@@ -23,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { charsetOf, cssImports, cssMask, decodeText, isObject, isSingleHtml, isToolReport, isUtf8Text, mapCssTokens, outputConflict, printResult,
-  readMockTable, relInside, reportFailure, writeJson } from './common.mjs';
+  readMockTable, relInside, reportFailure, unansweredIn, writeJson } from './common.mjs';
 import { removeFile } from './remove-tree.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -64,7 +65,8 @@ const USAGE = [
   '--wrap N: base64 로 넣는 내장 파일을 N 글자마다 줄바꿈(편집기나 전송 도구가 긴 줄을 못 다룰 때). 기본 0 은 한 줄',
   '--clock 기본값 recorded: 응답 표의 녹화 시각. 응답 표에 없으면 시계를 넣지 않고 경고 clock-missing',
   '인코딩: 페이지, CSS, JS 는 UTF-8 로 바꿔 넣음. 못 푼 바이트는 경고 encoding-replaced(수는 바이트)',
-  '종료: 0 성공(경고 포함), 1 멈춤(상대 청크 import, 바깥 주소, 사이트 폴더 밖을 가리키는 링크, 인코딩을 알 수 없는 페이지), 2 인자 오류, 입력 못 읽음, 입력을 덮어씀, 쓰기 실패'
+  '--out 의 폴더 이름이 out 이면 본 빌드: 그 위 폴더의 ledger.jsonl 에 1묶음 답(A1~A4)이 없으면 종료 1. 시험 빌드는 tmp 에 둠',
+  '종료: 0 성공(경고 포함), 1 멈춤(착수 답 없음, 상대 청크 import, 바깥 주소, 사이트 폴더 밖을 가리키는 링크, 인코딩을 알 수 없는 페이지), 2 인자 오류, 입력 못 읽음, 입력을 덮어씀, 쓰기 실패'
 ].join('\n');
 
 class BuildError extends Error {
@@ -996,6 +998,18 @@ function guardOutputs(opts) {
     { flag: '--report', file: opts.report, isOwn: isToolReport }], inputs, opts.site);
   if (why) throw new BuildError(why, 2);
 }
+// 작업 폴더의 out 에 두는 본 빌드는 1묶음 답을 받은 뒤에만
+function requireAnswers(opts) {
+  const dir = path.dirname(path.resolve(opts.out));
+  if (path.basename(dir).toLowerCase() !== 'out') return;
+  const ledger = path.join(path.dirname(dir), 'ledger.jsonl');
+  const missing = unansweredIn(ledger);
+  if (!missing.length) return;
+  throw new BuildError('1묶음 답이 장부에 없음: ' + missing.join(', ') + '\n' +
+    '  지금 할 일: 사용자에게 1묶음 질문을 냄(questions.md). 질문 도구가 없으면 답변 글로 묻고 턴을 끝냄. 답 전에는 --out 을 작업 폴더의 tmp 로 준 시험 빌드만 함\n' +
+    '  답을 받았으면 질문마다 한 줄씩 적음(ledger.md 2절): ' + ledger + '\n' +
+    '  묻지 않은 질문을 답을 받은 것처럼 적지 않음', 1);
+}
 // --out, --report 가 사이트 폴더 안이면 그 경로(다시 빌드할 때 이전 결과가 VFS 로 들어가지 않게).
 // 별칭 폴더를 거쳐 줬으면 준 이름과 실제 이름 모두
 function ownOutputs(root, opts) {
@@ -1161,11 +1175,12 @@ export function main(argv) {
     const opts = readArgs(argv);
     if (opts.help) { process.stdout.write(USAGE + '\n'); return 0; }
     guardOutputs(opts);
+    requireAnswers(opts);
     file = opts.report;
     const r = build(opts);
     r.ms = Date.now() - t0;
     if (opts.report) writeJson(opts.report, r);
-    r.warnings.forEach((w) => process.stderr.write('경고 ' + w.code + (w.file ? ' ' + w.file : '') + ' ' + w.count + '건\n'));
+    r.warnings.forEach((w) => process.stderr.write('경고 ' + w.code + (w.file ? ' ' + w.file : '') + ' ' + w.count + '건' + (w.bytes === undefined ? '' : ' ' + w.bytes + '바이트') + '\n'));
     printResult({ tool: 'build-single', ok: true, exit: 0, ms: r.ms, out: r.out, bytes: r.bytes,
       outSha256: r.outSha256, mockRoutes: r.mockRoutes, warnings: r.warnings.map((w) => w.code) });
     return 0;

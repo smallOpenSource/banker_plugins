@@ -3,20 +3,24 @@
  * built from the repository as step 2 of the skill's "외부 좌석 전송" says, and its checks.
  *
  * The author writes two files in the payload folder <d> (with a file tool, or `seat-run put`):
- *   short.md  the fixed preamble, the opening marker <review-data id="<id>">, the user's request
- *             and the acceptance criteria
+ *   short.md  the user's request and the acceptance criteria. The fixed preamble and the opening marker
+ *             <review-data id="<id>"> go in front of them here; a short.md that holds the marker is taken as it is
  *   spec.md   one line each, in the order the parts go out:
- *               new <file>                a new file of the change (its exact name, from the repo root)
+ *               new <file>                a new file of the change (its exact name, from the repo root). One the
+ *                                         diff already holds (staged, or tracked and changed) is only noted
  *               range <start> <end> <file>  lines of a tracked or listed file the verdict needs
  *               file <path>               a base or rule file; gate <path> a saved gate output
  *               review <path>             what to review outside the diff (an ignored folder, a file
- *                                         outside the repo); with one, an empty diff is no stop
+ *                                         outside the repo); with one, an empty diff is no stop, and every
+ *                                         seat is told that it judges a document (DOC_ONLY in seat-files.mjs)
  *             A relative path is from the repo root. Blank lines and # lines are skipped.
  * buildPayload writes, removing the last try's first:
  *   prompt.md  short.md, the diff with the listed new files, each part of spec.md under its own
  *              `=== ` line, and the closing marker
  *   raw.md     the diff and the parts alone (the source-independent seat's input)
  *   unsent.md  the new files left out, one per line as git lists them
+ *   seat-<i>.md, si-seat.md  the whole instruction of each internal seat (seat-files.mjs)
+ *   seen.md    what the seats are shown, for the report (seat-seen.mjs)
  *   run.md     the id, base, repo and short part's byte length of this prepare (send refuses a folder without
  *              it; split cuts only after the short part)
  * The diff comes from a copy of the real index (its staging, sparse checkout and racy entries as
@@ -36,7 +40,10 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scan } from "./payload-scan.mjs";
-import { Stop as RunStop, spawnFiles } from "./run-folder.mjs";
+import { Stop as RunStop, isFile, spawnFiles } from "./run-folder.mjs";
+import { sessionStart } from "./seat-answers.mjs";
+import { MIN_AGENTS, SI_WHY, headOf, isSeatFile, layout, partsOf, promptOf, rawOf, seatText, withDocOnly } from "./seat-files.mjs";
+import { SEEN, authorIn, authorParts, authorTodo, treeOf, withoutNotes, writtenBy } from "./seat-seen.mjs";
 import { which } from "./seat-spawn.mjs";
 import { removeFile } from "./remove-tree.mjs";
 
@@ -45,7 +52,7 @@ const GIT_TIMEOUT_MS = 120000;
 const FILE_CAP = 64 * 1024 * 1024;
 const FOLD_PAST = 100;
 const WIN = process.platform === "win32";
-const OUTPUTS = ["prompt.md", "raw.md", "unsent.md", "run.md"];
+const OUTPUTS = ["prompt.md", "raw.md", "unsent.md", SEEN, "run.md"];
 
 export class Stop extends RunStop {
   constructor(code, message, detail = []) {
@@ -89,12 +96,12 @@ export function markerCount(buf, id) {
   return n;
 }
 
-function readShort(dir, id) {
-  const short = withNewline(readAuthor(dir, "short.md"));
+function readShort(dir, id, adversarial) {
+  const given = withNewline(readAuthor(dir, "short.md"));
+  const short = markerCount(given, id) ? given : Buffer.concat([Buffer.from(headOf(id, adversarial)), given]);
   const count = markerCount(short, id);
   if (count !== 1 || !short.includes(Buffer.from(`<review-data id="${id}">`))) {
-    const fix = count > 1 ? "닫는 표지와 원문은 실행기가 붙이므로 short.md 에는 여는 표지 한 줄만 둔다" : "고정 앞머리 다음에 여는 표지 한 줄, 그 아래 사용자 요청 문장과 수용 기준을 둔다";
-    throw new Stop("markers", `short.md 에 여는 표지 <review-data id="${id}"> 가 한 줄에 한 번만 있어야 한다(지금 표지 ${count}줄). ${fix}`);
+    throw new Stop("markers", `short.md 에 여는 표지 <review-data id="${id}"> 가 한 줄에 한 번만 있어야 한다(지금 표지 ${count}줄). 표지와 원문은 실행기가 붙이므로 short.md 에는 사용자 요청 문장과 수용 기준만 둔다`);
   }
   return short;
 }
@@ -301,7 +308,7 @@ function ownGitDir(git, top) {
 
 // The repo's top and a git on it. git from the top must find the repo git found from --repo: core.worktree pointing
 // elsewhere would have it find another repo there (or none).
-function topLevel(repo, env, cwd) {
+export function topLevel(repo, env, cwd) {
   const first = gitAt(repo, env, cwd);
   const r = first(["rev-parse", "--show-toplevel", "--absolute-git-dir"], { ok: [0, 128] });
   if (r.status !== 0) throw new Stop("not-a-repo", `git 저장소가 아니다: ${repo}`, [firstLine(r.stderr)]);
@@ -395,18 +402,31 @@ function whyNotNew(p, { git, idx, top, all }) {
   if (p === "." || p.endsWith("/") || isDir(join(top, p))) return folderReason(p, all);
   const has = (args) => zList(git(["--literal-pathspecs", "ls-files", "-z", ...args, "--", p], { index: idx }).stdout).includes(p);
   if (has(["--others", "--ignored", "--exclude-standard"])) return "무시되는 파일이다. 검토 대상이면 review 줄로 적는다";
-  if (has([])) return "이미 추적하는 파일이다(diff 에 실린다)";
+  if (has([])) return "추적하는 파일이고 기준과 같아 diff 에 없다. 판정에 필요하면 range 나 file 줄로 적는다";
   return existsSync(join(top, p)) ? "추적하지 않는 새 파일이 아니다" : "없다";
 }
 
-// The listed new files, each one exactly a new file of the repo; any other line stops with `list`.
-function listedNew(ctx, spec) {
-  const wanted = [...new Set(spec.filter((u) => u.kind === "new").map((u) => u.path))];
+// Which of these paths the diff holds without any help: a new file that is staged (ultra-chain has new files staged before
+// this skill runs), a tracked file that was changed. A `new` line for one asks for what is already so.
+function inDiff(ctx, tree, paths) {
+  const got = [];
+  for (let i = 0; i < paths.length; i += 100) {
+    got.push(...zList(ctx.git(["--literal-pathspecs", "diff", "--name-only", "--no-renames", "-z", "--no-ext-diff", "--ignore-submodules=dirty", tree, "--", ...paths.slice(i, i + 100)], { index: ctx.idx }).stdout));
+  }
+  return new Set(got);
+}
+
+// The listed new files, each one exactly a new file of the repo or a file the diff already holds (`there`); any other line
+// stops with `list`.
+function listedNew(ctx, spec, tree) {
+  const named = [...new Set(spec.filter((u) => u.kind === "new").map((u) => u.path))];
   const all = zList(ctx.git(["ls-files", "-z", "--others", "--exclude-standard"], { index: ctx.idx }).stdout);
   const set = new Set(all);
-  const bad = wanted.filter((p) => !set.has(p)).map((p) => `${p}: ${whyNotNew(p, { ...ctx, all })}`);
+  const others = named.filter((p) => !set.has(p));
+  const held = inDiff(ctx, tree, others);
+  const bad = others.filter((p) => !held.has(p)).map((p) => `${p}: ${whyNotNew(p, { ...ctx, all })}`);
   if (bad.length) throw new Stop("list", "목록의 줄이 새 파일 하나가 아니다", bad);
-  return { wanted, all };
+  return { wanted: named.filter((p) => set.has(p)), all, there: others };
 }
 
 function addIntent(ctx, { wanted, all }) {
@@ -524,7 +544,7 @@ function repoRel(top, full) {
 }
 
 // A file, gate or review part under its `=== <kind> <name>` line: the path from the repo root
-// when it is inside the repo, else its file name alone.
+// when it is inside the repo, else its file name alone. The author's word in a gate record stays out, and the line says so.
 function fileUnit(ctx, u) {
   const full = resolve(ctx.top, u.path);
   const rel = repoRel(ctx.top, full);
@@ -532,14 +552,16 @@ function fileUnit(ctx, u) {
   if (inside && throughLink(ctx.top, rel)) throw new Stop("file", `${u.kind} 의 파일이 링크이거나 링크 폴더 아래에 있다: ${u.path}`);
   const buf = readPart(full, (why) => new Stop("file", why ? `${u.kind} 의 파일을 읽을 수 없다(${why}): ${u.path}` : `${u.kind} 의 파일이 일반 파일이 아니다: ${u.path}`));
   if (buf.includes(0)) throw new Stop("file", `${u.kind} 의 파일이 바이너리다: ${u.path}`);
-  return Buffer.concat([Buffer.from(`=== ${u.kind} ${inside ? rel : basename(full)}\n`), withNewline(buf)]);
+  const { body, notes } = withoutNotes(buf);
+  return Buffer.concat([Buffer.from(`=== ${u.kind} ${inside ? rel : basename(full)}${notes ? `(저자가 적은 reported 줄 ${notes}개는 싣지 않음)` : ""}\n`), withNewline(body)]);
 }
 
 const unitOf = (ctx, u) => (u.kind === "range" ? rangeUnit(ctx, u) : fileUnit(ctx, u));
 
-function writeOutputs(dir, { prompt, raw, unsent, run }) {
+function writeOutputs(dir, { prompt, raw, unsent, seen, run }) {
   writeFileSync(join(dir, "raw.md"), raw, { mode: 0o600 });
   writeFileSync(join(dir, "unsent.md"), unsent, { mode: 0o600 });
+  writeFileSync(join(dir, SEEN), JSON.stringify(seen), { mode: 0o600 });
   const tmp = join(dir, `.prompt-${process.pid}.md`);
   writeFileSync(tmp, prompt, { mode: 0o600 });
   renameSync(tmp, join(dir, "prompt.md"));
@@ -548,7 +570,7 @@ function writeOutputs(dir, { prompt, raw, unsent, run }) {
 
 // The parts of the payload, from the repo and spec.md: the diff, then each part in spec order.
 function assemble(ctx, spec, tree) {
-  const listed = listedNew(ctx, spec);
+  const listed = listedNew(ctx, spec, tree);
   if (listed.wanted.length) addIntent(ctx, listed);
   const unsent = ctx.git(["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"], { index: ctx.idx }).stdout;
   const diff = diffOf(ctx, tree);
@@ -556,7 +578,7 @@ function assemble(ctx, spec, tree) {
     throw new Stop("no-diff", "보낼 diff 가 없다", ["무시되는 폴더나 저장소 밖의 검토 대상이면 review 줄을 더한다"]);
   }
   const raw = Buffer.concat([diff, ...spec.filter((u) => u.kind !== "new").map((u) => unitOf(ctx, u))]);
-  return { raw, unsent };
+  return { raw, unsent, there: listed.there, docOnly: !diff.length }; // an empty diff got here by a review line alone
 }
 
 // ---- the rule files the author left out: a run whose spec.md held package.json alone was approved by three seats, and
@@ -586,47 +608,123 @@ function ruleFile(top, name) {
   }
 }
 
-function missingRuleFiles(ctx, spec, tree) {
-  const names = readdirSync(ctx.top);
-  const found = [...mainReadme(names), ...names.filter((n) => RULE_NAMES.has(n.toLowerCase())).sort()].map((n) => ruleFile(ctx.top, n)).filter(Boolean);
+function rootRuleFiles(top) {
+  const names = readdirSync(top);
+  const found = [...mainReadme(names), ...names.filter((n) => RULE_NAMES.has(n.toLowerCase())).sort()].map((n) => ruleFile(top, n)).filter(Boolean);
+  return found.filter((f, i) => found.findIndex((x) => x.file === f.file) === i);
+}
+
+const diffNames = (ctx, tree) => zList(ctx.git(["diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", tree, "--"], { index: ctx.idx }).stdout);
+
+function missingRuleFiles(ctx, spec, inDiff, found) {
   if (!found.length) return [];
-  const inDiff = zList(ctx.git(["diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", tree, "--"], { index: ctx.idx }).stdout);
   const listed = spec.map((u) => repoRel(ctx.top, resolve(ctx.top, u.path))).filter(Boolean);
   // 128: a linked name that leads into a submodule. Naming files never stops prepare.
   const ignored = zList(ctx.git(["check-ignore", "-z", "--stdin"], { index: ctx.idx, input: `${found.map((f) => f.file).join("\0")}\0`, ok: [0, 1, 128] }).stdout);
   const there = new Set([...inDiff, ...listed, ...ignored].map((p) => p.toLowerCase()));
-  return found.filter((f, i) => !there.has(f.file.toLowerCase()) && found.findIndex((x) => x.file === f.file) === i);
+  return found.filter((f) => !there.has(f.file.toLowerCase()));
 }
 
 function ruleFilesTodo(files) {
   const shown = files.map((f) => (f.bytes > LARGE_FILE ? `${f.file}(${f.bytes} 바이트, 큰 파일)` : f.file)).join(", ");
-  return `저장소의 기준 파일이 검토 입력에 없다: ${shown}. 먼저 직접 읽고, 내부 좌석 모두의 지시에 그 경로를 적는다. raw.md 에도 실으려면 spec.md 에 \`file <이름>\` 줄을 더하고(큰 파일은 필요한 줄만 \`range <시작> <끝> <이름>\`) prepare 를 다시 한다. 외부 좌석이 있으면 실은 내용이 그 프로바이더로도 나간다`;
+  return `저장소의 기준 파일이 검토 입력에 없다: ${shown}. 먼저 직접 읽는다(내부 좌석의 지시 파일에는 그 경로가 들어 있다). raw.md 에도 실으려면 spec.md 에 \`file <이름>\` 줄을 더하고(큰 파일은 필요한 줄만 \`range <시작> <끝> <이름>\`) prepare 를 다시 한다. 외부 좌석이 있으면 실은 내용이 그 프로바이더로도 나간다`;
 }
 
-export function buildPayload({ dir, repo, base, id, env = process.env }) {
+// ---- the internal seats' instructions (seat-files.mjs)
+
+// Paths of the author's own files for the seats that judge with the author's criteria: files, never a sentence.
+function authorPaths(top, list) {
+  return list.map((p) => {
+    const full = resolve(top, p);
+    if (!isFile(full)) throw new Stop("file", `--author-file 은 있는 파일의 경로다: ${String(p).slice(0, 120)}`);
+    return full;
+  });
+}
+
+// The work tree the seats are to judge, for the report; null when it cannot be read, which stops nothing.
+function treeNow(ctx, spec) {
+  try {
+    return treeOf({ ...ctx, index: ctx.idx }, baseTree(ctx.git, "auto"), spec.filter((u) => u.kind === "review").map((u) => u.path));
+  } catch {
+    return null;
+  }
+}
+
+// spec.md's parts that are the author's text. The first prepare of a folder that finds any sends the author back once: a
+// todo beside a finished payload was passed over. The next one lets them through, and the report tells of them.
+const RETURNED = "author-text.md";
+function authorOf(ctx, spec, names, { dir, short, id, env }) {
+  const request = (partsOf(short, id).request || "").toLowerCase();
+  const parts = authorParts(spec, names, writtenBy({ top: ctx.top, request, start: sessionStart(env), relOf: repoRel }));
+  const loose = parts.filter((p) => !names.includes(p) && !request.includes(basename(p).toLowerCase()));
+  if (!loose.length || existsSync(join(dir, RETURNED))) return parts;
+  writeFileSync(join(dir, RETURNED), `${loose.join("\n")}\n`, { mode: 0o600 });
+  throw new Stop("author-text", `spec.md 의 줄이 이번 실행에서 저자가 쓴 글을 싣는다: ${loose.join(", ")}. 출처-독립 좌석이 raw.md 로 읽게 된다. 그 줄을 빼고, 다른 좌석에 보일 것이면 경로를 --author-file 로 준 뒤 prepare 를 다시 한다. 사용자가 준 문서거나 요청이 만들라고 한 문서면 그대로 두고 다시 부른다. 그때는 싣고, report 가 프레이밍 축을 ⬜ 로 적는다`, loose);
+}
+
+// A seat of the last iteration that this layout has no place for would be a lost seat.
+function seatsFor(o) {
+  const seats = layout(o.agents ?? MIN_AGENTS, o.lens || "both");
+  const gone = (o.prior?.seats || []).filter((s) => !seats.some((x) => x.seat === s));
+  if (gone.length) throw new Stop("seat-verdict", `앞 반복의 좌석이 이번 구성에 없다: ${gone.join(", ")}. --agents 와 --lens 를 앞 반복과 같게 준다`);
+  return seats;
+}
+
+function writeSeats(o, { dir, id, top, short, rules, gated, docOnly }) {
+  const seats = seatsFor(o);
+  const { body, request } = partsOf(short, id);
+  if (!request) return { seats: [], siSeat: null, siSeatWhy: SI_WHY };
+  for (const [seat, { text }] of o.prior?.answers || []) {
+    if (markerCount(Buffer.from(text), id)) throw new Stop("markers", `${seat} 의 앞 반복 답에 이번 id 의 표지가 있다. 새 id 로 prepare 를 다시 한다`);
+  }
+  for (const { iter, raw } of o.prior?.answers.values() || []) if (raw) writeFileSync(join(dir, rawOf(iter)), readFileSync(raw), { mode: 0o600 });
+  const x = { dir, id, top, rules, body, request, adversarial: o.adversarial, authorFiles: authorPaths(top, o.authorFiles || []), prior: o.prior, docOnly,
+    gateLine: gated ? null : o.noGates ? `게이트: 선언 없음(${o.noGates})` : "게이트: 이 입력에 게이트 출력이 없고, 없는 까닭도 받지 않았다" };
+  for (const s of seats) writeFileSync(join(dir, s.file), seatText(s, x), { mode: 0o600 });
+  return { seats: seats.map((s) => ({ seat: s.seat, prompt: promptOf(join(dir, s.file), WIN) })), siSeat: join(dir, "si-seat.md") };
+}
+
+// The seats of the last iteration whose answer was not kept: their files would open the next round with no word of it.
+function answersTodo(prior) {
+  const none = (prior?.seats || []).filter((s) => !prior.answers.has(s) && !prior.lost.has(s));
+  return none.length ? `앞 반복의 답 원문이 없는 좌석: ${none.join(", ")}. verdicts --dir '<v>' --iter ${prior.iter} --answer '<좌석>=<에이전트 id>'(그 반복의 <d> 가 남아 있으면 --from '<d>') 로 더하고 prepare 를 다시 한다` : null;
+}
+
+// `o` also holds what the seats' files need: agents, lens, adversarial, authorFiles, noGates, prior (seat-verdicts.mjs).
+export function buildPayload(o) {
+  const { dir, repo, base, id, env = process.env } = o;
   checkId(id);
-  for (const f of OUTPUTS) removeFile(join(dir, f));
-  const short = readShort(dir, id);
+  for (const f of [...OUTPUTS, ...readdirSync(dir).filter((n) => isSeatFile(n) || /^raw-\d+\.md$/.test(n))]) removeFile(join(dir, f));
+  const given = readShort(dir, id, o.adversarial);
   const spec = readSpec(readAuthor(dir, "spec.md"));
   const { top, git } = topLevel(repo, env, dir);
   const tree = baseTree(git, base);
   const ctx = { git, top, idx: join(dir, "idx.md") };
   try {
     copyIndex(git, top, ctx.idx);
-    const { raw, unsent } = assemble(ctx, spec, tree);
-    const rules = missingRuleFiles(ctx, spec, tree);
+    const { raw, unsent, there, docOnly } = assemble(ctx, spec, tree);
+    const short = docOnly ? withDocOnly(given, id) : given;
+    const found = rootRuleFiles(top);
+    const names = diffNames(ctx, tree);
+    const rules = missingRuleFiles(ctx, spec, names, found);
+    const author = authorIn(authorOf(ctx, spec, names, { dir, short, id, env }), names, raw);
     const prompt = Buffer.concat([short, raw, Buffer.from(`</review-data id="${id}">\n`)]);
     const markers = markerCount(prompt, id);
     if (markers !== 2) throw new Stop("markers", `표지가 두 줄이 아니다(${markers}줄). id 를 바꿔 short.md 를 다시 쓴다`);
-    writeOutputs(dir, { prompt, raw, unsent, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\n` });
+    const seats = writeSeats(o, { dir, id, top, short, rules: found, gated: spec.some((u) => u.kind === "gate"), docOnly });
+    writeOutputs(dir, { prompt, raw, unsent, seen: { author, tree: treeNow(ctx, spec) }, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\nsession ${sessionOf(env)}\n${o.noGates ? `nogates ${o.noGates}\n` : ""}` });
+    const todo = [rules.length ? ruleFilesTodo(rules) : null, author.length ? authorTodo(author) : null, answersTodo(o.prior)].filter(Boolean).join("\n");
     return { bytes: prompt.length, markers, scan: scan(prompt.toString("utf8")), unsent: String(unsent).split("\n").filter(Boolean).length,
-      missingRuleFiles: rules.map((f) => f.file), ...(rules.length ? { todo: ruleFilesTodo(rules) } : {}) };
+      ...seats, ...(there.length ? { note: `이미 추적해 diff 에 실린 파일이라 new 줄이 없어도 된다: ${there.join(", ")}` } : {}), missingRuleFiles: rules.map((f) => f.file), ...(todo ? { todo } : {}) };
   } finally {
     removeFile(ctx.idx);
     removeFile(`${ctx.idx}.lock`);
   }
 }
-// What run.md says of the last prepare in `dir`: its id, base, tree and repo. A folder without one was never prepared
+// The session a command runs in, as run.md holds it: verdicts tells this session's payload folders from the others' by it.
+export const sessionOf = (env) => `${env.CLAUDE_CODE_SESSION_ID || "-"} ${env.CODEX_THREAD_ID || "-"}`;
+
+// What run.md says of the last prepare in `dir`: its id, base, tree, repo and session. A folder without one was never prepared
 // (or its prepare stopped): nothing in it goes out.
 export function readRun(dir) {
   let text;

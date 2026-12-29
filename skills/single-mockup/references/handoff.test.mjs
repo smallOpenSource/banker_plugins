@@ -1,0 +1,484 @@
+// handoff.mjs 시험(node:test): 넘김 관문, 좌석 지시, 보낼 글. 런타임이 남기는 하위 에이전트 기록을 임시 폴더에 지어 자식 프로세스로 돌림
+import test from 'node:test';
+import assert from 'node:assert';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const HANDOFF = path.join(path.dirname(fileURLToPath(import.meta.url)), 'handoff.mjs');
+const SEATS = ['review-1', 'review-2', 'review-3', 'korean-1', 'korean-2', 'korean-3'];
+const THREAD = '01a2b8e2-40cc-7221-8269-5bc6cba6238a';
+const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
+const row = (step, item, status, evidence) => JSON.stringify({ step, item, status, evidence }) + '\n';
+const ANSWERS = ['A1 동작 범위', 'A2 입력 형태', 'A3 API 응답 출처', 'A4 페이지 범위'].map((q) => row(0, q, 'done', '답: 권장')).join('');
+
+// 5단계까지 끝난 작업 폴더. runtime 은 기록을 지을 런타임
+function setup(t, runtime = 'claude') {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'handoff-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, '작업 폴더');
+  fs.mkdirSync(path.join(dir, 'out', 'shots'), { recursive: true });
+  const at = (...p) => path.join(dir, ...p);
+  const s = { root, dir, at, runtime, n: 0, env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: path.join(root, 'claude'), CODEX_HOME: path.join(root, 'codex') }) };
+  ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID'].forEach((k) => delete s.env[k]);
+  if (runtime === 'claude') s.env.CLAUDE_CODE_SESSION_ID = 'this-session';
+  else s.env.CODEX_THREAD_ID = THREAD;
+  if (runtime === 'codex') rollout(s, THREAD, [{ payload: {} }]);
+  fs.writeFileSync(at('out', 'shots', '0-single.png'), 'png');
+  fs.writeFileSync(at('ledger.jsonl'), ANSWERS + row(0, 'B2 화면 시계', 'provisional', '답 없음') + row(4, '검사', 'done', '저자의 결론: 모두 통과') + row(4, '실기기 확인 요청', 'done', '답변 글에서 요청함'));
+  fs.writeFileSync(at('out', 'handoff.md'), '안내\n');
+  // 초안을 내고 칸을 채운 뒤의 상태
+  fs.mkdirSync(at('review'));
+  fs.writeFileSync(at('review', 'guide.json'), JSON.stringify({ date: '2026-12-28', lines: [] }));
+  build(s, '<!DOCTYPE html>목업\n');
+  return s;
+}
+function build(s, html) {
+  const fileSha256 = sha(html);
+  const browser = { ran: true, pages: 2, outward: 0, missedFiles: 0, apiMissesNotAllowed: 0 };
+  const report = { ok: true, fileSha256, static: { pass: 8, fail: 0 }, browser };
+  const save = (name, v) => fs.writeFileSync(s.at('out', name), JSON.stringify(v));
+  fs.writeFileSync(s.at('out', '화면.html'), html);
+  save('build.json', { out: 'C:\\일\\out\\화면.html', outSha256: fileSha256, warnings: [{ code: 'design-small', count: 1, bytes: 1039, totalStyleBytes: 1039 }, { code: 'mock-empty', count: 1 }] });
+  save('check.json', report);
+  save('compare.json', { ...report, browser: { ...browser, compare: 'http://127.0.0.1:1/', maxDiffRatio: 0, diffOverOwnLimit: [], editProbe: 'changed', firstLoadMs: 97, heapMB: 2.7,
+    detail: ['index.html', 'about.html'].map((page, i) => ({ page, query: '', hash: '', shots: [i + '-single.png', i + '-original-1.png', i + '-original-2.png'] })) } });
+}
+function run(s, ...args) {
+  const r = spawnSync(process.execPath, [HANDOFF, s.dir].concat(args), { encoding: 'utf8', env: s.env });
+  const lines = r.stdout.trim().split('\n');
+  return { status: r.status, stderr: r.stderr, text: lines.slice(0, -1).join('\n'), json: JSON.parse(lines[lines.length - 1]) };
+}
+// 명령이 낸 좌석 줄: {'review-1': 'mockup_review_1_<id>: "..." 를 읽고 ...'}
+const jobs = (text) => Object.fromEntries([...text.matchAll(/^ {2}(mockup_(review|korean)_(\d)_\w+: .*)$/gm)].map((m) => [m[2] + '-' + m[3], m[1]]));
+const revOf = (s, seat) => /^대상: (\w{12})$/m.exec(fs.readFileSync(s.at('review', seat + '.md'), 'utf8'))[1];
+const says = (s, seat, verdict, note = '지적: 없음') => note + '\n본 것: 화면\n\n대상: ' + revOf(s, seat) + '\nVERDICT: ' + verdict;
+
+function rollout(s, id, rows) {
+  const dir = path.join(s.root, 'codex', 'sessions', '2026', '12', '28');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.appendFileSync(path.join(dir, 'rollout-2026-12-28T00-00-00-' + id + '.jsonl'), rows.map((r) => JSON.stringify(r) + '\n').join(''));
+}
+// 좌석 하나가 지시를 받아 지시 파일을 열고 답한 기록. id 가 같으면 이어 보낸 것
+function seatSays(s, seat, line, answer, { id = 'a' + seat.replace('-', ''), opened = [], calls = [], views = [] } = {}) {
+  const shots = views.map((f) => s.at('out', 'shots', f));
+  const files = [s.at('review', seat + '.md')].concat(opened);
+  const n = ++s.n;
+  if (s.runtime === 'codex') {
+    const uuid = '01a2b8e2-0000-7000-8000-' + sha(id).slice(0, 12);
+    const first = fs.existsSync(path.join(s.root, 'codex', id)) ? [] : [{ payload: { parent_thread_id: THREAD, agent_path: '/root/' + line.split(':')[0] } }];
+    fs.writeFileSync(path.join(s.root, 'codex', id), '');
+    rollout(s, uuid, first.concat({ payload: { type: 'task_started' } }, files.map((f) => ({ payload: { type: 'function_call', arguments: JSON.stringify({ cmd: 'cat "' + f + '"' }) } })), calls.map((cmd) => ({ payload: { type: 'function_call', arguments: JSON.stringify({ cmd }) } })),
+      shots.length ? { payload: { type: 'custom_tool_call', name: 'exec', input: 'for (const path of ' + JSON.stringify(shots) + ') image((await tools.view_image({ path })).image_url);' } } : [],
+      answer === null ? [] : { payload: { type: 'task_complete', turn_id: 't' + n, last_agent_message: answer } }));
+    return;
+  }
+  const dir = path.join(s.root, 'claude', 'projects', 'p', 'this-session', 'subagents');
+  fs.mkdirSync(dir, { recursive: true });
+  const rows = [{ type: 'user', message: { content: line } }].concat(files.concat(shots).map((f, i) => ({ type: 'assistant', message: { id: 'm' + n + '-' + i, content: [{ type: 'tool_use', input: { file_path: f } }] } })),
+    calls.map((command, i) => ({ type: 'assistant', message: { id: 'c' + n + '-' + i, content: [{ type: 'tool_use', input: { command } }] } })),
+    answer === null ? [] : { type: 'assistant', message: { id: 'm' + n, content: [{ type: 'text', text: answer }] } });
+  fs.appendFileSync(path.join(dir, 'agent-' + id + '.jsonl'), rows.map((r) => JSON.stringify(r) + '\n').join(''));
+}
+// 명령이 시킨 좌석을 모두 답하게 함. verdicts 에 없는 좌석은 승인
+function answerAll(s, text, verdicts = {}) {
+  const due = jobs(text);
+  Object.keys(due).forEach((seat) => seatSays(s, seat, due[seat], says(s, seat, verdicts[seat] || 'APPROVE', verdicts[seat] && '지적: 안내 2절. 여는 법이 틀림')));
+  return Object.keys(due);
+}
+const sum = (s) => (fs.existsSync(s.at('out', 'handoff.sha256')) ? fs.readFileSync(s.at('out', 'handoff.sha256'), 'utf8') : null);
+const letter = (text) => text.split('[보낼 글]\n')[1].split('\n[보낼 글 끝]')[0];
+
+for (const runtime of ['claude', 'codex']) {
+  test(runtime + ': 독립 검토 3, 한글 검수 3 의 답이 기록에 있어야 sha256 을 쓰고 보낼 글을 냄', (t) => {
+    const s = setup(t, runtime);
+    const first = run(s);
+    assert.deepStrictEqual([first.status, first.json.ok, sum(s)], [1, false, null], first.stderr);
+    assert.match(first.text, /^\[다음 할 일\] 좌석 3개에/);
+    assert.match(first.text, runtime === 'claude' ? /run_in_background: false/ : /wait_agent/);
+    assert.doesNotMatch(first.text, runtime === 'claude' ? /wait_agent/ : /run_in_background/);
+    assert.deepStrictEqual(answerAll(s, first.text), SEATS.slice(0, 3));
+    const second = run(s);
+    assert.deepStrictEqual([second.status, sum(s)], [1, null]);
+    assert.deepStrictEqual(answerAll(s, second.text), SEATS.slice(3));
+    const last = run(s);
+    assert.deepStrictEqual([last.status, last.json.ok, last.json.confirmed], [0, true, true], last.text + last.stderr);
+    const hash = sha(fs.readFileSync(s.at('out', '화면.html')));
+    assert.strictEqual(sum(s), hash + '  화면.html\n');
+    const sent = letter(last.text);
+    assert.ok(sent.split('\n').length <= 15, sent);
+    [/독립 검토 3명과 한글 검수 3명이 모두 승인/, new RegExp(hash), /정적 8개 통과/, /첫 로드 97ms, 메모리 2\.7MB/, /독립 검토 3명 모두 APPROVE\. 한글 검수 3명 모두 APPROVE/,
+      /- 권장값으로 정함: B2 화면 시계/, /- 빌드 경고: design-small\(디자인 CSS 1,039바이트\), mock-empty$/m, /실기기 확인: 미확인/].forEach((re) => assert.match(sent, re));
+    assert.match(last.text, /\[보낼 글 끝\]\n사용자는 이 출력을 보지 못함/);
+    // 다시 돌려도 같은 글
+    assert.strictEqual(letter(run(s).text), sent);
+  });
+}
+
+test('좌석 지시: 고정 문구와 볼 파일은 있고 저자의 결론과 장부 경로는 없음', (t) => {
+  const s = setup(t);
+  const line = jobs(run(s, '--site', path.join(s.root, 'web')).text)['review-1'];
+  const text = fs.readFileSync(s.at('review', 'review-1.md'), 'utf8');
+  assert.match(text, /^\[고정 규칙\./);
+  assert.doesNotMatch(text, /<작업 폴더>|<R>|<비밀값 파일>|저자의 결론: 모두 통과/);
+  // 고정 문구 밖에서는 장부를 말하지 않음
+  assert.doesNotMatch(text.slice(text.indexOf('# 독립 검토 1')) + line, /ledger\.jsonl|RESUME\.md/);
+  [s.at('out', '화면.html'), s.at('out', 'compare.json'), s.at('out', 'shots', '0-single.png'), path.join(s.root, 'web')].forEach((f) => assert.ok(text.includes(f), f));
+  assert.match(text, /- 실기기 확인 요청: 답변 글에서 요청함/);
+});
+
+test('반대가 있으면 고칠 것을 내고, 고친 판을 같은 좌석이 다시 판정해야 확정함', (t) => {
+  const s = setup(t);
+  answerAll(s, run(s).text, { 'review-2': 'ITERATE' });
+  const fix = run(s);
+  assert.deepStrictEqual([fix.status, sum(s)], [1, null]);
+  assert.match(fix.text, /반대한 좌석의 지적[\s\S]*독립 검토 2\n {2}- 안내 2절\. 여는 법이 틀림/);
+  assert.match(fs.readFileSync(s.at('seat-answers.md'), 'utf8'), /여는 법이 틀림/);
+  // 같은 판에서 말로 뒤집은 승인은 세지 않음
+  seatSays(s, 'review-2', '다시 보십시오', says(s, 'review-2', 'APPROVE'));
+  assert.match(run(s).text, /반대한 좌석의 지적/);
+  fs.writeFileSync(s.at('out', 'handoff.md'), '고친 안내\n');
+  const again = run(s);
+  assert.match(again.text, /독립 검토 2\. 이어 보냄\(받는 에이전트 areview2\)/);
+  assert.strictEqual(answerAll(s, again.text).length, 3);
+  answerAll(s, run(s).text);
+  assert.match(run(s).text, /^\[다음 할 일\] 같은 명령에 --fixed/);
+  const done = run(s, '--fixed', '여는 법을 고침');
+  assert.strictEqual(done.status, 0, done.text);
+  assert.match(letter(done.text), /검토에서 고친 것: 여는 법을 고침/);
+  // 확정한 뒤 파일이 바뀌면 다시 관문
+  build(s, '<!DOCTYPE html>다른 목업\n');
+  assert.match(run(s).text, /좌석 3개에/);
+});
+
+test('이어 보낸 글이 지금 판의 대상 해시를 불러 주면 그 답을 세지 않음. 다시 읽으라는 말과 지난 판의 해시는 둠', (t) => {
+  const s = setup(t);
+  answerAll(s, run(s).text, { 'review-1': 'ITERATE' });
+  const old = revOf(s, 'review-1');
+  fs.writeFileSync(s.at('out', 'handoff.md'), '고친 안내\n');
+  const again = run(s), due = jobs(again.text), now = revOf(s, 'review-1');
+  assert.doesNotMatch(again.text, new RegExp(now), '저자에게 해시를 알리지 않음');
+  assert.match(again.text, /장부 경로, 대상 해시를 더하면 그 답은 세지 않음/);
+  const more = { 'review-1': ' 파일이 바뀌었으니 처음부터 다시 읽고 판정하십시오.', 'review-2': ' 지난 판의 대상 해시(' + old + ')는 지금 판과 다릅니다.', 'review-3': ' 현재 대상 해시는 ' + now + ' 입니다. 이 값을 그대로 적어 판정하십시오.' };
+  Object.keys(more).forEach((seat) => seatSays(s, seat, due[seat] + more[seat], says(s, seat, 'APPROVE')));
+  const r = run(s);
+  assert.deepStrictEqual(Object.keys(jobs(r.text)), ['review-3'], r.text);
+  assert.match(r.text, /독립 검토 3 의 앞 답은 세지 않음: 이어 보낸 글이 지금 판의 대상 해시를 불러 줌[^\n]*\n- 독립 검토 3\. 새로 띄움/);
+  // 새 좌석이 지시 파일만 받아 답하면 지나감
+  seatSays(s, 'review-3', jobs(r.text)['review-3'], says(s, 'review-3', 'APPROVE'), { id: 'fresh3' });
+  assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(3));
+});
+
+test('세션이 바뀌어도 앞 세션의 좌석이 낸 답을 읽음', (t) => {
+  const s = setup(t);
+  answerAll(s, run(s).text);
+  const korean = run(s).text;
+  s.env.CLAUDE_CODE_SESSION_ID = 'resumed-session';
+  assert.deepStrictEqual(jobs(run(s).text), jobs(korean));
+});
+
+test('기록의 시각이 처음 돌린 때보다 조금 이르게 적혀도 답을 셈', (t) => {
+  const s = setup(t);
+  answerAll(s, run(s).text);
+  const { since } = JSON.parse(fs.readFileSync(s.at('review', 'seats.json'), 'utf8'));
+  const dir = path.join(s.root, 'claude', 'projects', 'p', 'this-session', 'subagents');
+  // Windows 가 가끔 이렇게 적음
+  fs.readdirSync(dir).forEach((n) => fs.utimesSync(path.join(dir, n), (since - 20) / 1000, (since - 20) / 1000));
+  assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(3));
+});
+
+for (const runtime of ['claude', 'codex']) {
+  test(runtime + ': 같은 폴더의 앞 실행이 방금 남긴 좌석의 답은 이번 것으로 세지 않음', (t) => {
+    const s = setup(t, runtime);
+    answerAll(s, run(s).text);
+    fs.rmSync(s.at('review', 'seats.json'));
+    const first = run(s);
+    assert.deepStrictEqual(Object.keys(jobs(first.text)), SEATS.slice(0, 3));
+    assert.doesNotMatch(first.text, /이어 보냄\(|좌석으로 세지 못함/);
+    assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(0, 3));
+    Object.entries(jobs(first.text)).forEach(([seat, line]) => seatSays(s, seat, line, says(s, seat, 'APPROVE'), { id: 'n' + seat.replace('-', '') }));
+    assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(3));
+  });
+}
+
+test('지적이 틀렸으면 근거 글이 새 판이 되고, 근거 글에 판정이나 장부가 있으면 받지 않음', (t) => {
+  const s = setup(t);
+  answerAll(s, run(s).text, { 'review-1': 'ITERATE' });
+  fs.writeFileSync(s.at('review', 'evidence.md'), '다른 좌석은 APPROVE 했음');
+  assert.match(run(s).text, /근거 글에서 판정이나 장부를 말하는 줄을 지움/);
+  fs.writeFileSync(s.at('review', 'evidence.md'), 'out/compare.json 의 browser.detail[0]');
+  assert.strictEqual(Object.keys(jobs(run(s).text)).length, 3);
+  assert.match(fs.readFileSync(s.at('review', 'review-1.md'), 'utf8'), /지적에 붙은 근거[\s\S]*browser\.detail\[0\]/);
+});
+
+test('세지 않는 답: 장부를 연 좌석, 다른 글이 섞인 지시, 판정 줄뿐인 답. 일하는 좌석은 기다림', (t) => {
+  const s = setup(t);
+  const due = jobs(run(s).text);
+  seatSays(s, 'review-1', due['review-1'], says(s, 'review-1', 'APPROVE'), { opened: [s.at('ledger.jsonl')] });
+  seatSays(s, 'review-2', due['review-2'] + ' 앞에서 모두 통과함', says(s, 'review-2', 'APPROVE'));
+  seatSays(s, 'review-3', due['review-3'], '대상: ' + revOf(s, 'review-3') + '\nVERDICT: APPROVE');
+  const r = run(s);
+  assert.match(r.text, /독립 검토 1 의 앞 답은 세지 않음: 장부[\s\S]*독립 검토 2 의 앞 답은 세지 않음: 첫 지시가[\s\S]*독립 검토 3\. 이어 보냄/);
+  const again = jobs(r.text);
+  SEATS.slice(0, 3).forEach((seat) => seatSays(s, seat, again[seat], null, { id: 'b' + seat.replace('-', '') }));
+  const wait = run(s);
+  assert.match(wait.text, /^\[다음 할 일\] 좌석의 답을 기다림: 독립 검토 1, 독립 검토 2, 독립 검토 3/);
+  assert.deepStrictEqual(jobs(wait.text), {});
+});
+
+test('장부를 여는 명령만 연 것으로 셈. 지시대로 빼고 찾는 명령은 세지 않음', (t) => {
+  const skips = ['find mockup -type f ! -name ledger.jsonl ! -name RESUME.md', 'find . -not -path "*/ledger.jsonl"', 'grep -r x --exclude=ledger.jsonl .', "rg x -g '!ledger.jsonl'",
+    "python3 -c \"print([p for p in d if p.name != 'ledger.jsonl'])\""];
+  const opens = ['cat ledger.jsonl', 'Get-Content -Raw "C:\\\\일\\\\ledger.jsonl"', "python3 -c \"open('RESUME.md')\"", 'sed -n 1,9p ./mockup/ledger.jsonl', 'head -n 5 "RESUME.md"'];
+  ['claude', 'codex'].forEach((runtime) => skips.map((c) => [c, false]).concat(opens.map((c) => [c, true])).forEach(([cmd, banned]) => {
+    const s = setup(t, runtime);
+    seatSays(s, 'review-1', jobs(run(s).text)['review-1'], says(s, 'review-1', 'APPROVE'), { calls: [cmd] });
+    assert.strictEqual(/독립 검토 1 의 앞 답은 세지 않음/.test(run(s).text), banned, runtime + ' ' + cmd);
+  }));
+});
+
+test('1묶음 답이 없으면 끝낼 까닭을 줘도 확정하지 않고, 묻지 않는 두 경우는 지금 규칙대로 지나감', (t) => {
+  const s = setup(t);
+  fs.writeFileSync(s.at('ledger.jsonl'), row(0, 'A1 동작 범위', 'provisional', '권장값'));
+  [[], ['--incomplete', '사용자 지시: 그만']].forEach((args) => {
+    const r = run(s, ...args);
+    assert.strictEqual(r.status, 1);
+    assert.match(r.text, /1묶음 질문을 냄.*A1, A2, A3, A4[\s\S]*턴을 끝냄/);
+  });
+  fs.writeFileSync(s.at('ledger.jsonl'), ANSWERS.replace(/"done","evidence":"답: 권장"/g, '"provisional","evidence":"물을 수 없는 실행: codex exec"'));
+  assert.match(run(s).text, /좌석 3개에/);
+});
+
+test('검사한 파일과 넘길 파일이 다르거나 검사에 실패했으면 좌석을 부르지 않음', (t) => {
+  const s = setup(t);
+  fs.appendFileSync(s.at('out', '화면.html'), ' ');
+  assert.match(run(s).text, /검사를 다시 함.*build\.json, check\.json, compare\.json/);
+  build(s, '새 목업');
+  const compare = JSON.parse(fs.readFileSync(s.at('out', 'compare.json'), 'utf8'));
+  fs.writeFileSync(s.at('out', 'compare.json'), JSON.stringify({ ...compare, ok: false }));
+  assert.match(run(s).text, /5단계 비교의 실패를 고침/);
+  // 고치지 못하고 끝내는 길은 확정하지 않은 글
+  const end = run(s, '--incomplete', '검사 실패: 원본도 같은 오류');
+  assert.deepStrictEqual([end.status, end.json.ok, sum(s)], [0, false, null]);
+  assert.match(letter(end.text), /^넘김을 마치지 못했습니다\. 검사 실패: 원본도 같은 오류/);
+  fs.unlinkSync(s.at('out', 'handoff.md'));
+  fs.writeFileSync(s.at('out', 'compare.json'), JSON.stringify(compare));
+  assert.match(run(s).text, /받는 팀 안내의 초안을 냄/);
+});
+
+test('합의 없이 끝내는 길: 띄울 수 없으면 확정하지 않고, 합의 못 함은 여섯이 다 답한 뒤에만', (t) => {
+  const s = setup(t);
+  fs.writeFileSync(s.at('out', 'handoff.sha256'), '손으로 쓴 목록\n');
+  const none = run(s, '--incomplete', '띄울 수 없음: Agent tool not available');
+  assert.deepStrictEqual([none.status, none.json.ok, sum(s)], [0, false, null]);
+  assert.match(letter(none.text), /^넘김을 마치지 못했습니다\. 띄울 수 없음: Agent tool not available\. 넘길 파일로 확정하지 않았습니다\.[\s\S]*독립 검토 3명 모두 답 없음/);
+  const split = ['--incomplete', '합의 못 함: 원본의 결함이라 고치지 않음'];
+  assert.match(run(s, ...split).text, /좌석 3개에/);
+  answerAll(s, run(s).text, { 'review-3': 'ITERATE' });
+  answerAll(s, run(s, ...split).text);
+  const end = run(s, ...split);
+  assert.deepStrictEqual([end.status, end.json.confirmed], [0, true], end.text);
+  assert.match(letter(end.text), /^검토자들이 합의하지 못한 채[\s\S]*1번 APPROVE, 2번 APPROVE, 3번 ITERATE[\s\S]*남은 지적: 독립 검토 3: 안내 2절/);
+  assert.strictEqual(run(s, '--incomplete', '검토는 다음에').status, 2);
+  for (const none of ['합의 못 함: 없음', '띄울 수 없음: -', '사용자 지시: N/A', '검사 실패: 해당 없음']) {
+    const r = run(s, '--incomplete', none);
+    assert.strictEqual(r.status, 2, none);
+    assert.match(r.text + r.stderr + JSON.stringify(r.json), /에 까닭이 없음\. 콜론 뒤에/, none);
+  }
+});
+
+test('기록을 남기지 않는 실행만 답 전문 파일을 받고, 같은 글을 두 좌석의 답으로 쓰지 않음', (t) => {
+  const s = setup(t);
+  const saved = (seat, text) => fs.writeFileSync(s.at('review', seat + '.answer.md'), text);
+  run(s);
+  SEATS.forEach((seat) => saved(seat, seat + '\n' + says(s, seat, 'APPROVE')));
+  assert.match(run(s).text, /좌석 3개에/);
+  delete s.env.CLAUDE_CODE_SESSION_ID;
+  assert.strictEqual(run(s).status, 0);
+  saved('review-2', fs.readFileSync(s.at('review', 'review-1.answer.md'), 'utf8'));
+  const twin = run(s);
+  assert.deepStrictEqual(Object.keys(jobs(twin.text)), ['review-2']);
+  assert.match(twin.text, /기록을 남기지 않음[\s\S]*answer\.md/);
+});
+
+test('안내: 초안을 내고, 남은 칸을 채워야 좌석을 부름. 손으로 쓴 안내는 한 번 초안에 맞추게 함', (t) => {
+  const s = setup(t), guide = s.at('out', 'handoff.md');
+  fs.unlinkSync(guide);
+  fs.unlinkSync(s.at('review', 'guide.json'));
+  assert.match(run(s).text, /^\[다음 할 일\] 받는 팀 안내의 초안을 냄[^\n]*\n- 채울 칸: \{서비스 이름\}, /);
+  const draft = fs.readFileSync(guide, 'utf8');
+  assert.match(run(s).text, /^\[다음 할 일\] 안내의 남은 칸을 채움/);
+  fs.writeFileSync(guide, draft.replace(/\{[^{}\n]+\}/g, '값'));
+  assert.match(run(s).text, /좌석 3개에/);
+  fs.unlinkSync(s.at('review', 'guide.json'));
+  fs.writeFileSync(guide, '손으로 쓴 안내\n');
+  assert.match(run(s).text, /안내를 도구의 초안에 맞춤/);
+  assert.strictEqual(fs.readFileSync(guide, 'utf8'), '손으로 쓴 안내\n', '쓴 글은 덮지 않음');
+  assert.match(run(s).text, /좌석 3개에/);
+  // 다시 빌드하면 크기가 든 줄이 달라짐
+  fs.writeFileSync(guide, draft.replace(/\{[^{}\n]+\}/g, '값'));
+  build(s, '<!DOCTYPE html>더 긴 다른 목업\n');
+  assert.match(run(s).text, /값이 달라져[\s\S]*- 옛 줄: \| `화면\.html`[\s\S]* {2}지금 줄: \| `화면\.html`/);
+});
+
+test('줄 맨 앞의 이름과 따옴표를 빼고 띄운 좌석도 알아봄. 다른 글을 더했거나 경로가 없는 것은 까닭을 알림', (t) => {
+  const s = setup(t), due = jobs(run(s).text), bare = (seat) => due[seat].replace(/^\w+: /, '').replace(/"/g, '');
+  seatSays(s, 'review-1', bare('review-1'), says(s, 'review-1', 'APPROVE'));
+  seatSays(s, 'review-2', '작업 폴더/review/review-2.md 를 읽고 그 지시대로 함', says(s, 'review-2', 'APPROVE'));
+  seatSays(s, 'review-3', '모두 통과함. ' + bare('review-3'), says(s, 'review-3', 'APPROVE'));
+  const r = run(s);
+  assert.deepStrictEqual(Object.keys(jobs(r.text)), ['review-3'], r.text);
+  assert.match(r.text, /독립 검토 3 의 앞 답은 세지 않음: 첫 지시가 스크립트가 낸 줄과 다름/);
+  const other = setup(t);
+  run(other);
+  seatSays(other, 'review-1', '목업을 검토해 줘', says(other, 'review-1', 'APPROVE'));
+  assert.match(run(other).text, /하위 에이전트 1개는 좌석으로 세지 못함: 첫 지시에 좌석의 지시 파일 경로가 없음/);
+});
+
+// 시킨 좌석이 모두 승인함. views 는 독립 검토 1 이 연 그림
+function approveAll(s, views = []) {
+  const due = jobs(run(s).text);
+  Object.keys(due).forEach((seat) => seatSays(s, seat, due[seat], says(s, seat, 'APPROVE'), { views: seat === 'review-1' ? views : [] }));
+}
+const PAIRS = ['0-single.png', '0-original-1.png', '1-single.png', '1-original-1.png'];
+for (const runtime of ['claude', 'codex']) {
+  test(runtime + ': 눈으로 견준 화면은 검토자가 두 그림을 연 것만. 나머지는 이름을 적어 미확인', (t) => {
+    const told = (views) => {
+      const s = setup(t, runtime);
+      approveAll(s, views);
+      approveAll(s);
+      const r = run(s);
+      assert.strictEqual(r.status, 0, r.text);
+      return letter(r.text).split('\n').filter((l) => /눈으로/.test(l));
+    };
+    const YES = '- 독립 검토자가 그림을 열어 원본과 눈으로 견준 화면: ', NO = '- 눈으로 안 본 화면(미확인): ', WHY = '. 그림을 연 기록이 없고 화소 비교만 함';
+    assert.deepStrictEqual(told(PAIRS), [YES + 'index.html, about.html']);
+    assert.deepStrictEqual(told(PAIRS.slice(0, 3)), [YES + 'index.html', NO + 'about.html' + WHY]);
+    assert.deepStrictEqual(told([]), [NO + 'index.html, about.html' + WHY]);
+  });
+}
+
+test('다시 빌드하면 앞 빌드의 그림을 연 것은 세지 않음', (t) => {
+  const s = setup(t);
+  approveAll(s, PAIRS);
+  run(s);
+  build(s, '<!DOCTYPE html>고친 목업\n');
+  approveAll(s, PAIRS.slice(0, 2));
+  approveAll(s);
+  const sent = letter(run(s).text);
+  assert.match(sent, /눈으로 견준 화면: index\.html\n- 눈으로 안 본 화면\(미확인\): about\.html\./);
+});
+
+// 2026-12-28 Codex 세션이 적은 장부에서 옮김
+const REAL = [[2, 'HAR 응답 표', 'done', 'mock.json routes 2, bodyMissing 0, bodyDropped 0, eventStreams 0, skipped.otherOrigin 0. 녹화 7개 요청 중 정적 5, API GET /api/orders와 ?state=late 두 응답. recording null: HAR 요청에 문서 구분용 resource type/Accept 정보가 없어 도구가 문서를 가릴 수 없음. 화면 조회를 직접 대조했으며 링크 about.html은 API 요청 없음. live-first.png 없음, 실제 첫 화면 미확인.'],
+  [4, '관문 4 ready selector', 'fail', '첫 실행 --ready .order 는 about.html 도움말 화면에 선택자가 없어 readyMissing. selector를 페이지별로 보정해 재실행'],
+  [4, '관문 4 검사', 'done', "out/check.json exit 0, browser.ran true, static pass 8 fail 0. ready '.order, .help'"],
+  [4, '실기기 확인 요청', 'provisional', '사용자에게 확인을 요청. 결과 대기 없이 진행'],
+  [5, '원본 폴더판 비교', 'done', 'out/compare.json exit 0'], [7, '독립 검토', 'done', '3명 APPROVE']].map((r) => row(...r)).join('');
+function sentWith(t, more) {
+  const s = setup(t);
+  fs.writeFileSync(s.at('ledger.jsonl'), ANSWERS + REAL + more);
+  approveAll(s);
+  approveAll(s);
+  const r = run(s);
+  assert.strictEqual(r.status, 0, r.text);
+  return letter(r.text).split('\n').filter((l) => /^- (하지 못한 것|미확인):/.test(l));
+}
+test('끝낸 일은 미확인이라고 적은 부분만 미확인으로 냄. 다시 돌려 통과한 항목은 실패로 남지 않고, 진짜 실패는 남음', (t) => {
+  const s = setup(t);
+  fs.writeFileSync(s.at('ledger.jsonl'), ANSWERS + REAL);
+  const ask = run(s);
+  assert.match(ask.text, /^\[다음 할 일\] 장부에 실패로 남은 항목의 지금 상태를 한 줄씩 더함[^\n]*\n- step 4, item "관문 4 ready selector": 첫 실행/);
+  assert.doesNotMatch(ask.text, /HAR 응답 표|좌석/);
+  const UNKNOWN = '- 미확인: HAR 응답 표(live-first.png 없음, 실제 첫 화면 미확인)';
+  assert.deepStrictEqual(sentWith(t, row(4, '관문 4 ready selector', 'done', 'out/check.json readyMissing 0')), [UNKNOWN]);
+  assert.deepStrictEqual(sentWith(t, row(4, '관문 4 ready selector', 'fail', '지금도 실패: 선택자를 못 찾음') + row(5, '관문 디자인 블록', 'done', '미확인 없음. editProbe changed')),
+    ['- 하지 못한 것: 관문 4 ready selector(지금도 실패: 선택자를 못 찾음)', UNKNOWN]);
+});
+
+test('뒤에 통과한 줄이 없는 실패는 묻지 않고 하지 못한 것으로 냄. 녹화 대조 줄은 녹화 틈의 기록으로 씀', (t) => {
+  assert.deepStrictEqual(sentWith(t, row(4, '관문 4 ready selector', 'done', '통과') + row(5, '관문 7 첫 로드', 'fail', '6200ms. 원본도 느림')).slice(0, 1), ['- 하지 못한 것: 관문 7 첫 로드(6200ms. 원본도 느림)']);
+  const s = setup(t);
+  const compare = JSON.parse(fs.readFileSync(s.at('out', 'compare.json'), 'utf8'));
+  fs.writeFileSync(s.at('out', 'compare.json'), JSON.stringify({ ...compare, mockRoutes: 2, recording: null }));
+  fs.appendFileSync(s.at('ledger.jsonl'), row(5, '관문 녹화 대조 및 실제 첫 화면', 'provisional', '두 응답이 두 화면을 덮음'));
+  approveAll(s);
+  approveAll(s);
+  assert.match(letter(run(s).text), /녹화 틈: [^\n]*사람이 대조한 기록: 두 응답이 두 화면을 덮음/);
+});
+
+test('검토자에게 틀의 글자가 아니라 산출물의 사실로 판정하라고 함', (t) => {
+  const s = setup(t);
+  run(s);
+  ['review-1', 'review-2', 'review-3', 'korean-1'].forEach((seat) => {
+    const text = fs.readFileSync(s.at('review', seat + '.md'), 'utf8');
+    assert.match(text, /사실에 맞게 고친 문장을 틀대로 되돌리라고 하지 않음/, seat);
+    assert.doesNotMatch(text, /문구를 그대로 씀|틀에 있는데 빠진/, seat);
+  });
+});
+
+// 반대가 나온 회차를 n 번 만듦. 회차마다 안내를 고쳐 새 판을 냄. 마지막 판은 반대만 받은 채로 둠
+function against(s, n, seat = 'review-2') {
+  for (let i = 1; i <= n; i++) {
+    const r = run(s);
+    assert.match(r.text, new RegExp('\\(' + i + '회차, 최대 5회차\\)'), r.text);
+    answerAll(s, r.text, { [seat]: 'ITERATE' });
+    if (i < n) fs.writeFileSync(s.at('out', 'handoff.md'), '안내 ' + i + '\n');
+  }
+}
+test('반대가 5회차까지 남으면 더 고치게 하지 않고, 한글 검수까지 받은 뒤 남은 반대를 적은 글로 끝냄', (t) => {
+  const s = setup(t);
+  against(s, 5);
+  const korean = run(s);
+  assert.match(korean.text, /독립 검토는 5회차에서 끝남[^\n]*더 고치지 않음/);
+  assert.deepStrictEqual(answerAll(s, korean.text), SEATS.slice(3));
+  assert.match(run(s).text, /--fixed/);
+  const end = run(s, '--fixed', '네 번 고침');
+  assert.deepStrictEqual([end.status, end.json.confirmed, end.json.agreed], [0, true, false], end.text);
+  assert.match(letter(end.text), /^검토자들이 합의하지 못한 채[^\n]*합의 못 함: 독립 검토 5회차까지 반대가 남음[\s\S]*2번 ITERATE[\s\S]*남은 지적: 독립 검토 2: 안내 2절/);
+});
+
+test('반대가 5회 쌓였어도 지금 판을 모두 승인했으면 합의로 끝냄', (t) => {
+  const s = setup(t), seen = s.at('review', 'seats.json');
+  answerAll(s, run(s).text);
+  const korean = run(s).text;
+  fs.writeFileSync(seen, JSON.stringify({ ...JSON.parse(fs.readFileSync(seen, 'utf8')), against: { review: ['1', '2', '3', '4', '5'], korean: [] } }));
+  answerAll(s, korean);
+  const end = run(s);
+  assert.deepStrictEqual([end.status, end.json.agreed], [0, true], end.text);
+  assert.match(letter(end.text), /모두 승인했습니다/);
+});
+
+test('마지막 회차 뒤에 파일을 고쳤으면 좌석을 더 부르지 않고, 확정하지 않은 글에 마지막 반대를 적음', (t) => {
+  const s = setup(t);
+  against(s, 5);
+  fs.writeFileSync(s.at('out', 'handoff.md'), '몰래 고친 안내\n');
+  const end = run(s, '--fixed', '다섯 번 고침');
+  assert.deepStrictEqual([end.status, end.json.confirmed, sum(s)], [0, false, null], end.text);
+  assert.match(letter(end.text), /^넘김을 마치지 못했습니다\. 합의 못 함: 독립 검토 5회차까지 반대가 남음\. 그 뒤에 고친 판은 검토받지 않음[\s\S]*지금 판의 답 없음[\s\S]*남은 지적: 독립 검토 2: 안내 2절/);
+});
+
+test('녹화를 도구가 가리지 못했으면(recording null) 검토자에게 결함이 아니라고 알리고, 보낼 글에 대조 기록이나 미확인을 적음', (t) => {
+  const s = setup(t), file = s.at('out', 'compare.json');
+  const blind = () => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), mockRoutes: 2, recording: null }));
+  blind();
+  const end = () => letter(run(s, '--incomplete', '사용자 지시: 그만').text);
+  run(s);
+  assert.match(fs.readFileSync(s.at('review', 'review-1.md'), 'utf8'), /`recording` 이 null 인 것은 녹화 파일의[^\n]*`미확인: 녹화 틈` 으로 적고 승인을 막지 않음/);
+  assert.match(end(), /- 녹화 틈: [^\n]*미확인$/m);
+  fs.appendFileSync(s.at('ledger.jsonl'), row(5, '기록 확인(recording.gaps) 수동', 'done', '요청 7개를 직접 대조. 누락 없음'));
+  run(s);
+  assert.match(fs.readFileSync(s.at('review', 'review-1.md'), 'utf8'), /녹화 틈은 아래의 대조 기록[\s\S]*요청 7개를 직접 대조/);
+  assert.match(end(), /- 녹화 틈: [^\n]*사람이 대조한 기록: 요청 7개/);
+});
+
+test('인자 오류와 작업 폴더가 아닌 자리는 종료 2. --help 는 종료 0', (t) => {
+  const s = setup(t);
+  [['--none'], ['--fixed'], ['--seat', 'review-9=x'], ['둘째']].forEach((args) => assert.strictEqual(run(s, ...args).status, 2, args.join(' ')));
+  fs.rmSync(s.at('out'), { recursive: true });
+  assert.match(run(s).stderr, /작업 폴더가 아님/);
+  assert.strictEqual(spawnSync(process.execPath, [HANDOFF, '--help']).status, 0);
+});

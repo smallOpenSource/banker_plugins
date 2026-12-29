@@ -29,7 +29,7 @@ function made(t) {
   assert.equal(run('init', '--dir', dir).code, 0);
   const r = run('page', '--dir', dir);
   assert.equal(r.code, 0);
-  assert.match(r.next, /첫 조각을 보내기 전에 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라고 사용자에게 말함/);
+  assert.match(r.next, /띄우지 않았어도 \[보낼 글\] 과 \[보낼 글 끝\] 사이를 글자 그대로 마지막 답으로 보냄/);
   return dir;
 }
 const editKit = (dir, fn) => { const f = path.join(dir, 'kit.json'); const kit = JSON.parse(fs.readFileSync(f, 'utf8')); fn(kit); fs.writeFileSync(f, JSON.stringify(kit)); };
@@ -55,14 +55,21 @@ async function live(t, dir) {
   return client(server.address().port);
 }
 
-test('page: 옮겨 적을 줄은 JSON 바로 앞에 나오고, 페이지를 만들지 못하면 나오지 않음', (t) => {
+// 2026-12-28 세션: "옮겨 적을 줄" 하나로 냈더니 기준일의 말을 빼고 답함
+test('page: 보낼 글은 JSON 바로 앞에 나오고 할 일의 끝이 첫 줄, 끝 줄, 줄 수를 짚음. 페이지를 만들지 못하면 나오지 않음', (t) => {
   const dir = made(t);
-  const lines = () => { const r = vbg(['page', '--dir', dir]); return { code: r.code, last: r.last, told: r.out.trim().split('\n').slice(0, -1).filter((l) => l.startsWith('마지막 답에 적을 것: ')), before: r.out.trim().split('\n').at(-2) }; };
-  const good = lines();
-  assert.deepEqual([good.code, good.told], [0, [good.before]]);
-  assert.deepEqual(Object.keys(good.last), ['code', 'reason', 'next', 'file', 'errors', 'notes']);
+  const good = vbg(['page', '--dir', dir]);
+  const sent = /\n\[보낼 글\]\n([^]*?)\n\[보낼 글 끝\]\n[^\n]*\n$/.exec(good.out)[1].split('\n');
+  assert.equal(good.code, 0);
+  assert.ok(sent.includes(`작업 페이지: ${path.join(dir, 'index.html')}`), sent.join('\n'));
+  assert.ok(sent.some((l) => / 값은 확인한 날을 알 수 없음\.$/.test(l)), sent.join('\n'));
+  assert.deepEqual(Object.keys(good.last), ['code', 'reason', 'file', 'errors', 'notes', 'next']);
+  assert.ok(good.last.next.endsWith(`첫 줄은 '${sent[0]}', 끝 줄은 '${sent.at(-1)}' 이고 그 사이까지 모두 ${sent.length}줄임. 새로 쓴 요약은 마지막 답이 아님`), good.last.next);
   editKit(dir, (k) => { k.clips[0].prompt = ''; });
-  assert.deepEqual([lines().code, lines().told], [1, []]);
+  const bad = vbg(['page', '--dir', dir]);
+  assert.deepEqual([bad.code, bad.out.includes('[보낼 글]'), bad.out.includes('\n[보낼 글 없음]\n')], [1, false, true]);
+  fs.writeFileSync(path.join(dir, 'kit.json'), '{');
+  assert.match(vbg(['page', '--dir', dir]).out, /^\[보낼 글 없음\]\n/, '멈춘 오류');
 });
 
 test('어긋남이 있으면 페이지를 만들지 않고, --force 면 만듦', (t) => {
@@ -256,13 +263,35 @@ test('--host 는 이 PC 에 붙은 주소만', () => {
 });
 
 const start = (dir, ...more) => startIn({}, dir, ...more);
-/** 서버를 띄움. out 과 err 는 지금까지 나온 표준 출력과 표준 오류. */
+/** 서버를 이 시험의 자식으로 띄움. out 과 err 는 지금까지 나온 표준 출력과 표준 오류. */
 const startIn = (env, dir, ...more) => new Promise((ok, no) => {
-  const p = spawn(process.execPath, [VBG, 'serve', '--dir', dir, ...more], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+  const p = spawn(process.execPath, [VBG, 'serve', '--foreground', '--dir', dir, ...more], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
   let [text, told] = ['', ''];
   p.stderr.on('data', (d) => { told += d; });
   p.stdout.on('data', (d) => { text += d; const line = text.split('\n').find((l) => l.startsWith('{')); if (line) ok({ ...JSON.parse(line), p, out: () => text, err: () => told }); });
   p.on('exit', () => no(new Error(text + told)));
+});
+
+test('serve: 띄운 명령은 바로 끝나고 서버는 --stop 이나 정한 시간까지 남음', async (t) => {
+  const dir = made(t);
+  const state = path.join(dir, 'out/server.json');
+  t.after(() => run('serve', '--dir', dir, '--stop'));
+  // run 은 명령이 끝나야 돌아오므로, 아래에서 답하는 서버는 그 명령보다 오래 산 것
+  const up = run('serve', '--dir', dir);
+  assert.deepEqual([up.code, up.pid], [0, JSON.parse(fs.readFileSync(state, 'utf8')).pid], up.reason);
+  assert.match(up.reason, /따로 돎.*720분에 스스로 꺼짐/);
+  assert.match(up.next, /턴을 끝냄.*status/);
+  assert.equal((await fetch(up.url)).status, 200);
+  assert.equal((await client(up.port).put('boat', PNG)).status, 200);
+  assert.deepEqual(run('status', '--dir', dir).fresh, ['boat']);
+  const again = run('serve', '--dir', dir);
+  assert.deepEqual([again.pid, again.next], [up.pid, up.next]);
+  assert.match(run('serve', '--dir', dir, '--stop').reason, /서버를 끔/);
+  await assert.rejects(fetch(up.url));
+  assert.ok(!fs.existsSync(state));
+  assert.equal(run('serve', '--dir', dir, '--minutes', '0.05').code, 0);
+  for (let i = 0; i < 200 && fs.existsSync(state); i += 1) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(!fs.existsSync(state), '3초 동안 요청이 없으면 기록과 함께 사라짐');
 });
 
 test('serve: 띄우고, 다시 띄우면 알려 주고, --stop 은 그 폴더의 서버만 끔', async (t) => {
@@ -344,7 +373,7 @@ test('serve: 상태 파일을 못 쓰면 5초 안에 끝남', async (t) => {
   const port = await freePort();
   // 5초는 포트가 열린 때부터 셈. 바쁜 PC 에서는 Node 가 뜨는 데만 몇 초가 걸림
   const tell = preload(t, "const { Server } = require('net'); const { listen } = Server.prototype; Server.prototype.listen = function (...a) { this.once('listening', () => console.error('열림')); return listen.apply(this, a); };");
-  const p = spawn(process.execPath, [VBG, 'serve', '--dir', dir, '--port', String(port)], { env: { ...process.env, ...tell }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [VBG, 'serve', '--foreground', '--dir', dir, '--port', String(port)], { env: { ...process.env, ...tell }, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(() => p.kill('SIGKILL'));
   let out = '';
   p.stdout.on('data', (d) => { out += d; });
@@ -445,8 +474,9 @@ test('파일 오류의 까닭과 할 일', (t) => {
   for (const next of [held('linux', 'rename'), held('win32', 'open')]) assert.doesNotMatch(next, /연 프로그램/);
   // 샌드박스가 포트를 막으면 다른 포트로도 안 됨
   const barred = preload(t, "require('net').Server.prototype.listen = function () { process.nextTick(() => this.emit('error', Object.assign(new Error('listen EPERM: operation not permitted 127.0.0.1'), { code: 'EPERM', syscall: 'listen' }))); return this; };");
-  const { last } = vbg(['serve', '--dir', dir], barred);
+  const { last } = vbg(['serve', '--foreground', '--dir', dir], barred);
   assert.match(told(last, /서버를 띄우지 못함/).next, /Codex 샌드박스면 승인을 청/);
+  told(vbg(['serve', '--dir', dir], barred).last, /서버가 뜨지 않았습니다.*--foreground.*Codex 면 승인 요청/);
 });
 
 test('serve: 인자가 틀리거나 페이지가 없으면 2', (t) => {
@@ -454,5 +484,5 @@ test('serve: 인자가 틀리거나 페이지가 없으면 2', (t) => {
   run('init', '--dir', dir);
   assert.equal(run('serve', '--dir', dir).code, 2);
   run('page', '--dir', dir);
-  for (const bad of [['--port', 'x'], ['--port', '70000'], ['--host', '0.0.0.0'], ['--host', '192.0.2.7']]) assert.equal(run('serve', '--dir', dir, ...bad).code, 2, bad.join(' '));
+  for (const bad of [['--port', 'x'], ['--port', '70000'], ['--host', '0.0.0.0'], ['--host', '192.0.2.7'], ['--minutes', '0'], ['--minutes', 'x']]) assert.equal(run('serve', '--dir', dir, ...bad).code, 2, bad.join(' '));
 });

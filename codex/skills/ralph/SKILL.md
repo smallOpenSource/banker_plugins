@@ -135,26 +135,34 @@ node '<T>/gate-evidence.mjs' run --dir '<g>' --id tests --cmd 'npm test' --timeo
    ```
 
    - 출력의 `iter` 가 이번 반복 `<k>` 다
+   - `held` 면 새 반복이 아니다. 고칠 것이 없고 재실행이나 검토만 남았다는 뜻이다. 번호는 그대로 두고 `todo` 의 명령을 차례로 한다
    - `repeatedFailures` 가 비어 있지 않으면 같은 실패가 3회 반복된 것이다. 근본 문제로 보고 4절(멈춤)로 간다
    - `max-spent` 로 멈추면 4절로 간다
 2. 구현: 남은 이야기와 수용 기준을 하나씩 끝낸다
    - 금지: 시험 지우기, 시험 건너뛰기 추가, 범위 줄이기, 수용 기준 바꾸기
    - 계획 밖 변경이 필요하면 까닭을 `<g>/context.md` 에 적는다
-   - 커밋과 `git add` 도 지문을 바꾼다. 커밋은 슬롭 점검 기록 전이나 `done` 뒤에 한다
+   - 커밋과 `git add` 도 지문을 바꾼다. 커밋은 `done` 뒤에 한다. 여러 단계로 나눈 일의 앞 단계 커밋만 슬롭 점검 기록 전에 한다
+   - 호출자가 시킨 값 바꾸기(시험 수 하한 등)도 슬롭 점검 기록 전에 끝낸다. 승인 뒤에 바꾸면 게이트와 검토를 다시 받는다
 3. 슬롭 점검(`--no-deslop` 이면 건너뜀): 시작 HEAD 뒤에 바뀐 파일만 본다
-   - 대상: `git diff --name-only <시작 HEAD>` 와 추적하지 않는 새 파일
-   - 볼 것: 죽은 코드, 쓰지 않는 import, 디버그 출력, 코드를 되풀이하는 주석, 복사한 중복, 쓸모없는 방어 코드, 한 번만 쓰는 추상화
-   - 고친 뒤 기록한다. 기록 뒤에 파일을 고치면 점검을 다시 기록한다
+   - 대상: 시작 HEAD 뒤의 diff 와 추적하지 않는 새 파일. `diff` 명령이 둘 다 내고 끝 줄에 `seen: <값>` 을 적음
 
    ```bash
-   node '<T>/ralph-state.mjs' deslop --dir '<g>' --cwd '<저장소>' --note '<본 파일 수, 고친 것>'
+   node '<T>/ralph-state.mjs' diff --dir '<g>' --cwd '<저장소>'
+   ```
+
+   - `diff` 는 그것만 부름. 출력을 읽고 판단한 뒤에 `deslop` 을 따로 부름. 고치는 호출이나 `diff` 와 한 스크립트로 묶으면 읽지 않은 것을 점검했다고 적게 됨
+   - 볼 것: 죽은 코드, 쓰지 않는 import, 디버그 출력, 코드를 되풀이하는 주석, 복사한 중복, 쓸모없는 방어 코드, 한 번만 쓰는 추상화
+   - 고친 뒤 기록한다. 파일을 고치면 `seen` 값이 바뀌므로 `diff` 부터 다시 한다. 바뀐 파일이 없어도 `diff` 뒤에 기록한다
+
+   ```bash
+   node '<T>/ralph-state.mjs' deslop --dir '<g>' --cwd '<저장소>' --seen '<diff 의 seen 값>' --note '<본 파일 수, 고친 것>'
    ```
 
 4. 게이트: 게이트마다 `run --iter <k>` 를 돌린다
    - 명령 하나에 게이트 하나. `&&` 나 `;` 로 묶지 않음. `--timeout` 필수
    - `run` 은 명령이 실패해도 종료 0 이다. 출력 JSON 의 `verdict` 가 `pass` 가 아니면 실패다
    - 실패하면 고친다. 고쳤으면 3(슬롭 점검 기록)부터 다시 한다
-   - 한 번이라도 실패한 게이트(반복 0 의 실패 포함)는 같은 트리에서 3회 통과해야 통과로 센다(흔들림 규칙)
+   - 한 번이라도 실패한 게이트(반복 0 의 실패 포함)는 같은 트리에서 3회 통과해야 통과로 센다(흔들림 규칙). `flaky(통과 <n>회 더)` 면 같은 `--iter <k>` 로 그 게이트만 `<n>`번 더 돌린다. `next` 를 부르지 않는다
    - 시작 전부터 같은 실패(`baseline`)는 그대로 두면 끝나지 않는다
      - 이 작업이 고칠 실패면 고친다
      - 이 작업과 상관없는 실패일 때만 받아들이고 까닭을 적는다. 그 뒤에 받은 검토자 APPROVE 만 센다
@@ -163,7 +171,7 @@ node '<T>/gate-evidence.mjs' run --dir '<g>' --id tests --cmd 'npm test' --timeo
      node '<T>/ralph-state.mjs' accept-baseline --dir '<g>' --cwd '<저장소>' --id tests --reason '<상관없는 까닭>'
      ```
 
-5. 검토 준비: `check` 를 돌려 `fingerprint` 와 `warnings` 를 얻고, `evidence` 로 게이트 기록을 뽑는다. 이때 `check` 는 APPROVE 가 아직 없어 종료 1 이다. APPROVE 말고 다른 `missing` 이 있으면 검토 전에 그것부터 고친다
+5. 검토 준비: `check` 를 돌려 `fingerprint` 와 `warnings` 를 얻고, `evidence` 로 게이트 기록을 뽑는다. 이때 `check` 는 APPROVE 가 아직 없어 종료 1 이다. APPROVE 말고 다른 `missing` 이 있으면 검토 전에 `todo` 의 명령대로 그것부터 한다
 
    ```bash
    node '<T>/ralph-state.mjs' check --dir '<g>' --cwd '<저장소>'
@@ -175,7 +183,8 @@ node '<T>/gate-evidence.mjs' run --dir '<g>' --id tests --cmd 'npm test' --timeo
    - 검토 중에는 작업 트리를 바꾸지 않는다
    - 검토자에게 주는 것: 작업, 계획과 수용 기준, 시작 HEAD, `git diff <시작 HEAD>` 를 보는 방법, `evidence` 출력(반복 0 기준선과 이번 반복의 게이트 기록, 출력 파일 경로, 받아들인 기준선), `check` 의 `warnings`, 5의 `fingerprint`
    - `evidence` 출력의 `reviewerLines` 는 검토자 지시에 글자 그대로 붙인다. 판정 전에 반복 0 과 이번 반복의 게이트 출력 파일을 직접 열어 통과, 실패, 건너뜀 수를 답에 적고, 열지 못하면 승인하지 말라는 지시다. 큰 파일을 읽는 법도 들어 있다
-   - 검토자 지시: 파일을 고치지 않음. 첫 줄은 `VERDICT: APPROVE` 나 `VERDICT: REJECT`. blocker 마다 `파일:줄`, 무엇이 틀렸나, 왜. 수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`(시험할 수 없는 기준이면 다른 근거와 까닭. 문서처럼 시험이 없는 대상이면 해당 없음). 시험 코드를 읽고, 그 동작을 없애거나 틀리게 바꿔도 통과할 시험이면 blocker(예: 종료 코드만 봄, "고른 것만 지운다" 를 다른 항목 없이 봄). 받아들인 기준선이 이 작업의 실패면 blocker
+   - 검토자 지시: 파일을 고치지 않음. 첫 줄은 `VERDICT: APPROVE` 나 `VERDICT: REJECT`. blocker 마다 `파일:줄`, 무엇이 틀렸나, 왜. 수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`(시험할 수 없는 기준이면 다른 근거와 까닭. 문서처럼 시험이 없는 대상이면 해당 없음). 시험 코드를 읽고, 그 동작을 없애거나 틀리게 바꿔도 통과할 시험이면 blocker(예: 종료 코드만 봄, "고른 것만 지운다" 를 다른 항목 없이 봄). 시험의 약점은 이번에 모두 찾아 한 번에 냄. 받아들인 기준선이 이 작업의 실패면 blocker
+   - 앞 반복에 `REJECT` 를 받았으면 그 답의 원문을 함께 주고 이렇게 지시한다: 시험의 약점은 앞 blocker 가 풀리지 않았거나 그것을 고친 자리의 것과, 앞 검토 뒤에 바뀐 코드나 시험에 관한 것만 blocker. 바뀌지 않은 자리의 것은 `시험 약점(참고):` 줄로만 적음. 기준을 실제로 어긴 것, 데이터 손실, 크래시, 게이트 실패는 처음 본 자리라도 blocker. 참고로 남은 줄은 마지막 보고에 옮긴다
    - `APPROVE` 를 기록하기 전에 답에 `게이트 출력:` 줄이 `reviewerLines` 의 파일마다 있고 수가 그 파일과 맞는지 본다. 빠졌거나 다르면 기록하지 않는다. 그 검토자에게 파일을 열고 다시 판정하라고 한 번 요청하고, 그래도 없으면 새 검토자를 띄운다
    - 판정마다 5의 `fingerprint` 로 기록한다. blocker 가 하나라도 있으면 `REJECT` 다. 기록 때 트리가 바뀌었으면 `stale-review` 로 멈추니 다시 검토받는다
 
@@ -189,8 +198,8 @@ node '<T>/gate-evidence.mjs' run --dir '<g>' --id tests --cmd 'npm test' --timeo
    node '<T>/ralph-state.mjs' check --dir '<g>' --cwd '<저장소>'
    ```
 
-   - 종료 0: 3절(끝)로 간다
-   - 종료 1: `missing` 을 본다. REJECT 의 blocker 를 고치고 1(다음 반복)로 간다. 같은 트리에 받은 REJECT 는 다음 반복에서도 남는다. 고쳐야 풀린다
+   - 종료 0: 다른 일을 하기 전에 3절(끝)의 `done` 을 부른다. 커밋도 그 뒤다
+   - 종료 1: `missing` 을 보고 `todo` 를 차례로 한다. 1(다음 반복)로 가는 것은 고칠 것이 있을 때뿐이다(REJECT 의 blocker 등). 같은 트리에 받은 REJECT 는 다음 반복에서도 남는다. 고쳐야 풀린다
    - `warnings` 의 `misleading`(종료 0 인데 출력에 실패나 건너뜀): 검토자가 판단한다. 저자가 무시하지 않는다
 
 ### 3. 끝
@@ -200,7 +209,8 @@ node '<T>/ralph-state.mjs' done --dir '<g>' --cwd '<저장소>'
 ```
 
 - 출력의 `line`(`RALPH COMPLETE iter=<k> gates=<...> approvals=<n> deslop=<done|skipped> baseline=<n> misleading=<n>`)을 보고 첫 줄에 쓴다
-- `done` 이 종료 1 이면 끝나지 않은 것이다. `missing` 을 보고 2절로 돌아간다
+- `done` 이 종료 1 이면 끝나지 않은 것이다. `todo` 를 차례로 한다. 반복 한도를 다 썼어도 재실행과 검토는 지금 반복에서 할 수 있다
+- 커밋할 것이 있으면 `RALPH COMPLETE` 를 받은 뒤에 한다
 - Codex goal 이 있으면 이제 `update_goal({status: "complete"})`(호출자가 막지 않았을 때만)
 - 게이트 폴더: 호출자가 남기라고 하지 않았으면 보고 뒤에 지운다
 

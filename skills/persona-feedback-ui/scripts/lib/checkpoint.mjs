@@ -13,16 +13,24 @@
 //                 "action": "approve|reject"; "option": "B"; "unclear": "<why>"
 //                 "choice": 1 with "confidence" and "confidenceWhy": the answer to the open question of a decision
 //                 "instruction": "<what to do>", also with an "option" that changes the screen
+//                 "recommended": [1, 2] beside the changes: only these of the numbered recommendations, the others are
+//                 rejected. A "target" may be such a number too. The program knows the items (picks.mjs), nobody counts them.
 // What the answer does not name follows its default action. Changes made after the answer live in modify/supplements/
 // only, so the approved hash never covers them. Pictures may be made again after the answer; it does not cover them.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { ChangeError, chooseSets, compareItems, composeSets, documentText, hashSets, mergeStateSteps } from './change-set.mjs';
+import { countedVoices } from './counted-voices.mjs';
 import { findSetup, runSetup } from './find-setup.mjs';
+import { madeLines } from './agent-files.mjs';
+import { PREVIEWS, SHOTS, lookAt, toLook, unlooked } from './look.mjs';
 import { exposures } from './names.mjs';
+import { COUNTED, HELD, NOT_COUNTED, numberedAnswer, picksOf, pointsAt, recommendedOf, targetsOf } from './picks.mjs';
 import { ASSUMPTION, occupationName, originName } from './report-kit.mjs';
-import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
-import { DOC_ITEM, checkDocs, checkRun, loadRun, validate } from './schema.mjs';
+import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, filledIn, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
+import { saidSince } from './said-since.mjs';
+import { DOC_ITEM, NO_PREVIEW, checkDocs, checkRun, loadRun, validate } from './schema.mjs';
+import { noteToSend } from './to-send.mjs';
 import { agreedTexts, openWording, unagreedScreenTexts } from './wording.mjs';
 
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k] ?? null]));
@@ -63,7 +71,7 @@ const SAID = ['answeredBy', 'userText'];
 const APPROVED = ['presentedSha256', 'opened', 'changes', 'approvedItems', 'approvedCombos', 'sameAsRecommended', 'approvedWithoutPreview', 'heldByDependency'];
 /** The hash of what was approved, by whom and in which words: for checkpoint 1 the rule, for checkpoint 2 the answer and its list with the items and decisions. */
 const approvedHash = (runDir, a) => hashJson({ checkpoint: a.checkpoint, ...pick(a, SAID), ...(a.checkpoint === 1 ? { panel: a.approvedPanel ?? null }
-  : { items: itemsShown(runDir), decisions: decisionsShown(runDir, 2), ...pick(a, APPROVED) }) });
+  : { items: itemsShown(runDir), decisions: decisionsShown(runDir, 2), ...pick(a, APPROVED), ...(a.look ? { look: a.look } : {}) }) }); // approvals from before the look have none
 
 const setsOf = (docs) => [...docs.values()].filter((d) => d.kind === 'change-set').map((d) => d.value);
 
@@ -101,7 +109,6 @@ export function approvedCandidate(runDir) {
 
 // ---------- the answer to checkpoint 2 ----------
 
-const targetsOf = (decisions) => new Map(decisions.flatMap((d) => d.targets.map((t) => [t.item, { ...t, decision: d }])));
 const isKeep = (t, option) => Boolean(t.decision.options.find((o) => o.id === option)?.keep) || (t.defaultAction === 'none' && option === t.decision.pick);
 /** The recommended option, or the first one that changes something when the recommendation is to keep the screen. */
 export function wordedOption(decisions, item) {
@@ -114,8 +121,8 @@ export function calledOf(decisions, { id, title }, approved) {
   const { targets, options } = targetsOf(decisions).get(id).decision; // one answer to several items would give them one name
   return `${options.find((o) => o.id === approved.option).text} (승인한 안 ${approved.option}${targets.length > 1 ? `. 권고안의 제목: ${title}` : ''})`;
 }
-const HELD = { 'no-preview': '시안 없음', 'below-threshold': '확신 미달', dependency: '의존 항목 보류', conflict: '남은 충돌' };
-const byDefault = (t) => (t.defaultAction === 'implement' ? { option: t.decision.pick } : t.defaultAction === 'none' ? { option: null, status: 'rejected', reason: '권고안이 유지' } : { option: null, status: 'deferred', reason: HELD[t.holdReason] });
+const KEPT = '권고안이 유지';
+const byDefault = (t) => (t.defaultAction === 'implement' ? { option: t.decision.pick } : t.defaultAction === 'none' ? { option: null, status: 'rejected', reason: KEPT } : { option: null, status: 'deferred', reason: HELD[t.holdReason] });
 
 /** What one change of the answer means for one item: { option } to build, or { option: null, status, reason }. */
 function chosenBy(change, t) {
@@ -134,6 +141,30 @@ function chosenBy(change, t) {
   if (change.instruction && !change.option && isKeep(t, t.decision.pick)) return { option: t.decision.options.find((o) => !isKeep(t, o.id))?.id ?? t.decision.pick, instruction: true };
   return { ...pickOption(change.option ?? t.decision.pick), instruction: Boolean(change.instruction) };
 }
+
+/** The items of one change of an answer: those of its decision, or the item itself. */
+function itemsOf(decisions, targets, c) {
+  const own = decisions.find((d) => d.id === c.target)?.targets.map((t) => t.item) ?? (targets.has(c.target) ? [c.target] : null);
+  if (!own) throw new PfError(`없는 항목이나 결정: ${c.target}`, 2);
+  if (c.choice && targets.has(c.target)) throw new PfError(`남은 질문의 답은 결정 번호로 적음: ${targets.get(c.target).decision.id}`, 2);
+  return own;
+}
+
+/**
+ * What an answer says of items that the words of the user do not name. `built`: not recommended, and the answer builds
+ * them. `refused`: recommended, and the answer rejects them while others stay that nobody named either, so somebody
+ * counted. A number as target is counted by the program.
+ */
+export function unsaidOf(run, answer) {
+  const { decisions } = run, targets = targetsOf(decisions), list = recommendedOf(run).map((x) => x.id);
+  const each = numberedAnswer({ ...answer, recommended: undefined }, recommendedOf(run)).changes.flatMap((c, i) => itemsOf(decisions, targets, c).map((id) => ({ id, c, counted: typeof answer.changes[i].target === 'number' })));
+  const built = each.filter(({ id, c }) => !list.includes(id) && chosenBy(c, targets.get(id)).option), named = pointsAt(run, answer.userText, built.map((x) => x.id));
+  const wordsOf = ({ id, c }) => { const d = targets.get(id).decision; return [d.openQuestion?.choices[c.choice - 1]?.text, d.options.find((o) => o.id === c.option)?.text].filter(Boolean); };
+  const refused = each.filter(({ id, c }) => list.includes(id) && c.action === 'reject'), left = list.filter((id) => !refused.some((x) => x.id === id) && !named(id));
+  return { built: built.filter((x) => !named(x.id, wordsOf(x))).map((x) => x.id), refused: answer.recommended || !left.length ? [] : refused.filter((x) => !x.counted && !named(x.id)).map((x) => x.id) };
+}
+/** An item that the answer builds although the user did not name it stays what it was. */
+const leftAlone = (t) => ({ ...byDefault(t), reason: `${byDefault(t).reason}. 사용자의 말에 없어 승인하지 않음`, to: t.defaultAction });
 
 /** The items that can be built from their change sets, and the ones that need a record because sets do not fit together. */
 function fitTogether(base, sets, ids, options) {
@@ -157,18 +188,17 @@ function fitTogether(base, sets, ids, options) {
 /**
  * The approved list for an answer. `material` is { items, decisions, previews, sets, base } of the run, `base` the text
  * of base.html. Returns the fields of approval-2.json, the status of each item and the changes as they are recorded.
+ * `unsaid` are the items that the answer builds without a word of the user.
  */
-export function answerTwo({ items, decisions, previews, sets, base }, answer) {
+export function answerTwo({ items, decisions, previews, sets, base }, answer, unsaid = []) {
   const targets = targetsOf(decisions), named = new Map(), changes = [];
   for (const c of answer.changes) {
-    const own = decisions.find((d) => d.id === c.target)?.targets.map((t) => t.item) ?? (targets.has(c.target) ? [c.target] : null);
-    if (!own) throw new PfError(`없는 항목이나 결정: ${c.target}`, 2);
-    if (c.choice && targets.has(c.target)) throw new PfError(`남은 질문의 답은 결정 번호로 적음: ${targets.get(c.target).decision.id}`, 2);
+    const own = itemsOf(decisions, targets, c);
     for (const id of own) {
       if (named.has(id)) throw new PfError(`답에 두 번 나온 항목: ${id}`, 2);
-      named.set(id, chosenBy(c, targets.get(id)));
+      named.set(id, unsaid.includes(id) ? leftAlone(targets.get(id)) : chosenBy(c, targets.get(id)));
     }
-    const t = targets.get(own[0]), to = named.get(own[0]);
+    const first = own.find((id) => !unsaid.includes(id)) ?? own[0], t = targets.get(first), to = named.get(first);
     changes.push({ target: c.target, from: t.defaultAction === 'implement' ? t.decision.pick : t.defaultAction, to: to.to ?? to.option ?? c.option ?? t.decision.pick, userText: c.instruction ?? answer.userText,
       ...(c.choice ? { confidence: c.confidence, confidenceWhy: c.confidenceWhy } : {}) });
   }
@@ -232,26 +262,28 @@ const waysOf = (c, n) => WAYS[n].filter((k) => c[k] !== undefined).length + Numb
 const isChoice = (c) => Number.isInteger(c.choice) && c.choice > 0 && c.confidence >= 0 && c.confidence <= 1 && isText(c.confidenceWhy);
 function checkChange(given, n, bad) {
   const c = given ?? {}, say = (message) => bad(`${c.target ?? '대상 없는 변경'}: ${message}`), odd = Object.keys(c).filter((k) => !KEYS[n].includes(k));
-  if (!isText(c.target) || odd.length) say(`target 이 없거나 모르는 항목 ${odd.join(', ')}`);
+  if (!(isText(c.target) || (n === 2 && Number.isInteger(c.target))) || odd.length) say(`target 이 없거나 모르는 항목 ${odd.join(', ')}`);
   if (waysOf(c, n) !== 1) say('바꾸는 방법을 하나만 적음');
   for (const k of ['to', 'unclear', 'instruction', 'option'].filter((name) => c[name] !== undefined && !isText(c[name]))) say(`${k} 가 비어 있음`);
   if (c.action !== undefined && !['approve', 'reject'].includes(c.action)) say('action 은 approve, reject 가운데 하나');
   if (c.choice !== undefined && !isChoice(c)) say('choice 에는 1부터 세는 번호와 다시 산정한 confidence, confidenceWhy 가 필요함');
 }
-function checkAnswer({ answer, answeredBy, userText, changes, candidate, rule }, bad) {
+const PICKS = '권고 번호의 목록. 예: [1, 2]. 권고를 하나도 하지 않는 답이면 recommended 없이 changes 에 모두 거절로 적음';
+function checkAnswer({ answer, answeredBy, userText, changes, candidate, rule, recommended }, bad) {
   if (!['approved', 'changed', 'stopped'].includes(answer)) bad('answer 는 approved, changed, stopped 가운데 하나');
   if (!['user', 'test'].includes(answeredBy)) bad('answeredBy 에 user 나 test 를 적음. user 는 사용자가 직접 답했을 때만 적고, 추측한 답은 기록하지 않음');
   if (typeof userText !== 'string' || !Array.isArray(changes)) bad('userText 는 글, changes 는 목록이어야 함');
-  if (answer !== 'changed' && (changes.length || candidate || rule)) bad(`${answer} 에는 바꿀 내용을 적지 않음`);
+  if (recommended !== undefined && !(Array.isArray(recommended) && recommended.length && new Set(recommended).size === recommended.length)) bad(`recommended 는 겹치지 않는 ${PICKS}`);
+  if (answer !== 'changed' && (changes.length || candidate || rule || recommended)) bad(`${answer} 에는 바꿀 내용을 적지 않음`);
 }
 function readAnswer(file, n) {
   const a = readJson(file), bad = (why) => { throw new PfError(`답 파일: ${why}`, 2); };
-  const unknown = Object.keys(a).filter((k) => !['answer', 'answeredBy', 'userText', 'changes', ...(n === 1 ? ['candidate', 'rule'] : [])].includes(k));
+  const unknown = Object.keys(a).filter((k) => !['answer', 'answeredBy', 'userText', 'changes', ...(n === 1 ? ['candidate', 'rule'] : ['recommended'])].includes(k));
   if (unknown.length) bad(`모르는 항목 ${unknown.join(', ')}`);
-  const { answer, answeredBy, userText = '', changes = [], candidate, rule } = a, given = { answer, answeredBy, userText, changes, candidate, rule };
+  const { answer, answeredBy, userText = '', changes = [], candidate, rule, recommended } = a, given = { answer, answeredBy, userText, changes, candidate, rule, recommended };
   checkAnswer(given, bad);
   for (const c of changes) checkChange(c, n, bad);
-  const empty = answer === 'changed' && !changes.length; // what to change is asked for once more
+  const empty = answer === 'changed' && !changes.length && !recommended; // what to change is asked for once more
   if (!empty && !isText(userText)) bad('userText 에 사용자가 한 말을 그대로 적음. 고른 답이면 그 답의 글');
   return given;
 }
@@ -315,15 +347,42 @@ function openedFor(runDir, { answer }) {
   if (method === 'not-tried' && answer !== 'stopped') throw new PfError('제시본을 아직 열지 않음. 답을 기록하지 않음. draft open 을 실행해 사용자가 본 뒤 답을 받아 checkpoint answer 2 를 다시 실행');
   return method;
 }
+/** Told wherever a question is due. A session asked with a tool that only takes the question and then slept for two hours. */
+const THEN_END = "물은 뒤: 질문 도구가 사용자의 답을 바로 돌려주면 이어 감. 질문 도구가 없거나 접수만 알리면(request_user_input_async) 물음을 마지막 답으로 보내고 거기서 턴을 끝냄. 답은 다음 턴에 옴. sleep 같은 대기 도구나 되풀이 확인으로 기다리지 않음";
+const UNPROVEN = '사용자의 답이 제시본을 연 뒤에 왔는지 세션 기록으로 확인하지 못함. 먼저 온 말이었으면 답이 아니므로 사용자에게 다시 물음';
+/** Nobody answers a proposal before it is there. Refuses words that came earlier, and returns what is not known, or ''. */
+function answeredAfter(runDir, entry, { answer, answeredBy }, env) {
+  if (answer === 'stopped' || answeredBy !== 'user') return '';
+  const { at } = readJson(join(runDir, 'checkpoint-2', 'manifest.json')).opened, shown = [entry.shownAt ?? entry.openedAt, at].filter(Boolean).sort().at(-1);
+  const said = saidSince(env, Date.parse(shown));
+  if (said === false) throw new PfError(`제시본을 연 뒤(${shown})에 온 사용자의 말이 없음. 답을 기록하지 않음. 그 전에 한 말은 제시본을 보고 한 답이 아님. test 로 바꿔 적지도 않음\n할 일: checkpoint open 2 의 출력과 제시본의 경로를 보이고 '물을 것' 을 물음. 답이 오면 checkpoint answer 2 를 다시 실행\n${THEN_END}`);
+  return said ? '' : UNPROVEN;
+}
 /** What the reports and the last message say of an approval that no browser showed the proposal for. */
 export const PATH_ONLY = '확인 2의 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받음';
 
+/** The run of picks.mjs: what the numbers of the recommendations are made of. */
+const picksRun = (runDir) => ({ plan: readable(runDir, 'screen-plan.json'), items: readable(runDir, 'items.json').items, decisions: readable(runDir, 'decisions-2.json').decisions });
+
+/** The lines that send an answer back, or []. Once in a run: what is then still not named is not built. */
+function sendBack(runDir, entry, { built, refused }) {
+  if (entry.sentBack || !(built.length || refused.length)) return [];
+  updateRun(runDir, (r) => { r.checkpoints.find((c) => c.n === 2).sentBack = true; });
+  const run = picksRun(runDir), names = (ids) => ids.map((id) => `${id} ${run.items.find((x) => x.id === id).title}`).join(', '), { chosen } = picksOf(run);
+  return ['답을 아직 기록하지 않음. 답 파일을 한 번 더 봄. 이 되돌림은 한 번뿐임',
+    ...(built.length ? [`권고에 들지 않은 항목을 구현하라고 적었는데 userText 에 그 항목이나 결정을 가리키는 말이 없음: ${names(built)}`,
+      '  사용자가 말하지 않은 항목이면 그 변경을 뺌. 말했으면 그 말을 userText 에 빠짐없이 적음. 사용자가 하지 않은 말을 지어 적지 않음', '  그대로 다시 실행하면 승인하지 않고 권고대로 둠'] : []),
+    ...(refused.length ? [`권고한 항목을 거절로 나열했는데 userText 에 그 항목을 가리키는 말이 없음: ${names(refused)}`,
+      `  "앞의 두 개만" 처럼 순서나 개수로 고른 말이면 나열을 모두 지우고 "recommended": [1, 2] 처럼 권고 번호만 적음. 어느 항목인지는 프로그램이 정하고 나머지 권고는 거절로 적음`, '  내용으로 고른 말이면 맞는지 본 뒤 그대로 다시 실행'] : []),
+    '권고 번호', ...chosen.map((x, i) => `  ${i + 1}) ${x.id} ${x.text}`)];
+}
+
 /** { fields, status } of an answer: what the record holds beside the words of the user, and the status of every item. */
-async function meaningOf(runDir, n, answer, io) {
+async function meaningOf(runDir, n, answer, io, unsaid) {
   if (answer.answer === 'stopped') return { fields: n === 2 ? { approvedItems: [], approvedCombos: [], sameAsRecommended: false, approvedWithoutPreview: [], heldByDependency: [] } : {}, status: null };
   if (n === 1) return { fields: await answerOne(runDir, answer, io), status: null };
   const docs = loadRun(runDir), of = (f) => docs.get(f).value;
-  const { lists, changes, status } = answerTwo({ items: of('items.json').items, decisions: of('decisions-2.json').decisions, previews: of('previews.json'), sets: setsOf(docs), base: documentText(readFileSync(join(runDir, 'base.html'))) }, answer);
+  const { lists, changes, status } = answerTwo({ items: of('items.json').items, decisions: of('decisions-2.json').decisions, previews: of('previews.json'), sets: setsOf(docs), base: documentText(readFileSync(join(runDir, 'base.html'))) }, answer, unsaid);
   return { fields: { ...lists, changes }, status };
 }
 
@@ -331,14 +390,19 @@ const FOLLOW_UP = { 1: '바꿀 결정과 값을 한 번 더 받음', 2: '바꿀 
 
 async function answerCheckpoint(runDir, n, file, io) {
   assertInputUnchanged(readRun(runDir));
-  const entry = openedEntry(runDir, n), answer = readAnswer(file, n), opened = n === 2 ? { opened: openedFor(runDir, answer) } : {};
+  const entry = openedEntry(runDir, n), given = readAnswer(file, n), answer = n === 2 ? numberedAnswer(given, recommendedOf(picksRun(runDir))) : given, opened = n === 2 ? { opened: openedFor(runDir, answer), look: entry.look ?? countsOf(lookAt(runDir, PREVIEWS)) } : {}, unproven = n === 2 ? answeredAfter(runDir, entry, answer, io.env) : '';
   if (answer.answer === 'changed' && !answer.changes.length) {
     if (entry.inputFollowUps) throw new PfError('바꿀 내용이 다시 비어 있음. 추측하지 않고 저장한 채 멈춤. 재개하면 같은 확인을 이어감');
     countFollowUp(runDir, n);
-    io.stdout.write(`바꿀 내용이 비어 있음. ${FOLLOW_UP[n]}. 예: ${exampleAnswer(readable(runDir, `decisions-${n}.json`).decisions, n)}\n새 권고나 그림은 보이지 않음\n`);
+    io.stdout.write(`바꿀 내용이 비어 있음. ${FOLLOW_UP[n]}. 예: ${exampleAnswer(readable(runDir, `decisions-${n}.json`).decisions, n)}\n새 권고나 그림은 보이지 않음\n${THEN_END}\n`);
     return 1;
   }
-  const { fields, status } = await meaningOf(runDir, n, answer, io);
+  const unsaid = n === 2 ? unsaidOf(picksRun(runDir), given) : { built: [], refused: [] }, back = sendBack(runDir, entry, unsaid);
+  if (back.length) {
+    io.stdout.write(`${back.join('\n')}\n`);
+    return 1;
+  }
+  const { fields, status } = await meaningOf(runDir, n, answer, io, unsaid.built);
   const record = { schemaVersion: 1, checkpoint: n, presentedSha256: entry.presentedSha256, approvedSha256: '', answeredAt: new Date().toISOString(), ...pick(answer, SAID), answer: answer.answer, changes: [], ...opened, ...fields };
   record.approvedSha256 = approvedHash(runDir, record);
   const docs = loadRun(runDir);
@@ -351,23 +415,32 @@ async function answerCheckpoint(runDir, n, file, io) {
   if (status) writeJson(join(runDir, 'status.json'), { schemaVersion: 1, items: status });
   if (n === 1) finishCandidates(runDir);
   closeCheckpoint(runDir, n); // last: until then the same answer can be given again
-  io.stdout.write(`${reportOf(n, record, status, answer, docs.get('previews.json')?.value).join('\n')}\n`);
+  io.stdout.write(`${[...reportOf(n, record, status, answer, docs), ...(unproven ? [unproven] : []), ...(n === 2 && record.answer !== 'stopped' ? ['다음: 승인 내용 기록, modify compose'] : [])].join('\n')}\n`);
   return 0;
 }
 
-function reportOf(n, record, status, answer, previews) {
+/** What was made of the answer, with the names. The user reads it and sees at once when an item was taken for another one. */
+function understood(record, status, docs) {
+  const { items } = docs.get('items.json').value, { decisions } = docs.get('decisions-2.json').value, approvedOf = (x) => record.approvedItems.find((a) => a.item === x.id);
+  const list = (what, of, why) => { const here = items.filter((x) => of(status[x.id])); return [`${what} ${here.length}건`, ...here.map((x) => `  ${x.id} ${calledOf(decisions, x, approvedOf(x))}${why ? `: ${status[x.id].reason}` : ''}`)]; };
+  const kept = (s) => s.status === 'rejected' && s.reason.startsWith(KEPT);
+  return [...list('승인으로 적은 것', (s) => s.status === 'approved'), ...list('거절로 적은 것', (s) => s.status === 'rejected' && !kept(s), true), ...list('보류로 둔 것', (s) => s.status === 'deferred', true),
+    ...(items.some((x) => kept(status[x.id])) ? list('현재 화면을 유지하는 것', kept, true) : []), "사용자에게 보낼 바로 다음 글에 '승인으로 적은 것' 부터 여기까지의 목록을 줄이지 않고 옮김. 답을 잘못 옮겼으면 사용자가 바로 알게 함"];
+}
+
+function reportOf(n, record, status, answer, docs) {
   if (record.answer === 'stopped') return [`확인 ${n}: 중단. 지금까지의 결과를 저장하고 끝냄`];
   const out = [`확인 ${n}: 답을 기록함. 승인 해시 ${record.approvedSha256}`];
   for (const c of answer.changes.filter((x) => x.unclear)) out.push(`모호해서 ${n === 1 ? '권고값을 유지함' : '보류함'}: ${c.target}(${c.unclear})`);
   if (n === 1) return [...out, ...record.changes.filter((c) => c.from !== c.to).map((c) => `바꿈: ${c.target} ${c.from} 에서 ${c.to}`)];
   const say = (what, list) => { if (list.length) out.push(`${what}: ${list.join(', ')}`); };
-  say('승인', record.approvedItems.map((a) => a.item));
-  say('구현하지 않음', Object.entries(status).filter(([, s]) => s.status !== 'approved').map(([id, s]) => `${id}(${s.reason})`));
+  out.push(...understood(record, status, docs));
   say('의존이나 선택지 때문에 자동으로 보류', record.heldByDependency.map((h) => `${h.item}(${h.because})`));
   say('시안 없이 승인', record.approvedWithoutPreview);
   say('승인 내용 기록이 필요함', record.approvedItems.filter((a) => a.requiredReasons.length).map((a) => `${a.item}(${a.requiredReasons.join(', ')})`));
-  if (record.opened === 'path-only') out.push(`${PATH_ONLY}. 최종 보고에 적음`);
-  if (unseenSet(record, previews)) out.push('보지 못한 조합: 승인한 조합이 모음 시안과 다름. 최종 보고에 적음');
+  if (record.opened === 'path-only') out.push(`${PATH_ONLY}. 그림을 보여 준 뒤 승인받았다고 말하지 않음. 최종 보고에 적음`);
+  if (record.look.unseen) out.push(`${unlooked(record.look)}. 확인했다고 말하지 않음. 최종 보고에 적음`);
+  if (unseenSet(record, docs.get('previews.json').value)) out.push('보지 못한 조합: 승인한 조합이 모음 시안과 다름. 최종 보고에 적음');
   return out;
 }
 
@@ -424,7 +497,10 @@ function oldPreviews(runDir) {
 /** Why the proposal does not show the words and the change sets of now, or []. Asked before the draft is made and before it is shown. */
 export function unsettled(runDir) {
   const texts = openTexts(runDir);
-  return texts.length ? texts : oldPreviews(runDir);
+  if (texts.length) return texts;
+  // what the user saw already is not sent back
+  const counted = readRun(runDir).checkpoints.some((c) => c.n === 2) ? [] : countedVoices(loadRun(runDir));
+  return counted.length ? counted.map((l) => `${l}. 고친 뒤 items check, wording extract 부터 다시 실행`) : oldPreviews(runDir);
 }
 
 const PROPOSAL = ['screen-plan.json', 'items.json', 'decisions-2.json', 'copy.json', 'previews.json', 'opinions.json', 'checkpoint-2/manifest.json'];
@@ -447,6 +523,14 @@ function readyToOpen(runDir, n) {
   return hash;
 }
 
+const countsOf = ({ pictures, left }) => ({ pictures, unseen: left });
+/** { pictures, unseen } of the previews. Refuses pictures that nobody looked at unless `why` says why nobody can. */
+function lookedAt(runDir, why, again) {
+  const look = lookAt(runDir, PREVIEWS);
+  if ((look.left || (look.open.length && !again)) && !why) throw new PfError(`확인 2를 열지 않음. 시안 ${toLook(look)}. 변경 묶음을 쓰지 않은 검토 에이전트 하나에 맡기고, 띄울 수 없으면 세션이 직접 열어 봄. 그 뒤 checkpoint open 2 를 다시 실행\n그림을 열 수 없는 실행이면 checkpoint open 2 --no-look '<까닭>'. 그러면 확인 2의 글과 최종 보고에 아무도 보지 않은 그림이라고 나옴`);
+  return countsOf(look);
+}
+
 /** Ends the phase of the candidates with the files as they are shown now. After the answer no command could do it. */
 function finishCandidates(runDir) {
   const inputs = hashInputs(runDir, ['screen-plan.json']);
@@ -455,19 +539,26 @@ function finishCandidates(runDir) {
   finishPhase(runDir, 'candidates', ['panel-candidates.json', 'decisions-1.json']);
 }
 
-/** The last line of `checkpoint open`: an agent acts on what it read last, and that was only the questions. */
-const SHOW_FIRST = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
+/** One of the last two lines of `checkpoint open`: an agent acts on what it read last, and that was only the questions. */
+const NO_RING = '묻기 전에: 이 실행이 건 예약이 있으면 거둠(ScheduleWakeup 의 stop: true, CronDelete). 그래도 물은 뒤에 예약이나 알림이 다시 부르면 새 요약을 쓰지 않고, 권고와 확신이 든 그 물음의 글 전체를 그대로 다시 냄';
+const SHOW_FIRST = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 요약하거나 다시 짜면 훅이 되돌려 같은 글을 한 번 더 씀(Claude Code). 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
 
-async function openAndShow(runDir, n, stdout) {
+async function openAndShow(runDir, n, stdout, noLook) {
   const run = readRun(runDir), entry = run.checkpoints.find((c) => c.n === n);
   assertInputUnchanged(run);
   if (![1, 2].includes(n) || entry?.closedAt || (n === 2 && !run.checkpoints.length)) openCheckpoint(runDir, n); // throws with the reason
-  const hash = readyToOpen(runDir, n);
+  const hash = readyToOpen(runDir, n), look = n === 2 ? { look: lookedAt(runDir, noLook, Boolean(entry)) } : {};
   if (n === 1) finishCandidates(runDir);
   const { resumed } = openCheckpoint(runDir, n);
-  updateRun(runDir, (r) => { r.checkpoints.find((c) => c.n === n).presentedSha256 = hash; });
-  const state = !resumed ? '처음 보임. 답을 기다림' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
-  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir)), ...decisionLines(runDir, n), ...questions(runDir, n), SHOW_FIRST].join('\n')}\n`);
+  updateRun(runDir, (r) => {
+    const c = r.checkpoints.find((x) => x.n === n);
+    Object.assign(c, look);
+    if (c.presentedSha256 !== hash) Object.assign(c, { presentedSha256: hash, shownAt: new Date().toISOString() });
+  });
+  const state = !resumed ? '처음 보임. 아직 답을 받지 않음' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
+  const shown = [...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir, look.look, noLook)), ...decisionLines(runDir, n)];
+  noteToSend(runDir, n, shown.join('\n'));
+  stdout.write(`${[`확인 ${n}: ${state}`, ...shown, ...questions(runDir, n), NO_RING, SHOW_FIRST, THEN_END].join('\n')}\n`);
   return 0;
 }
 
@@ -488,8 +579,13 @@ const cellsOf = ({ rule, members }) => rule.bands.map(([from, to]) => {
   const here = members.filter((m) => m.age >= from && m.age <= to);
   return `${from}-${to} ${[...new Set(members.map((m) => m.sex))].sort().map((sex) => `${sex} ${here.filter((m) => m.sex === sex).length}명`).join(', ')}`;
 }).join(' / ');
+/** What the program knows of the screens: it replayed them, and what was written down of each picture. */
+function capturedLine(runDir) {
+  const { pictures, left } = lookAt(runDir, SHOTS);
+  return pictures ? [`화면 조사: 화면 계획의 상태를 모두 재생해 캡처함. 캡처 ${pictures}장 가운데 열어 보고 본 것을 적은 그림 ${pictures - left}장`] : [];
+}
 function summaryOne(runDir) {
-  const out = [], none = (list) => list.join(', ') || '없음';
+  const out = capturedLine(runDir), none = (list) => list.join(', ') || '없음';
   for (const c of readable(runDir, 'panel-candidates.json').candidates) {
     const tiers = [...new Set(c.members.map((m) => m.tier))].sort().map((t) => `${t}단계 ${c.members.filter((m) => m.tier === t).length}명`);
     out.push(`후보안 ${c.id}${c.recommended ? '(권고)' : ''}: ${c.rule.country}, ${c.rule.audience}, ${c.rule.size}명, 연령 ${c.rule.bands.map((b) => b.join('-')).join(' / ')}, ${c.rule.workforce ? '직장인만' : '직장인 한정 없음'}`,
@@ -506,20 +602,26 @@ function summaryOne(runDir) {
   }
   return [...out, ...TIMES];
 }
-/** The measured part of the time still to come: four whole runs of the makers of this skill. Nothing here is a guess. */
+/** The measured part of the time and of the agents still to come. Nothing here is a guess. The cost is told here because no later place may ask. */
 const TIMES = ['승인 뒤에 걸리는 시간. 전체 실행 네 번에서 잰 단계만 적음(화면 4~11개, 의견 25~30건, 개선 항목 9~14건). PC 와 화면 수에 따라 다름',
   '  시안 제작 5.8~15.4분, 조합 점검 5.3~16.3분, 개선본 구현에서 비교까지 11.5~18.7분, 마감 1.1~9.5분',
-  '  다른 에이전트 단계(패널 요약, 의견, 의견 대조, 항목, 문안 합의)와 답을 기다리는 시간은 재지 않음. 전체 시간은 이보다 김'];
+  '  다른 에이전트 단계(패널 요약, 의견, 의견 대조, 항목, 문안 합의)와 답을 기다리는 시간은 재지 않음. 전체 시간은 이보다 김',
+  '승인 뒤에 드는 비용. 하위 에이전트를 많이 띄움. 의견 25건인 실행 하나에서 시안 제작 전까지 37번(의견 5, 대조 2, 문안 합의 5회차 30)이었고, 시안, 브리핑, 보고서에서 더 띄움. 금액은 재지 않음',
+  '  비용 때문에 줄이거나 그만두려면 지금 답함. 승인하면 확인 2까지 비용이나 진행 여부를 다시 묻지 않음'];
 
 const WORDINGS = 8;
-const OPENED = { browser: '기본 브라우저로 열었음', 'path-only': '브라우저로 열지 못함. 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것', 'not-tried': '아직 열지 않음. draft open 을 실행해 보인 뒤 답을 받음' };
-const NO_PREVIEW = { anchor: '고칠 위치를 찾지 못함', 'script-error': '스크립트 오류', state: '화면 상태에 들어가지 못함', 'no-change': '차이가 보이지 않음', copy: '확정한 문구가 없음', unstable: '화면이 계속 흔들림', limit: '시간이나 장수 상한' };
-function summaryTwo(runDir) {
+const OPENED = { browser: '기본 브라우저로 열었음', 'path-only': '브라우저로 열지 못함. 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것. 그림은 아직 사용자에게 보이지 못함', 'not-tried': '아직 열지 않음. draft open 을 실행해 보인 뒤 답을 받음' };
+function summaryTwo(runDir, look, noLook) {
   const { items } = readable(runDir, 'items.json'), { decisions } = readable(runDir, 'decisions-2.json'), previews = readable(runDir, 'previews.json'), { opened } = readable(runDir, 'checkpoint-2/manifest.json');
   const targets = targetsOf(decisions), c = previews.combination, out = [], count = (type) => items.filter((x) => x.display.final === type).length;
   const list = (what, lines) => { if (lines.length) out.push(`${what} ${lines.length}건`, ...lines.map((l) => `  ${l}`)); };
   out.push(`제시본: ${join(runDir, 'checkpoint-2', 'draft.html')}`, OPENED[opened.method]);
+  if (look.pictures) out.push(look.unseen ? `${unlooked(look)}. 까닭: ${noLook}` : `시안 그림 ${look.pictures}장을 열어 보고 본 것을 적음(${PREVIEWS})`);
   out.push(`전체 ${items.length}건, 화면 변경 항목 ${count('visual')}건, 문구 변경 항목 ${count('wording')}건, 권고대로 승인하면 구현 ${[...targets.values()].filter((t) => t.defaultAction === 'implement').length}건`);
+  out.push(`이 실행이 한 일. 확인 2의 글과 결과 보고에 숫자를 새로 쓰지 않고 이 줄을 씀`, ...madeLines(runDir).map((l) => `  ${l}`));
+  const picks = picksOf(picksRun(runDir)), lines = (part, number) => part.map((x, i) => `  ${number ? `${i + 1}) ` : ''}${x.id} ${x.text}`);
+  if (picks.chosen.length) out.push(`권고(구현) ${picks.chosen.length}건. ${COUNTED}`, ...lines(picks.chosen, true));
+  if (picks.rest.length) out.push(`권고에 들지 않음 ${picks.rest.length}건. ${NOT_COUNTED}`, ...lines(picks.rest));
   const held = (reason) => items.filter((x) => targets.get(x.id).holdReason === reason);
   list('시안 없음', held('no-preview').map((x) => `${x.id} ${x.title}(${NO_PREVIEW[previews.entries.find((e) => e.kind !== 'combined' && e.items[0] === x.id && e.status === 'missing')?.missingReason] ?? '사유 없음'})`));
   list('남은 충돌', previews.conflicts.filter((x) => x.resolution === 'remaining').map((x) => `${x.items.map((id) => (id === DOC_ITEM ? '문서' : id)).join(', ')}: ${x.why}`));
@@ -539,7 +641,8 @@ const choicesOf = (d) => d.openQuestion.choices.map((x, i) => `${i + 1}) ${x.tex
 const optionsText = (d, n) => d.options.map((o) => `${o.id}) ${o.text}${o.id === d.pick ? '(권고)' : n === 2 && !o.keep && !o.previewIds.length ? ' 시안 없음(대안)' : ''}`).join(' ');
 /** Every decision with its options, the recommended one, why, and how sure. checkRun refused an empty one, so all of it is there. */
 function decisionLines(runDir, n) {
-  const { decisions } = readable(runDir, `decisions-${n}.json`), target = (t) => `${t.item}${t.holdReason ? ` 보류: ${HELD[t.holdReason]}` : ''}`;
+  const { decisions } = readable(runDir, `decisions-${n}.json`), list = n === 2 ? recommendedOf(picksRun(runDir)).map((x) => x.id) : [];
+  const target = (t) => `${t.item}${t.holdReason ? ` 보류: ${HELD[t.holdReason]}` : ''}${list.includes(t.item) ? ` 권고 ${list.indexOf(t.item) + 1}번` : ''}`;
   return [`결정 ${decisions.length}건`, ...decisions.flatMap((d) => [`  ${d.id}${d.targets.length ? `(${d.targets.map(target).join(', ')})` : ''}: ${optionsText(d, n)}`,
     `    근거: ${d.why}`, `    확신 ${d.confidence.toFixed(2)}${d.belowThreshold ? '(확신 미달)' : ''}. 확신의 근거: ${d.confidenceWhy}`])];
 }
@@ -582,7 +685,8 @@ function questions(runDir, n) {
   const { decisions } = readable(runDir, `decisions-${n}.json`), asked = decisions.filter((d) => d.ask);
   const options = (d) => (d.openQuestion ? `${d.openQuestion.question} ${choicesOf(d)}` : optionsText(d, n));
   const choices = (d) => (d.openQuestion ? d.openQuestion.choices.map((c, i) => ({ key: `${i + 1}` })) : d.options.map((o) => ({ key: o.id, pick: o.id === d.pick })));
-  return ['물을 것', `  전체 승인: ${WHOLE.join(' / ')}`, ...asked.map((d) => `  ${d.id}: ${options(d)}`), `  일부 변경에 적을 예: ${exampleAnswer(decisions, n)}`,
+  const byNumber = n === 2 ? picksOf(picksRun(runDir)).example : '';
+  return ['물을 것', `  전체 승인: ${WHOLE.join(' / ')}`, ...asked.map((d) => `  ${d.id}: ${options(d)}`), `  일부 변경에 적을 예: ${exampleAnswer(decisions, n)}`, ...(byNumber ? [`  번호로 고르는 예: ${byNumber}`] : []),
     '질문 도구의 한도에 맞춘 묶음. 쓰는 도구의 것만 차례로 부르고, 답을 모두 모아 한 번에 기록함', ...callLines([{ id: '전체 승인', choices: WHOLE.map((key) => ({ key })) }, ...asked.map((d) => ({ id: d.id, choices: choices(d) }))])];
 }
 
@@ -595,18 +699,22 @@ const numberOf = (positionals) => {
 };
 export const commands = {
   'checkpoint open': {
-    usage: '<번호> [--run <실행 폴더>]',
-    options: RUN_OPTION,
-    run: async ({ positionals, options, cwd, stdout }) => { const n = numberOf(positionals); return openAndShow(resolveRun({ options, cwd }), n, stdout); },
+    usage: "<번호> [--no-look '<시안 그림을 볼 수 없는 까닭>'] [--run <실행 폴더>]",
+    options: { ...RUN_OPTION, 'no-look': { type: 'string' } },
+    async run({ positionals, options, cwd, stdout }) {
+      const n = numberOf(positionals), noLook = options['no-look'];
+      if (noLook !== undefined && (n !== 2 || !/^[^\r\n]*[\p{L}\p{N}][^\r\n]*$/u.test(filledIn(noLook)))) throw new PfError("--no-look 은 확인 2에만 쓰고, 이 실행이 그림을 열 수 없는 까닭을 한 줄로 적음. '없음' 은 까닭이 아님. checkpoint open 2 --no-look '<까닭>' 을 다시 실행. 그림을 열 수 있으면 열어 보고 look.json 에 적은 뒤 checkpoint open 2", 2);
+      return openAndShow(resolveRun({ options, cwd }), n, stdout, noLook);
+    },
   },
   'checkpoint answer': {
     usage: '<번호> --answer <답 파일> [--run <실행 폴더>]',
     options: { ...RUN_OPTION, answer: { type: 'string' } },
     // setup is replaced only by tests
-    async run({ positionals, options, cwd, stdout, stderr, setup = runSetup }) {
+    async run({ positionals, options, cwd, stdout, stderr, setup = runSetup, env = process.env }) {
       const n = numberOf(positionals);
       if (!options.answer) throw new PfError('--answer <답 파일> 을 지정', 2);
-      return answerCheckpoint(resolveRun({ options, cwd }), n, resolve(cwd, options.answer), { stdout, stderr, setup });
+      return answerCheckpoint(resolveRun({ options, cwd }), n, resolve(cwd, options.answer), { stdout, stderr, setup, env });
     },
   },
 };

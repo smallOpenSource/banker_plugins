@@ -6,8 +6,17 @@
  *
  *   start   --dir <g> --cwd <repo> --task <text> [--plan <path>] (--gates <a,b> | --no-gates <reason>) [--max <n>]
  *           [--no-deslop]                            a new run at iteration 0; baseline "run" when the tree has no change
- *   next    --dir <g>                                the next iteration (1, 2, ...), up to --max
- *   deslop  --dir <g> --cwd <repo> --note <text>     this iteration's slop pass over the changed files, on the tree now
+ *   next    --dir <g>                                the next iteration (1, 2, ...), up to --max; the same one (`held`)
+ *                                                    while the tree has not changed and only reruns, a slop pass or a
+ *                                                    review are left. `next`, `check`, `verdict` and a refused `done`
+ *                                                    hand back `todo`: what to do now, with the commands
+ *   diff    --dir <g> --cwd <repo>                   plain text: what changed since the run's start HEAD (the untracked
+ *                                                    files too), then a last line `seen: <value>` for this tree
+ *   deslop  --dir <g> --cwd <repo> --seen <value> --note <text>
+ *                                                    this iteration's slop pass over the changed files, on the tree now;
+ *                                                    <value> is from `diff`, so a note cannot be written ahead of the
+ *                                                    change it judges. A script that runs `diff` and hands the value on
+ *                                                    without anyone reading it gets through: no program can tell
  *   accept-baseline --dir <g> --cwd <repo> --id <gate> --reason <text>
  *                                                    a gate that fails as it did before the change, said not to be this
  *                                                    task's; counts only with a reviewer's APPROVE recorded after it
@@ -33,10 +42,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gateConjunct, readEvidence, repeatedFailures } from "./gate-evidence.mjs";
-import { Stop, bases, hashFile, listDir, norm, realOr, requireGitTree, runFolder, snapshot, spawnFiles } from "./run-folder.mjs";
+import { Stop, bases, hashFile, listDir, lstatOr, norm, realOr, requireGitTree, runFolder, snapshot, spawnFiles } from "./run-folder.mjs";
 
 const GATES_KIND = "ralph-qa-gates";
 const STATE = "ralph.md";
@@ -57,12 +66,12 @@ class Usage extends Error {}
 
 const FLAGS = {
   start: ["dir", "cwd", "task", "plan", "gates", "no-gates", "max", "no-deslop"], next: ["dir"],
-  verdict: ["dir", "cwd", "by", "verdict", "fingerprint", "note", "blockers"], deslop: ["dir", "cwd", "note"],
+  verdict: ["dir", "cwd", "by", "verdict", "fingerprint", "note", "blockers"], diff: ["dir", "cwd"], deslop: ["dir", "cwd", "seen", "note"],
   "accept-baseline": ["dir", "cwd", "id", "reason"], evidence: ["dir"],
   check: ["dir", "cwd"], done: ["dir", "cwd"], stop: ["dir", "reason"], status: ["dir", "cwd"], find: ["cwd"], adopt: ["dir"],
 };
 const REQUIRED = {
-  start: ["dir", "cwd", "task"], next: ["dir"], verdict: ["dir", "cwd", "by", "verdict", "fingerprint", "note"], deslop: ["dir", "cwd", "note"],
+  start: ["dir", "cwd", "task"], next: ["dir"], verdict: ["dir", "cwd", "by", "verdict", "fingerprint", "note"], diff: ["dir", "cwd"], deslop: ["dir", "cwd", "note"],
   "accept-baseline": ["dir", "cwd", "id", "reason"], evidence: ["dir"],
   check: ["dir", "cwd"], done: ["dir", "cwd"], stop: ["dir", "reason"], status: ["dir"], find: ["cwd"], adopt: ["dir"],
 };
@@ -105,6 +114,14 @@ const text = (v, name) => {
   const s = String(v).trim();
   if (!s) throw new Usage(`--${name} 가 비었다`);
   return s.slice(0, TEXT_MAX);
+};
+// 까닭 칸에 적어도 까닭이 아닌 말("없음", "-", "N/A"). 빈 칸과 같게 봄. 뜻이 있는 글("상태 파일이 없음")은 까닭임
+const NOTHING = /^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+const isReason = (v) => !NOTHING.test(String(v ?? "").trim().replace(/[\s.!]+$/, ""));
+const reasonOf = (v, name, what) => {
+  const s = text(v, name);
+  if (!isReason(s)) throw new Usage(`--${name} 의 "${s}" 는 까닭이 아니다. ${what} 적고 같은 명령을 다시 부른다`);
+  return s;
 };
 const GATE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const gateIds = (v) => {
@@ -322,6 +339,78 @@ export function checkRun(s, rawEvidence, fingerprint) {
     repeatedFailures: repeatedFailures(evidence) };
 }
 
+// ---- what to do now, with the commands
+
+const REDO = new Set(["missing", "stale", "flaky"]);
+const SETTLED = new Set(["pass", "misleading"]);
+const gatesNow = (s, evidence, fingerprint) => (s.gates.length ? gateConjunct(evidence, s.gates, fingerprint, s.iter).gates : []);
+const rejected = (s, fingerprint) => s.verdicts.some((v) => v.verdict === "REJECT" && v.fingerprint === fingerprint);
+// Gates that fail on this tree, or fail as before the change with nobody saying so: running them again changes nothing.
+const unsettled = (s, evidence, fingerprint) => gatesNow(s, evidence, fingerprint)
+  .filter((g) => !SETTLED.has(g.state) && !REDO.has(g.state) && !(g.state === "baseline" && acceptedFor(s, g, fingerprint)));
+
+// Every tree this iteration has a record of.
+const treesOf = (s, evidence) => [...s.deslops, ...s.verdicts, ...s.accepts, ...evidence.filter((r) => r.kind === "observed")]
+  .filter((r) => r.iter === s.iter).map((r) => r.fingerprint);
+
+// This iteration was turned down, on whatever tree: a reviewer's REJECT, or a gate whose last run failed.
+function turnedDown(s, evidence) {
+  const last = new Map(evidence.filter((r) => r.kind === "observed" && r.iter === s.iter).map((r) => [r.id, r]));
+  return s.verdicts.some((v) => v.verdict === "REJECT" && v.iter === s.iter)
+    || [...last.values()].some((r) => unsettled({ ...s, gates: [r.id] }, evidence, r.fingerprint).length > 0);
+}
+
+// No new iteration for work that only has to be shown: nothing on this tree needs a fix, the iteration was not turned
+// down (a fix after that is what the limit counts), and the tree is one it has records of. At the limit a changed tree
+// (a commit made before done) stays too: it only has to be shown again.
+function staysIn(s, evidence, fingerprint) {
+  const trees = treesOf(s, evidence);
+  if (s.iter < 1 || !trees.length || turnedDown(s, evidence)) return false;
+  if (rejected(s, fingerprint) || unsettled(s, evidence, fingerprint).length || changedOutputs(evidence, s.iter).length) return false;
+  return trees.includes(fingerprint) || s.iter >= s.max;
+}
+
+// The commands as text for this system's shell.
+function commandsOf(s, d, ctx) {
+  const q = (v) => `'${String(v).replaceAll("'", ctx.platform === "win32" ? "''" : "'\\''")}'`;
+  const node = (name) => `node ${q(join(dirname(fileURLToPath(import.meta.url)), name))}`;
+  const cwd = `--cwd ${q(s.repo)}`;
+  const state = (command, rest = cwd) => `${node("ralph-state.mjs")} ${command} --dir ${q(d)}${rest ? ` ${rest}` : ""}`;
+  const run = (id, last) => `${node("gate-evidence.mjs")} run --dir ${q(d)} --id ${id} ${last ? `--again ${last.seq}` : "--cmd '<게이트 명령>' --timeout <초>"} --iter ${s.iter} ${cwd}`;
+  return { state, run };
+}
+
+function fixSteps(s, evidence, fingerprint, c) {
+  if (rejected(s, fingerprint)) return [`검토자의 blocker 를 고침. 먼저 새 반복을 받음: ${c.state("next", "")}`];
+  if (changedOutputs(evidence, s.iter).length) return [`출력 파일이 기록 뒤에 바뀜. 새 반복을 받아 게이트를 다시 돌림: ${c.state("next", "")}`];
+  return unsettled(s, evidence, fingerprint).map((g) => (g.state === "baseline"
+    ? `게이트 ${g.id}: 이 작업이 고칠 실패면 고침. 상관없는 실패면 받아들임: ${c.state("accept-baseline")} --id ${g.id} --reason '<상관없는 까닭>'`
+    : `게이트 ${g.id}: 실패를 고침. 고친 뒤 같은 반복에서 슬롭 점검부터 다시 함`));
+}
+
+function redoSteps(s, evidence, fingerprint, c) {
+  const slop = s.deslop && !s.deslops.some((x) => x.iter === s.iter && x.fingerprint === fingerprint);
+  const last = (id) => evidence.filter((r) => r.kind === "observed" && r.id === id).pop();
+  return [...(slop ? [`슬롭 점검: 바뀐 내용을 이 명령 하나만 불러 읽음: ${c.state("diff")}`, `읽은 뒤 따로 불러 적음: ${c.state("deslop")} --seen '<diff 출력 끝 줄의 seen 값>' --note '<본 파일 수, 고친 것>'`] : []),
+    ...gatesNow(s, evidence, fingerprint).filter((g) => REDO.has(g.state)).map((g) => `게이트 ${g.id}: 아래 명령을 ${g.need || 1}번, 하나씩 돌림: ${c.run(g.id, last(g.id))}`),
+    ...(reviewMissing(s, fingerprint).length ? [`검토: ${c.state("evidence", "")} 의 출력을 새 맥락 검토자에게 주고, 답을 적음: ${c.state("verdict")} --by reviewer-<번호> --verdict <APPROVE 나 REJECT> --fingerprint ${fingerprint} --note '<요약>'`] : [])];
+}
+
+// A model that read only `missing` took a new iteration to run a flaky gate again, and committed before done.
+function todoOf(s, evidence, fingerprint, d, ctx) {
+  const c = commandsOf(s, d, ctx);
+  if (s.status !== "active") return [];
+  if (s.iter < 1) return [`반복을 받음: ${c.state("next", "")}`];
+  const fixes = fixSteps(s, evidence, fingerprint, c);
+  if (fixes.length) return fixes;
+  const redo = redoSteps(s, evidence, fingerprint, c);
+  if (!redo.length) {
+    return [`띄운 검토자의 판정을 모두 적었고 남은 구현이 없으면 바로 끝냄: ${c.state("done")}`,
+      "커밋, `git add`, 파일 수정은 done 뒤에 함. 먼저 하면 지문이 바뀌어 슬롭 점검, 게이트, 검토를 모두 다시 해야 함"];
+  }
+  return [`next 없이 지금 반복 ${s.iter} 에서 아래를 차례로 함. 남은 구현이나 바꿀 값이 있으면 먼저 바꿈(뒤에 바꾸면 모두 다시 해야 함). 커밋은 done 뒤에 함`, ...redo];
+}
+
 // ---- commands
 
 // The gates the run must pass, or the reason it has none: one of the two, never both.
@@ -329,7 +418,7 @@ function gatesOf(o) {
   const given = o.gates !== undefined;
   const none = o["no-gates"] !== undefined;
   if (given === none) throw new Usage("--gates <a,b> 나 --no-gates <까닭> 중 하나만 준다");
-  return given ? { gates: gateIds(o.gates), noGates: null } : { gates: [], noGates: text(o["no-gates"], "no-gates") };
+  return given ? { gates: gateIds(o.gates), noGates: null } : { gates: [], noGates: reasonOf(o["no-gates"], "no-gates", "무엇을 보고 돌릴 게이트가 없다고 했는지(예: 시험이 없는 문서 저장소)") };
 }
 
 async function start(o, ctx) {
@@ -353,15 +442,23 @@ async function start(o, ctx) {
   return [{ ok: true, dir: d, head: s.head, session: s.session, warnings, iter: 0, baseline: s.baseline, startFingerprint: s.startFingerprint, gates: s.gates, max: s.max, deslop: s.deslop }, 0];
 }
 
-function next(o, ctx) {
+async function next(o, ctx) {
   const d = gateFolder(o, ctx);
+  const { repo } = readState(d);
+  const { fingerprint } = await treeOf({ cwd: repo }, ctx, repo);
+  let held = null;
   const s = update(d, (st) => {
     active(st);
+    const evidence = usable(st, readEvidence(d));
+    if (staysIn(st, evidence, fingerprint)) {
+      held = { held: true, why: "고칠 것이 없어 새 반복을 주지 않음. 반복 번호는 그대로임", todo: todoOf(st, evidence, fingerprint, d, ctx) };
+      return st;
+    }
     if (st.iter >= st.max) throw new Stop("max-spent", `반복 한도 ${st.max} 를 다 썼다. stop 으로 끝내고 남은 문제를 보고한다`);
     st.iter += 1;
     return st;
   });
-  return [{ ok: true, iter: s.iter, max: s.max, repeatedFailures: repeatedFailures(usable(s, readEvidence(d))) }, 0];
+  return [{ ok: true, iter: s.iter, max: s.max, ...held, repeatedFailures: repeatedFailures(usable(s, readEvidence(d))) }, 0];
 }
 
 async function verdict(o, ctx) {
@@ -377,9 +474,41 @@ async function verdict(o, ctx) {
     iterating(s, "판정");
     const r = { by: o.by, verdict: word, blockers, note: text(o.note, "note"), iter: s.iter, fingerprint: snap.fingerprint, ...stamp(s) };
     s.verdicts.push(r);
-    return r;
+    return { ...r, todo: todoOf(s, usable(s, readEvidence(d)), snap.fingerprint, d, ctx) };
   });
   return [{ ok: true, ...record }, 0];
+}
+
+// The value `deslop` asks for: it follows the tree and the iteration, so it is only known once `diff` printed it.
+const seenOf = (iter, fingerprint) => createHash("sha256").update(`deslop\0${iter}\0${fingerprint}`).digest("hex").slice(0, 8);
+
+function gitText(root, env, args) {
+  const cwd = existsSync(homedir()) ? homedir() : tmpdir();
+  const r = spawnFiles("git", ["-c", "core.fsmonitor=false", "-C", root, ...args], { cwd, env, windowsHide: true });
+  if (r.status !== 0 || r.error) throw new Stop("git-failed", `바뀐 내용을 읽지 못했다: ${String(r.stderr || r.error?.code).split("\n")[0]}`);
+  return String(r.stdout);
+}
+
+// A new file is not in `git diff`: its text is printed here. A large or binary one is only named.
+function newFileText(root, path) {
+  const st = lstatOr(join(root, path));
+  const whole = st?.isFile() && st.size <= READ_WHOLE_MAX ? readFileSync(join(root, path)) : null;
+  const body = whole && !whole.includes(0) ? whole.toString("utf8") : "(크거나 글이 아닌 파일. 직접 열어 봄)";
+  return `=== 새 파일: ${path}\n${body}`;
+}
+
+// The change the slop pass judges, as text, and the value that says it was printed for this tree.
+async function diff(o, ctx) {
+  const d = gateFolder(o, ctx);
+  const s = readState(d);
+  active(s);
+  const snap = await treeOf(o, ctx, s.repo);
+  const ranges = s.head ? [[s.head]] : [["--cached"], []];
+  const body = [...ranges.map((r) => gitText(snap.root, ctx.env, ["diff", "--no-ext-diff", "--no-textconv", ...r])),
+    ...snap.untracked.map((u) => newFileText(snap.root, u.path))].filter(Boolean).join("\n") || "바뀐 파일 없음";
+  const cut = Buffer.byteLength(body) > READ_WHOLE_MAX
+    ? `\n출력이 커서 중간이 잘려 보일 수 있다. 잘렸으면 파일마다 \`git diff ${s.head ?? ""} -- <파일>\` 로 나눠 읽는다.` : "";
+  return [`${body}${cut}\nseen: ${seenOf(s.iter, snap.fingerprint)}\n`, 0];
 }
 
 async function deslop(o, ctx) {
@@ -387,6 +516,9 @@ async function deslop(o, ctx) {
   const snap = await treeOf(o, ctx, readState(d).repo);
   const record = update(d, (s) => {
     iterating(s, "슬롭 점검");
+    if (o.seen !== seenOf(s.iter, snap.fingerprint)) {
+      throw new Stop("unseen", "지금 작업 트리의 바뀐 내용을 본 값(--seen)이 아니다. `diff --dir <g> --cwd <repo>` 를 따로 불러 출력을 읽은 뒤, 끝 줄의 seen 값을 넘긴다");
+    }
     const r = { iter: s.iter, fingerprint: snap.fingerprint, note: text(o.note, "note"), ...stamp(s) };
     s.deslops.push(r);
     return r;
@@ -402,7 +534,7 @@ async function acceptBaseline(o, ctx) {
     iterating(s, "기준선 수용");
     const g = gateConjunct(usable(s, readEvidence(d)), s.gates, snap.fingerprint, s.iter).gates.find((x) => x.id === o.id);
     if (!g || g.state !== "baseline") throw new Stop("not-baseline", `게이트 ${o.id} 는 지금 트리에서 시작 전과 같은 실패가 아니다(${g ? g.state : "선언 안 됨"})`);
-    const r = { id: o.id, signature: g.signature, reason: text(o.reason, "reason"), iter: s.iter, fingerprint: snap.fingerprint, ...stamp(s) };
+    const r = { id: o.id, signature: g.signature, reason: reasonOf(o.reason, "reason", "그 실패가 이 작업과 왜 상관없는지"), iter: s.iter, fingerprint: snap.fingerprint, ...stamp(s) };
     s.accepts.push(r);
     return r;
   });
@@ -436,8 +568,9 @@ async function check(o, ctx) {
   const d = gateFolder(o, ctx);
   const s = readState(d);
   const snap = await treeOf(o, ctx, s.repo);
-  const r = checkRun(s, readEvidence(d), snap.fingerprint);
-  return [{ ...r, fingerprint: snap.fingerprint }, r.ok ? 0 : 1];
+  const records = readEvidence(d);
+  const r = checkRun(s, records, snap.fingerprint);
+  return [{ ...r, fingerprint: snap.fingerprint, todo: todoOf(s, usable(s, records), snap.fingerprint, d, ctx) }, r.ok ? 0 : 1];
 }
 
 const completeLine = (s, r, fingerprint) => {
@@ -451,8 +584,9 @@ async function done(o, ctx) {
   return locked(d, () => {
     const s = readState(d);
     active(s);
-    const r = checkRun(s, readEvidence(d), snap.fingerprint);
-    if (!r.ok) return [{ ...r, status: s.status, fingerprint: snap.fingerprint }, 1];
+    const records = readEvidence(d);
+    const r = checkRun(s, records, snap.fingerprint);
+    if (!r.ok) return [{ ...r, status: s.status, fingerprint: snap.fingerprint, todo: todoOf(s, usable(s, records), snap.fingerprint, d, ctx) }, 1];
     s.status = "complete";
     s.ended = { at: new Date().toISOString(), iter: s.iter, fingerprint: snap.fingerprint, head: snap.head };
     writeState(d, s);
@@ -465,7 +599,7 @@ function stop(o, ctx) {
   const s = update(d, (st) => {
     active(st);
     st.status = "stopped";
-    st.ended = { at: new Date().toISOString(), iter: st.iter, reason: text(o.reason, "reason") };
+    st.ended = { at: new Date().toISOString(), iter: st.iter, reason: reasonOf(o.reason, "reason", "무엇 때문에 멈추는지") };
     return st;
   });
   return [{ ok: true, status: "stopped", iter: s.iter, reason: s.ended.reason }, 0];
@@ -591,12 +725,12 @@ export function continueFor(input, ctx = { env: process.env, platform: process.p
   if (!seen || seen.count > CONTINUE_LIMIT || seen.total > CONTINUE_TOTAL) return null;
   const s = run.state;
   return [`banker ralph 실행이 아직 active 다(게이트 폴더 ${run.dir}, 반복 ${s.iter}/${s.max}). 끝내지 말고 이어 간다.`,
-    `node '${fileURLToPath(import.meta.url)}' check --dir '${run.dir}' --cwd '${run.root}' 로 빠진 것을 보고 banker ralph SKILL.md 절차를 계속한다.`,
+    `node '${fileURLToPath(import.meta.url)}' check --dir '${run.dir}' --cwd '${run.root}' 로 빠진 것을 보고, 출력의 todo 와 banker ralph SKILL.md 절차대로 계속한다.`,
     "모두 맞으면 done 으로 끝낸다. 사용자 결정이 필요하거나 같은 실패가 반복되면 stop --reason 으로 멈추고 보고한다.",
     `(기록 변화 없이 멈추려 한 횟수 ${seen.count}/${CONTINUE_LIMIT})`].join(" ");
 }
 
-const COMMANDS = { start, next, verdict, deslop, "accept-baseline": acceptBaseline, evidence, check, done, stop, adopt, status, find };
+const COMMANDS = { start, next, verdict, diff, deslop, "accept-baseline": acceptBaseline, evidence, check, done, stop, adopt, status, find };
 
 const stopJson = (e) => ({ ok: false, stop: e.code, message: `ralph-state: ${e.message}`, detail: e.detail, ...(e.checked ? { checked: e.checked } : {}) });
 
@@ -615,7 +749,7 @@ export async function main(argv, io = {}) {
   try {
     const { command, o } = parseArgs(argv);
     const [result, code] = await COMMANDS[command](o, ctx);
-    out.write(`${JSON.stringify({ command, ...result }, null, 2)}\n`);
+    out.write(typeof result === "string" ? result : `${JSON.stringify({ command, ...result }, null, 2)}\n`);
     return code;
   } catch (e) {
     return failure(e, out, io.stderr || process.stderr);

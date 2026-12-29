@@ -124,6 +124,24 @@ test('검사: 일부러 넣은 흠은 그 흠으로 잡고, 고친 장면과 허
   });
 });
 
+test('검사: 카메라가 실제로 달라진 만큼을 잼. 고정값으로 부른 orbit 은 움직이지 않은 것', real, async (t) => {
+  const with_ = (call) => scene(BALL).replace('S["cam"].orbit((0, 0, 0.4), 1.0, 0, 15)', call);
+  const calls = {
+    '01-still': 'S["cam"].orbit((-0.12, 0, 0.8), 0.55, az=-12, el=14, fill=1.4)',
+    '02-turn': 'S["cam"].orbit((0, 0, 0.4), 1.0, az=-10 + 20 * t, el=15)',
+    '03-zoom': 'S["cam"].at((0, -4, 0.6), (0, 0, 0.6), lens=50 + 40 * t)',
+    '04-slide': 'S["cam"].at((0.8 * t, -4, 0.6), (0.8 * t, 0, 0.6))',
+  };
+  const p = openProject(makeProject(tempDir(t), Object.fromEntries(Object.entries(calls).map(([n, c]) => [n, with_(c)]))));
+  const got = [];
+  for (const shot of p.shots) got.push((await blender(p, shot, { do: 'check' })).camera);
+  // 1초, 8장이라 마지막 장은 0.875초
+  assert.deepEqual(got[0], { turn: 0, shift: 0, zoom: 1 });
+  assert.ok(got[1].turn === 17.5 && got[1].shift > 0.5 && got[1].zoom === 1, JSON.stringify(got[1]));
+  assert.deepEqual(got[2], { turn: 0, shift: 0, zoom: 1.7 });
+  assert.deepEqual(got[3], { turn: 0, shift: 0.7, zoom: 1 });
+});
+
 test('같은 장은 처음부터 그려도 그 장만 그려도 같은 그림이고, 화면 비율을 바꿔도 그려짐', real, async (t) => {
   for (const size of [[192, 108], [108, 192], [120, 120]]) {
     const p = openProject(makeProject(tempDir(t), { '01-a': scene(BALL, 'S["b"].location.x = 0.3 * t') }, { size }));
@@ -149,6 +167,18 @@ test('번짐: BLUR 를 켜면 움직이는 물건의 가장자리가 흐려짐',
     steep.push(Math.max(...row.subarray(1).map((x, i) => Math.abs(x - row[i]))));
   }
   assert.ok(steep[1] < steep[0] * 0.6, steep.join(' '));
+});
+
+// 2026-12-28 세션: 블렌더 5.3.1 에서 구르던 공이 멈춘 뒤 처음 그린 장(2)의 음영이 깨짐
+test('번짐: 구르던 물건이 멈춘 뒤 처음 그린 장도 그 뒤의 장과 같은 그림', real, async (t) => {
+  const roll = 'k = min(1, t / 0.2)\nS["b"].location.x = 0.4 * k - 0.4\nS["b"].rotation_euler = (0, 3.7 * k, 0)';
+  const p = openProject(makeProject(tempDir(t), { '01-a': scene(BALL, roll, 'SECONDS = 1\nJUMP = 1\nBLUR = 0.3') }, { samples: 8 }));
+  const out = path.join(p.out, 'a');
+  await blender(p, p.shots[0], { do: 'draw', frames: [0, 1, 2, 3], out });
+  const [moving, first, next] = await Promise.all([1, 2, 3].map((n) => pixels(path.join(out, frameName(n)))));
+  const far = (a, b) => Math.max(...a.map((x, i) => Math.abs(x - b[i])));
+  assert.ok(far(moving, next) > 20, '움직이다 멈춘 장면이어야 뜻이 있음');
+  assert.ok(far(first, next) <= 2, `가장 다른 화소 ${far(first, next)}`);
 });
 
 test('김: 가운데는 희고 가장자리로 갈수록 사라짐', real, async (t) => {
@@ -240,6 +270,48 @@ test('검사: 막는 물체에 딸린 부품과 손에 박혀도 파고듦', rea
     + solid('S["pin"]', 'S["p"].hands["R"].root', 0.006) + solid('S["b"]', 'can') + solid('S["b"]', 'S["p"].hands["L"].root');
   const move = 'S["p"].stand()\nS["p"].hand("R", (-0.2, -0.3, 0.9), curl=0)\nS["pin"].location = S["p"].hands["R"].root.matrix_basis @ Vector((0, 0.05, 0))';
   assert.deepEqual(await seen(t, body, move, 'SECONDS = 1\nfrom mathutils import Vector'), ['파고듦 ball > can', '파고듦 pin > man hand R']);
+});
+
+// 2026-12-28 세션의 장면: 반지름 0.22 의 공이 윗면 0.68 의 책상에 z 만큼 떠 구름. 상자와의 짝만 적음
+const ROLL = (z, more = '') => ['desk = P.box((3.5, 1.8, 0.12), m, r=0.035, loc=(0, 0.12, 0.62), name="desk")\nbox = P.box((0.48, 0.48, 0.48), m, r=0.045, loc=(0.72, 0.35, 0.92), name="box")\n'
+  + `S["b"] = P.ball((0.22, 0.22, 0.22), m, nu=32, nv=20, loc=(0.66, -0.6, ${z}), name="ball")\nHERO.extend([S["b"], box])\nP.backdrop(m)\n` + solid('S["b"]', 'box', 0.025) + more,
+'S["b"].location.y = -0.6 + 0.48 * t\nS["b"].rotation_euler[0] = 0.48 * t / 0.22', 'SECONDS = 1\nJUMP = 1'];
+async function facts(t, body, move, head) {
+  const p = openProject(makeProject(tempDir(t), { '01-a': scene(body, move, head) }));
+  const { faults, pairs } = await blender(p, p.shots[0], { do: 'check' });
+  return { faults, pairs };
+}
+
+test('검사: SOLID 에 적지 않아도 주인공이 받침에 파묻히면 걸리고, 맞닿은 것과 적은 짝은 걸리지 않음', real, async (t) => {
+  const sunk = await facts(t, ...ROLL(0.84));
+  assert.deepEqual(sunk.faults.map((f) => `${f.kind} ${f.what}`), ['파고듦 ball > desk(SOLID 에 없음)']);
+  assert.ok(Math.abs(sunk.faults[0].value - 60) < 2, JSON.stringify(sunk.faults));
+  assert.deepEqual(sunk.pairs.solid, ['ball > box']);
+  for (const z of [0.9, 0.897]) {
+    const fine = await facts(t, ...ROLL(z));
+    assert.deepEqual([fine.faults, fine.pairs.near.includes('ball > desk'), fine.pairs.stuck], [[], true, {}], String(z));
+  }
+  const told = await facts(t, ...ROLL(0.84, solid('S["b"]', 'desk', 0.07)));
+  assert.deepEqual([told.faults, told.pairs.near.includes('ball > desk')], [[], false]);
+});
+
+test('검사: 떨어져 박힌 것과 바닥에 빠진 차는 걸리고, 차에 박은 바퀴는 이름만, 한 묶음의 부품은 내지 않음', real, async (t) => {
+  const drop = await facts(t, TABLE + 'S["b"] = P.ball((0.1, 0.1, 0.1), m, name="ball")\nHERO.append(S["b"])', 'S["b"].location.z = max(0.44, 0.9 - 2 * t)', 'SECONDS = 1\nJUMP = 1');
+  assert.deepEqual(drop.faults.map((f) => f.what), ['ball > table(SOLID 에 없음)']);
+  // 바퀴는 parent 로 묶지 않고 pose 가 차와 함께 옮기며 돌림. 등은 차에 묶음
+  const car = 'P.backdrop(m)\nS["car"] = P.box((1, 0.5, 0.3), m, name="car")\nHERO.append(S["car"])\nP.ball((0.05, 0.05, 0.05), m, loc=(0.48, 0, 0), parent=S["car"], name="light")\n'
+    + 'for i in (0, 1):\n    S[i] = P.ball((0.15, 0.15, 0.15), m, name=f"wheel {i}")';
+  const go = (z) => `S["car"].location = (0.4 * t, 0, ${z})\nfor i in (0, 1):\n    S[i].location = (0.4 * t - 0.3 + 0.6 * i, 0.25, 0.15)\n    S[i].rotation_euler.y = 0.4 * t / 0.15`;
+  const fine = await facts(t, car, go(0.35), 'SECONDS = 1\nJUMP = 1');
+  assert.deepEqual([fine.faults, Object.keys(fine.pairs.stuck)], [[], ['car > wheel 0', 'car > wheel 1']]);
+  const low = await facts(t, car, go(0.1), 'SECONDS = 1\nJUMP = 1');
+  assert.deepEqual(low.faults.map((f) => f.what), ['car > backdrop(SOLID 에 없음)']);
+});
+
+test('검사: 예시 장면은 새 검사에도 걸리지 않음', real, async (t) => {
+  const p = openProject(makeProject(tempDir(t), { '01-main': read('starter', 'shots', '01-main.py') }, { fps: 12 }));
+  const { faults, pairs } = await blender(p, p.shots[0], { do: 'check' });
+  assert.deepEqual([faults, pairs.stuck], [[], {}], JSON.stringify(pairs));
 });
 
 // 냄비에 경첩으로 묶은 뚜껑, 빈 물체에 묶은 서랍, 손에 묶은 펜. 부품은 저마다 제 몸통에 박아 만듦

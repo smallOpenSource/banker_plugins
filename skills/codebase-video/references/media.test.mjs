@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { findProgram, run } from './common.mjs';
-import { PAD, bake, cropText, edgeBand, grid, inspect, median, readStream, sheet, wholePng } from './media.mjs';
+import { PAD, bake, cropText, edgeBand, grid, inspect, median, oddFrames, readStream, sheet, wholePng } from './media.mjs';
 import { cbv, makeProject, needs, pixels, png, realFfmpeg, tempDir } from './test-kit.test.mjs';
 
 const real = needs('ffmpeg');
@@ -53,6 +53,37 @@ test('가장자리 띠: 그림자와 고른 기울기 위의 1~5줄 띠도 잡�
       assert.ok(edgeBand(px, w, h) > 3, `기울기 ${slope}, ${n}줄`);
     }
   }
+});
+
+// 160x88 회색 장들. spots(i) 는 i 번째 장의 둥근 물건들 { x, y, r, c }
+function film(count, spots, back = () => 200) {
+  return Array.from({ length: count }, (_, i) => Uint8Array.from({ length: 160 * 88 }, (__, k) => {
+    const [x, y] = [k % 160, Math.floor(k / 160)];
+    return spots(i).reduce((v, o) => {
+      const in01 = Math.max(0, Math.min(1, o.r - Math.hypot(x - o.x, y - o.y) + 0.5));
+      return v * (1 - in01) + o.c * in01;
+    }, back(x, i));
+  }));
+}
+test('한 장만 다른 곳: 굴러와 멈춘 작은 공이 깨진 장을 찾음. 다른 공이 지나가고 있어도', () => {
+  const at = (i) => 80 - Math.max(0, 16 - i) ** 2 / 6;
+  const ball = (i) => [{ x: at(i), y: 60, r: 3, c: 120 }, ...(i === 18 ? [{ x: at(i), y: 58, r: 2, c: 40 }] : [])];
+  assert.deepEqual(oddFrames(film(24, ball)), [18]);
+  assert.deepEqual(oddFrames(film(24, (i) => [...ball(i), { x: 4 * i, y: 15, r: 5, c: 60 }])), [18]);
+  assert.deepEqual(oddFrames(film(24, (i) => (i === 18 ? ball(17) : ball(i)))), []);
+});
+test('한 장만 다른 곳: 지나가고, 튀어 오르고, 떨리고, 쏟아지고, 화면이 움직이고, 장면이 바뀌는 것은 아님', () => {
+  const fine = {
+    ...Object.fromEntries([2, 5, 8, 14, 20].map((v) => [`한 장에 ${v}화소`, film(30, (i) => [{ x: v * i - 10, y: 44, r: 4, c: 60 }])])),
+    ...Object.fromEntries([8, 12, 20].map((n) => [`${n}장마다 튐`, film(30, (i) => [{ x: 80, y: 70 - 160 * (i % n) / n * (1 - (i % n) / n), r: 6, c: 60 }])])),
+    '떨림': film(30, (i) => [{ x: 80 + (i % 2) * 5, y: 44, r: 7, c: 60 }]),
+    '두 장짜리 깜박임': film(30, (i) => (i === 10 || i === 11 ? [] : [{ x: 80, y: 44, r: 3, c: 60 }])),
+    '쏟아짐': film(30, (i) => Array.from({ length: 40 }, (_, k) => ({ x: 70 + (k * 7) % 20, y: -60 + (i * (6 + k % 3) + k * 13) % 160, r: 2, c: 70 }))),
+    '화면이 옆으로': film(30, (i) => [{ x: 40 + i, y: 40, r: 9, c: 60 }], (x, i) => 200 + 20 * Math.sin((x - i) / 3)),
+  };
+  for (const [name, frames] of Object.entries(fine)) assert.deepEqual(oddFrames(frames), [], name);
+  // 한 장짜리 장면은 견줄 짝이 없음
+  assert.deepEqual(oddFrames(film(20, (i) => (i === 10 ? [{ x: 80, y: 44, r: 9, c: 60 }] : [])), [10, 11]), []);
 });
 
 test('장 확인: 머리, 크기, 마지막 조각, 압축을 푼 길이가 모두 맞아야 온전한 장', async (t) => {
@@ -107,6 +138,7 @@ test('검사: 부드러운 그림자가 아래 가장자리에 걸린 정상 영
 const BAD = {
   '번쩍임': [",drawbox=enable='eq(n,8)':color=white:t=fill", /튀는 장: 8/],
   '검은 장': [",drawbox=enable='eq(n,8)':color=black:t=fill", /검은 장: 8/],
+  '한 장만 다른 곳': [",drawbox=x=128:y=66:w=12:h=12:enable='eq(n,8)':color=black:t=fill", /^한 장만 다른 곳: 8$/],
   '깜박임': [",drawbox=enable='mod(n,2)':color=white@0.05:t=fill", /깜박임/],
   '가장자리 띠': [`,drawbox=x=0:y=${PAD}:w=iw:h=2:color=0xffffff:t=fill`, /가장자리 띠/],
   '그림자 위의 가장자리 띠': [`${SHADOW},drawbox=x=0:y=ih-${PAD + 2}:w=iw:h=2:color=white@0.2:t=fill`, /가장자리 띠/],

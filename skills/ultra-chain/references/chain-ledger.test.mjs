@@ -3,15 +3,14 @@ import { test, after } from "node:test";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  EXPECTED_ITEM, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, initRun, main, markUnverified, observedOf,
-  orderLine, progressLine, readEvents, runId, runPath, summarize,
-} from "./chain-ledger.mjs";
+import { SKILL_FLAGS, EARLY_ITEM, EXPECTED_ITEM, JUDGE_BY, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, handoffLine, initRun, ledgerChecklist, main, markUnverified, observedOf, orderLine, progressLine, readEvents, readRun, runId, runPath, slashed, summarize } from "./chain-ledger.mjs";
+import { REPORT_FILE, seatDiffs, seatsOf } from "./chain-declare.mjs";
 import { makeRunFolder } from "../../ralph-qa/references/run-folder.mjs";
+import { reportLines } from "../../ralph-qa/references/seat-verdicts.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "chain-ledger-test-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -33,6 +32,13 @@ const repo = (name) => {
 };
 const at = (iso) => new Date(iso);
 const sink = () => ({ text: "", write(s) { this.text += s; } });
+/** What a command of the ledger printed; one that failed shows its own words. */
+const ran = (...args) => {
+  const [out, err] = [sink(), sink()];
+  const code = main(args, out, err);
+  assert.equal(code, 0, err.text);
+  return JSON.parse(out.text);
+};
 
 test("runPath keeps plain relative paths and refuses anything that leaves the run folder", () => {
   assert.equal(runPath("mock/home.png"), "mock/home.png");
@@ -189,7 +195,7 @@ test("boxesToTests maps every boxes.mjs outcome to pass, fail or unverified", ()
 });
 
 test("command line: init, event with a file, boxes, show and the exit codes", () => {
-  const cwd = fresh("cli");
+  const cwd = repo("cli");
   const out = sink();
   const prev = process.cwd();
   process.chdir(cwd);
@@ -436,6 +442,68 @@ test("observedOf keeps the baseline apart and gateToTest reads a timeout as a fa
   assert.deepEqual([t.status, /시간 초과/.test(t.note)], ["fail", true]);
 });
 
+test("a gate's test counts are read from node:test's own lines, and left out where there are none or the runner lost them", () => {
+  const read = (text, more = {}) => { const { tests, pass, fail, skipped } = gateToTest({ id: "tests", cmd: "x", verdict: "pass", exit: 0, ...more }, { text }, false, "qa/local-r1.md"); return [tests, pass, fail, skipped]; };
+  assert.deepEqual(read("ok 1 - a\n# tests 5\n# suites 0\n# pass 4\n# fail 1\n# cancelled 0\n# skipped 0\n"), [5, 4, 1, 0]);
+  assert.deepEqual(read("\u001B[34mℹ tests 2\u001B[39m\r\nℹ pass 2\r\nℹ fail 0\r\nℹ skipped 0\r\n# tests 3\n# pass 3\n# fail 0\n# skipped 0"), [5, 5, 0, 0], "two runs in one command");
+  for (const [text, more] of [["2 passed\n", {}], ["# tests 2\n", {}], ["# tests 1\n# pass 1\n# fail 0\n", { pipesLost: true }]]) assert.deepEqual(read(text, more), [undefined, undefined, undefined, undefined]);
+});
+
+// The run of 2026-12-29: the gates were run again after a fix (iteration 4) and only the verdict was recorded, so the last
+// answer showed iteration 3, the tree before the fix.
+test("ralph-qa's approval takes the gates it read from evidence.md when the chain left them out", () => {
+  const g = fresh("gates-fill");
+  const dir = runUpTo("build", { runtime: "claude" });
+  writeFileSync(join(dir, "05-baseline.md"), `\`${g}\`\n`);
+  say(dir, "qa", "started");
+  const at = (ms) => new Date(Date.now() + ms).toISOString();
+  const kept = [];
+  const gate = (iter, pass, endedAt) => {
+    const text = `# tests ${pass}\n# pass ${pass}\n# fail 0\n# skipped 0\n`;
+    writeFileSync(join(g, `out-${iter}.txt`), text);
+    kept.push({ kind: "observed", id: "tests", iter, cmd: "node --test", verdict: "pass", exit: 0, endedAt, output: join(g, `out-${iter}.txt`), outputSha256: sha(text) });
+    writeFileSync(join(g, "evidence.md"), kept.map((r) => `${JSON.stringify(r)}\n`).join(""));
+  };
+  const cli = (...args) => { const [out, err] = [sink(), sink()]; return { code: main(args, out, err), err: err.text, json: out.text ? JSON.parse(out.text) : null }; };
+  const verdict = (result, round) => { const file = join(dir, ".event.json"); writeFileSync(file, JSON.stringify({ round, verdict: { by: "ralph-qa", result } })); return cli("event", dir, "--stage", "qa", "--status", "note", "--file", file, "--report", reportAt(reportText(result))); };
+  const local = () => readEvents(dir).events.filter((e) => e.stage === "qa" && e.tests).map((e) => [e.round, e.tests[0].pass]);
+  gate(0, 1, at(-60000));
+  gate(3, 2, at(0));
+  assert.equal(cli("gates", dir, "--file", join(g, "evidence.md"), "--round", "3").code, 0);
+  gate(4, 5, at(5));
+  assert.equal(verdict("ITERATE", 1).code, 0);
+  assert.deepEqual(local(), [[3, 2]], "nothing is filled in for a dissent");
+  while (Date.now() < Date.parse(kept.at(-1).endedAt)) { /* the fill is noted after the gate ended */ }
+  const r = verdict("APPROVE", 2);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(local(), [[3, 2], [4, 5]]);
+  assert.deepEqual(readEvents(dir).events.slice(-2).map((e) => e.verdict?.result ?? "gates"), ["gates", "APPROVE"], "ahead of the verdict that read them");
+  assert.ok(existsSync(join(dir, "qa", "local-r4.md")));
+  assert.equal(verdict("APPROVE", 3).code, 0);
+  assert.equal(local().length, 2, "recorded once");
+});
+
+test("with no gates on record at all the approval is sent back twice with the command, then taken, and a person is told", () => {
+  const dir = runUpTo("build", { runtime: "claude" });
+  say(dir, "qa", "started");
+  const cli = (status, body, ...more) => { const err = sink(); writeFileSync(join(dir, ".event.json"), JSON.stringify(body)); const code = main(["event", dir, "--stage", "qa", "--status", status, "--file", join(dir, ".event.json"), ...more], sink(), err); return [code, err.text]; };
+  const approve = () => cli("note", { round: 1, verdict: { by: "ralph-qa", result: "APPROVE" } }, "--report", reportAt(reportText("APPROVE")));
+  for (const nth of [1, 2]) {
+    const [code, err] = approve();
+    assert.equal(code, 2);
+    assert.match(err, new RegExp(`지금 ${nth}번째\\)\\.\\n\\[지금 할 일\\][^\\n]*gate-evidence\\.mjs" run [^\\n]*--iter 1 [^\\n]*chain-ledger\\.mjs" gates [^\\n]*--round 1`));
+  }
+  assert.deepEqual(approve(), [0, ""]);
+  assert.deepEqual(cli("done", { summary: "끝" }), [0, ""]);
+  const told = () => ledgerChecklist(dir, readEvents(dir).events).filter((c) => /이 머신에서 돌린 시험의 기록이 없음/.test(c.item)).length;
+  assert.equal(told(), 1);
+  const meta = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  delete meta.fillsGates;
+  writeFileSync(join(dir, "run.json"), JSON.stringify(meta));
+  say(dir, "qa", "started");
+  assert.deepEqual(approve(), [0, ""], "a run from before is not asked");
+});
+
 test("a ralph-qa end word with its cause keeps the word before the parenthesis as result and the cause in note", () => {
   const e = checkEvent({ stage: "qa", status: "note", round: 3, verdict: { by: "ralph-qa", result: "ITERATE", note: "ITERATE(한도 소진, 원인 gate) 게이트(관측): tests = fail" } });
   assert.equal(e.verdict.result, "ITERATE");
@@ -473,15 +541,14 @@ test("gates reads what ralph-qa's real gate-evidence.mjs writes: an observed pas
 
 // ── --agents: one reviewer count for stages 3, 5, 6 and 7 (plan US-1) ────────
 
-const initCli = (args) => {
-  const cwd = fresh("agents");
+const initCli = (args, cwd = repo("agents"), base = cwd) => {
   const out = sink();
   const err = sink();
   const prev = process.cwd();
   process.chdir(cwd);
   try {
-    const code = main(["init", "--base", cwd, "--runtime", "claude", ...args], out, err);
-    return { code, err: err.text, meta: code === 0 ? JSON.parse(readFileSync(join(JSON.parse(out.text).dir, "run.json"), "utf8")) : null };
+    const code = main(["init", "--base", base, "--runtime", "claude", ...args], out, err);
+    return { code, err: err.text, json: code === 0 ? JSON.parse(out.text) : null, meta: code === 0 ? JSON.parse(readFileSync(join(JSON.parse(out.text).dir, "run.json"), "utf8")) : null };
   } finally {
     process.chdir(prev);
   }
@@ -646,18 +713,30 @@ test("AC6 show gives agents and agentsSource, null for a run from before --agent
 
 // ── stage gates: no stage starts or ends without what the one before it left ─
 
-const put = (dir, name) => writeFileSync(join(dir, name), "x\n");
-const say = (dir, stage, status, extra = {}) => appendEvent(dir, { stage, status, ...extra });
+const SPEC = "# 명세\n\n## 항목과 가정\n- 1. 날짜를 저장함\n\n## 수용 기준\n- AC-1: 날짜가 보임\n\n## 요청 밖에서 정한 것\n- 붙여 쓴 값(--옵션=값): 해당 없음: 새 옵션이 없음\n- 되풀이: 해당 없음: 새 옵션이 없음\n- 자리: 해당 없음: 새 옵션이 없음\n- 모르는 옵션: 해당 없음: 새 옵션이 없음\n";
+const put = (dir, name) => writeFileSync(join(dir, name), name === "02-spec.md" ? SPEC : "x\n");
+// What ralph-qa's `report` leaves in its own folder <v>, outside the run folder.
+const reportText = (word, { round = 1, lens = "plan" } = {}) => ["프로브(관측): 미실행 (외부 플래그 없음)", "좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 0 (사유: no-flag)",
+  `            반복 ${round} = {backbone#1(plan) APPROVE, backbone#2(plan) APPROVE, backbone-si#3(${lens}) ${word}}`,
+  "저자 시험(신고, 게이트 증거 아님): 계획 검토 단계라 돌리지 않음", `판정: ${word}(모델축 미커버) — 내부 3/3, 외부 0`, `반복: ${round}/5`, ""].join("\n");
+const reportAt = (text) => {
+  const file = join(fresh("ralph-qa-verdicts"), "report.md");
+  writeFileSync(file, text);
+  return file;
+};
+/** An event as the chain records it; a ralph-qa verdict comes with the report it was given in. */
+const say = (dir, stage, status, extra = {}) => appendEvent(dir, { stage, status, ...extra }, undefined,
+  extra.verdict?.by === "ralph-qa" ? { report: reportAt(reportText(extra.verdict.result)) } : {});
 const judged = (by, result = "APPROVE") => ({ verdict: { by, result, ...(by === "critic" ? { seats: [1, 2, 3].map((i) => seat(i, "APPROVE")) } : {}) } });
 /** A gated run whose stages up to and including `last` ended as the skill says. */
-function runUpTo(last) {
-  const { dir } = initRun({ base: "runs", cwd: fresh("gated"), rand: "9999" });
+function runUpTo(last, opts = {}) {
+  const { dir } = initRun({ base: "runs", cwd: opts.cwd ?? fresh("gated"), rand: "9999", ...opts });
   const steps = {
-    preflight: () => put(dir, "task.md"), research: () => put(dir, "01-research.md"), interview: () => put(dir, "02-spec.md"),
-    plan: () => { put(dir, "03-plan.md"); put(dir, "03-ralph-qa.md"); say(dir, "plan", "note", judged("banker-plan")); say(dir, "plan", "note", judged("ralph-qa")); },
+    preflight: () => put(dir, "task.md"), research: () => { put(dir, "01-research.md"); writeFileSync(join(dir, "01-masters.md"), "| M-1 | 작게 나눠 배포 | 적용 | 2단계 |\n"); }, interview: () => put(dir, "02-spec.md"),
+    plan: () => { put(dir, "03-plan.md"); say(dir, "plan", "note", judged("banker-plan")); say(dir, "plan", "note", judged("ralph-qa")); },
     mock: () => put(dir, "mock/index.html"),
     build: () => { put(dir, "05-baseline.md"); say(dir, "build", "note", judged("ralph-reviewer")); say(dir, "build", "note", judged("critic")); },
-    qa: () => { put(dir, "qa/ralph-qa-r1.md"); say(dir, "qa", "note", judged("ralph-qa")); },
+    qa: () => say(dir, "qa", "note", judged("ralph-qa")),
     visual: () => say(dir, "visual", "note", { visual: [{ name: "list", verdict: "unverified" }] }), trace: () => put(dir, "index.html"), share: () => {},
   };
   for (const id of STAGE_IDS.slice(0, STAGE_IDS.indexOf(last) + 1)) {
@@ -667,11 +746,46 @@ function runUpTo(last) {
   }
   return dir;
 }
-const showOf = (dir) => {
-  const out = sink();
-  assert.equal(main(["show", dir], out, sink()), 0);
-  return JSON.parse(out.text);
-};
+const showOf = (dir) => ran("show", dir);
+
+// Windows alone broke on a path that was not there (`replaceAll` of null): now every system refuses it.
+test("a run outside a repository, and one from before run.json named it, get every stage's now and handoff", () => {
+  assert.throws(() => slashed(undefined), TypeError);
+  for (const repo of [null, undefined]) for (const runtime of ["claude", "codex", null]) for (const [i, id] of STAGE_IDS.entries()) {
+    const dir = i ? runUpTo(STAGE_IDS[i - 1], { runtime }) : initRun({ base: "runs", cwd: fresh("bare"), runtime }).dir;
+    const meta = { ...readRun(dir), repo };
+    writeFileSync(join(dir, "run.json"), JSON.stringify(meta));
+    const begun = startOf(dir, id);
+    if (id === "build") put(dir, "05-baseline.md");
+    for (const o of [begun, showOf(dir)]) assert.doesNotMatch(JSON.stringify([o.now, o.handoff ?? ""]), /undefined|"null"/, `${runtime} ${id}`);
+  }
+});
+
+test("a spec without its form is sent back twice with what it lacks; then it is taken, and a person is told", () => {
+  const dir = runUpTo("research", { auto: true });
+  assert.match(startOf(dir, "interview").handoff, /## 요청 밖에서 정한 것/);
+  const stray = `${SPEC.replace("- 자리: 해당 없음: 새 옵션이 없음\n", "")}\n## 추가 범위 결정\n두 번 준 --due 는 거부한다.\n`;
+  writeFileSync(join(dir, "02-spec.md"), stray);
+  assert.match(showOf(dir).now, /모자란 것: "자리[^"]*" 줄이 없거나 비어 있음\. 틀에 없는 절 "추가 범위 결정": 두 번 준 --due 는 거부한다/);
+  for (const nth of [1, 2]) {
+    const r = recordOf(dir, "interview", "done");
+    assert.equal(r.code, 2);
+    assert.match(r.err, new RegExp(`많아야 2번, 지금 ${nth}번째\\)\\.\\n\\[지금 할 일\\] 02-spec\\.md 를 고친 뒤 .*--stage interview --status done`));
+  }
+  assert.equal(recordOf(dir, "interview", "done").status, "done", "there is an end to it");
+  const told = () => ledgerChecklist(dir, readEvents(dir).events).map((c) => `${c.item} | ${c.why}`).join("\n");
+  assert.match(told(), /명세의 "추가 범위 결정" 절에 적은 것: 두 번 준 --due 는 거부한다\.[^]*명세가 틀을 갖추지 못한 채 단계가 끝남 \| "자리/);
+
+  const good = runUpTo("research", { auto: true });
+  startOf(good, "interview");
+  put(good, "02-spec.md");
+  const done = recordOf(good, "interview", "done");
+  assert.deepEqual([done.status, "specLines" in done], ["done", false], "the hashes are the ledger's own business");
+  writeFileSync(join(good, "02-spec.md"), SPEC.replace("- 1. 날짜를 저장함", "- 1. 날짜를 저장함\n- 2. 두 번 준 --due 는 거부함").replace("- AC-1: 날짜가 보임", "- AC-1: 날짜가 보임\n- AC-2: 두 번은 종료 2"));
+  assert.equal(recordOf(good, "interview", "done").status, "done", "recorded again: the first end stays the mark");
+  const later = ledgerChecklist(good, readEvents(good).events).map((c) => c.item);
+  assert.deepEqual(later.slice(1), ["모호성 제거가 끝난 뒤 명세에 더한 것: 2. 두 번 준 --due 는 거부함", "모호성 제거가 끝난 뒤 묻지 않고 정한 수용 기준 AC-2"]);
+});
 
 test("a start hands back the rule that the next stage's files wait for its own start, and the ledger keeps no copy", () => {
   const dir = runUpTo("research");
@@ -684,6 +798,289 @@ test("a start hands back the rule that the next stage's files wait for its own s
   assert.ok(!("order" in recorded("interview", "note")), "only a start carries it");
   assert.equal(orderLine({ stage: "share", status: "started" }), null, "no stage comes after the last one");
   assert.ok(!readFileSync(join(dir, "events.jsonl"), "utf8").includes('"order"'));
+});
+
+const LEDGER = fileURLToPath(new URL("./chain-ledger.mjs", import.meta.url)).replaceAll("\\", "/");
+const slash = (p) => (process.platform === "win32" ? p.replaceAll("\\", "/") : p);
+const withSession = (id, f) => {
+  const before = process.env.CLAUDE_CODE_SESSION_ID;
+  process.env.CLAUDE_CODE_SESSION_ID = id;
+  try { return f(); } finally { before === undefined ? delete process.env.CLAUDE_CODE_SESSION_ID : (process.env.CLAUDE_CODE_SESSION_ID = before); }
+};
+const startOf = (dir, stage) => ran("event", dir, "--stage", stage, "--status", "started");
+
+test("a start and show hand back the way back into the chain for the inner skill's args", () => {
+  const dir = runUpTo("interview");
+  const handoff = withSession("", () => startOf(dir, "plan").handoff);
+  assert.equal(handoff, `이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`node "${LEDGER}" show "${slash(dir)}"\` 를 돌려 출력의 now 를 이어서 한다. build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다. 사용자에게 묻고 그 답을 기다리며 턴을 끝낼 때는 먼저 \`node "${LEDGER}" wait "${slash(dir)}" --ask "<물은 것>"\` 를 돌린다.`);
+  assert.equal(withSession("", () => showOf(dir).handoff), handoff, "show gives it again");
+  for (const [stage, told] of [["plan", true], ["build", true], ["qa", false]]) {
+    const line = withSession("s-real-1", () => handoffLine(dir, readRun(dir), stage));
+    assert.equal(line.includes(`session_id 는 \`s-real-1\` 다. \`${readRun(dir).id}\` 는 실행 폴더의 번호이지 세션 번호가 아니다.`), told, stage);
+  }
+  assert.doesNotMatch(withSession("s-real-1", () => handoffLine(dir, { ...readRun(dir), runtime: "codex" }, "build")), /session_id/);
+  assert.deepEqual([showOf(dir).run, "id" in showOf(dir)], [readRun(dir).id, false], "the number of a run is not called an id");
+  assert.ok(!readFileSync(join(dir, "events.jsonl"), "utf8").includes("handoff"), "the ledger keeps no copy");
+  const command = /`node "([^"]+)" show "([^"]+)"`/.exec(handoff);
+  const r = spawnSync(process.execPath, [command[1], "show", command[2]], { encoding: "utf8" });
+  assert.equal(JSON.parse(r.stdout).next, showOf(dir).next, "the command it names runs as written");
+  const later = runUpTo("mock");
+  const build = startOf(later, "build").handoff;
+  assert.doesNotMatch(build, /ralph 를 부르지 않고/);
+  const [, signoff] = /`node "([^"]+ralph-signoff\.mjs)" "[^"]+"` 를 돌리고 그 출력대로 closeout, verify, cancel 을 한다\. cancel 의 정리 글은 답으로 내지 않는다/.exec(build);
+  assert.ok(existsSync(signoff), "the sign-off it names is there");
+  assert.match(build, /변경이 작아도 코드를 고치기 전에 계획의 이야기와 수용 기준으로 이 세션의 prd\.json 을 쓴다[^]*검토자가 승인하면/, "the PRD comes before the code");
+  assert.doesNotMatch(handoffLine(later, { runtime: "codex" }, "build"), /ralph-signoff|cancel|prd\.json/);
+  assert.ok(!("handoff" in startOf(runUpTo("plan"), "mock")), "no inner skill in the mock stage");
+});
+
+test("with --auto the way back says not to ask but to record a stop; a run without the key is not --auto", () => {
+  assert.equal(initCli([]).meta.auto, false);
+  assert.equal(initCli(["--auto"]).meta.auto, true);
+  const dir = runUpTo("mock");
+  const file = join(dir, "run.json");
+  const meta = JSON.parse(readFileSync(file, "utf8"));
+  assert.doesNotMatch(handoffLine(dir, meta, "build"), /묻지 않는다/);
+  writeFileSync(file, JSON.stringify({ ...meta, auto: true }));
+  assert.match(startOf(dir, "build").handoff, /사용자에게 묻지 않는다\. [^\n]*event "[^"]+" --stage build --status stopped --reason "<까닭>"` 으로 기록하고, `node "[^"]+chain-final\.mjs" "[^"]+"` 를 돌려 출력의 \[보낼 글\] 을 그대로 마지막 답으로 보낸다\./);
+  assert.equal(showOf(dir).auto, true);
+  delete meta.auto;
+  writeFileSync(file, JSON.stringify(meta));
+  assert.doesNotMatch(showOf(dir).handoff, /묻지 않는다/);
+  assert.equal(showOf(dir).auto, false);
+});
+
+test("with --auto every `now` and the way back say not to stop for the cost; without it neither text changes", () => {
+  const dir = runUpTo("interview");
+  const file = join(dir, "run.json");
+  const meta = JSON.parse(readFileSync(file, "utf8"));
+  const as = (auto) => { writeFileSync(file, JSON.stringify({ ...meta, auto })); return showOf(dir); };
+  const RULE = "--auto 라 묻거나 비용을 까닭으로 멈추지 않고 이 턴에서 다음 단계까지 이어 함(멈추려면 stopped 와 까닭을 기록하고 chain-final.mjs 를 돌림). ";
+  const BACK = "이 실행은 --auto 다. 비용이나 작은 작업이라는 까닭으로 멈추거나 선택지를 내지 않고, 검토자의 답을 받은 턴에서도 다음 단계를 이어 한다.";
+  assert.ok(as(true).now.startsWith(`지금은 3/9 합의 계획. ${RULE}`));
+  say(dir, "plan", "started");
+  const [auto, asked] = [as(true), as(false)];
+  assert.equal(auto.now.replace(RULE, ""), asked.now, "nothing else of `now` differs");
+  assert.ok(auto.handoff.includes(` 이어서 한다. ${BACK} `), "right after the way back, so that a shortened copy keeps it");
+  assert.doesNotMatch(asked.now + asked.handoff, /비용을 까닭|--auto/);
+  // the plan is agreed on (the turn one run ended in): the record itself hands back both again
+  as(true);
+  const agreed = recordOf(dir, "plan", "note", judged("ralplan"));
+  assert.ok(agreed.now.includes(RULE) && agreed.handoff.includes(BACK));
+});
+
+// ── ralph-qa's report: the ledger copies it, the model writes neither ────────
+
+/** An event through the command line: its output, or the refusal and what it left in the ledger. */
+function recordOf(dir, stage, status, extra = {}, flags = []) {
+  const file = join(dir, ".event.json");
+  writeFileSync(file, JSON.stringify(extra));
+  const [out, err, before] = [sink(), sink(), lines(dir)];
+  const code = main(["event", dir, "--stage", stage, "--status", status, "--file", file, ...flags], out, err);
+  return code ? { code, err: err.text, added: lines(dir) - before } : JSON.parse(out.text);
+}
+const inPlan = () => {
+  const dir = runUpTo("interview");
+  say(dir, "plan", "started");
+  put(dir, "03-plan.md");
+  say(dir, "plan", "note", judged("ralplan"));
+  return dir;
+};
+
+test("--report copies ralph-qa's report to the stage's place, keeps its text and takes the seats from it", () => {
+  const dir = inPlan();
+  const text = reportText("APPROVE", { round: 3 });
+  const seats = [{ id: "backbone#1", lens: "plan", model: "m", verdict: "APPROVE" }, { id: "backbone#2", lens: "plan", verdict: "APPROVE" }, { id: "backbone-si#3", lens: "critic", verdict: "APPROVE" }];
+  const got = recordOf(dir, "plan", "note", { round: 3, verdict: { by: "ralph-qa", result: "APPROVE", note: "끝", seats } }, ["--report", reportAt(text)]);
+  assert.equal(got.reportFile, "03-ralph-qa.md");
+  assert.ok(!("declared" in got), "the text is not printed again");
+  assert.equal(readFileSync(join(dir, "03-ralph-qa.md"), "utf8"), text);
+  assert.deepEqual(got.verdict.seats, [{ id: "backbone#1", lens: "plan", verdict: "APPROVE", model: "m" }, { id: "backbone#2", lens: "plan", verdict: "APPROVE" }, { id: "backbone-si#3", lens: "plan", verdict: "APPROVE" }]);
+  assert.deepEqual(got.artifacts, [{ label: "ralph-qa 보고", path: "03-ralph-qa.md" }]);
+  assert.equal(readEvents(dir).events.at(-1).declared.text, text);
+  say(dir, "plan", "done");
+  // the qa stage's report goes to its own file and leaves the plan's alone
+  say(dir, "mock", "skipped", { reason: '사용자 말: "목업은 빼 줘"' });
+  say(dir, "build", "started");
+  put(dir, "05-baseline.md");
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "done", judged("critic"));
+  say(dir, "qa", "started");
+  const qa = recordOf(dir, "qa", "note", {}, ["--round", "2", "--report", reportAt(reportText("APPROVE", { lens: "critic" }))]);
+  assert.deepEqual([qa.reportFile, qa.round, qa.verdict.by, qa.verdict.result, qa.verdict.note], ["qa/ralph-qa-r2.md", 2, "ralph-qa", "APPROVE", "판정: APPROVE(모델축 미커버) — 내부 3/3, 외부 0"], "a report with no verdict of its own is the verdict");
+  assert.equal(readFileSync(join(dir, "03-ralph-qa.md"), "utf8"), text);
+  say(dir, "qa", "done");
+});
+
+test("a report taken before its last round is recorded gets that round, and the note after it is the same verdict", () => {
+  const dir = inPlan();
+  recordOf(dir, "plan", "note", { round: 1, verdict: { by: "ralph-qa", result: "ITERATE" } });
+  assert.equal(recordOf(dir, "plan", "note", {}, ["--report", reportAt(reportText("APPROVE", { round: 2 }))]).round, 2, "the report's own count");
+  recordOf(dir, "plan", "note", { round: 2, verdict: { by: "ralph-qa", result: "APPROVE", note: "모두 승인" } });
+  assert.equal(recordOf(dir, "plan", "done").status, "done");
+  const qa = runUpTo("build");
+  recordOf(qa, "qa", "started");
+  recordOf(qa, "qa", "note", { round: 1, verdict: { by: "ralph-qa", result: "ITERATE" } });
+  recordOf(qa, "qa", "note", { round: 2, summary: "게이트" });
+  assert.equal(recordOf(qa, "qa", "note", {}, ["--report", reportAt(reportText("APPROVE", { round: 1 }))]).reportFile, "qa/ralph-qa-r2.md", "a new run of ralph-qa counts from 1");
+});
+
+test("a stage of ralph-qa does not end on a file written by hand; `now` gives the command, and a run from before takes the file", () => {
+  const dir = inPlan();
+  put(dir, "03-ralph-qa.md");
+  recordOf(dir, "plan", "note", { round: 2, ...judged("ralph-qa") });
+  assert.match(recordOf(dir, "plan", "done").err, /없는 것: 03-ralph-qa\.md$/m);
+  assert.match(showOf(dir).now, /지우기 전에 `node "[^"]+" event "[^"]+" --stage plan --status note --report "<v>\/report\.md"` 로 보고 원문을 넣음\. [^\n]*손으로 쓰지 않음\. [^\n]*--no-report "<까닭>"$/);
+  recordOf(dir, "plan", "note", {}, ["--report", reportAt(reportText("APPROVE"))]);
+  assert.match(showOf(dir).now, /--stage plan --status done --file/);
+  recordOf(dir, "plan", "note", { round: 3, ...judged("ralph-qa", "ITERATE") });
+  recordOf(dir, "plan", "note", { round: 4, ...judged("ralph-qa") });
+  assert.match(recordOf(dir, "plan", "done").err, /없는 것: 03-ralph-qa\.md$/m, "the report of an earlier verdict is not this one's");
+  const meta = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  delete meta.reports;
+  writeFileSync(join(dir, "run.json"), JSON.stringify(meta));
+  assert.equal(recordOf(dir, "plan", "done").status, "done");
+});
+
+test("--report refuses what is not ralph-qa's report, and leaves no line; --no-report says why there is none", () => {
+  const dir = inPlan();
+  const good = reportAt(reportText("APPROVE"));
+  writeFileSync(join(dir, "report.md"), reportText("APPROVE"));
+  const other = join(fresh("other"), "03-ralph-qa.md");
+  writeFileSync(other, reportText("APPROVE"));
+  const refused = [
+    [{}, ["--report", join(tmp, "none", "report.md")], /파일이 없습니다/], [{}, ["--report", join(dir, "report.md")], /<v>\/report\.md 만 받습니다/],
+    [{}, ["--report", other], /<v>\/report\.md 만 받습니다/], [{}, ["--report", reportAt("판정: APPROVE\n")], /선언 블록/],
+    [judged("ralph-qa", "ITERATE"), ["--report", good], /verdict\.result 가 ITERATE 인데 report\.md 의 판정 줄은 APPROVE/],
+    [judged("ralplan"), ["--report", good], /ralph-qa 기록에만/], [{}, ["--no-report", " "], /까닭이 있어야/], [{}, ["--no-report", "없음"], /까닭이 있어야/], [{ declared: {} }, [], /모르는 항목 declared/],
+  ];
+  for (const [extra, flags, why] of refused) {
+    const r = recordOf(dir, "plan", "note", extra, flags);
+    assert.deepEqual([r.code, r.added], [2, 0], String(why));
+    assert.match(r.err, why);
+  }
+  assert.ok(!existsSync(join(dir, "03-ralph-qa.md")));
+  recordOf(dir, "plan", "note", judged("ralph-qa"), ["--no-report", "폴더를 먼저 지움"]);
+  assert.equal(recordOf(dir, "plan", "done").status, "done", "a report that is gone does not hold the chain");
+  assert.deepEqual(ledgerChecklist(dir, readEvents(dir).events).filter((c) => c.ref !== "02-spec.md"), [{ item: "ralph-qa 보고 원문 없음", ref: "03-ralph-qa.md", why: "폴더를 먼저 지움" }]);
+  assert.match(readFileSync(join(dir, "03-ralph-qa.md"), "utf8"), /^ralph-qa 보고 원문 없음: 폴더를 먼저 지움\n$/);
+});
+
+test("the way back names the report's command once ralph-qa is the next call", () => {
+  const dir = runUpTo("interview");
+  assert.doesNotMatch(startOf(dir, "plan").handoff, /report\.md/, "ralplan leaves no such report");
+  const NAMES = /ralph-qa 의 report 를 낸 뒤 `<v>` 를 지우기 전에 `node "[^"]+" event "[^"]+" --stage (plan|qa) --status note(?: --round <k>)? --report "<v>\/report\.md"` 를 돌린다/;
+  assert.match(recordOf(dir, "plan", "note", judged("ralplan")).handoff, NAMES);
+  assert.match(showOf(dir).handoff, NAMES);
+  assert.match(startOf(runUpTo("build"), "qa").handoff, NAMES);
+  assert.doesNotMatch(startOf(runUpTo("mock"), "build").handoff, NAMES);
+});
+
+test("the seats are read from the lines ralph-qa's own script writes", () => {
+  const value = (iter, seat, verdict) => ({ iter, seat, verdict });
+  const { seatLines } = reportLines({ max: 5, values: [value(1, "backbone#1(plan)", "ITERATE"), value(2, "backbone#1(plan)", "APPROVE"), value(2, "backbone#1(plan)", "ITERATE"), value(2, "backbone-si#2(수용 기준)", "APPROVE"), value(2, "external:codex(critic)", "ERROR")] });
+  const seats = [{ id: "backbone#1", lens: "plan", verdict: "APPROVE" }, { id: "backbone-si#2", lens: "수용 기준", verdict: "APPROVE" }, { id: "external:codex", lens: "critic", verdict: "ERROR" }];
+  const block = seatLines.join("\n");
+  assert.deepEqual(seatsOf(block), seats);
+  assert.deepEqual(seatDiffs(block, seats.map(({ id, verdict }) => ({ id, verdict }))), []);
+  assert.deepEqual(seatDiffs(block, [{ ...seats[0], lens: "critic" }, seats[1]]), ["보고 backbone#1(plan) APPROVE, 장부 backbone#1(critic) APPROVE", "보고 external:codex(critic) ERROR, 장부 없음"]);
+  assert.deepEqual(Object.keys(REPORT_FILE), ["plan", "qa"]);
+});
+
+test("show says what the open stage still lacks, asks for the start of a stage not begun, and does not send a halted run on", () => {
+  const dir = runUpTo("interview");
+  assert.match(showOf(dir).next, /^3\/9 합의 계획: .*먼저 plan 의 started 를 기록$/);
+  assert.ok(!("handoff" in showOf(dir)), "nothing to call before the start");
+  say(dir, "plan", "started");
+  say(dir, "plan", "note", judged("ralplan"));
+  put(dir, "03-plan.md");
+  assert.match(showOf(dir).next, /아직 없는 것: 03-ralph-qa\.md, ralph-qa 의 APPROVE 판정$/, "after ralplan the plan stage is not over");
+  say(dir, "plan", "stopped", { reason: "결정 필요" });
+  assert.match(showOf(dir).next, /^멈춘 실행: `node "[^"]+chain-final\.mjs" "[^"]+"` 를 돌려 출력의 \[보낼 글\] 을 그대로 마지막 답으로 보냄\. 사용자가 이어 하라고 했을 때만 3\/9 합의 계획/);
+  assert.ok(!("handoff" in showOf(dir)));
+});
+
+test("the research stage ends only with lfm's rows, a closed web, or the places lfm really opened", () => {
+  const dir = runUpTo("preflight");
+  const masters = (text) => writeFileSync(join(dir, "01-masters.md"), text);
+  const end = () => say(dir, "research", "done");
+  say(dir, "research", "started");
+  put(dir, "01-research.md");
+  assert.throws(end, /없는 것: 01-masters\.md$/m);
+  const opened = (n) => Array.from({ length: n }, (_, i) => `- https://g${i}.example/how, 403`).join("\n");
+  for (const text of ["전문가 작업 방식 조사 못 함: lfm 을 부르지 않음\n", "lfm 생략\n", `전문가 작업 방식 조사 못 함: 모두 403\n${opened(2)}\n${opened(2)}\n`]) {
+    const other = runUpTo("preflight");
+    say(other, "research", "started");
+    put(other, "01-research.md");
+    writeFileSync(join(other, "01-masters.md"), text);
+    assert.throws(() => say(other, "research", "done"), /lfm 을 부르지 않았으면 지금 부름/);
+  }
+  for (const text of [`전문가 작업 방식 조사 못 함: 모두 403\n${opened(3)}\n`, "전문가 작업 방식 조사 못 함: 웹 조사 불가: getaddrinfo ENOTFOUND\n", "| M-1 | 작게 나눠 배포 | 적용 | 2단계 |\n"]) {
+    masters(text);
+    end();
+    assert.ok(!("lfmShort" in readEvents(dir).events.at(-1)), "nothing is short");
+    say(dir, "research", "started");
+  }
+});
+
+// A research stage whose 01-masters.md holds no result of lfm.
+const shortResearch = (text) => {
+  const dir = runUpTo("preflight", { runtime: "claude" });
+  say(dir, "research", "started");
+  put(dir, "01-research.md");
+  writeFileSync(join(dir, "01-masters.md"), text);
+  return dir;
+};
+const researchEnd = (dir) => {
+  const [out, err] = [sink(), sink()];
+  return { code: main(["event", dir, "--stage", "research", "--status", "done", "--summary", "조사 끝"], out, err), out: out.text, err: err.text };
+};
+
+test("lfm's missing results send the research stage back twice at most, and then it ends with that fact for a person", () => {
+  const dir = shortResearch("전문가 작업 방식 조사 못 함: lfm 을 부르지 않음\n- https://a.example/x, 403\n");
+  for (const n of [1, 2]) {
+    const { code, err } = researchEnd(dir);
+    assert.equal(code, 2);
+    assert.match(err, /handoff: 이 스킬이 끝나면 [^]*지금 할 일 하나: `Skill\("banker:lfm"\)` 을 부름/);
+    assert.match(err, new RegExp(`많아야 2번이고 이번이 ${n}번째임\\. [^\\n]*"사람이 볼 것" 에 적고 단계를 끝냄\\. lfm 이 끝나면 실행: \`node "[^"]+chain-ledger\\.mjs" show "[^"]+"\`\\n$`), "the count and the command stand last");
+  }
+  assert.equal(researchEnd(dir).code, 0);
+  const { events } = readEvents(dir);
+  assert.deepEqual(events.at(-1).lfmShort, { places: 1, said: "전문가 작업 방식 조사 못 함: lfm 을 부르지 않음", backs: 2 });
+  assert.deepEqual(ledgerChecklist(dir, events), [{ item: "전문가 작업 방식 조사를 마치지 못함", ref: "01-masters.md",
+    why: "2번 돌려보냈으나 적용 항목(M-n)이 없고 적힌 주소는 1곳임. lfm 을 불렀는지는 장부가 확인하지 못함. 파일의 첫 줄: 전문가 작업 방식 조사 못 함: lfm 을 부르지 않음" }]);
+  assert.equal(showOf(dir).current, "interview", "the chain goes on");
+  // the stage done again with lfm's rows is no longer short, and a new pass counts from the start
+  say(dir, "research", "started");
+  assert.match(showOf(dir).now, /이번이 1번째임/);
+  writeFileSync(join(dir, "01-masters.md"), "| M-1 | 작게 | 적용 | 1 |\n");
+  assert.equal(researchEnd(dir).code, 0);
+  assert.deepEqual(ledgerChecklist(dir, readEvents(dir).events), []);
+});
+
+test("a resume goes on counting: every show that sends back to lfm counts, and then `now` is the end of the stage", () => {
+  const dir = shortResearch("lfm 생략\n");
+  // a process of its own each time, as after a compaction
+  const shown = () => JSON.parse(spawnSync(process.execPath, [LEDGER, "show", dir], { encoding: "utf8" }).stdout).now;
+  assert.match(shown(), /`Skill\("banker:lfm"\)`[^]*이번이 1번째임/);
+  assert.match(shown(), /`Skill\("banker:lfm"\)`[^]*이번이 2번째임/);
+  const last = shown();
+  assert.match(last, /지금 할 일 하나: lfm 을 더 부르지 않음\. [^]*summary 에는 실제로 한 것만 적고 `node "[^"]+" event "[^"]+" --stage research --status done --file "[^"]+"`\(그 파일은 먼저 이 기록의 내용으로 새로 씀\)$/);
+  assert.equal(shown(), last);
+  assert.equal(readEvents(dir).events.filter((e) => e.lfmBack).length, 2);
+  assert.equal(researchEnd(dir).code, 0);
+});
+
+test("the count is lfm's alone: nothing else the stage lacks uses it up, and an event file cannot set it", () => {
+  const dir = shortResearch("lfm 생략\n");
+  writeFileSync(join(dir, "01-research.md"), "");
+  for (let i = 0; i < 3; i++) {
+    showOf(dir);
+    assert.match(researchEnd(dir).err, /없는 것: 01-research\.md, 01-masters\.md 의 M-n 줄[^\n]*\n\[지금 할 일\] [^\n]*`Skill\("banker:deep-research"\)`[^\n]*\n$/);
+  }
+  assert.ok(!readEvents(dir).events.some((e) => e.lfmBack));
+  assert.throws(() => say(dir, "research", "note", { lfmBack: 2 }), /모르는 항목 lfmBack/);
+  assert.throws(() => say(dir, "research", "note", { lfmShort: null }), /모르는 항목 lfmShort/);
 });
 
 test("init hands back one to-do line per stage with what it calls and leaves", () => {
@@ -716,21 +1113,244 @@ test("a plan the chain wrote itself does not end the plan stage, and the build d
 test("the latest verdict counts: an ITERATE after an APPROVE keeps the stage open, the done record's own verdict closes it", () => {
   const dir = runUpTo("build");
   say(dir, "qa", "started");
-  writeFileSync(join(dir, "qa", "ralph-qa-r1.md"), "");
-  put(dir, "qa/ralph-qa-r2.md");
   say(dir, "qa", "note", judged("ralph-qa"));
   say(dir, "qa", "note", judged("ralph-qa", "ITERATE"));
-  assert.throws(() => say(dir, "qa", "done"), /없는 것: ralph-qa 의 APPROVE 판정$/);
+  assert.throws(() => say(dir, "qa", "done"), /없는 것: ralph-qa 의 APPROVE 판정$/m);
   say(dir, "qa", "done", judged("ralph-qa"));
   assert.throws(() => say(dir, "visual", "done"), /없는 것: visual 기록/);
 });
 
 test("only research, mock and visual can be skipped; a stop is always taken and names itself in the headline", () => {
-  const dir = runUpTo("preflight");
+  const dir = runUpTo("preflight", { skip: "research" });
   say(dir, "research", "skipped", { reason: "--skip=research" });
   for (const stage of ["interview", "plan", "build", "qa", "trace", "share"]) assert.throws(() => say(dir, stage, "skipped", { reason: "작은 작업" }), /건너뛸 수 없는 단계/, stage);
   say(dir, "plan", "stopped", { reason: "합의\n실패" });
   assert.equal(showOf(dir).headline, "STOPPED(합의 계획: 합의 실패)");
+});
+
+// ── a stage skipped that the user did not ask to leave out ───────────────────
+
+// The run of 2026-12-29 on Windows: `done` was refused for "visual 기록" alone, so it wrote the stage down as skipped.
+const NOT_ASKED = "CLI 전용: 기계 대조로 갈음";
+const skipOf = (dir, stage, reason = NOT_ASKED) => {
+  try { say(dir, stage, "skipped", { reason }); return ""; } catch (e) { assert.ok(e instanceof UsageError, e.stack); return e.message; }
+};
+
+test("a skip the user did not ask for is sent back twice with the one thing to do; then the run is no 완료", () => {
+  const dir = runUpTo("build", { auto: true, skip: "research" });
+  assert.match(skipOf(dir, "visual"), /^앞 단계가 끝나지 않아 visual 의 skipped 를 [^\n]*6\/9 [^\n]*\n\[지금 할 일\] /, "not its turn yet, and not counted");
+  say(dir, "qa", "done", judged("ralph-qa"));
+  say(dir, "visual", "started");
+  for (const nth of [1, 2]) {
+    const told = skipOf(dir, "visual");
+    assert.match(told, /^visual 의 skipped 를 기록하지 않았습니다\. [^\n]*\(받은 --skip: research\)[^\n]*\n\[지금 할 일\] [^\n]*`node "[^"]+capture\.mjs" --out "[^"]+\/visual" [^\n]*\n/);
+    assert.match(told, new RegExp(`"unverified" [^\\n]*많아야 2번입니다\\(지금 ${nth}번째\\)`));
+    assert.doesNotMatch(told, /사용자 말:/, "--auto has nobody who said so");
+  }
+  assert.equal(skipOf(dir, "visual"), "", "there is an end to it");
+  put(dir, "index.html");
+  say(dir, "trace", "done");
+  say(dir, "share", "done");
+  assert.deepEqual([showOf(dir).overall, showOf(dir).headline], ["done", "STOPPED(시각 검토 건너뜀)"]);
+  assert.deepEqual(ledgerChecklist(dir, readEvents(dir).events)[0], { item: "사용자가 빼라고 하지 않은 단계를 건너뜀: 시각 검토", why: `2번 돌려보냈으나 하지 않음. 적은 까닭: ${NOT_ASKED}` });
+  assert.throws(() => say(dir, "visual", "note", { unasked: null }), /모르는 항목 unasked/);
+  // done after all, the run is whole
+  say(dir, "visual", "done", { visual: [{ name: "list", verdict: "unverified" }] });
+  assert.equal(statusOf(dir).visual, "done");
+  assert.ok(!ledgerChecklist(dir, readEvents(dir).events).some((c) => /건너뜀/.test(c.item)));
+});
+
+test("the user's --skip, their own words and a closed web are taken at once, and nothing else is", () => {
+  const given = runUpTo("qa", { auto: true, skip: "visual" });
+  assert.match(skipOf(given, "visual", "없음"), /이유가 있어야 합니다/);
+  assert.equal(skipOf(given, "visual"), "");
+  assert.ok(!("unasked" in readEvents(given).events.at(-1)));
+  // left out of init, it still stands in the arguments the run kept
+  const kept = runUpTo("preflight", { auto: true });
+  writeFileSync(join(kept, "task.md"), "--auto --boxes=none --skip=research mock 서버를 더함\n마감일을 더하고 --skip=visual 도 설명함\n");
+  assert.match(showOf(kept).now, /--stage research --status skipped --reason "--skip=research"`/);
+  assert.equal(skipOf(kept, "research", "사용자 --skip=research"), "");
+  for (const stage of ["mock", "visual"]) assert.ok(!showOf(kept).now.includes(`--stage ${stage}`) && skipOf(kept, stage), `${stage} is a word of the task`);
+  assert.match(skipOf(runUpTo("preflight", { auto: true }), "research", "사용자 --skip=research"), /받은 --skip: 없음/);
+  const web = runUpTo("preflight", { auto: true });
+  assert.match(skipOf(web, "research", "작은 작업"), /웹 조사를 정말 할 수 없었으면 까닭에 "웹 조사 불가: <오류>" /);
+  assert.match(skipOf(web, "research", "웹 조사 불가: <오류>"), /지금 2번째/, "the form itself is no error");
+  assert.equal(skipOf(web, "research", "웹 조사 불가: getaddrinfo ENOTFOUND"), "");
+  assert.ok(!("unasked" in readEvents(web).events.at(-1)));
+  const asked = runUpTo("plan");
+  assert.match(skipOf(asked, "mock"), /--stage mock --status started`\n사용자가 이 단계를 빼라고 했으면 까닭에 사용자 말: "<그 말 그대로>" 를 적음/);
+  assert.match(skipOf(asked, "mock", '사용자 말: "<그 말 그대로>"'), /지금 2번째/);
+  assert.equal(skipOf(asked, "mock", '사용자 말: "목업은 필요 없어"'), "");
+  assert.ok(!("unasked" in readEvents(asked).events.at(-1)));
+  const old = runUpTo("plan");
+  writeFileSync(join(old, "run.json"), JSON.stringify({ ...readRun(old), gated: undefined }));
+  assert.equal(skipOf(old, "mock"), "", "a run from before the gates is not checked");
+});
+
+test("a refused end names the one thing to do, with its command: of the stage itself, or of the one still open", () => {
+  const dir = runUpTo("build");
+  say(dir, "qa", "started");
+  assert.match(recordOf(dir, "visual", "done").err, /먼저 할 것은 6\/9 [^\n]*\n\[지금 할 일\] 지금은 6\/9 [^\n]*gate-evidence\.mjs" run /);
+  assert.match(recordOf(inPlan(), "plan", "done", judged("ralph-qa")).err, /없는 것: 03-ralph-qa\.md\n\[지금 할 일\] [^\n]*--stage plan --status note --report "<v>\/report\.md"`/, "the verdict it brings is not asked for again");
+});
+
+// ── the pictures of the visual stage, one step at a time ─────────────────────
+
+test("visual: compare, the page of the real output, the pictures, the judges, the end; each step hands the next its command", () => {
+  const dir = runUpTo("plan");
+  put(dir, "mock/index.html");
+  writeFileSync(join(dir, "mock", "list.html"), "<pre>$ todo list\n<b>[ ] 1 &lt;우유&gt;</b>\n</pre>");
+  for (const [name, body] of [["list.stdout", "[ ] 1 <우유>\n"], ["list.stderr", ""], ["bad.stderr", "잘못된 날짜\n"]]) expectedFile(dir, name, body);
+  say(dir, "mock", "done");
+  put(dir, "05-baseline.md");
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "done", judged("critic"));
+  say(dir, "qa", "done", { round: 1, ...judged("ralph-qa") });
+  assert.match(startOf(dir, "visual").now, /compare "/);
+  for (const [name, body] of [["list.stdout", "[ ] 1 <두유>\n"], ["list.stderr", ""], ["bad.stderr", "잘못된 날짜\n"]]) writeFileSync(join(dir, "actual", name), body);
+  assert.match(ran("compare", dir).now, /DIFF 가 있음[^\n]*chain-ledger\.mjs" frame "[^"]+"` 를 돌림\. [^\n]*\(list\)/);
+  assert.match(recordOf(dir, "visual", "done").err, /없는 것: visual 기록\n\[지금 할 일\] [^\n]*chain-ledger\.mjs" frame "/);
+  const framed = ran("frame", dir);
+  assert.deepEqual([framed.frames, framed.others, framed.notShown], [[{ page: "actual/list.html", shown: ["list.stdout"], changed: ["list.stdout"] }], [], ["bad.stderr"]]);
+  assert.equal(readFileSync(join(dir, "actual", "list.html"), "utf8"), "<pre>$ todo list\n<b>[ ] 1 &lt;두유&gt;</b>\n</pre>");
+  const run = resolve(dir).replaceAll("\\", "/");
+  assert.ok(framed.now.includes(`--out "${run}/visual" --viewport 1280x800 --full mock-list="${run}/mock/list.html" actual-list="${run}/actual/list.html"\` 를 돌려`), framed.now);
+  assert.match(framed.now, /종료 코드 3 이면[^\n]*"verdict": "unverified"[^\n]*--stage visual --status done/);
+  for (const k of ["mock", "actual"]) writeFileSync(join(dir, "visual", `${k}-list.png`), "PNG");
+  const judges = showOf(dir).now;
+  assert.match(judges, /새 판정자 3명\(judge#1, judge#2, judge#3\)을 띄움[^\n]*visual\/mock-list\.png, [^\n]*visual\/actual-list\.png\)[^\n]*--stage visual --status note --file "/);
+  say(dir, "visual", "note", { visual: [{ name: "list", verdict: "unverified", note: "판정자 없음" }] });
+  assert.match(showOf(dir).now, /--stage visual --status done/);
+  // pictures from before the code was worked on again are none of the new pass
+  utimesSync(join(dir, "visual", "actual-list.png"), new Date(0), new Date(0));
+  assert.match(ran("event", dir, "--stage", "visual", "--status", "started").now, /capture\.mjs|판정자|--status done/);
+});
+
+// ── an --auto run that gives a stage up ──────────────────────────────────────
+
+const giveUp = (dir, stage, status = "stopped", extra = {}) => {
+  try { say(dir, stage, status, { reason: "lfm 결과 검사가 통과하지 못해 중단", ...extra }); return ""; } catch (e) { assert.ok(e instanceof UsageError, e.stack); return e.message; }
+};
+const AUTO_RUN = { auto: true };
+
+test("--auto: the interview given up because lfm failed is sent back twice, with the way on inside ultra-interview", () => {
+  const dir = runUpTo("research", AUTO_RUN);
+  say(dir, "interview", "started");
+  const told = giveUp(dir, "interview");
+  assert.match(told, /^interview 의 stopped 를 아직 기록하지 않았습니다\.[^\n]*\(02-spec\.md\)[^\n]*멈출 까닭이 아니라/);
+  const now = told.split("\n")[1];
+  assert.match(now, /^\[지금 할 일\] ultra-interview 를 이미 불렀으면 다시 부르지 않고 이어 함\. [^\n]*masters 에 \{"failed": "<까닭>", "opened": \[[^\n]*아직 부르지 않았으면 지금 할 일 하나: `Skill\("banker:ultra-interview"\)`/);
+  const [, script] = /`node "([^"]+)" final "<항목 파일>" --auto --nested`/.exec(now);
+  assert.ok(existsSync(script), script);
+  assert.match(told, /사용자가 멈추라고 했거나[^\n]*같은 명령을 다시 돌립니다/);
+  assert.deepEqual([showOf(dir).overall, showOf(dir).current], ["running", "interview"], "the chain is not over");
+  assert.match(told, /돌려보내는 것은 2번까지입니다\(지금 1번째\)/);
+  assert.match(giveUp(dir, "interview"), /지금 2번째/);
+  assert.equal(giveUp(dir, "interview"), "", "there is an end to it");
+  assert.equal(showOf(dir).headline, "STOPPED(모호성 제거: lfm 결과 검사가 통과하지 못해 중단)");
+  // the user has it go on: a new try, a new send-back
+  say(dir, "interview", "started");
+  for (let i = 0; i < 2; i++) assert.match(giveUp(dir, "interview", "failed"), /interview 의 failed 를 아직/);
+  assert.equal(giveUp(dir, "interview", "failed"), "");
+});
+
+test("--auto: every stage after the preflight is sent back twice for what it has not left, its own next step in hand", () => {
+  const cases = { research: /skipped --reason "웹 조사 불가: <오류>"`\. 아니면 [^\n]*deep-research/, plan: /그것부터 마침\. 없으면 [^\n]*oh-my-claudecode:ralplan/, mock: /mock\/index\.html/,
+    build: /05-baseline\.md/, qa: /6단계를 1부터 함/, visual: /capture\.mjs" --out "[^"]+\/visual" [^\n]*mock-index="/, trace: /chain-report\.mjs/, share: /미리보기 서버/ };
+  for (const [stage, now] of Object.entries(cases)) {
+    const dir = runUpTo(STAGE_IDS[STAGE_IDS.indexOf(stage) - 1], AUTO_RUN);
+    say(dir, stage, "started");
+    for (let i = 0; i < 2; i++) assert.match(giveUp(dir, stage).split("\n")[1], now, stage);
+    assert.equal(giveUp(dir, stage), "", stage);
+  }
+  const unbegun = runUpTo("research", AUTO_RUN);
+  assert.match(giveUp(unbegun, "interview"), /\[지금 할 일\] 지금 할 일 하나: `node "[^"]+" event "[^"]+" --stage interview --status started`/);
+});
+
+// The run of 2026-12-29 on Windows: rounds 6 to 8 of 5, each fix breaking what the one before had asked for.
+test("the critic loop ends with its last round: `now` is the stop, one more is not taken, and a run gone on with counts anew", () => {
+  const dir = runUpTo("mock", { ...AUTO_RUN, flags: { max: 2 } });
+  const round = (k, result = "ITERATE") => say(dir, "build", "note", { round: k, verdict: { by: "critic", result, seats: [1, 2, 3].map((i) => seat(i, result)) } });
+  say(dir, "build", "started");
+  put(dir, "05-baseline.md");
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  round(1);
+  assert.match(showOf(dir).now, /`critic#1 2회차`/);
+  round(2);
+  assert.match(showOf(dir).now, /critic 검토가 최대 2회차를 다 씀\. 더 띄우지 않고[^\n]*--stage build --status stopped --reason[^\n]*chain-final\.mjs/);
+  assert.throws(() => round(3), /critic 의 3회차를 기록하지 않았습니다\.\n\[지금 할 일\] critic 검토가 최대 2회차를 다 씀/);
+  round(2);
+  assert.equal(giveUp(dir, "build"), "");
+  say(dir, "build", "started");
+  round(3);
+  round(4, "APPROVE");
+  round(5);
+});
+
+test("a stop is taken at once: a loop that came to its end, a stage that left everything, the preflight, a run that asks", () => {
+  const at = (last, stage, opts = AUTO_RUN) => { const dir = runUpTo(last, opts); say(dir, stage, "started"); return dir; };
+  assert.equal(giveUp(at("mock", "build"), "build", "stopped", { verdict: { by: "critic", result: "STOPPED" } }), "");
+  const lost = at("mock", "build");
+  say(lost, "build", "note", { verdict: { by: "critic", result: "INCONCLUSIVE" } });
+  assert.equal(giveUp(lost, "build"), "");
+  assert.equal(giveUp(at("build", "qa"), "qa", "stopped", judged("ralph-qa", "INCONCLUSIVE")), "", "ralph-qa's report is its end");
+  const spent = at("build", "qa");
+  assert.equal(recordOf(spent, "qa", "stopped", { reason: "한도 소진" }, ["--report", reportAt(reportText("ITERATE", { round: 5 }))]).status, "stopped", "5/5");
+  const seen = at("qa", "visual");
+  say(seen, "visual", "note", { visual: [{ name: "list", verdict: "revise" }] });
+  assert.equal(giveUp(seen, "visual"), "");
+  const { dir } = initRun({ base: "runs", cwd: fresh("pre"), rand: "6666", auto: true });
+  assert.equal(giveUp(dir, "preflight"), "");
+  assert.equal(giveUp(at("research", "interview", {}), "interview"), "", "not --auto");
+});
+
+test("--auto: a review with rounds left is not stopped for seats that disagree, whatever report is or is not given", () => {
+  const stopped = (dir, stage, flags, extra = {}) => recordOf(dir, stage, "stopped", { reason: "검토자 의견이 앞 회차와 반대. 사용자 결정 필요", ...extra }, flags);
+  const at = (last, stage, opts = AUTO_RUN) => { const dir = runUpTo(last, opts); say(dir, stage, "started"); return dir; };
+  const plan = (opts) => { const dir = at("interview", "plan", opts); put(dir, "03-plan.md"); say(dir, "plan", "note", judged("banker-plan")); return dir; };
+  const rounds = (dir, n) => writeFileSync(join(dir, ".plan-rounds.json"), JSON.stringify(Array.from({ length: n }, (_, i) => ({ out: `/x/ralph-qa.${i + 1}/short.md` }))));
+  const none = ["--no-report", "보고를 내기 전에 멈춤"];
+
+  // The run that stopped in round 2 of 5: two rounds prepared, no verdict of either on record.
+  const dir = plan();
+  rounds(dir, 2);
+  const told = stopped(dir, "plan", none);
+  assert.equal(told.code, 2);
+  assert.match(told.err, /ralph-qa 검토가 2\/5회차라 아직 끝나지 않았습니다\. 검토자끼리 의견이 다르거나/);
+  assert.match(told.err, /\n정하는 규칙: 명세의 수용 기준이 먼저임\.[^\n]*가장 좁은 안[^\n]*02-spec\.md 의 "요청 밖에서 정한 것" 절[^\n]*새 번호의 수용 기준/);
+  const [, script] = /\[지금 할 일\] [^\n]*`node "([^"]+seat-run\.mjs)" verdicts --max 5 --iter <회차> --from "<d>"`[^\n]*1회차 \/x\/ralph-qa\.1, 2회차 \/x\/ralph-qa\.2[^\n]*3회차를 돎\. short\.md 는 `node "[^"]+chain-plan\.mjs"/.exec(told.err);
+  assert.ok(existsSync(script), script);
+  assert.doesNotMatch(told.err, /--no-report/, "not the way out it took");
+  assert.equal(stopped(dir, "plan", none).code, 2);
+  rounds(dir, 3);
+  assert.deepEqual([stopped(dir, "plan", none).code, stopped(dir, "plan", none).code], [2, 2], "a new round is counted anew");
+  assert.equal(showOf(dir).overall, "running");
+  assert.equal(stopped(dir, "plan", none).status, "stopped", "there is an end to it");
+
+  const waiting = reportText("ITERATE", { round: 2 }).replace(/^판정: .*$/m, "판정: ITERATE(사용자 결정 대기) - 검토자끼리 다름");
+  assert.match(stopped(plan(), "plan", ["--report", reportAt(waiting)]).err, /2\/5회차라/, "nor by --user-decides");
+  const three = plan({ ...AUTO_RUN, flags: { max: 2 } });
+  rounds(three, 2);
+  assert.match(stopped(three, "plan", none).err, /보고 원문을 넣습니다[^\n]*verdicts/, "--max=2 is used up: the report is asked for once");
+  assert.equal(stopped(three, "plan", none).status, "stopped");
+
+  for (const [last, stage, by] of [["mock", "build", "critic"], ["build", "qa", "ralph-qa"]]) {
+    const run = at(last, stage);
+    say(run, stage, "note", { round: 1, verdict: { by, result: "ITERATE", ...(by === "critic" ? { seats: [1, 2, 3].map((i) => seat(i, "ITERATE")) } : {}) } });
+    assert.match(stopped(run, stage).err, new RegExp(`${stage} 의 stopped 를 기록하지 않았습니다[^\\n]*${by} 검토가 1/5회차[^]*정하는 규칙`), stage);
+  }
+  const asks = plan({});
+  rounds(asks, 2);
+  assert.equal(stopped(asks, "plan", none).status, "stopped", "a run that asks may end where the user is");
+});
+
+test("--auto: ralph-qa's handoff says how to settle seats that disagree", () => {
+  const dir = runUpTo("interview", AUTO_RUN);
+  say(dir, "plan", "started");
+  assert.doesNotMatch(showOf(dir).handoff, /정하는 규칙/, "ralplan has none of it");
+  put(dir, "03-plan.md");
+  say(dir, "plan", "note", judged("banker-plan"));
+  assert.match(showOf(dir).handoff, /묻거나 멈추지 않고, 한도가 남았으면 정해서 다음 회차를 돈다\. 정하는 규칙:/);
 });
 
 test("a run folder from before the gates is not checked", () => {
@@ -744,30 +1364,25 @@ test("a run folder from before the gates is not checked", () => {
 
 // ── a finished stage opened again: only what came after it counts ────────────
 
-const nextOf = (dir, stage, status) => {
-  const out = sink();
-  assert.equal(main(["event", dir, "--stage", stage, "--status", status], out, sink()), 0);
-  return JSON.parse(out.text).next;
-};
+const nextOf = (dir, stage, status) => ran("event", dir, "--stage", stage, "--status", status).next;
 const statusOf = (dir) => Object.fromEntries(showOf(dir).stages.map((s) => [s.id, s.status]));
-const NO_QA = /없는 것: ralph-qa 의 APPROVE 판정$/;
+const NO_QA = /없는 것: (?:03-ralph-qa\.md|qa\/ralph-qa-r<k>\.md), ralph-qa 의 APPROVE 판정$/m;
 
 test("a reopened qa ends only on a verdict given after it, which a resume keeps, and the visual review is done again", () => {
   const dir = runUpTo("qa");
   say(dir, "visual", "started");
   say(dir, "visual", "note", { visual: [{ name: "list", verdict: "revise", score: 71 }] });
-  assert.match(nextOf(dir, "qa", "started"), /^6\/9 OS 시험과 합의 검증: gate-evidence, 박스, ralph-qa\. 아직 없는 것: ralph-qa 의 APPROVE 판정$/);
+  assert.match(nextOf(dir, "qa", "started"), /^6\/9 OS 시험과 합의 검증: gate-evidence, 박스, ralph-qa\. 아직 없는 것: qa\/ralph-qa-r<k>\.md, ralph-qa 의 APPROVE 판정$/);
   assert.throws(() => say(dir, "qa", "done"), NO_QA);
   say(dir, "qa", "note", { round: 2, ...judged("ralph-qa") });
   assert.match(nextOf(dir, "qa", "started"), /아직 없는 것: done 기록$/, "a start after compaction keeps the new verdict");
   say(dir, "qa", "done");
-  assert.throws(() => say(dir, "visual", "done"), /없는 것: visual 기록$/, "the pictures of the old code do not count");
+  assert.throws(() => say(dir, "visual", "done"), /없는 것: visual 기록$/m, "the pictures of the old code do not count");
   say(dir, "visual", "done", { visual: [{ name: "list", verdict: "unverified" }] });
 });
 
 test("a stage that never ended keeps its verdict when a resume starts it again", () => {
   const dir = runUpTo("build");
-  put(dir, "qa/ralph-qa-r1.md");
   say(dir, "qa", "started");
   say(dir, "qa", "note", judged("ralph-qa"));
   say(dir, "qa", "started");
@@ -778,7 +1393,7 @@ test("a stage that never ended keeps its verdict when a resume starts it again",
 test("--from=build takes back the ends after it: the old qa, visual, trace and share do not make the run 완료", () => {
   const dir = runUpTo("share");
   assert.match(nextOf(dir, "build", "started"), /^5\/9 구현: .*아직 없는 것: ralph-reviewer 의 APPROVE 판정, critic 의 APPROVE 판정$/);
-  assert.throws(() => say(dir, "build", "done", judged("critic")), /없는 것: ralph-reviewer 의 APPROVE 판정$/);
+  assert.throws(() => say(dir, "build", "done", judged("critic")), /없는 것: ralph-reviewer 의 APPROVE 판정$/m);
   say(dir, "build", "note", judged("ralph-reviewer"));
   say(dir, "build", "done", judged("critic"));
   assert.deepEqual([showOf(dir).current, showOf(dir).overall], ["qa", "running"]);
@@ -786,7 +1401,7 @@ test("--from=build takes back the ends after it: the old qa, visual, trace and s
   assert.throws(() => say(dir, "share", "done"), /먼저 할 것은 6\/9/);
   assert.throws(() => say(dir, "qa", "done"), NO_QA);
   say(dir, "qa", "done", judged("ralph-qa"));
-  assert.throws(() => say(dir, "visual", "done"), /없는 것: visual 기록$/);
+  assert.throws(() => say(dir, "visual", "done"), /없는 것: visual 기록$/m);
   say(dir, "visual", "done", { visual: [{ name: "list", verdict: "unverified" }] });
   assert.match(nextOf(dir, "trace", "started"), /아직 없는 것: 이 단계를 다시 한 뒤의 done 기록$/);
   say(dir, "trace", "done");
@@ -804,9 +1419,9 @@ test("a build ended again without a start is new work too; a new approval of the
 });
 
 test("--from=plan needs both judges again and the mock approved again; a skipped stage stays skipped", () => {
-  const dir = runUpTo("plan");
+  const dir = runUpTo("plan", { skip: "mock" });
   say(dir, "mock", "skipped", { reason: "--skip=mock" });
-  assert.match(nextOf(dir, "plan", "started"), /아직 없는 것: ralplan 또는 banker-plan 의 APPROVE 판정, ralph-qa 의 APPROVE 판정$/);
+  assert.match(nextOf(dir, "plan", "started"), /아직 없는 것: 03-ralph-qa\.md, ralplan 또는 banker-plan 의 APPROVE 판정, ralph-qa 의 APPROVE 판정$/);
   say(dir, "plan", "note", judged("banker-plan"));
   assert.throws(() => say(dir, "plan", "done"), NO_QA);
   say(dir, "plan", "done", judged("ralph-qa"));
@@ -815,7 +1430,7 @@ test("--from=plan needs both judges again and the mock approved again; a skipped
   say(full, "plan", "started");
   say(full, "plan", "note", judged("banker-plan"));
   say(full, "plan", "done", judged("ralph-qa"));
-  assert.throws(() => say(full, "build", "started"), /먼저 할 것은 4\/9 목업: 목업과 승인\. 아직 없는 것: 이 단계를 다시 한 뒤의 done 기록$/);
+  assert.throws(() => say(full, "build", "started"), /먼저 할 것은 4\/9 목업: 목업과 승인\. 아직 없는 것: 이 단계를 다시 한 뒤의 done 기록$/m);
 });
 
 // ── expected output after the mock's approval ────────────────────────────────
@@ -828,10 +1443,11 @@ function approvedRun() {
   return { dir, approved: say(dir, "mock", "done") };
 }
 function toVisual(dir) {
-  for (const f of ["05-baseline.md", "qa/ralph-qa-r1.md"]) put(dir, f);
+  put(dir, "05-baseline.md");
   say(dir, "build", "note", judged("ralph-reviewer"));
   say(dir, "build", "done", judged("critic"));
   say(dir, "qa", "done", judged("ralph-qa"));
+  if (readdirSync(join(dir, "mock", "expected")).length) ran("compare", dir);
   return say(dir, "visual", "done", { visual: [{ name: "home", verdict: "unverified" }] });
 }
 const items = (dir) => expectedChecklist(dir, readEvents(dir).events);
@@ -868,6 +1484,18 @@ test("what a file manager leaves in the folder is no expected file; any other do
   assert.deepEqual(toVisual(dir).expectedChanged, [{ path: "mock/expected/.env.stdout", how: "더해짐" }]);
 });
 
+test("the state folders of OMC, OMX and git are no expected output, not even when an older record of the approval names them", () => {
+  const { dir } = approvedRun();
+  for (const name of [".omc", ".omx", ".git"]) {
+    mkdirSync(join(dir, "mock", "expected", name, "state"), { recursive: true });
+    expectedFile(dir, `${name}/state/agent-replay-1.jsonl`, "{}");
+  }
+  const log = join(dir, "events.jsonl");
+  writeFileSync(log, readEvents(dir).events.map((e) => `${JSON.stringify(e.expected ? { ...e, expected: { ...e.expected, "mock/expected/.omc/state/old.jsonl": "0" } } : e)}\n`).join(""));
+  assert.deepEqual(toVisual(dir).expectedChanged, []);
+  assert.deepEqual(items(dir), []);
+});
+
 test("a run whose mock ended without the hashes is not compared, and an event cannot carry its own", () => {
   const { dir } = approvedRun();
   const log = join(dir, "events.jsonl");
@@ -876,6 +1504,46 @@ test("a run whose mock ended without the hashes is not compared, and an event ca
   assert.equal(toVisual(dir).expectedChanged, undefined);
   assert.deepEqual(items(dir), []);
   assert.throws(() => say(dir, "mock", "done", { expected: {} }), UsageError);
+});
+
+// ── the comparison of the visual stage ───────────────────────────────────────
+
+test("the ledger compares by itself and takes no other record of it: a difference stands as one", () => {
+  const { dir } = approvedRun();
+  const refused = recordOf(dir, "visual", "note", { tests: [{ where: "compare:cli", status: "pass", tests: 3, pass: 3, fail: 0 }] });
+  assert.deepEqual([refused.code, refused.added], [2, 0]);
+  assert.match(refused.err, /손으로 기록하지 않습니다\.\n\[지금 할 일\][^\n]*chain-ledger\.mjs" compare "/);
+  put(dir, "05-baseline.md");
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "done", judged("critic"));
+  say(dir, "qa", "done", { round: 2, ...judged("ralph-qa") });
+  assert.match(startOf(dir, "visual").now, /7단계 1대로 실제 출력을 `[^`]*\/actual\/`[^\n]*compare "[^"]+"`/);
+  assert.throws(() => say(dir, "visual", "done", { visual: [{ name: "home", verdict: "unverified" }] }), /없는 것: compare 기록$/m);
+  for (const [name, body] of [["a.stdout", "b\n"], ["a.stderr", "\n"]]) writeFileSync(join(dir, "actual", name), body);
+  const first = ran("compare", dir);
+  assert.deepEqual(first.tests.map((t) => [t.where, t.status, t.pass, t.fail, t.log]), [["compare:a", "fail", 1, 1, "visual/compare-r2.md"], ["compare:web/home", "fail", 0, 1, "visual/compare-r2.md"]]);
+  assert.equal(readFileSync(join(dir, "visual", "compare-r2.md"), "utf8"), `${first.lines.join("\n")}\n`);
+  assert.match(first.now, /대조에 DIFF 가 있음\(visual\/compare-r2\.md\)\. 결함이면 고친 뒤 `node "[^"]+" event "[^"]+" --stage qa --status started` [^\n]*capture\.mjs" --out /);
+  mkdirSync(join(dir, "actual", "web"));
+  writeFileSync(join(dir, "actual", "web", "home.json"), "{ }");
+  writeFileSync(join(dir, "actual", "a.stdout"), "a\n");
+  assert.deepEqual(ran("compare", dir).tests.map((t) => t.status), ["pass", "pass"]);
+  assert.equal(say(dir, "visual", "done", { visual: [{ name: "home", verdict: "unverified" }] }).status, "done");
+});
+
+test("nothing expected is nothing to compare, and a run from before the command is not asked for it", () => {
+  const dir = runUpTo("qa");
+  const err = sink();
+  assert.equal(main(["compare", dir], sink(), err), 2);
+  assert.match(err.text, /기대 파일이 없어/);
+  const old = approvedRun().dir;
+  const meta = readRun(old);
+  delete meta.compares;
+  writeFileSync(join(old, "run.json"), JSON.stringify(meta));
+  assert.equal(recordOf(old, "visual", "note", { tests: [{ where: "compare:cli", status: "pass" }] }).status, "note");
+  writeFileSync(join(dir, "mock", "expected", "a.ignore.json"), "[]");
+  assert.equal(main(["compare", dir], sink(), sink()), 2, "a list of ignored fields alone is no output");
+  assert.equal(say(dir, "visual", "done", { visual: [{ name: "home", verdict: "unverified" }] }).status, "done");
 });
 
 // ── mock pages after the mock's approval ─────────────────────────────────────
@@ -928,4 +1596,342 @@ test("a run whose mock ended before the pages were hashed still ends, and still 
   assert.deepEqual([end.mocksChanged, end.expectedChanged], [undefined, []]);
   assert.deepEqual(items(dir), []);
   assert.throws(() => say(dir, "mock", "done", { mocks: {} }), UsageError);
+});
+
+// ── the first command, the one thing to do now, and code changed before the build ─
+
+const chainRepo = (name) => {
+  const cwd = repo(name);
+  return { cwd, begin: (...args) => initCli(["--exclude", ...args], cwd, ".omc/ultra-chain") };
+};
+const eventOf = (dir, stage, status, ...more) => {
+  const out = sink(), err = sink();
+  const code = main(["event", dir, "--stage", stage, "--status", status, ...more], out, err);
+  return { code, err: err.text, json: code === 0 ? JSON.parse(out.text) : null };
+};
+test("a recorded .event.json is spent: gone after a record, kept after a refusal, and its text goes into no other stage", () => {
+  const dir = runUpTo("mock");
+  const file = join(dir, ".event.json");
+  const body = { summary: "구현 끝", artifacts: [{ path: "05-baseline.md" }] };
+  const write = (to = file, what = body) => writeFileSync(to, JSON.stringify(what));
+  say(dir, "build", "started");
+  write();
+  assert.equal(eventOf(dir, "build", "done", "--file", file).code, 2, "the baseline and the verdicts are not there");
+  assert.ok(existsSync(file), "a refused file stays to be put right");
+  put(dir, "05-baseline.md");
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "note", judged("critic"));
+  const done = eventOf(dir, "build", "done", "--file", file);
+  assert.equal(done.code, 0, done.err);
+  assert.ok(!existsSync(file));
+  assert.ok(!("from" in done.json), "the hash is the ledger's own");
+  const none = eventOf(dir, "qa", "note", "--file", file);
+  assert.equal(none.code, 1);
+  assert.match(none.err, /\.event\.json 이 없습니다\. 기록에 쓴 파일은 스크립트가 지우니, 이번 기록의 내용으로 새로 쓴 뒤/);
+  // As if the removal had failed (a file held open on Windows), under the same name or another.
+  const other = join(dir, "mine.json");
+  for (const to of [file, other]) {
+    write(to, { stage: "qa", ...body });
+    const again = eventOf(dir, "qa", "note", "--file", to);
+    assert.equal(again.code, 2);
+    assert.match(again.err, /--file 의 내용은 build 단계에 이미 기록한 것입니다\. qa 단계의 내용으로 새로 써서/);
+  }
+  write(other, { summary: "시험 끝" });
+  assert.equal(eventOf(dir, "qa", "note", "--file", other).code, 0);
+  assert.ok(existsSync(other), "a file of another name is the user's");
+  const outside = join(fresh("else"), ".event.json");
+  write(outside, { summary: "시험 끝 2" });
+  assert.equal(eventOf(dir, "qa", "note", "--file", outside).code, 0);
+  assert.ok(existsSync(outside), "nor is one outside the run folder removed");
+});
+
+test("a stage takes only its own judges, tests and views: the build's critic is no verdict of qa, the views none of trace", () => {
+  const dir = runUpTo("visual");
+  const refused = (stage, extra) => assert.throws(() => appendEvent(dir, { stage, status: "note", ...extra }), (e) => e instanceof UsageError && /이 단계의 내용으로 새로 써서 기록하십시오$/.test(e.message), `${stage} ${JSON.stringify(extra).slice(0, 60)}`);
+  const tests = [{ where: "local", status: "pass" }], visual = [{ name: "list", verdict: "unverified" }];
+  for (const [stage, by] of [["qa", "critic"], ["qa", "ralph-reviewer"], ["plan", "critic"], ["visual", "critic"], ["visual", "ralph-qa"], ["mock", "ralplan"], ["trace", "critic"], ["share", "someone"]]) refused(stage, { verdict: { by, result: "INCONCLUSIVE" } });
+  for (const stage of ["preflight", "plan", "trace", "share"]) refused(stage, { tests });
+  for (const stage of ["qa", "trace", "share"]) refused(stage, { visual });
+  say(dir, "trace", "note", { tests: [], visual: [] });
+  for (const stage of ["build", "qa", "visual"]) say(dir, stage, "note", { tests });
+  say(dir, "visual", "note", { visual, verdict: { by: "판정자", result: "INCONCLUSIVE" } });
+});
+
+// The command between backquotes in `now`, run as it is written, by a shell as the model would.
+const runNow = (now) => {
+  const command = /`(node "[^`]+)`/.exec(now)[1];
+  const r = spawnSync(command, { shell: true, encoding: "utf8" });
+  assert.equal(r.status, 0, `${command}\n${r.stderr}`);
+  return JSON.parse(r.stdout);
+};
+const lastKey = (json) => Object.keys(json).at(-1);
+
+test("init is the whole first step: it checks the folder, records the preflight's start and ends with one thing to do", { skip: !hasGit }, () => {
+  const { cwd, begin } = chainRepo("first");
+  const { json, meta } = begin();
+  assert.equal(lastKey(json), "now");
+  assert.match(json.now, /^지금은 0\/9 사전 점검\. 작은 작업이어도 제품 코드는 build 의 started 를 기록한 뒤에만 고침\. 지금 할 일 하나: 파일 도구로 `[^`]+\/task\.md` 를 씀/);
+  assert.deepEqual(readEvents(json.dir).events.map((e) => [e.stage, e.status]), [["preflight", "started"]]);
+  assert.deepEqual(meta.tree, { commit: meta.baseCommit, files: {} });
+  mkdirSync(join(cwd, "sub"));
+  for (const [where, why] of [[join(cwd, "sub"), /하위 폴더 sub\//], [fresh("plain"), /not a git repository/]]) {
+    const r = initCli([], where, "runs");
+    assert.equal(r.code, 2);
+    assert.match(r.err, why);
+    assert.match(r.err, /코드를 고치지 말고 멈춰/);
+    assert.ok(!existsSync(join(where, "runs")), "nothing is made there");
+  }
+});
+
+// The flag line of three Codex sessions (147r, 195x, 212rx), as each handed it to init.
+const SAID = ["init", "--base", ".omx/ultra-chain", "--runtime", "codex", "--exclude", "--auto", "--skip=research", "--boxes=none"];
+const cliAt = (cwd, argv) => {
+  const out = sink(), err = sink(), prev = process.cwd();
+  process.chdir(cwd);
+  try {
+    const code = main(argv, out, err);
+    const json = code === 0 ? JSON.parse(out.text) : null;
+    return { code, err: err.text, json, meta: json?.dir ? JSON.parse(readFileSync(join(json.dir, "run.json"), "utf8")) : null };
+  } finally {
+    process.chdir(prev);
+  }
+};
+const runsIn = (cwd) => (existsSync(join(cwd, ".omx/ultra-chain")) ? readdirSync(join(cwd, ".omx/ultra-chain")) : []);
+
+test("init takes the user's whole flag line, keeps what later stages work by, and those stages say it again", { skip: !hasGit }, () => {
+  const { code, err, json, meta } = cliAt(repo("said"), SAID);
+  assert.equal(code, 0, err);
+  assert.deepEqual([meta.auto, meta.skip, meta.runtime, meta.flags], [true, ["research"], "codex", { boxes: "none" }]);
+  assert.match(json.todo[0], /플래그: --auto --skip=research --boxes=none\. 테스트박스 점검\(0단계 6\)은 건너뜀$/);
+  assert.match(json.todo[6], /받은 플래그: --boxes=none\(박스 시험은 하지 않고 그 까닭을 기록함\)$/);
+  put(json.dir, "task.md");
+  assert.match(showOf(json.dir).now, /summary 에 적을 플래그: --auto --skip=research --boxes=none/);
+  const seats = { max: 3, codex: true, gemini: "gemini-3-pro" };
+  const plan = runUpTo("interview", { flags: seats });
+  say(plan, "plan", "started");
+  assert.match(showOf(plan).now, /받은 플래그: --codex --gemini=gemini-3-pro --max=3$/);
+  say(plan, "plan", "note", judged("ralplan"));
+  put(plan, "03-plan.md");
+  assert.match(showOf(plan).now, /--lens=plan --agents=3 --max=3 와 /);
+  const qa = runUpTo("build", { flags: { boxes: "win,mac" } });
+  say(qa, "qa", "started");
+  assert.match(showOf(qa).now, /받은 플래그: --boxes=win,mac$/);
+});
+
+test("init: every flag of the argument-hint, with `=` or a space, and no flag beside them", { skip: !hasGit }, () => {
+  const hint = /^argument-hint: "(.*)"$/m.exec(readFileSync(new URL("../SKILL.md", import.meta.url), "utf8"))[1];
+  assert.deepEqual([...new Set(hint.match(/--[a-z-]+/g))].sort(), [...SKILL_FLAGS].sort());
+  const cwd = repo("flags"), base = SAID.slice(0, 6);
+  const got = (...args) => { const r = cliAt(cwd, [...base, ...args]); assert.equal(r.code, 0, `${args.join(" ")}: ${r.err}`); return r.meta; };
+  const whole = { boxes: "win,mac", max: 7, codex: "gpt-6", gemini: true, opencode: "openai/gpt-6" };
+  const tight = got("--agents=4", "--codex=gpt-6", "--gemini", "--opencode=openai/gpt-6", "--boxes=win,mac", "--skip=mock,visual", "--auto", "--max=7");
+  const loose = got("--agents", "4", "--codex", "gpt-6", "--gemini", "--opencode", "openai/gpt-6", "--boxes", "win, mac", "--skip", "mock,visual", "--auto", "--max", "7");
+  for (const meta of [tight, loose]) assert.deepEqual([meta.agents, meta.skip, meta.auto, meta.flags], [4, ["mock", "visual"], true, whole]);
+  assert.deepEqual(got("--codex", "할 일 목록에 마감일 더하기").flags, { codex: true }, "the task is no model");
+  assert.deepEqual(got("--codex", "todo", "add").flags, { codex: true });
+  assert.deepEqual(got("--boxes=None", "--auto=true").flags, { boxes: "none" });
+  assert.deepEqual(got().flags, {});
+});
+
+test("init: a wrong value says the right form and makes no run; it is the user's to change, so no next command", { skip: !hasGit }, () => {
+  const cwd = repo("wrong");
+  for (const [args, want] of [[["--boxes=none,win"], /all, none, 또는/], [["--boxes=win mac"], /쉼표로 이은/], [["--boxes="], /--boxes=win,mac/], [["--boxes"], /값이 없습니다.*all, none/], [["--max=0"], /1~99 정수/], [["--max", "x"], /1~99 정수/],
+    [["--codex="], /모델 이름 하나/], [["--skip=plan"], /research, mock, visual/], [["--auto=maybe"], /값을 주지 않습니다/], [["--agents", "18"], /--agents/]]) {
+    const r = cliAt(cwd, [...SAID.slice(0, 6), ...args]);
+    assert.equal(r.code, 2, args.join(" "));
+    assert.match(r.err, want, args.join(" "));
+    assert.doesNotMatch(r.err, /\[지금 할 일\]/, args.join(" "));
+  }
+  assert.deepEqual(runsIn(cwd), []);
+});
+
+test("init: an option of nobody's comes back with the same command without it, which runs; outside a root there is none", { skip: !hasGit }, () => {
+  const cwd = repo("unknown");
+  const r = cliAt(cwd, [...SAID, "--codex=gpt-6", "--fast", "--depth", "3", "할 일"]);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /모르는 옵션 --fast --depth\. 이 스킬이 받는 플래그: [^\n]*--boxes[^\n]*\n\[지금 할 일\] 멈추지 않고/);
+  assert.deepEqual(runsIn(cwd), []);
+  const [, args] = /`node "[^"]+chain-ledger\.mjs" (init [^`]+)`/.exec(r.err);
+  const again = cliAt(cwd, args.split(" ").map((x) => x.replace(/^"|"$/g, "")));
+  assert.equal(again.code, 0, again.err);
+  assert.deepEqual([again.meta.runtime, again.meta.auto, again.meta.skip, again.meta.flags], ["codex", true, ["research"], { boxes: "none", codex: "gpt-6" }]);
+  assert.match(cliAt(cwd, ["init", "--auto"]).err, /--base 가 필요합니다\n\[지금 할 일\]/);
+  const outside = cliAt(fresh("outside"), [...SAID, "--fast"]);
+  assert.match(outside.err, /코드를 고치지 말고 멈춰/);
+  assert.doesNotMatch(outside.err, /\[지금 할 일\]/);
+});
+
+test("init: --run and --from make no new run but name the commands of a resume", { skip: !hasGit }, () => {
+  const cwd = repo("resume flags");
+  const none = cliAt(cwd, [...SAID, "--from=plan"]);
+  assert.match(none.err, /--from 에는 --run=<실행 폴더>[^\n]*사용자에게 알리고 멈추십시오\n$/);
+  const { json: { dir } } = cliAt(cwd, SAID);
+  const both = cliAt(cwd, [...SAID, `--run=${dir}`, "--from", "research"]);
+  assert.equal(both.code, 2);
+  const cmds = [...both.err.matchAll(/`node "[^"]+chain-ledger\.mjs" (\w+) "([^"]+)"([^`]*)`/g)].map(([, name, run, more]) => [name, resolve(run) === resolve(dir), more]);
+  assert.deepEqual(cmds, [["show", true, ""], ["event", true, " --stage research --status started"]]);
+  assert.ok(cliAt(cwd, [...SAID, "--from=plan"]).err.includes(slash(dir)), "the runs there are");
+  assert.match(cliAt(cwd, [...SAID, "--run=없는 폴더"]).err, /실행 폴더가 아닙니다[^\n]*\n\[지금 할 일\][^\n]*최근 실행: /);
+  assert.match(cliAt(cwd, [...SAID, `--run=${dir}`, "--from=계획"]).err, /--from 은 단계 이름입니다\(research, /);
+  assert.equal(runsIn(cwd).length, 1);
+});
+
+test("the commands `now` gives run as written, and --skip turns a stage's start into its skip", { skip: !hasGit }, () => {
+  const { begin } = chainRepo("walk 한글");
+  const { json: { dir } } = begin("--auto", "--skip=research");
+  put(dir, "task.md");
+  writeFileSync(join(dir, ".event.json"), JSON.stringify({ summary: "점검 끝" }));
+  let now = showOf(dir).now;
+  const steps = [];
+  for (let i = 0; i < 3; i++) {
+    const json = runNow(now);
+    assert.equal(lastKey(json), "now");
+    steps.push(`${json.stage} ${json.status}`);
+    now = json.now;
+  }
+  assert.deepEqual(steps, ["preflight done", "research skipped", "interview started"]);
+  assert.match(now, /지금 할 일 하나: `Skill\("banker:ultra-interview"\)` 을 부름\. 인자: --auto --nested .*맨 끝에 `handoff` 를 글자 그대로 붙임$/);
+  assert.match(initCli(["--skip=plan"]).err, /--skip 으로 건너뛸 수 있는 단계는 research, mock, visual 뿐입니다\(받은 값 plan\)/);
+});
+
+test("each open stage names one call, for the runtime of the run", () => {
+  const wanted = {
+    preflight: [/task\.md/, /task\.md/], research: [/`Skill\("banker:deep-research"\)`/, /`\$banker:deep-research` 의 SKILL\.md/],
+    interview: [/`Skill\("banker:ultra-interview"\)`/, /`\$banker:ultra-interview`/],
+    plan: [/`Skill\("oh-my-claudecode:ralplan"\)`.* --deliberate/, /"Codex 의 계획 단계 고르기" 대로/], mock: [/mock\/index\.html/, /mock\/index\.html/],
+    build: [/기준선\(--iter 0\)/, /기준선\(--iter 0\)/], qa: [/6단계를 1부터 .*gate-evidence\.mjs" run .*--iter 1 .*chain-ledger\.mjs" gates .*--round 1`/, /6단계를 1부터 /],
+    visual: [/판정자 3명/, /판정자 3명/], trace: [/chain-report\.mjs/, /chain-report\.mjs/], share: [/미리보기 서버/, /미리보기 서버/],
+  };
+  for (const [i, runtime] of ["claude", "codex"].entries()) for (const id of STAGE_IDS) {
+    const before = STAGE_IDS[STAGE_IDS.indexOf(id) - 1];
+    const dir = before ? runUpTo(before, { runtime }) : initRun({ base: "runs", cwd: fresh("now"), runtime }).dir;
+    assert.match(showOf(dir).now, new RegExp("--stage " + id + " --status started`$"), `${id} is not begun yet`);
+    const { now } = startOf(dir, id);
+    assert.match(now, wanted[id][i], `${runtime} ${id}`);
+    assert.equal(/build 의 started 를 기록한 뒤에만 고침/.test(now), STAGE_IDS.indexOf(id) < STAGE_IDS.indexOf("build"), id);
+  }
+});
+
+test("inside a stage `now` moves on with what is there: lfm, the plan's judges, ralph, the critic seats, the end", () => {
+  const nowAt = (dir) => showOf(dir).now;
+  const dir = runUpTo("preflight", { runtime: "claude" });
+  say(dir, "research", "started");
+  put(dir, "01-research.md");
+  assert.match(nowAt(dir), /`Skill\("banker:lfm"\)`.*--no-questions --out [^ ]+\/01-masters\.md/);
+  // it stands inside double quotes in a shell, so there is none within
+  assert.match(nowAt(dir), /--next "ultra-chain 1단계로 돌아가, [^"]*조사 못 함이면 01-masters\.md 를 그 글로 바꿔 쓴 뒤, [^"]*node '[^'"]+\/chain-ledger\.mjs' show '[^'"]+'" 분야: /);
+  writeFileSync(join(dir, "01-masters.md"), "| M-1 | 작게 | 적용 | 1 |\n");
+  assert.match(nowAt(dir), /--stage research --status done --file/);
+  const plan = runUpTo("interview", { runtime: "claude" });
+  say(plan, "plan", "started");
+  say(plan, "plan", "note", judged("ralplan"));
+  assert.match(nowAt(plan), /03-plan\.md 로 복사/);
+  put(plan, "03-plan.md");
+  assert.match(nowAt(plan), /`Skill\("banker:ralph-qa"\)` 을 부름\. 인자: --lens=plan --agents=3/);
+  say(plan, "plan", "note", judged("ralph-qa", "ITERATE"));
+  assert.match(nowAt(plan), /앞 판정이 ITERATE 이니 지적을 고친 뒤 다시 판정받음\. 한도를 다 썼으면/);
+  const build = runUpTo("mock", { runtime: "claude" });
+  say(build, "build", "started");
+  put(build, "05-baseline.md");
+  assert.match(nowAt(build), /`Skill\("oh-my-claudecode:ralph"\)` 을 부름\. 인자: --critic=critic[^\n]*코드를 고치기 전에 이 세션의 prd\.json 을 계획의 이야기로 씀/);
+  say(build, "build", "note", judged("ralph-reviewer"));
+  assert.match(nowAt(build), /critic 좌석 3개를 새로 띄워[^\n]*지시의 첫 줄은 글자 그대로 `critic#1 1회차`, `critic#2 1회차`, `critic#3 1회차`/);
+  assert.ok(nowAt(build).includes(`이 말을 그대로 넣음: "${JUDGE_BY}"`), "every seat of every round judges by the same words");
+  say(build, "build", "note", { round: 1, verdict: { by: "critic", result: "ITERATE", seats: [1, 2, 3].map((i) => ({ id: `critic#${i}`, verdict: "ITERATE" })) } });
+  assert.match(nowAt(build), /`critic#1 2회차`/);
+  assert.match(nowAt(build), /고칠 때 정하는 규칙: 명세의 수용 기준이 먼저임/);
+  const codex = runUpTo("mock", { runtime: "codex" });
+  say(codex, "build", "started");
+  put(codex, "05-baseline.md");
+  say(codex, "build", "note", judged("ralph-reviewer"));
+  assert.match(nowAt(codex), /`task_name` 은 글자 그대로 `critic_1_r1`, `critic_2_r1`, `critic_3_r1`/);
+  say(build, "build", "stopped", { reason: "x" });
+  assert.match(nowAt(build), /^멈춘 실행: /);
+  // qa: the gates of a round, then its judge, and the gates again for the round after
+  for (const [runtime, call] of [["claude", /`Skill\("banker:ralph-qa"\)`/], ["codex", /`\$banker:ralph-qa`/]]) {
+    const qa = runUpTo("build", { runtime });
+    say(qa, "qa", "started");
+    assert.doesNotMatch(nowAt(qa), call);
+    say(qa, "qa", "note", { round: 1, tests: [{ where: "local:tests", status: "pass" }] });
+    assert.match(nowAt(qa), call);
+    say(qa, "qa", "note", { ...judged("ralph-qa", "ITERATE"), round: 1 });
+    assert.match(nowAt(qa), /지적을 고친 뒤[^\n]*gate-evidence\.mjs" run [^\n]*--iter 2 [^\n]*--round 2`/);
+  }
+});
+
+test("changes the user had before the run are asked about, and with --auto the run records a stop", { skip: !hasGit }, () => {
+  const { cwd, begin } = chainRepo("dirty");
+  writeFileSync(join(cwd, "a.txt"), "mine\n");
+  assert.match(begin().json.now, /커밋하지 않은 변경 1개\(a\.txt\)를 두고 진행할지 사용자에게 물음/);
+  const { json } = begin("--auto");
+  assert.match(json.now, /--auto 라 묻지 않고 멈춤/);
+  assert.equal(runNow(json.now).status, "stopped");
+});
+
+test("product code changed before the build is named, the build does not start on it, and the user's own changes are not taken for it", { skip: !hasGit }, () => {
+  const { cwd } = chainRepo("early");
+  writeFileSync(join(cwd, "user.txt"), "user's\n");
+  const dir = runUpTo("mock", { cwd, base: ".omc/ultra-chain" });
+  mkdirSync(join(cwd, ".omc", "plans"), { recursive: true });
+  writeFileSync(join(cwd, ".omc", "plans", "p.md"), "plan\n");
+  mkdirSync(join(cwd, "docs", ".omc", "state"), { recursive: true });
+  writeFileSync(join(cwd, "docs", "a.md"), "a\n");
+  gitIn(cwd, ["add", "docs/a.md"]);
+  gitIn(cwd, ["commit", "-q", "-m", "docs"]);
+  writeFileSync(join(cwd, "docs", ".omc", "state", "agent-replay-1.jsonl"), "{}\n");
+  assert.doesNotMatch(showOf(dir).now, /\.omc\/(?!ultra-chain)/, "a state folder inside another folder is no early change");
+  gitIn(cwd, ["reset", "-q", "--hard", "HEAD~1"]);
+  rmSync(join(cwd, "docs"), { recursive: true, force: true });
+  assert.match(showOf(dir).now, /지금 할 일 하나: /, "the user's file and the state folder are no early change");
+
+  writeFileSync(join(cwd, "a.txt"), "early\n");
+  writeFileSync(join(cwd, "user.txt"), "user's and more\n");
+  mkdirSync(join(cwd, "src"));
+  writeFileSync(join(cwd, "src", "new.mjs"), "x\n");
+  const { now } = showOf(dir);
+  assert.match(now, /^지금은 5\/9 구현\. 먼저 할 일 하나: build 의 started 전에 제품 코드가 바뀜\./);
+  assert.match(now, /커밋과 같던 파일\([^)]*\): a\.txt\. 새 파일\(지움\): src\/\. 시작할 때 이미 사용자의 변경이 있던 파일\([^)]*\): user\.txt\. 이 세션이 고친 것이면 그것만 되돌림/);
+  assert.match(now, /사용자나 승인받은 설치가 바꾼 것\)은 되돌리지 않고/);
+  const refused = eventOf(dir, "build", "started");
+  assert.equal(refused.code, 2);
+  assert.match(refused.err, /제품 코드가 바뀜/);
+
+  gitIn(cwd, ["add", "a.txt"]);
+  gitIn(cwd, ["commit", "-q", "-m", "early"]);
+  assert.match(showOf(dir).now, /: a\.txt\. /, "a commit does not hide it");
+  gitIn(cwd, ["reset", "-q", "--hard", "HEAD~1"]);
+  rmSync(join(cwd, "src"), { recursive: true });
+  assert.match(showOf(dir).now, /바뀜\. 시작할 때 이미 사용자의 변경이 있던 파일\([^)]*\): user\.txt\. /);
+
+  const file = join(dir, ".event.json");
+  writeFileSync(file, JSON.stringify({ checklist: [{ item: EARLY_ITEM, why: "user.txt: 사용자가 그동안 고침" }] }));
+  assert.match(eventOf(dir, "build", "note", "--file", file).json.now, /--stage build --status started`$/);
+  assert.equal(eventOf(dir, "build", "started").code, 0);
+  writeFileSync(join(cwd, "a.txt"), "the build's work\n");
+  assert.doesNotMatch(showOf(dir).now, /제품 코드가 바뀜/, "from here on the code is the build's");
+  assert.equal(eventOf(dir, "interview", "note").code, 0);
+});
+
+test("a repository without a commit is compared too, and a run from before the check is not", { skip: !hasGit }, () => {
+  const cwd = fresh("unborn");
+  gitIn(cwd, ["init", "-q"]);
+  writeFileSync(join(cwd, "a.txt"), "a\n");
+  const { dir } = initRun({ base: ".omc/ultra-chain", cwd });
+  say(dir, "preflight", "started");
+  assert.match(showOf(dir).now, /커밋하지 않은 변경 1개/);
+  writeFileSync(join(cwd, "a.txt"), "b\n");
+  assert.match(showOf(dir).now, /제품 코드가 바뀜/);
+  const file = join(dir, "run.json");
+  const { tree, skip, ...old } = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify(old));
+  assert.doesNotMatch(showOf(dir).now, /제품 코드가 바뀜/);
+});
+
+test("a branch made during the preflight is the run's branch", { skip: !hasGit }, () => {
+  const { cwd, begin } = chainRepo("branch");
+  const { json: { dir } } = begin();
+  put(dir, "task.md");
+  gitIn(cwd, ["switch", "-q", "-c", "work"]);
+  assert.equal(eventOf(dir, "preflight", "done").code, 0);
+  assert.equal(JSON.parse(readFileSync(join(dir, "run.json"), "utf8")).branch, "work");
 });

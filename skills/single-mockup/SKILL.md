@@ -1,6 +1,12 @@
 ---
 name: single-mockup
 description: "기존 웹 서비스를 오프라인에서 원본과 같게 동작하는 HTML 파일 하나로 만듦. 원래 앱 JS 를 그대로 돌리고 녹화(HAR)한 API 응답을 파일 안에 넣어 서버 없이 file:// 로 열림. 받는 팀은 그 안의 디자인 블록(`<style data-src>`)만 고쳐 튜닝함. 'single-mockup'/'단일 HTML 목업'/'한 파일 목업'/'오프라인 목업'/'CSS 만 고쳐 튜닝'/'화면을 목업으로' 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "${CLAUDE_PLUGIN_ROOT}/hooks/reply-check.mjs" handoff.mjs'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -8,6 +14,15 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 # single-mockup
 
 기존 서비스를 오프라인에서 원본과 같게 동작하는 단일 HTML 로 만듦. 원래 앱 JS 를 그대로 돌림. 정적판을 먼저 만들지 않음.
+
+## 실행 순서
+
+1. **첫 답은 1묶음 질문(A1~A4)임.** 답 전에는 입력 판별과 시험 빌드만 함. 요청이 사이트 폴더, 녹화 파일, 작업 폴더를 정해 줬어도 물음
+2. 질문 도구로 묻고, 도구가 없으면 번호 선택지를 답변 글로 적고 턴을 끝냄. 이때 본 빌드, 검사, 안내 문서는 만들지 않음
+3. 답을 장부에 한 줄씩 적은 뒤 본 빌드부터 이어 함. 1묶음 답이 장부에 없으면 `build-single` 이 본 빌드를 종료 1 로 멈춤
+
+- 묻지 않는 때는 둘뿐임: 사용자가 묻지 말라고 함, 물을 수 없는 실행(`codex exec`, 다른 스킬의 연쇄). 그때만 1묶음도 권장값으로 하고 장부에 까닭을 적음([ledger.md](references/ledger.md) 2절). 질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아님
+- 묻지 않고 정한 값은 최종 보고에 "묻지 않고 정함" 으로 적음
 
 ## 언제 쓰나
 
@@ -102,7 +117,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | 4 | 검사(정적, 브라우저). 통과하면 실기기 확인 요청 | 검사 보고 | 안 함 | [gates.md](references/gates.md) |
 | 5 | 원본 폴더판 비교(화면, 편집, 속도) | 비교 보고 | 안 함 | [gates.md](references/gates.md) |
 | 6 | 받는 팀 안내 | 안내 문서 | 안 함 | [handoff-template.md](references/handoff-template.md) |
-| 7 | 넘김(독립 검토, sha256 대조, 최종 보고) | 최종 보고 | 안 함. 검토 합의까지 이어서 진행 | [gates.md](references/gates.md) |
+| 7 | 넘김(독립 검토, 한글 검수, 최종 보고) | `handoff.sha256`, 최종 보고 | 안 함. `handoff.mjs` 가 보낼 글을 낼 때까지 이어서 진행 | [gates.md](references/gates.md) |
 
 - 단계 경계마다 [budget.md](references/budget.md) 표와 `RESUME.md`(틀은 [ledger.md](references/ledger.md))를 갱신
 - 규모가 크면 [plan-template.md](references/plan-template.md) 를 채워 `<작업 폴더>/plan.md` 로 두고 그 계획으로 진행
@@ -116,12 +131,11 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 1. 요청문에서 입력값을 찾음. 목록은 `questions.md` 0절
 2. 빠진 입력만 답변 글의 질문 하나로 받음
 3. `<작업 폴더>` 와 그 안의 `out` 폴더를 만듦. `ledger.jsonl` 과 `RESUME.md` 를 `ledger.md` 틀로 만듦
-4. 1묶음(동작 범위, 입력 형태, API 응답 출처, 페이지 범위)을 질문 도구로 물음. 답을 기다림. Codex 는 두 번에 나눔(`questions.md` 묻는 순서)
+4. 1묶음(동작 범위, 입력 형태, API 응답 출처, 페이지 범위)을 질문 도구로 물음. Codex 는 두 번에 나눔(`questions.md` 묻는 순서). 기다리는 법은 실행 환경 매핑 표의 "질문 기다리기" 행
 5. 1묶음 답 바로 뒤 답변 글에 2묶음 4개와 3묶음 기본값 표를 제시함. 답을 기다리지 않음
 6. 2묶음과 3묶음은 답이 없으면 권장값과 `provisional` 표시로 진행
 7. 답과 결정은 받은 즉시 장부에 한 줄씩 기록
 
-- 질문 도구를 쓸 수 없는 세션이면 1묶음도 답변 글의 번호 선택지로 제시하고 1묶음 답만 기다림
 - 장부의 지금 상태는 아래 명령으로 읽음. 다시 돌릴 항목만 보려면 `--todo` 를 더함
 
 ```bash
@@ -178,9 +192,9 @@ node "<R>/har-to-mock.mjs" "<작업 폴더>/rec.har" --out "<작업 폴더>/mock
 | `bodyDropped.count` | 0. 아니면 본문이 없어 뺀 응답이 있음. `paths` 에 `(첫 답)` 이 붙은 것은 첫 화면이 뒤의 상태로 보일 수 있어 다시 녹화 |
 | `eventStreams.count` | 0. 아니면 `paths` 의 실시간 연결(SSE)은 재생하지 못함. 다시 녹화하지 않음. 1단계에서 받은 답대로 장부에 적음. 개발자 도구는 아직 열려 있는 연결을 저장하지 않으므로, 0 이어도 1단계에서 찾은 실시간 연결은 그대로 적음 |
 | `recording.gaps` | 빈 목록. 아니면 녹화가 모자란 것. 종류마다 할 일은 [report.md](references/report.md) 8절 |
-| `recording.documents` | 녹화 때 연 문서와 문서마다의 API 요청 수. 녹화한 순서와 페이지 수가 실제 조작과 맞는지 봄. `null` 이면 도구가 문서를 가릴 수 없는 HAR 이라 사람이 확인 |
+| `recording.documents` | 녹화 때 연 문서와 문서마다의 API 요청 수. 녹화한 순서와 페이지 수가 실제 조작과 맞는지 봄. `recording` 이 `null` 이면 도구가 문서를 가릴 수 없는 HAR 이라 직접 대조하고 장부에 `녹화 틈` 으로 한 줄 |
 | `skipped.otherOrigin` | 크면 `--origin` 으로 API origin 을 더 줌 |
-| `recordedAt.local` | 녹화 시각(이 PC 의 현지 시각). 받는 팀 안내의 `{시작 시각}` |
+| `recordedAt.local` | 녹화 시각(이 PC 의 현지 시각). 받는 팀 안내의 `{화면 시계}` 와 같음 |
 
 - 인증 헤더(Authorization, Cookie, Set-Cookie, Proxy-Authorization)는 늘 지워짐. 원본 HAR 은 작업 폴더 밖으로 내보내지 않음
 
@@ -224,6 +238,7 @@ node "<R>/build-single.mjs" "<사이트>" --entry "<진입 HTML>" --pages "<다�
 ```
 
 - 종료 1(멈춤)
+  - 1묶음 답이 장부에 없음: 묻지 않았으면 지금 물음. 답을 받았으면 질문마다 한 줄씩 적음([ledger.md](references/ledger.md) 2절)
   - 상대 청크 `import`: `bundlers.md` 로 단일 청크 다시 빌드
   - 마크업의 바깥 주소(`--external fail` 기본): 지울 수 있으면 `--external drop`, 아니면 작업 폴더 안 사본에서 고침. 바깥 사이트로 가는 링크(`a`, `area` 의 `http`, `https`)만 있으면 `--external keep-links` 로 링크를 그대로 둠. 그림, CSS 같은 자원의 바깥 주소는 그래도 종료 1
   - 사이트 폴더 밖을 가리키는 심볼릭 링크: 작업 폴더 안 사본에서 링크를 지우거나 실제 파일로 바꾼 뒤 사본을 `<사이트>` 로 씀. 필요 없는 링크면 `--exclude` 로 뺌
@@ -282,6 +297,7 @@ node "<R>/check-single.mjs" "<작업 폴더>/out/<이름>.html" --browser on --r
 - `--edit-probe auto` 는 진입 페이지에 켜진 디자인 블록에서 색 규칙을 골라 고쳐 봄. `editProbe` 가 `not-found` 나 `unchanged` 면 [report.md](references/report.md) 6절을 보고 고칠 곳을 직접 줌: `--edit-probe ".card|background-color|#ff00ff"`(진입 페이지에 보이는 요소의 선택자, 속성, 새 값). 디자인 CSS 파일이 없는 사이트면 `skipped` 이고 통과. 정적 검사 `design-blocks` 도 경고만 남김
 - 상태 비교: 목록 파일이 없으면 페이지마다 `a[href^="#/"]` 링크를 5개까지 자동으로 더함. 더 보려면 `--states "<작업 폴더>/states.list"`. 그때 자동 상태는 더하지 않음
   - 줄마다 `<페이지>?<query>#<hash>`. 페이지는 사이트 폴더 기준 경로. query 와 hash 는 없어도 됨. `#` 으로 시작하는 줄은 주석이라 해시만 바꾸는 상태도 페이지를 적음
+  - 앱이 주소의 query 나 hash 를 읽을 때만 다른 상태가 됨. 단추로만 바뀌는 화면은 목록에 넣어도 첫 화면을 다시 견줄 뿐임. 보고에 "미확인" 으로 적음
 
 ```text
 index.html?date=2026-01-05
@@ -306,13 +322,15 @@ admin.html?tab=users&page=2
 
 - `browser.lists.nearest`(근사로 답한 조회)는 받는 팀 안내의 근사 목록에 옮김
 - `detail[].settleStable` 이 `false` 인 대상은 상한까지 화면이 멈추지 않은 것. 스크린샷으로 확인
-- 스크린샷은 직접 봄. 화소 비교 통과가 화면 완성을 뜻하지 않음. 원본도 같은 오류 화면이면 차이가 0
+- 명령이 `[볼 그림]` 으로 낸 그림을 화면마다 모두 직접 봄. 화소 비교 통과가 화면 완성을 뜻하지 않음. 원본도 같은 오류 화면이면 차이가 0
+  - 답변과 장부에 눈으로 봤다고 적는 것은 그림을 연 화면뿐. 열지 않은 화면은 명령이 낸 `[적을 말]` 의 줄로 이름을 적음
 - 단일 파일의 첫 화면을 2단계에서 남긴 실제 서비스의 첫 화면(`live-first.png`)과 견줌. 원본 폴더판도 같은 응답 표로 답하므로, 녹화가 모자라거나 뒤의 상태로 시작하면 두 판이 똑같이 틀리고 비교는 통과함. 그림을 얻을 길이 없으면 장부와 최종 보고에 "미확인" 으로 적음
 - 검사가 가리지 못하는 것은 [limits.md](references/limits.md)
 
 ### 6단계. 받는 팀 안내
 
-- `handoff-template.md` 의 가로줄 아래만 채워 `<작업 폴더>/out/handoff.md` 로 둠
+- 7단계 명령을 돌리면 도구가 보고의 값으로 초안 `<작업 폴더>/out/handoff.md` 를 냄. 틀을 보고 손으로 쓰지 않음
+- 초안에 남은 `{ }` 칸만 채움. 문장이 단일 파일의 사실과 다르면 사실에 맞게 고침
 - 담는 것: 여는 법, 디자인 블록 찾는 법, 고치는 법, 고치면 안 되는 곳, 주소의 `__mp`, 원본과 다른 점
 - 용어는 빌드 주석과 같게 씀: "디자인 블록", "그림과 글꼴 자료"
 - 근사 목록과 실패로 보이는 조회는 주소가 아니라 화면 이름과 조회 조건 말로 옮김(예: "실적 화면, 2026-01-06 조회")
@@ -320,31 +338,29 @@ admin.html?tab=users&page=2
 
 ### 7단계. 넘김
 
-순서가 중요한 절차. 아래 순서를 바꾸지 않습니다.
-
-1. 독립 검토자 3명 합의. 실행 환경 매핑 표의 "독립 검토" 행. 사용자에게 묻지 않고 바로 띄움. 비용을 까닭으로 승인을 기다리거나 미루지 않음. 2의 한글 검수도 같음
-2. 안내 문서 한글 검수 3명 합의. 독립 검토자 3명이 끝난 뒤 시작(동시 에이전트 3 이하)
-3. `<작업 폴더>/out/handoff.sha256` 을 파일 도구로 씀. 한 줄: `compare.json` 의 `fileSha256` 값, 빈칸 둘, `<이름>.html`
-4. 아래 명령이 종료 0 인지 봄. 종료 1 이면 검사한 파일과 넘길 파일이 다른 것이라 4단계부터 다시 함
+아래 명령을 돌리고, 나온 `[다음 할 일]` 을 하고, 같은 명령을 다시 돌림. `[보낼 글]` 이 나올 때까지 되풀이함. 사용자에게 묻지 않고, 비용을 까닭으로 미루지 않음.
 
 ```bash
-node "<R>/workdir.mjs" sha256 "<작업 폴더>/out/handoff.sha256"
+node "<R>/handoff.mjs" "<작업 폴더>" --site "<사이트>"
 ```
 
-5. 넘길 파일 목록(`<이름>.html`, `handoff.md`, `handoff.sha256`)과 sha256 을 사용자에게 보고. 받는 팀의 대조 명령은 안내 1절에 있음
-6. 최종 보고에 `실기기 확인: <결과 또는 미확인>` 줄을 그대로 둠. 회신은 기다리지 않음
-7. 최종 보고에 독립 검토와 한글 검수의 마지막 판정을 검토자마다 적음. 합의하지 못했으면 첫 줄에 그 사실과 남은 지적을 적음
-
-1, 2의 지적을 고칠 때
-- 3명의 지적을 모두 받은 뒤 한 번에 고침. 고친 곳은 1, 2의 같은 검토자와 검수자에게 이어 보내 다시 판정받음. 새로 띄우지 않음(보내는 도구는 [gates.md](references/gates.md) 3절)
-- `<단일>` 과 보고 JSON(`build.json`, `check.json`, `compare.json`)은 손으로 고치지 않음. 입력이나 옵션을 고쳐 3단계부터 다시 함. 그래도 남는 지적은 최종 보고에 적음
+- 명령이 차례로 하는 일: 1묶음 답과 검사 보고 확인, 안내 초안, 독립 검토자 3명, 한글 검수자 3명, `handoff.sha256` 쓰기, 최종 보고 글
+- 좌석의 지시는 명령이 만든 줄 하나만 그대로 줌. 저자의 결론, 앞 판정, 장부 경로, 대상 해시를 더하면 그 답은 세지 않음
+- 판정은 명령이 하위 에이전트의 기록에서 읽음. 좌석의 답을 대신 쓰거나 `handoff.sha256` 을 손으로 만들지 않음
+- 좌석의 답을 받으면 파일을 고치기 전에 명령을 먼저 돌림. 반대가 나온 회차는 묶음마다 5회까지. 닿으면 명령이 남은 반대를 적은 `[보낼 글]` 로 끝냄. 더 돌리거나 글을 손으로 쓰지 않음
+- 고친 뒤에는 명령이 같은 좌석에 이어 보낼 줄을 냄. `<단일>` 과 보고 JSON(`build.json`, `check.json`, `compare.json`)은 손으로 고치지 않고 입력이나 옵션을 고쳐 3단계부터 다시 함
+- `[보낼 글]` 과 `[보낼 글 끝]` 사이의 줄을 그대로 마지막 답으로 보냄. 최종 보고의 `실기기 확인: <결과 또는 미확인>` 줄도 그 안에 있음. 받은 결과가 있으면 `--device "<결과>"` 를 더함
+- 그 밖에 합의 없이 끝내는 길은 `--incomplete "<까닭>"` 뿐임. 첫 줄에 그 사실이 적힘
+  - 하위 에이전트 도구가 없거나 오류를 냄: `띄울 수 없음: <오류 글>`. 넘길 파일로 확정하지 않음
+  - 고칠 수 없는 지적만 남음: `합의 못 함: <까닭>`. 좌석 6개가 모두 답한 뒤에만 됨
+  - 그 밖: `사용자 지시: <사용자의 말>`, `검사 실패: <까닭>`. 넘길 파일로 확정하지 않음
 
 ## 사람 확인 지점
 
 | 지점 | 기다림 |
 |---|---|
 | 0단계 입력(사이트 폴더 또는 소스, 진입 HTML) | 기다림 |
-| 1묶음 답 | 기다림. 그동안 입력 판별과 시험 빌드는 진행 |
+| 1묶음 답 | 기다림. 그동안 입력 판별과 시험 빌드만 진행. 본 빌드, 안내 문서, 넘길 파일은 만들지 않음 |
 | 2묶음, 3묶음 답 | 안 기다림. 권장값과 `provisional` |
 | 녹화(사람이 브라우저로 녹화할 때) | 그 녹화만 기다림. 시험 빌드는 응답 표 없이 진행 |
 | 실기기 확인 | 4단계 통과 직후 요청. 안 기다림. 최종 보고에 결과 또는 미확인 |
@@ -367,8 +383,9 @@ node "<R>/workdir.mjs" sha256 "<작업 폴더>/out/handoff.sha256"
 | `har-to-mock.mjs` | HAR 를 응답 표 JSON 으로 |
 | `build-single.mjs` | 사이트 폴더를 단일 파일로 |
 | `check-single.mjs` | 정적 검사 8종, 브라우저 검사, 원본 폴더판 비교 |
-| `workdir.mjs` | 가짜 토큰 만들기, 장부 읽기와 기준 개정 줄 뽑기, sha256 대조 |
-| `common.mjs`, `playwright-node.mjs`, `remove-tree.mjs` | 도구들이 함께 쓰는 모듈. CLI 없음. 도구와 같은 폴더에 있어야 함 |
+| `workdir.mjs` | 가짜 토큰 만들기, 장부 읽기와 기준 개정 줄 뽑기 |
+| `handoff.mjs` | 6, 7단계. 안내 초안 만들기, 좌석 지시 만들기, 좌석의 답 읽기, `handoff.sha256` 과 보낼 글 만들기. 좌석의 답은 옆의 `ralph-qa` 스킬에 있는 `seat-answers.mjs` 로 읽음 |
+| `common.mjs`, `guide.mjs`, `playwright-node.mjs`, `remove-tree.mjs` | 도구들이 함께 쓰는 모듈. CLI 없음. 도구와 같은 폴더에 있어야 함 |
 | `mock-runtime.js` | 단일 파일 안에서 도는 런타임. 빌드가 넣음. 블록 형식은 파일 머리 주석 |
 
 - 종료 코드 공통
@@ -382,12 +399,14 @@ node "<R>/workdir.mjs" sha256 "<작업 폴더>/out/handoff.sha256"
 
 | 항목 | Claude Code | Codex |
 |---|---|---|
-| 질문 도구 | `AskUserQuestion`. 한 번에 질문 4개, 질문마다 선택지 4개 | `request_user_input`. 한 번에 질문 3개, 질문마다 선택지 3개. 없으면 번호 선택지 평문으로 묻고 기다림 |
+| 질문 도구 | `AskUserQuestion`. 한 번에 질문 4개, 질문마다 선택지 4개 | `request_user_input`. 한 번에 질문 3개, 질문마다 선택지 3개. |
+| 질문 기다리기 | 질문 도구로 물으면 답이 도구 결과로 와서 턴이 이어짐. 도구가 없으면 번호 선택지를 답변 글로 적고 턴을 끝냄. 다음 사용자 글이 답 | 같음. 턴을 끝내지 않고 기다리는 명령이나 대기 루프는 쓰지 않음 |
 | 서브에이전트 | Agent 도구(model 없이 세션 모델) | `spawn_agent`(model 없이). 단계 검토자를 포함해 모두 저자 대화를 넘기지 않음: multi-agent v2 는 `fork_turns="none"`(기본값이 `all` 이라 꼭 줌), v1 은 `fork_context` 를 주지 않음 |
 | 오래 도는 명령 | Bash `run_in_background` 와 완료 알림 | 오래 도는 exec 세션 |
 | `<R>` | `<이 스킬 폴더 절대 경로>/references` | npm 길 `~/.codex/skills/banker-single-mockup/references` |
 | `<R>`(이어서) | 같음 | 플러그인 길 `~/.codex/plugins/cache/<마켓플레이스>/banker/<버전>/skills/single-mockup/references`. `CODEX_HOME` 이 있으면 `~/.codex` 대신 그 폴더 |
-| 독립 검토 | `Skill("banker:ralph-qa")`. `--gates` 없이. 대상은 `<작업 폴더>/out` 과 보고 JSON | npm 길 `$banker-ralph-qa`, 플러그인 길 `$banker:ralph-qa`. 같은 인자. Skill 도구가 없으니 그 `SKILL.md` 를 읽고 따름 |
+| 독립 검토와 한글 검수 | Agent 도구(general-purpose)로 `handoff.mjs` 가 낸 줄을 줌. 이어 보냄은 `SendMessage` | `spawn_agent` 로 `handoff.mjs` 가 낸 줄을 줌. 태스크 이름은 줄 맨 앞의 이름. 이어 보냄은 `followup_task` |
+| 좌석 기다리기 | 한 메시지에서 모두 `run_in_background: false` 로 띄움(그 인자가 없으면 뺌). 답이 도구 결과로 와서 턴이 끝나지 않음. 백그라운드로 떴거나 이어 보냈을 때만 `좌석의 답을 기다리는 중` 한 줄로 차례를 끝내고, 끝났다는 알림을 받아 이어 감 | 띄운 턴에서 `wait_agent` 를 `timeout_ms` 3600000 으로 부르고, 모두 끝날 때까지 다시 부름. 하위 에이전트가 끝나도 세션을 다시 부르지 않음. 그 전에는 "기다리는 중" 이라는 글도 답으로 보내지 않음 |
 | 스크린샷 보기 | Read 도구 | `view_image` |
 | 브라우저 실행 | 그대로 | 샌드박스가 Chromium 을 막으면 샌드박스 밖 실행 승인을 요청 |
 

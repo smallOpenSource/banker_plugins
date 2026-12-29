@@ -100,7 +100,7 @@
 | 경로 | 내용 |
 |---|---|
 | `<작업 폴더>/out/<이름>.html` | 단일 파일. 받는 팀에 넘김 |
-| `<작업 폴더>/out/handoff.md` | 받는 팀 안내. [handoff-template.md](handoff-template.md) 가로줄 아래 |
+| `<작업 폴더>/out/handoff.md` | 받는 팀 안내. `handoff.mjs` 가 [handoff-template.md](handoff-template.md) 로 낸 초안의 칸을 채움 |
 | `<작업 폴더>/out/handoff.sha256` | 단일 파일의 sha256 한 줄. 받는 팀에 넘김 |
 | `<작업 폴더>/out/build.json`, `check.json`, `compare.json` | 빌드, 검사, 비교 보고. 넘기지 않음 |
 | `<작업 폴더>/mock.json` | 응답 표. 단일 파일 안에 들어감 |
@@ -121,7 +121,7 @@
 | 4 검사 | `check.json` | `check-single.mjs --browser on --ready`(`--clock` 없음) | 종료 0. 관문 1, 2, 3, 4, 5. 통과 직후 실기기 확인 요청(관문 11) | 브라우저 없음은 "미확인" 으로 보고 |
 | 5 원본 폴더판 비교 | `compare.json` | `check-single.mjs --ready --compare-dir --compare-serve --clock --edit-probe auto --perf` | 종료 0. 관문 3, 4, 6, 7. `diffOverOwnLimit` 빈 목록 | 크기와 속도 미달은 실패로 보고 |
 | 6 안내 | `handoff.md` | 없음 | 안내 틀의 `{ }` 칸이 남지 않음 | |
-| 7 넘김 | `handoff.sha256`, 최종 보고 | 검토 3명, 한글 검수 3명, `workdir.mjs` 의 `sha256` | 관문 9, 11, 12 | |
+| 7 넘김 | `handoff.sha256`, 최종 보고 | `handoff.mjs`(검토 3명, 한글 검수 3명) | 관문 9, 11, 12 | |
 
 - 페이지 수, 상태 수, 크기는 실측으로 확정
 - 단계 경계마다 `budget.md` 표와 `RESUME.md` 를 갱신

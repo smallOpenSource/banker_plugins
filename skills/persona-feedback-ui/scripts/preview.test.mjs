@@ -105,6 +105,10 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
     mkdirSync(join(dir, 'out'));
     writeFileSync(join(dir, 'out/note.md'), 'x');
     const files = () => [hashPath(readRun(dir).input.path), hashPath(join(dir, 'base.html')), hashPath(join(dir, 'out'))], old = files();
+    const own = 'previews/changes/g/S01-1-A.json', reason = (v) => change(dir, own, (s) => { s.probeSkipReason = v; }), bare = /S01-1-A 에 확인 조작이 없음\. 변경 묶음의 probes 에[^\n]*'없음' 은 까닭이 아님/;
+    reason('없음');
+    for (const args of [['build'], ['check', join(dir, own)]]) { const stopped = await pf(dir, 'preview', ...args); assert.equal(stopped.code, 1); assert.match(stopped.err, bare); }
+    reason('한 화면에만 적용됨');
     const r = await ok(dir, 'build');
     assert.match(r.out, /시안 2장, 새로 만듦 2건/);
     assert.deepEqual(files(), old);
@@ -153,6 +157,17 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
     assert.deepEqual(checkRun(dir, { groups: ['previews'] }), []);
   });
 
+  test('a shared name called unrelated without a reason is asked for again', SLOW, async () => {
+    const dir = runWith([item('S01-1', ['a', '#task-sort'], [edit('<button class="btn" id="task-sort">', '<button class="btn extra" id="task-sort">', 'template')]), item('S01-2', ['a', '#task-clear'], [rule('.toolbar .gap { flex: 1; }', '.extra { opacity: .5; }')])]);
+    const left = async () => Number(/판정할 후보 (\d+)건/.exec((await ok(dir, 'candidates')).out)[1]), all = await left(), names = read(dir, 'previews/candidates.json').candidates;
+    const judged = (why) => change(dir, 'previews/cross-probes.json', (c) => { c.candidates = names.map((x) => ({ ...x, verdict: 'unrelated', why, probeIds: [] })); });
+    assert.deepEqual(names.filter((x) => x.token === 'extra').map((x) => [x.writer, x.reader]), [['S01-1', 'S01-2'], ['S01-2', 'S01-1']]);
+    judged('없음');
+    assert.equal(await left(), all);
+    judged('이름만 같음');
+    assert.equal(await left(), 0);
+  });
+
   const line = '.badge.late { background: #f8e2df; color: var(--warn); }';
   test('I5-2: items that overlap are both applied by a combination set, and refused without one', SLOW, async () => {
     const red = item('S01-1', ['a', '.badge.late'], [edit(line, '.badge.late { background: #f2b8b0; color: var(--warn); }')]), wide = item('S01-2', ['a', '.badge.late'], [edit(line, '.badge.late { background: #ffffff; color: var(--warn); font-weight: 700; }')]);
@@ -165,6 +180,11 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
     // Both are about the same badge, so the reviewer sees each change of the other and calls it intended.
     assert.ok((await found(dir)).every((c) => c.kind === 'interaction'));
     judge(dir, 'intended');
+    const reason = (why) => change(dir, 'previews/review.json', (r) => { for (const c of r.candidates) c.why = why; });
+    reason('없음');
+    const bare = await pf(dir, 'preview', 'combine', '--set', 'recommended');
+    assert.deepEqual([bare.code, /판정할 차이: interaction [^\n]*why 에 까닭이 없음\. '없음' 은 까닭이 아님/.test(bare.err)], [1, true], bare.err);
+    reason('시험 판정');
     await ok(dir, 'combine', '--set', 'recommended');
     const p = read(dir, 'previews.json'), both = p.entries.find((e) => e.kind === 'combined'), doc = read(dir, both.elements.file), look = doc.styles[doc.items.find((e) => e.visible && e.dom.classes.includes('late')).style];
     assert.deepEqual([look.backgroundColor, look.fontWeight], ['rgb(242, 184, 176)', '700']);
@@ -447,6 +467,17 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
       assert.equal(r.code, 0, r.err);
       assert.deepEqual(entries(dir).map((e) => e.items[0]), ['S01-2']);
     });
+    test('a set that nobody wrote is said to be unwritten, and not to be stopped by a limit', SLOW, async () => {
+      const dir = runWith([good(2), item('S01-1', ['a', '.brand'], null), good(3), good(4)]);
+      assert.equal((await pf(dir, 'preview', 'build')).code, 1);
+      const r = await pf(dir, 'preview', 'build'); // nothing was written since
+      assert.equal(r.code, 0, r.err);
+      assert.equal(entries(dir).find((e) => e.items[0] === 'S01-1').missingReason, 'unwritten');
+      assert.match(r.out, /S01-1-A 시안 없음\(unwritten\): 변경 묶음을 쓰지 않음/);
+      const shown = (await pf(dir, 'preview', 'status')).out;
+      assert.match(shown, /시안 없음 1건: S01-1 unwritten/);
+      assert.doesNotMatch(r.out + shown, /limit|상한/);
+    });
     test('time is up: what was not written is missing, and the next execution has the whole time again', SLOW, async () => {
       const dir = runWith([good(2), item('S01-1', ['a', '.brand'], null)]);
       const one = await pf(dir, 'preview', 'build');
@@ -646,7 +677,7 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
     assert.ok(read(dir, 'previews.json').conflicts.every((c) => c.resolution === 'remaining' && c.why.startsWith('파일 표시')));
   });
 
-  test('an item without a picture of its own is linked only to one that shows its change', SLOW, async () => {
+  test('an item without a picture of its own is linked only to one that shows its change, and without one it says why', SLOW, async () => {
     const menu = item('S02-1', ['a', '#more'], [edit('<div class="menu-list">', '<div class="menu-list" data-mx-item="S02-1" style="background:#ffe680">', 'logic')], { probes: [probe('S02-1-P1', ['S02', 'a'], [click('#more')], '.menu-list')] });
     const dir = runWith([menu, LATE]);
     change(dir, 'run.json', (r) => { r.previewLimits.single = 0; });
@@ -656,6 +687,15 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
     assert.deepEqual([of('S02-1').status, of('S02-1').probe, of('S02-1').checks.changedInBox, of('S02-1').linkedPreviewId], ['ready', 'S02-1-P1', true, null]);
     assert.deepEqual(all.filter((e) => e.kind === 'combined').map((e) => e.screen), ['S01'], 'no picture of the set for a state that shows nothing');
     assert.deepEqual(checkRun(dir, { groups: ['previews'] }), []);
+    // No room for any picture, and the other item is on hold with an option that nobody wrote a set for.
+    change(dir, 'run.json', (r) => { r.previewLimits.total = 0; });
+    change(dir, 'decisions-2.json', ({ decisions: [d] }) => { d.options.splice(1, 0, { ...d.options[0], id: 'B', previewIds: [] }); d.pick = 'B'; Object.assign(d.targets[0], { defaultAction: 'hold', holdReason: 'conflict' }); });
+    const full = await pf(dir, 'preview', 'combine', '--set', 'recommended'), { results } = read(dir, 'previews/work.json');
+    assert.equal(full.code, 1);
+    assert.match(full.err, /시안을 만들지 못해 보류로 바꾼 항목: S01-1\. /);
+    const why = (id, option) => [entries(dir).find((e) => e.items[0] === id && e.option === option).missingReason, results[`${id}-${option}`].detail];
+    assert.deepEqual(why('S01-1', 'A'), ['limit', '장수 상한']);
+    assert.deepEqual(why('S02-1', 'B'), ['unwritten', '변경 묶음을 쓰지 않음'], 'a limit does not stop what was not written');
   });
 
   const said = [{ id: 'C01', item: 'S01-1', option: 'A', text: '맡긴 팀' }, { id: 'C02', item: 'S01-2', option: 'A', text: '이름' }];
@@ -761,7 +801,9 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
       Object.assign(d.decisions[3], { pick: 'A', options: ['A', 'B'].map((id) => ({ ...d.decisions[0].options[0], id })) }); // nothing to do, and no option says so
       d.decisions[4].askCandidate = true;
     });
+    change(dir, 'items.json', (v) => { v.excluded = []; });
     await ok(dir, 'build');
+    assert.deepEqual(read(dir, 'items.json').excluded, []); // build writes the items again and keeps the rest
     const typeOf = () => read(dir, 'items.json').items.map((x) => [x.id, x.display.final, x.display.promoted]);
     assert.deepEqual(typeOf(), [['S01-1', 'visual', false], ['S01-2', 'visual', false], ['S01-3', 'wording', false], ['S01-4', 'visual', false], ['S01-5', 'visual', true]]);
     assert.deepEqual(read(dir, 'decisions-2.json').decisions.map((d) => d.targets[0].defaultAction), ['implement', 'none', 'none', 'none', 'none']);

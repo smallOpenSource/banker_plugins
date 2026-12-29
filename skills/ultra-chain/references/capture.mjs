@@ -17,7 +17,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { nodeNeeded } from "./playwright-node.mjs";
@@ -165,12 +165,18 @@ function launchReason(e) {
   return (lines.find((l) => /shared librar|missing dependencies/i.test(l)) || lines[0]).trim();
 }
 
+// Started from the temp folder: on Windows Chromium writes a debug.log into the folder it starts in, which was the
+// user's repository.
 async function launch(load, fromProject) {
   const pw = await load({ fromProject });
+  const here = process.cwd();
   try {
+    process.chdir(tmpdir());
     return await pw.chromium.launch();
   } catch (e) {
     throw new NoBrowserError(`Chromium 을 띄우지 못했습니다(브라우저가 없으면 npx playwright install chromium, Linux 에서 라이브러리가 없으면 setup-playwright 3절의 라이브러리와 글꼴 설치): ${launchReason(e)}`);
+  } finally {
+    process.chdir(here);
   }
 }
 

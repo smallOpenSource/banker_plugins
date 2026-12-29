@@ -6,10 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bakeAll, verify } from './bake.mjs';
-import { EXIT, GUIDE, ToolError, ending, halt, makeDir, needProgram, numbers, parseArgs, realPath, run, say, threadCount, writeJson } from './common.mjs';
+import { EXIT, GUIDE, ToolError, ending, halt, makeDir, needProgram, numbers, parseArgs, readJson, realPath, run, say, threadCount, writeJson } from './common.mjs';
 import { pickBlender } from './find-blender.mjs';
 import { bake, cropText, evenly, grab, inspect, sheet } from './media.mjs';
 import { CHANGED, DEFAULTS, HERE, blender, blenderOf, claim, dropFrames, fingerprint, frameDir, frameName, missingFrames, openProject, readState, standing, wholeFrames, writeState } from './project.mjs';
+import { forgetSpent, keepCheck, pairsLine, paste, planLines, planTable, plannedScenes, spentClock, took } from './report.mjs';
 
 const USAGE = `사용: node cbv.mjs <명령> [인자]
   doctor [--smoke]                                   블렌더와 ffmpeg 확인. --smoke 는 작은 장면을 그리고 구워 검사함
@@ -118,6 +119,61 @@ function init(o) {
   return { dir };
 }
 
+// ---------- 알아볼 특징 ----------
+
+const TABLE = '| 물건 | 알아볼 특징 | 시안에서 찾은 것 |';
+const ROUNDS = 3;
+
+// plan.md 의 특징 표. 셋째 칸은 시안에서 찾은 결과
+function features(p) {
+  return planTable(p, /^\|\s*물건\s*\|\s*알아볼 특징\s*\|/).slice(2).map((l) => l.split('|').map((c) => c.trim())).filter((c) => c[1] && c[2]).map(([, thing, part, seen]) => ({ name: `${thing}: ${part}`, seen: seen || '' }));
+}
+// 그리기 전에 물건마다 알아보게 하는 부분을 정하게 함. 그린 뒤에 적으면 그림에 있는 것만 적게 됨
+function planned(p) {
+  const list = features(p);
+  if (list.length < 3) throw new ToolError(EXIT.bad, `plan.md 의 "${TABLE}" 표에 특징이 3개 이상 있어야 함. 화면에 나오는 물건마다, 없으면 다른 물건으로 보이는 부분을 한 줄에 하나씩 적고 장면에 만듦. 색만 적지 않음`);
+  return list;
+}
+
+// 그림에 없는 특징을 사용자에게 있다고 말하지 않도록, 사용자에게 보이기 전에 하나씩 찾게 함
+function askFeatures(list) {
+  say('위 그림에서 plan.md 의 특징을 하나씩 찾아 표의 셋째 칸을 다시 적음. 보이면 "있음: 보이는 자리", 안 보이면 "없음"');
+  list.forEach((f) => say(`- ${f.name}  (지금 적힌 것: ${f.seen || '빈칸'})`));
+}
+function needFeatures(p) {
+  const unseen = planned(p).filter((f) => !/^있음\s*[:(,-]?\s*[^\s:(,-]/.test(f.seen)).map((f) => f.name);
+  if (unseen.length) throw new ToolError(EXIT.bad, `시안에서 찾지 못한 특징: ${unseen.join(', ')}. 모음 그림을 열어 보이면 plan.md 의 그 줄에 "있음: 보이는 자리" 를 적음. 안 보이면 그 부분이 보이게 장면을 고침`, { unseen });
+}
+
+// 사용자에게 보일 장면표가 찼는지
+function needScenes(p) {
+  const [rows, want] = [plannedScenes(p), openProject(p.root).shots.length];
+  if (rows < want) throw new ToolError(EXIT.bad, `plan.md 의 "| 장면 | 초 | 보이는 것 | 움직임 | 카메라 |" 표에 채운 줄이 ${rows}개이고 장면은 ${want}개. 이 표를 사용자에게 그대로 보이므로 장면마다 한 줄씩 채움`);
+}
+
+// ---------- 시안 검토 횟수 ----------
+
+// 장면마다 서로 다른 시안을 몇 번 그렸는지. 장면도 시각도 자리도 같은 그림은 한 번으로 셈
+const roundsFile = (p) => path.join(p.out, 'still', 'rounds.json');
+const readRounds = (p) => readJson(roundsFile(p)) || {};
+function addRounds(p, views) {
+  const all = readRounds(p);
+  for (const { shot, view } of views) all[shot] = [...new Set([...(all[shot] || []), view])];
+  writeJson(roundsFile(p), all);
+  views.forEach(({ shot }) => say(`${shot}: 시안 검토 ${all[shot].length}회. ${ROUNDS}회부터 time 이 됨`));
+}
+// 지금 장면의 전체 그림(--zoom 없는 시안)이 없는 장면
+function staleStills(p, list) {
+  const all = readRounds(p);
+  return list.filter(({ shot, print }) => !(all[shot.name] || []).some((v) => v.startsWith(print + ' ') && v.endsWith(' '))).map((x) => x.shot.name);
+}
+// 횟수는 줄지 않으므로, 막혀도 그림을 몇 번 더 보면 끝남
+function needRounds(p) {
+  const all = readRounds(p);
+  const short = p.shots.map((s) => ({ shot: s.name, rounds: (all[s.name] || []).length })).filter((s) => s.rounds < ROUNDS);
+  if (short.length) throw new ToolError(EXIT.bad, `시안 검토가 모자람: ${short.map((s) => `${s.shot} ${s.rounds}/${ROUNDS}회`).join(', ')}. 흠을 고쳐 still 을 다시 부르거나, 흠이 없으면 --zoom 으로 물건을 하나씩 키워 봄. 같은 그림을 다시 그린 것은 세지 않음`, { short });
+}
+
 // ---------- still, check ----------
 
 function stillFrames(o, total, fps) {
@@ -134,7 +190,9 @@ function readZoom(o) {
 async function still(o) {
   const p = openProject(o.dir, o.shot);
   const zoom = readZoom(o);
-  const made = [];
+  const list = planned(p);
+  const { version } = await blenderOf(p);
+  const [made, views] = [[], []];
   for (const shot of p.shots) {
     const { total } = await blender(p, shot, { do: 'count' }, o);
     const frames = stillFrames(o, total, p.video.fps);
@@ -147,22 +205,38 @@ async function still(o) {
     const at = frames.map((f) => Number((f / p.video.fps).toFixed(2)));
     say(`${out}  (왼쪽 위부터 ${at.join(', ')}초)`);
     made.push({ shot: shot.name, file: out, at });
+    views.push({ shot: shot.name, view: [fingerprint(p, shot, version), frames, zoom || ''].join(' ') });
   }
+  askFeatures(list);
+  addRounds(p, views);
   return { sheets: made };
 }
 
 const faultLine = (f) => `${f.kind} ${f.what} ${f.value}${f.unit} (${f.at}초)`;
 
+// 카메라가 실제로 움직였는지. 장면표와 보고가 이 줄을 옮김
+function cameraLine({ turn, shift, zoom }) {
+  const parts = [turn && `방향 ${turn}도`, shift && `자리 ${shift}m`, zoom !== 1 && `배율 ${zoom}배`].filter(Boolean);
+  return parts.length ? `카메라 움직임(처음 장에서 가장 멀 때 ${parts.join(', ')})` : '카메라 움직이지 않음';
+}
+
 async function check(o) {
   const p = openProject(o.dir, o.shot);
-  const faults = [];
+  const { version } = await blenderOf(p);
+  const [faults, cameras, pairs, rows] = [[], [], [], {}];
   for (const shot of p.shots) {
+    const print = fingerprint(p, shot, version);
     const got = await blender(p, shot, { do: 'check' }, o);
     got.faults.forEach((f) => { say(`${shot.name}: ${faultLine(f)}`); faults.push({ shot: shot.name, ...f }); });
+    cameras.push({ shot: shot.name, camera: cameraLine(got.camera) });
+    pairs.push({ shot: shot.name, pairs: pairsLine(got.pairs, true) });
+    rows[shot.name] = { print, camera: cameraLine(got.camera), pairs: got.pairs, faults: got.faults.map(faultLine) };
   }
-  if (faults.length) throw new ToolError(EXIT.bad, `걸린 것 ${faults.length}개`, { faults });
+  keepCheck(p, rows);
+  cameras.forEach((c, i) => { say(`${c.shot}: ${c.camera}`); say(`${c.shot}: ${pairs[i].pairs}`); });
+  if (faults.length) throw new ToolError(EXIT.bad, `걸린 것 ${faults.length}개`, { faults, cameras, pairs });
   say('걸린 것 없음');
-  return { faults };
+  return { faults, cameras, pairs };
 }
 
 // ---------- time, render ----------
@@ -200,6 +274,7 @@ function settle(p, list, o) {
     dropFrames(p, x.shot, (n) => o.fresh || n >= x.total); // 줄인 장면에 --keep 을 쓰면 끝의 옛 장이 남으므로 함께 지움
     writeState(p, x.shot, { print: x.print, total: x.total, size: p.video.size, fps: p.video.fps });
   }
+  forgetSpent(p);
 }
 
 const drawInto = (p, x, frames, o, limit, onFrame) => blender(p, x.shot, { do: 'draw', frames, out: frameDir(p, x.shot), limit }, { ...o, onFrame });
@@ -207,6 +282,9 @@ const drawInto = (p, x, frames, o, limit, onFrame) => blender(p, x.shot, { do: '
 // 처음 장은 준비 시간이 섞여 길고, 가운데 장이 보통 속도에 가까움
 async function time(o) {
   const p = openProject(o.dir);
+  needFeatures(p);
+  needScenes(p);
+  needRounds(p);
   const free = await claim(p);
   try { return await probe(p, o); } finally { free(); }
 }
@@ -224,8 +302,10 @@ async function probe(p, o) {
     left += each * (need.length - picks.length);
     say(`${x.shot.name}: ${x.total}장, 한 장 약 ${each.toFixed(1)}초`);
   }
-  say(`남은 렌더 시간 약 ${clock(left)}`);
-  return { seconds: Math.round(left) };
+  say(`남은 렌더 시간 약 ${clock(left)}. 지금 부하로 잰 값. 다른 작업이 도는지는 이 명령이 보지 않음`);
+  const stale = staleStills(p, list);
+  const next = paste(planLines(p, clock(left)), stale.length && `${stale.join(', ')} 의 전체 시안이 지금 장면의 것이 아님. still 을 --zoom 없이 불러 새로 그린 그림을 본 뒤(time 은 다시 부르지 않음)`);
+  return { seconds: Math.round(left), next };
 }
 
 function readRange(o, total) {
@@ -235,6 +315,8 @@ function readRange(o, total) {
   if (!m || a > b || b >= total) throw new ToolError(EXIT.input, `--frames 는 a-b. 이 장면은 0-${total - 1}`);
   return Array.from({ length: b - a + 1 }, (_, i) => a + i);
 }
+
+const sum = (a) => a.reduce((x, y) => x + y, 0);
 
 function progress(done, all, t0) {
   return (n, sec) => {
@@ -259,18 +341,25 @@ async function drawAll(p, o, t0) {
   for (const [i, x] of list.entries()) work.push({ x, need: ranges[i] || missingFrames(x.total, await wholeFrames(p, x.shot)), drawn: [] });
   // 다시 그릴 옛 장을 먼저 지움. 남겨 두면 상한에 멈췄을 때 다 그린 것으로 셈
   for (const { x, need } of work) dropFrames(p, x.shot, (n) => need.includes(n));
-  const stopped = await drawEach(p, work, o, t0);
+  const whole = sum(list.map((x) => x.total));
+  const have = whole - await countLeft(p, work);
+  if (have) say(`${whole}장 가운데 ${have}장은 이미 그림(time 이 그린 장도 셈). 이번에 ${sum(work.map((w) => w.need.length))}장을 그림`);
+  const spent = spentClock(p, t0);
+  const stopped = await drawEach(p, work, o, t0, spent);
   const left = await countLeft(p, work);
-  if (left) throw new ToolError(EXIT.left, `${stopped ? '시간 상한에서 멈춤' : '고른 장은 다 그림'}. 남은 장 ${left}. --fresh, --keep, --frames 를 빼고 다시 부르면 남은 장만 그림`, { left });
-  say('다 그림');
-  return { left };
+  if (work.some((w) => w.drawn.length)) spent();
+  const seconds = Math.round((Date.now() - t0) / 1000);
+  say(`이번 실행에 걸린 시간 ${took(seconds)}`);
+  if (left) throw new ToolError(EXIT.left, `${stopped ? '시간 상한에서 멈춤' : '고른 장은 다 그림'}. 남은 장 ${left}. --fresh, --keep, --frames 를 빼고 다시 부르면 남은 장만 그림`, { left, seconds });
+  say(`다 그림. 모두 ${whole}장`);
+  return { left, seconds, frames: whole };
 }
 
 // 장면을 차례로 그리고, 그린 장의 번호를 drawn 에 적음. 시간 상한에 걸려 멈췄으면 true
 // 부를 때마다 한 장은 그려 되풀이하면 끝나게 함. 다음 장면은 앞에서 잰 준비 시간과 한 장이 남은 시간에 들 때만 시작함
-async function drawEach(p, work, o, t0) {
+async function drawEach(p, work, o, t0, spent) {
   const limit = o.limit === undefined ? 540 : o.limit;
-  const report = progress({ count: 0 }, work.reduce((s, w) => s + w.need.length, 0), Date.now());
+  const report = progress({ count: 0 }, sum(work.map((w) => w.need.length)), Date.now());
   let cost = 0;
   for (const w of work.filter((x) => x.need.length)) {
     const rest = limit - (Date.now() - t0) / 1000;
@@ -281,6 +370,7 @@ async function drawEach(p, work, o, t0) {
       if (frames.length === 1) ready = (Date.now() - began) / 1000 - sec;
       cost = Math.max(cost, ready + sec);
       report(n, sec);
+      try { spent(); } catch { /* 다른 프로그램이 잠깐 잡은 파일. 다음 장이나 끝에서 다시 적음 */ }
     };
     const got = await drawInto(p, w.x, w.need, o, limit && Math.max(rest, 0.01), onFrame); // 0 은 상한 없음
     w.drawn = got.frames.map(([n]) => n);

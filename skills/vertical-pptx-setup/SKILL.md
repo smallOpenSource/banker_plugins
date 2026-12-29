@@ -1,6 +1,12 @@
 ---
 name: vertical-pptx-setup
 description: "`vertical-pptx` 의 의존성(pptxgenjs, python-pptx)과 시각 검증용 LibreOffice 를 OS 와 권한에 맞춰 설치. root 권한이 없으면 홈 프리픽스에 풀어 설치. 'vertical-pptx-setup'/'LibreOffice 설치'/'pptx 렌더 검증 준비' 또는 `/banker:setup` 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -28,7 +34,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ```bash
 uname -sm                                             # OS + 아키텍처
-sudo -n true 2>/dev/null && echo "sudo=yes" || echo "sudo=no"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) sudo -n true 2>/dev/null && echo "sudo=yes" || echo "sudo=no";; esac   # Windows 에서는 재지 않음
 command -v node >/dev/null && node -v || echo "node=없음"
 # PATH, 없으면 이 스킬이 까는 자리(2절)와 macOS, Windows(Git Bash)의 기본 자리
 SOFFICE=$(command -v soffice || command -v libreoffice || find "$HOME/.local/lo-distro/usr/lib64/libreoffice/program" "$HOME/.local/lo-upstream/opt" \
@@ -37,7 +43,35 @@ SOFFICE=$(command -v soffice || command -v libreoffice || find "$HOME/.local/lo-
 echo "soffice=${SOFFICE:-없음}"
 command -v dnf apt-get brew winget 2>/dev/null | tr '\n' ' '
 for v in 3.13 3.12 3.11 3.10 3.9; do command -v python$v >/dev/null && echo "python$v ok"; done
+# 이미 깔린 빌더(전역, 이 폴더, python 3.9 이상). 하나라도 있으면 1절을 건너뜀
+B=$( { (cd ~ && npm ls -g pptxgenjs --depth=0) | grep -o 'pptxgenjs@[0-9][^ ]*' | sed 's/$/(전역)/'
+  sed -n 's/^ *"version": *"\([^"]*\)".*/pptxgenjs@\1(이 폴더)/p' node_modules/pptxgenjs/package.json
+  for p in python3.13 python3.12 python3.11 python3.10 python3.9 python3 python py; do (cd ~ && PYTHON_MANAGER_AUTOMATIC_INSTALL=false $p -c "import sys, pptx; assert sys.version_info >= (3, 9); print('python-pptx@' + pptx.__version__ + '($p)')") && break; done; } 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
+echo "답에 그대로 옮길 줄: 설치 전 빌더: ${B:-없음}"
 ```
+
+Windows PowerShell 은 빌더를 이것으로 본다:
+
+```powershell
+$env:PYTHON_MANAGER_AUTOMATIC_INSTALL = 'false'   # py 가 없는 판을 내려받지 않게
+$g = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { npm.cmd root -g }
+$b = @(
+  foreach ($r in @("$g", '전역'), @("$((Get-Location).ProviderPath)/node_modules", '이 폴더')) {
+    $f = "$($r[0])/pptxgenjs/package.json"
+    if ($r[0] -and (Test-Path -LiteralPath $f)) { "pptxgenjs@$((Get-Content -Raw -Encoding UTF8 -LiteralPath $f | ConvertFrom-Json).version)($($r[1]))" }
+  }
+  Push-Location $HOME
+  foreach ($p in 'python', 'python3', 'py') {
+    if (-not (Get-Command $p -ErrorAction SilentlyContinue)) { continue }
+    $v = cmd /c "$p -c `"import sys, pptx; assert sys.version_info >= (3, 9); print(pptx.__version__)`" 2>nul"
+    if ($LASTEXITCODE -eq 0 -and $v) { "python-pptx@$v($p)"; break }
+  }
+  Pop-Location
+)
+"답에 그대로 옮길 줄: 설치 전 빌더: $(if ($b) { $b -join ' ' } else { '없음' })"
+```
+
+Windows 에서는 권한을 재지 않는다. 관리자 권한이 있다거나 없다고 적지 않는다.
 
 `soffice` 가 `~/.local/lo-distro` 아래에서 나오면 2-b 의 `LD_LIBRARY_PATH` 도 걸어야 돈다(없으면 `libgpgmepp.so.6: cannot open shared object file` 로 종료 127).
 
@@ -66,7 +100,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view pptxgenjs version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`pptxgenjs`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다. 찍힌 임시 폴더는 따로 지운다(`rm -rf "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
 - `npm` 이 없으면(명령 없음) 오프라인이 아니라 확인하지 못한 것이다. Node 를 먼저 갖춘다(`setup-node`).
 - `npm ping` 은 npm 의 프록시 설정(`proxy`, `https-proxy`)을 따른다. 사내 미러만 열린 망이면 그 미러가 쓰이는지 npm 설정을 본다.
-- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
+- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). 종료 127 은 `curl` 이 없는 것이라 오프라인이 아니다. OS 꾸러미 관리자로 깔고 다시 보거나, 깔 수 없으면 "curl 이 없어 확인하지 못함" 으로 적는다. `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
 - PyPI 는 pip 이 쓰는 색인(`PIP_INDEX_URL`, `pip config list` 의 `install.index-url` 이나 `global.index-url`, 없으면 pypi.org)의 작은 쪽(`<색인>/pip/`)을 본다.
 - `pip config get` 은 `PIP_CONFIG_FILE` 로 준 파일을 읽지 않아(pip 25.0 실측) `pip config list` 를 읽는다.
 - Rocky 8 의 기본 pip(9.0.3, `pip3`)은 `config` 명령이 없고 `pip` 이름은 없다(Rocky 8.10 실측). 그래서 판 붙은 python(3.13, 3.12, 3.11)의 pip 도 차례로 본다.
@@ -83,6 +117,8 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - curl 은 닿는데 npm 만 인증서 오류(`UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `SELF_SIGNED_CERT_IN_CHAIN`, `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`)로 실패하면 망은 열려 있고 npm 이 사내 인증서를 믿지 않는 것이다(npm 은 OS 인증서 저장소를 쓰지 않는다). '인증서 문제로 설치하지 않음' 으로 보고하고 `NODE_EXTRA_CA_CERTS=<사내 CA 파일>` 을 안내한다. Node 24 는 `NODE_OPTIONS=--use-system-ca` 도 된다.
 
 ## 1. 빌더 설치 (둘 중 하나면 충분하다)
+
+**0절의 `설치 전 빌더:` 줄에 하나라도 있으면 아무 빌더도 깔지 않고 4절의 검증으로 간다.** 깔거나 올리지 않는다. 4절이 그 빌더로 표본 덱을 만들지 못했을 때만 이 절로 돌아온다. LibreOffice 는 따로 본다(2절).
 
 **node 경로(권장).** `fontFace` 하나로 한글 3슬롯(`a:latin`·`a:ea`·`a:cs`)이 전부 채워져 한글 깨짐 위험이 구조적으로 낮다.
 
@@ -125,8 +161,8 @@ PY=<위 스캔에서 고른 3.9+ 인터프리터>
 ### 2-a. Linux, root 있음
 
 ```bash
-sudo dnf install -y libreoffice-impress libreoffice-writer     # RHEL/Rocky/Fedora
-sudo apt-get install -y libreoffice-impress libreoffice-writer # Debian/Ubuntu
+if command -v dnf >/dev/null; then sudo dnf install -y libreoffice-impress libreoffice-writer
+else sudo apt-get install -y libreoffice-impress libreoffice-writer; fi
 ```
 
 ### 2-b. Linux, root 없음 (홈 프리픽스로 추출)
@@ -272,48 +308,25 @@ A4 세로는 **210 x 297 mm = 595 x 842 pt** 다.
 
 ## 4. 검증 (보고 의무)
 
-설치했다고 말하기 전에 아래를 실제로 돌리고 출력을 보고한다.
+설치 뒤의 첫 보고에도(이미 있어 깔지 않았어도), "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. pptxgenjs 를 프로젝트에 깔았으면 그 폴더에서 돌린다. 아무것도 내려받지 않으므로 오프라인에서도 돌린다. 몇 분 걸릴 수 있어 도구의 시간 제한을 600초로 준다.
 
 ```bash
-node -v                                             # 검증기 전제
-node -e "require(process.argv[1] + '/pptxgenjs'); console.log('pptxgenjs ok')" "$(npm root -g)"   # 프로젝트에 깔았으면 1절의 그 확인
-npm ls -g pptxgenjs --depth=0                        # 깔린 정확한 판
-(cd ~ && $PY -c "import pptx") && echo builder-python-ok       # 둘 중 하나면 충분
-$SOFFICE --version                                   # 선택
+bash "<S>/scripts/setup-check.sh"
 ```
 
-LibreOffice 가 있으면 표본 덱을 PDF 로 바꿔 본다. `--version` 은 렌더가 된다는 근거가 아니다. 표본은 pptxgenjs 로 만들고, 없으면 python-pptx 로 만든다.
-
-```bash
-SOFFICE="<0절에서 찾은 경로>"; PY="<0절에서 고른 파이썬. 없으면 빈 값>"   # 2-b 로 깔았으면 그 LD_LIBRARY_PATH 도 이 명령에서 건다
-T=$(mktemp -d); echo "임시 폴더: $T"
-U=$(cygpath -m "$T" 2>/dev/null || echo "$T")        # Git Bash 의 /tmp 를 Windows 프로그램이 아는 경로로
-node -e "const P=require(require.resolve('pptxgenjs',{paths:[process.argv[1],process.cwd()]}));const d=new P();d.addSlide().addText('ok',{x:1,y:1,w:3,h:1});d.writeFile({fileName:process.argv[2]})" "$(npm root -g)" "$U/a.pptx" 2>/dev/null \
-  || (cd ~ && "$PY" -c "import sys,pptx;d=pptx.Presentation();d.slides.add_slide(d.slide_layouts[0]).shapes.title.text='ok';d.save(sys.argv[1])" "$U/a.pptx") || echo "표본 덱을 만들지 못함"
-"$SOFFICE" "-env:UserInstallation=file:///${U#/}/profile" --headless --convert-to pdf --outdir "$U" "$U/a.pptx"
-[ -s "$T/a.pdf" ] && echo pdf-ok || echo "PDF 가 나오지 않음"
-```
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 
 ```powershell
-$S = "$env:ProgramFiles\LibreOffice\program\soffice.com", "$env:LOCALAPPDATA\Programs\LibreOffice\program\soffice.com" | Where-Object { Test-Path $_ } | Select-Object -First 1
-$PY = '<고른 파이썬의 이름이나 경로. 없으면 빈 값>'
-$T = Join-Path $env:TEMP ([guid]::NewGuid()); New-Item -ItemType Directory $T | Out-Null; "임시 폴더: $T"
-node -e "const P=require(require.resolve('pptxgenjs',{paths:[process.argv[1],process.cwd()]}));const d=new P();d.addSlide().addText('ok',{x:1,y:1,w:3,h:1});d.writeFile({fileName:process.argv[2]})" (npm root -g) "$T\a.pptx" 2>$null
-if (-not (Test-Path "$T\a.pptx") -and $PY) { Push-Location ~; & $PY -c "import sys,pptx;d=pptx.Presentation();d.slides.add_slide(d.slide_layouts[0]).shapes.title.text='ok';d.save(sys.argv[1])" "$T\a.pptx"; Pop-Location }
-$U = ([uri]"$T\profile").AbsoluteUri
-if ($S) { & $S "-env:UserInstallation=$U" --headless --convert-to pdf --outdir $T "$T\a.pptx" } else { 'soffice=없음' }
-if ((Test-Path "$T\a.pdf") -and (Get-Item "$T\a.pdf").Length) { 'pdf-ok' } else { 'PDF 가 나오지 않음' }
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
 ```
 
-찍힌 임시 폴더는 결과를 본 뒤 따로 지운다(`rm -rf "<찍힌 경로>"`, PowerShell 은 `Remove-Item -Recurse -Force "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
-
-- `pdf-ok` 를 보지 못했으면 LibreOffice 를 된다고 적지 않고 "판만 확인, PDF 변환 미확인" 으로 적는다. 뒤에 다시 물어도 같다.
-- LibreOffice 를 깔았든 안 깔았든 보고에 적는다: "LibreOffice 는 선택이다. 없어도 덱을 만들고 `verify_a4p.mjs` 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다."
-
-깔린 정확한 판을 적는다: node(`node -v`), pptxgenjs(`npm ls` 가 찍은 `4.0.1` 꼴. `pptxgenjs@4` 는 판이 아니라 설치 명령이다)나 python-pptx(1절의 확인), LibreOffice(`$SOFFICE --version`).
-보고에는 **고른 경로와 그 이유**를 함께 적는다.
-"설치했다" 만으로는 다음 사람이 같은 결정을 재현할 수 없다.
-root 가 없어서 홈 프리픽스로 갔다면 그 사실이 곧 다음 사람에게 필요한 정보다.
+- 명령마다 셸을 새로 띄워 node, pptxgenjs, python-pptx, LibreOffice 를 잰다. 빌더로 표본 덱을 만들고 그것을 PDF 로 바꿔 본다. 하나가 죽거나 멈춰도 끝까지 가고, 안 되는 것이 있어도 종료 0 이다. 만든 파일은 스스로 지운다.
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. LibreOffice 가 선택이라는 줄도 그대로 둔다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
+- 그 아래에 덧붙인다: 이번에 깐 것과 **고른 설치 경로, 그 이유**(예: root 가 없어 홈 프리픽스로 감), 실패한 설치, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
+- 실패한 설치에는 이번에 실제로 돌린 설치 명령 가운데 0 이 아닌 코드로 끝난 것만 적고, 그 종료 코드와 오류를 붙인다. 설치 전 확인의 오류(예: `npm ls -g pptxgenjs` 의 `ENOENT`)는 설치 실패가 아니다. 그런 설치 명령이 없으면 "실패한 설치 없음" 이라고 적는다.
+- 글에 없는 것을 된다고 적지 않는다. `판만 확인, PDF 변환 미확인` 이면 LibreOffice 를 된다고 적지 않는다. 하나라도 안 되면 "모두 통과" 라고 적지 않는다.
+- PATH 를 고치는 명령은 글에 나온 줄만 준다. `setx PATH` 는 주지 않는다. 사용자의 PATH 를 덮거나 1024자에서 자른다. LibreOffice 는 PATH 에 넣을 필요가 없다.
+- 스크립트가 `[보낼 글 끝]` 을 내지 못했으면(예: 정책이 `.ps1` 을 막음) 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
 
 ## 함정
 

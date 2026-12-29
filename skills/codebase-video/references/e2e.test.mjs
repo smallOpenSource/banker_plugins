@@ -19,7 +19,7 @@ test('공백과 한글이 든 폴더에서 처음부터 끝까지 되고, 구운
   const dir = path.join(tempDir(t), '내 첫 영상');
   assert.equal(cbv(['init', '--dir', dir]).code, 0);
   makeProject(dir, { '02-box': scene(BOX, MOVE, 'SECONDS = 0.5') }, { size: [128, 72], fps: 6 });
-  for (const args of [['still', '--count', '2'], ['check'], ['time'], ['render']]) {
+  for (const args of [['still', '--count', '2'], ['still', '--count', '1'], ['still', '--count', '1', '--zoom', '0.5,0.5,2'], ['check'], ['time'], ['render']]) {
     const r = cbv([args[0], '--dir', dir, ...args.slice(1)]);
     assert.equal(r.code, 0, args[0] + r.err);
   }

@@ -61,7 +61,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view ffmpeg-static version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`ffmpeg-static`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다. 찍힌 임시 폴더는 따로 지운다(`rm -rf "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
 - `npm` 이 없으면(명령 없음) 오프라인이 아니라 확인하지 못한 것이다. Node 를 먼저 갖춘다(`setup-node`).
 - `npm ping` 은 npm 의 프록시 설정(`proxy`, `https-proxy`)을 따른다. 사내 미러만 열린 망이면 그 미러가 쓰이는지 npm 설정을 본다.
-- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
+- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). 종료 127 은 `curl` 이 없는 것이라 오프라인이 아니다. OS 꾸러미 관리자로 깔고 다시 보거나, 깔 수 없으면 "curl 이 없어 확인하지 못함" 으로 적는다. `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
 - Windows PowerShell 에서는 같은 주소를 `curl.exe --ssl-no-revoke -sSI -o NUL --connect-timeout 5 --max-time 10 <주소>` 로 보고 `$LASTEXITCODE` 가 0 인지 본다(PowerShell 5.1 의 `curl` 은 `Invoke-WebRequest` 별칭이다). `curl.exe` 는 Windows 시스템 프록시를 따르지 않고 `HTTPS_PROXY` 만 따른다. `--ssl-no-revoke` 는 폐지 목록 서버에 닿지 못하는 망에서 Schannel 의 폐지 확인 실패를 오프라인으로 읽지 않게 한다. 닿는지만 보고 받은 내용은 쓰지 않으므로 이 확인에만 준다. `curl.exe` 가 없으면 `$LASTEXITCODE` 에 앞 명령의 값이 남으므로 `Get-Command curl.exe -ErrorAction SilentlyContinue` 로 먼저 보고, 없으면 확인하지 못한 것으로 적는다. `npm ping` 은 `Push-Location ~; npm ping --fetch-retries=0 --fetch-timeout=10000 --no-update-notifier; Pop-Location` 처럼 홈에서 부르고 돌아온다(돌아오지 않으면 뒤 단계가 프로젝트가 아니라 홈에서 돈다). PowerShell 에는 15초 감시를 두지 않는다(Windows 의 연결 시간 제한은 약 21초로 알려져 있다. 미실측).
 - 사내 미러만 열린 망이면 확인 주소를 그 미러로 바꿔 본다.
 - OS 패키지 관리자(dnf, apt, brew, winget)의 단계는 자기 설정의 미러를 쓰므로 이 확인과 관계없이 시도하고, 실패하면 그 단계를 실패로 보고한다.
@@ -80,12 +80,12 @@ OS별 상세 설치 절차(Ubuntu NodeSource·RHEL8/Rocky8 dnf 모듈·Windows w
 ## 2. ffmpeg 확보
 어댑터의 프레임 추출·크로스페이드·이어붙이기(`extractLastFrame`·`crossfade`·`concatClips`, forward-chaining 이음새 처리)와 build 의 클립 후처리(`clip-post.mjs` 의 `reverseClip`·`landOnStill`·`cameraMotion`)가 `ffmpeg` 바이너리를 요구한다.
 설치 절차는 `motion-graphic-setup` §2 와 같으므로 반복하지 않고 요약만 남긴다(전체 함정은 그 스킬 참조. 마지막 폴백의 설치 위치만 다르다):
-- macOS: `brew install ffmpeg`
+- macOS: `bash "<S>/scripts/brew-bottle.sh" ffmpeg`. `<S>` 는 이 스킬 폴더의 절대 경로다. 이 명령이 묶음이 있는지 보고 깔기까지 하므로 `brew install` 을 따로 치지 않는다. 소스로 빌드해야 하면(묶음이 없는 Intel Mac) 깔지 않고 종료 3 으로 끝난다. 종료 3 이면 아래 `ffmpeg-static` 을 쓴다
 - Ubuntu/Debian: `sudo apt-get install -y ffmpeg`
 - RHEL8/Rocky8: BaseOS/AppStream 에 없음(라이선스). `sudo dnf install -y https://download1.rpmfusion.org/free/el/rpmfusion-free-release-8.noarch.rpm && sudo dnf config-manager --set-enabled powertools && sudo dnf install -y ffmpeg`(Rocky 9 는 주소의 `8` 을 `9` 로, `powertools` 를 `crb` 로. RHEL 에는 `powertools` 가 없으므로 `motion-graphic-setup` 2절의 RHEL 줄을 따름. RHEL 에서는 확인하지 않음)
 - Windows: `winget install --id Gyan.FFmpeg -e`
 - 오프라인이면 `ffmpeg-static` 도 받을 수 없다(npm 설치에 네트워크가 필요하다). 미리 받아 둔 ffmpeg 실행 파일의 절대 경로를 `~/.config/banker/3d-intro/settings.env` 의 `FFMPEG_PATH` 로 준다.
-- 네트워크는 되는데 시스템 패키지가 막히면(권한 없음, 저장소 미제공) 홈 폴더의 전용 폴더에 `ffmpeg-static` 을 받는다. 프로젝트 안에서 npm 을 돌리면 그 프로젝트의 `.npmrc` 와 스크립트가 끼어든다:
+- 네트워크는 되는데 시스템 패키지가 막히면(권한 없음, 저장소 미제공, brew 묶음 없음) 홈 폴더의 전용 폴더에 `ffmpeg-static` 을 받는다. 프로젝트 안에서 npm 을 돌리면 그 프로젝트의 `.npmrc` 와 스크립트가 끼어든다:
   `(cd ~ && npm install --prefix ~/.config/banker/3d-intro/tools ffmpeg-static)` 후 `export FFMPEG_PATH="$(cd ~ && node -p "require(require('path').resolve('.config/banker/3d-intro/tools/node_modules/ffmpeg-static'))")"`
 
 **★ banker 플러그인 자체(스킬 파일·npm 패키지 배포물)에는 ffmpeg 바이너리를 절대 번들하지 않는다** — 위 설치는 전부 사용자 시스템(홈 폴더 포함)에만 적용된다(motion-graphic-setup과 동일 원칙).
@@ -148,28 +148,32 @@ FLUX.2-pro(대체 이미지 생성)는 **opt-in**: 필요 없으면 완전히 �
 키 파일은 먼저 비공개로 만든다(이미 있으면 그대로 둔다). `echo >>` 로 새 파일을 만들면 0644 로 남는다.
 홈 키 파일(아래 fallback)이 이미 있으면 프로젝트 파일을 만들지 않는다. 빈 프로젝트 파일이 먼저 읽혀 홈의 키가 가려진다.
 ```bash
-if [ -L .env.3d-intro.local ]; then echo ".env.3d-intro.local 이 링크라 쓰지 않음(persistCreds 도 쓰지 않는다). 그 링크를 지울지는 사람이 정한다. 홈 키 파일이 있으면 그것을 쓴다"; else [ -e ~/.config/banker/3d-intro/env ] || (umask 077 && touch .env.3d-intro.local); fi
+if [ -L .env.3d-intro.local ]; then echo "답에 그대로 옮길 줄: .env.3d-intro.local 이 링크라 쓰지 않음(persistCreds 도 쓰지 않는다). 그 링크를 지울지는 사람이 정한다. 홈 키 파일이 있으면 그것을 쓴다"; elif [ -e ~/.config/banker/3d-intro/env ]; then echo "답에 그대로 옮길 줄: 프로젝트 키 파일: 홈 키 파일이 이미 있어 만들지 않음"; elif [ -e .env.3d-intro.local ]; then echo "답에 그대로 옮길 줄: 프로젝트 키 파일 $PWD/.env.3d-intro.local: 이 명령 전에 이미 있어 그대로 둠"; elif (umask 077 && touch .env.3d-intro.local); then echo "답에 그대로 옮길 줄: 프로젝트 키 파일 $PWD/.env.3d-intro.local: 이번에 빈 파일로 만듦. 되돌리려면 그 파일을 지움(적은 키도 함께 지워짐)"; else echo "답에 그대로 옮길 줄: 프로젝트 키 파일: 만들지 못함(오류는 이 명령 출력의 앞줄)"; fi
 ls -l .env.3d-intro.local ~/.config/banker/3d-intro/env 2>/dev/null || true   # 있는 파일이 -rw------- 면 된다
 ```
 여러 프로젝트에서 재사용하려면 프로젝트 파일 대신 홈 폴더 fallback 을 쓴다. `resolveCreds` 가 project-local 다음으로 찾는 경로다.
 ```bash
-mkdir -p ~/.config/banker/3d-intro && chmod 700 ~/.config/banker/3d-intro && (umask 077 && touch ~/.config/banker/3d-intro/env)
+K=~/.config/banker/3d-intro/env; if [ -e "$K" ]; then L="이 명령 전에 이미 있어 내용을 그대로 둠"; else L="이번에 빈 파일로 만듦. 되돌리려면 그 파일을 지움(적은 키도 함께 지워짐)"; fi
+mkdir -p ~/.config/banker/3d-intro && chmod 700 ~/.config/banker/3d-intro && (umask 077 && touch "$K") || L="준비하지 못함(오류는 이 명령 출력의 앞줄)"
+printf '%s\n' "답에 그대로 옮길 줄: 홈 키 파일 $K: $L"
 ```
 그 프로젝트의 `.gitignore` 에 `.env.3d-intro.local*` 줄이 있는지 확인하고 없으면 추가한다. 키 파일과, 쓰다가 강제로 끊기면 남는 키 사본(`.env.3d-intro.local.<16자리 hex>.tmp`)을 함께 무시한다. `.env.3d-intro.local`, `.env.*.local` 줄은 그 사본을 무시하지 못한다. 마지막 줄에 줄 끝이 없으면 먼저 줄을 바꾼다. 그대로 붙이면 마지막 줄의 규칙(예: `.env`)이 깨진다. `.gitignore` 가 링크면 쓰지 않는다(저장소가 심은 링크로 그 저장소의 `.git/config` 같은 파일에 줄이 붙지 않게):
 ```bash
-if [ -L .gitignore ]; then echo ".gitignore 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다"; else grep -qxF '.env.3d-intro.local*' .gitignore 2>/dev/null || { [ -s .gitignore ] && [ -n "$(tail -c 1 .gitignore)" ] && echo; echo '.env.3d-intro.local*'; } >> .gitignore; fi
+if [ -L .gitignore ]; then echo "답에 그대로 옮길 줄: .gitignore 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다"; elif grep -qxF '.env.3d-intro.local*' .gitignore 2>/dev/null; then echo "답에 그대로 옮길 줄: .gitignore: 이 명령 전에 이미 .env.3d-intro.local* 줄이 있어 바꾸지 않음"; elif { [ -s .gitignore ] && [ -n "$(tail -c 1 .gitignore)" ] && echo; echo '.env.3d-intro.local*'; } >> .gitignore; then echo "답에 그대로 옮길 줄: .gitignore: 이번에 .env.3d-intro.local* 줄을 더함. 되돌리려면 그 줄을 지움"; else echo "답에 그대로 옮길 줄: .gitignore: 쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi
 ```
 
 **Windows PowerShell 에서는** 위 세 블록 대신 아래 둘을 쓴다. PowerShell 5.1 의 `>>` 는 UTF-16 으로 써서 `.gitignore` 와 키 파일을 깨뜨린다. 이 절의 `node -e` 블록은 PowerShell 에서도 그대로 돈다(모드 (b) 끝의 대비용 `rm -f` 만 `Remove-Item -Force` 로 바꾼다).
 ```powershell
 $K = "$env:USERPROFILE\.config\banker\3d-intro\env"
-node -e "const fs = require('fs'); fs.mkdirSync(require('path').dirname(process.argv[1]), { recursive: true }); fs.closeSync(fs.openSync(process.argv[1], 'a'))" $K
+node -e "const fs = require('fs'), k = process.argv[1], had = fs.existsSync(k), say = (s) => console.log('답에 그대로 옮길 줄: 홈 키 파일 ' + k + ': ' + s)
+try { fs.mkdirSync(require('path').dirname(k), { recursive: true }); fs.closeSync(fs.openSync(k, 'a')); say(had ? '이 명령 전에 이미 있어 내용을 그대로 둠' : '이번에 빈 파일로 만듦. 되돌리려면 그 파일을 지움(적은 키도 함께 지워짐)') } catch (e) { say('준비하지 못함. 오류: ' + e.message); process.exit(1) }" $K
 icacls $K   # 이 계정, SYSTEM, Administrators 만 보이면 된다
 ```
 ```powershell
-node -e "const fs = require('fs'), f = '.gitignore', rule = '.env.3d-intro.local*'; let st = null; try { st = fs.lstatSync(f) } catch {}
-if (st && st.isSymbolicLink()) { console.log('.gitignore 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다'); process.exit(0) }
-const t = st ? fs.readFileSync(f, 'latin1') : ''; if (!t.split(/\r?\n/).includes(rule)) fs.appendFileSync(f, (t && !t.endsWith('\n') ? '\n' : '') + rule + '\n')"
+node -e "const fs = require('fs'), f = '.gitignore', rule = '.env.3d-intro.local*', say = (s) => console.log('답에 그대로 옮길 줄: .gitignore' + s); let st = null; try { st = fs.lstatSync(f) } catch {}
+if (st && st.isSymbolicLink()) { say(' 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다'); process.exit(0) }
+try { const t = st ? fs.readFileSync(f, 'latin1') : ''; if (t.split(/\r?\n/).includes(rule)) say(': 이 명령 전에 이미 ' + rule + ' 줄이 있어 바꾸지 않음')
+else { fs.appendFileSync(f, (t && !t.endsWith('\n') ? '\n' : '') + rule + '\n'); say(': 이번에 ' + rule + ' 줄을 더함. 되돌리려면 그 줄을 지움') } } catch (e) { say(': 쓰지 못함. 오류: ' + e.message); process.exit(1) }"
 ```
 Windows 에는 0600 이 없다(Git Bash 의 `ls -l` 은 `-rw-r--r--` 로 보인다). 새 파일은 폴더의 권한을 물려받으므로, 다른 계정도 읽는 폴더의 프로젝트에서는 프로젝트 키 파일 대신 홈 키 파일을 쓴다.
 
@@ -297,7 +301,7 @@ node -e "
   if (dep.soon) console.log('안내: Sora 모델이 ' + until + ' 에 퇴역 예정(' + dep.daysLeft + '일 남음) -- 그 뒤에는 WAN 키나 새 Sora 배포가 필요');
   const soraOk = dep.state === 'deployed' || (dep.state === 'retired' && wan.length > 0);
   const pass = sora.status === 200 && soraOk && img.status === 400 && wan.every((w) => w.authOk);
-  console.log(pass ? 'PREFLIGHT PASS -- \$0 과금' : 'PREFLIGHT FAIL');
+  console.log(pass ? 'PREFLIGHT PASS -- 과금 0달러' : 'PREFLIGHT FAIL');
   console.log('source:', c._source, '| Sora key', redact(c.AZURE_SORA_API_KEY), '| Image key', redact(c.AZURE_IMAGE_API_KEY));
   process.exitCode = pass ? 0 : 1;   // fetch 바로 뒤의 process.exit 는 Windows 의 Node 를 비정상 종료시킬 수 있음
 })();

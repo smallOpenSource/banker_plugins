@@ -81,6 +81,8 @@ function readLine(line, got, onFrame) {
   const [, word, rest] = line.match(/^CBV (\w+) ?(.*)$/) || [];
   if (word === 'TOTAL') got.total = Number(rest);
   if (word === 'CHECK') got.faults.push(JSON.parse(rest));
+  if (word === 'CAMERA') got.camera = JSON.parse(rest);
+  if (word === 'PAIRS') got.pairs = JSON.parse(rest);
   if (word === 'STOP') got.stopped = true;
   if (word === 'DONE') got.done = true;
   if (word === 'FRAME') {
@@ -107,7 +109,7 @@ export async function blender(p, shot, job, { threads, onFrame } = {}) {
   const file = path.join(p.out, 'jobs', `${shot.name}-${job.do}-${crypto.randomBytes(6).toString('hex')}.json`);
   if (full.out) makeDir(full.out);
   writeJson(file, full);
-  const got = { total: null, frames: [], faults: [], stopped: false, done: false };
+  const got = { total: null, frames: [], faults: [], camera: null, stopped: false, done: false };
   // 장면 평가를 여러 스레드로 하면 서버가 바쁠 때 쏟아지는 알갱이의 자리가 실행마다 갈림. 렌더 스레드는 -t 그대로
   const args = ['-b', '--factory-startup', '--debug-depsgraph-no-threads', '-t', String(threadCount(threads)), '--python-exit-code', '1', '-P', path.join(HERE, 'blender', 'run.py'), '--', file];
   const env = { BLENDER_USER_RESOURCES: path.join(p.out, 'blender'), PYTHONDONTWRITEBYTECODE: '1' };

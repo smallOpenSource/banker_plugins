@@ -1,9 +1,9 @@
 /*
- * 칸마다 무엇이 와 있고 다음에 무엇을 할지 냄. --wait 는 마지막으로 본 뒤에 온 것이 있을 때까지 기다림.
+ * 칸마다 무엇이 와 있고 다음에 무엇을 할지, 마지막으로 본 뒤에 무엇이 새로 왔는지 냄.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { CODE, Stop, safeKit, slotsOf, wrong, writeWhole } from './common.mjs';
+import { CODE, Stop, safeKit, slotsOf, writeWhole } from './common.mjs';
 import { latest, versions } from './store.mjs';
 import { readEdits } from './timeline.mjs';
 
@@ -48,11 +48,11 @@ function editsOf(dir) {
   try { return { edits: readEdits(dir) }; } catch (e) { return { edits: {}, trouble: `edits.json 을 읽지 못해 옛 판을 쓰는 구간과 빠진 조각을 보지 못함. ${known(e).message}` }; }
 }
 
-function summary(dir, kit, trouble) {
+function summary(dir, kit) {
   const slots = slotsOf(kit);
   const uploads = uploadsOf(dir, kit);
-  const { edits, trouble: unread } = editsOf(dir);
-  const notes = [trouble && `kit.json 을 읽지 못해 앞의 칸 목록을 씀. ${trouble.message}`, unread, ...staleUses(edits, uploads), ...outdated(kit, uploads)].filter(Boolean);
+  const { edits, trouble } = editsOf(dir);
+  const notes = [trouble, ...staleUses(edits, uploads), ...outdated(kit, uploads)].filter(Boolean);
   const left = (edits.segments ?? []).length ? unused(kit, edits, uploads) : [];
   if (left.length) notes.push(`받았지만 edits.json 에 없음: ${names(left)}`);
   return { slots, uploads, notes, todo: ready(slots, uploads), fix: fixing(slots, uploads) };
@@ -74,29 +74,15 @@ function arrivals(dir, kit) {
   const seen = readOr(seenFile(dir), null) ?? {};
   const now = {};
   for (const { id } of slotsOf(kit)) { const last = versions(path.join(dir, 'upload'), id).at(-1); if (last) now[id] = { n: last.n, at: last.at }; }
-  return { kit, now, fresh: Object.keys(now).filter((id) => isNew(now[id], seen[id])) };
-}
-
-/** 새 파일이 올 때까지 기다림. 도중에 kit.json 이 틀리면 앞의 것으로 이어 가고, 그 까닭을 trouble 에 담음. */
-async function waitFor(dir, minutes) {
-  const until = Date.now() + minutes * 60e3;
-  let [kit, trouble] = [safeKit(dir), null];
-  for (;;) {
-    const got = arrivals(dir, kit);
-    if (got.fresh.length) return { ...got, trouble };
-    if (Date.now() >= until) throw trouble ?? new Stop(CODE.notYet, `${minutes}분 동안 새 파일이 오지 않음`, 'status --wait 를 다시 돌리거나 사용자에게 물음');
-    await new Promise((r) => setTimeout(r, Math.min(2000, Math.max(50, until - Date.now()))));
-    try { [kit, trouble] = [safeKit(dir), null]; } catch (e) { trouble = known(e); }
-  }
+  return { now, fresh: Object.keys(now).filter((id) => isNew(now[id], seen[id])) };
 }
 
 const versionText = (up) => (up ? `${up.n}판${up.w ? ` ${up.w}x${up.h}` : ''}` : '아직 없음');
 
-export async function runStatus(dir, wait) {
-  const minutes = wait === undefined ? 0 : Number(wait);
-  if (!(minutes >= 0 && minutes <= 600)) throw wrong(`--wait 는 0~600 분: ${wait}`);
-  const got = wait === undefined ? arrivals(dir, safeKit(dir)) : await waitFor(dir, minutes);
-  const s = summary(dir, got.kit, got.trouble);
+export function runStatus(dir) {
+  const kit = safeKit(dir);
+  const got = arrivals(dir, kit);
+  const s = summary(dir, kit);
   for (const { id, kind } of s.slots) console.log(`${KIND[kind]} ${id}: ${versionText(s.uploads[id])}${got.fresh.includes(id) ? ' (새로 옴)' : ''}`);
   for (const n of s.notes) console.log(`알림 ${n}`);
   writeWhole(seenFile(dir), `${JSON.stringify(got.now)}\n`); // 결과를 낸 뒤에 적음. 먼저 적으면 도중에 실패했을 때 새 파일 소식을 잃음

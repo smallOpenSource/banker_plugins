@@ -23,7 +23,7 @@ const FILES = {
     { name: "wbs", type: "skill", target: "both" }, { name: "only-claude", type: "skill", target: "claude-only" },
     { name: "ralph", type: "skill", target: "codex-only" }, { name: "setup", type: "command", target: "both" },
   ] }),
-  "bin/banker.js": "1\n", "bin/lib/names.mjs": "1\n", "commands/setup.md": "1\n", "commands/progress.md": "1\n", "hooks/notify.mjs": "1\n", "hooks/notify.test.mjs": "1\n",
+  "bin/banker.js": "1\n", "bin/lib/names.mjs": "1\n", "commands/setup.md": "1\n", "commands/setup/report.mjs": "1\n", "commands/setup/report.test.mjs": "1\n", "commands/progress.md": "1\n", "hooks/notify.mjs": "1\n", "hooks/notify.test.mjs": "1\n",
   "codex/hooks.json": "{}\n", "codex/renamed-skills/wbs/SKILL.md": "1\n", ".claude-plugin/plugin.json": "{}\n", ".codex-plugin/plugin.json": "{}\n", "work/logs/a.log": "TAP\n",
   "codex/skills/ralph/SKILL.md": "1\n", "codex/command-skills/setup/SKILL.md": "1\n",
   "skills/wbs/SKILL.md": "1\n", "skills/wbs/scripts/wbs.test.mjs": "1\n", "skills/only-claude/SKILL.md": "1\n",
@@ -83,6 +83,14 @@ test("근거의 커밋 뒤에 배포되는 파일이 바뀌면 실패하고, 시
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "u");
   assert.deepEqual(run(dir).bad, dirty.bad);
+});
+
+test("명령이 실행하는 파일의 폴더는 따로 세지 않고, 그 파일이 바뀌면 명령의 근거가 낡음", () => {
+  const { dir, commit } = repo();
+  put(dir, "commands/setup/report.test.mjs", "2\n");
+  assert.deepEqual(run(dir).bad, []);
+  put(dir, "commands/setup/report.mjs", "2\n");
+  assert.deepEqual(run(dir).bad, [`검증 근거: commands/setup.md: ${commit} 뒤에 바뀜(commands/setup/report.mjs)`]);
 });
 
 const { PS_UTF8_NOTE: NOTE, PS_EXIT_NOTE: LAST, PS_NOTE: NOW } = commandSkill, EXIT = LAST.slice(NOTE.length + 1), REREAD = NOW.slice(0, -LAST.length - 1), NOTED = ["skills/wbs", "codex/command-skills/setup", "codex/renamed-skills/wbs"];

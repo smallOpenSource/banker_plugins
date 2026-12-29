@@ -1,6 +1,12 @@
 ---
 name: motion-graphic-setup
 description: "모션 그래픽을 만드는 hyperframes 의 전제 조건을 갖춤. Node 22 이상, ffmpeg(OS 패키지 먼저, 안 되면 프로젝트 안 ffmpeg-static), git 을 설치. 이어서 `npx hyperframes` 의 `skills update`, `doctor` 를 차례로 실행. 'motion-graphic-setup'/'모션 그래픽 설치'/'hyperframes 설치' 또는 `/banker:setup` 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -11,19 +17,26 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 hyperframes 는 Node.js CLI 로, HTML/CSS/GSAP 로 만든 애니메이션을 headless Chrome + ffmpeg 로 MP4/투명 오버레이 비디오로 렌더링한다.
 실제 모션 그래픽 제작은 `motion-graphic-make` 스킬(`/hyperframes` 스킬에 위임)이 담당하고, 이 스킬은 그 전제조건만 갖춘다.
 **OS·arch·기존 설치 여부를 먼저 감지**해 알맞은 경로를 고른다.
-설치는 **멱등**(이미 있으면 skip·검증만). 답변은 한글(기술 토큰 영문).
+이미 도는 것은 다시 깔지 않고 모자란 것만 깐다(0절의 판정). 답변은 한글(기술 토큰 영문).
 
 ## 0. 감지 (먼저, 추정 금지)
 ```bash
 echo "OS=$(uname -s)"
 echo "ARCH=$(uname -m)"
-echo "root=$([ "$(id -u)" = 0 ] && echo yes || echo no)"
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) A="암호가 필요함(sudo 줄은 사용자가 직접 돌려야 함)"; command -v sudo >/dev/null || A="sudo 없음"; sudo -n true 2>/dev/null && A="암호 없이 됨"; [ "$(id -u)" != 0 ] || A="이미 root(sudo 가 없으면 떼고 돌림)"
+  echo "관리자 권한: $A" ;; esac   # sudo 줄에만 필요함(brew 는 아님). sudo -n -v 는 NOPASSWD 여도 실패할 수 있어 쓰지 않음
 command -v node   >/dev/null && echo "node=$(node -v)"        || echo "node=미설치"
 command -v npx    >/dev/null && echo "npx=yes"                 || echo "npx=미설치"
 command -v npm    >/dev/null && echo "npm=$(npm -v)"           || echo "npm=미설치"
 command -v ffmpeg >/dev/null && ffmpeg -version 2>&1 | head -1 || echo "ffmpeg=미설치"
 git --version 2>/dev/null || echo "git=미설치"
+N=$(node -v 2>/dev/null); M=$(npm -v 2>/dev/null); OK=; F=
+case "$N" in v2[2-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) [ -z "$M" ] || OK=1 ;; esac   # node 22 이상이고 npm 도 돎
+[ -n "$OK" ] && echo "판정: 이미 있음 - Node(1절을 하지 않음). node $N, npm $M" || echo "판정: 설치 필요 - Node(1절). node ${N:-없음}, npm ${M:-없음} (node 22 이상과 npm 이 함께 있어야 함)"
+for c in "${HYPERFRAMES_FFMPEG_PATH:-ffmpeg}" "${HYPERFRAMES_FFPROBE_PATH:-ffprobe}"; do "$c" -version >/dev/null 2>&1 || F="$F ${c##*/}"; done
+[ -z "$F" ] && echo "판정: 이미 있음 - ffmpeg, ffprobe(2절을 하지 않음)" || echo "판정: 설치 필요 - ffmpeg(2절). 돌지 않는 것:$F"
+git --version >/dev/null 2>&1 && echo "판정: 이미 있음 - git" || echo "판정: 설치 필요 - git(3절의 표)"
 ```
 ```powershell
 $PSVersionTable.PSVersion
@@ -31,7 +44,17 @@ winget --version
 if (Get-Command node -ErrorAction SilentlyContinue) { node -v } else { "node: 미설치" }
 if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { (ffmpeg -version)[0] } else { "ffmpeg: 미설치" }
 if (Get-Command git -ErrorAction SilentlyContinue) { git --version } else { "git: 미설치" }
+$n = if (Get-Command node -ErrorAction SilentlyContinue) { node -v 2>$null }
+$m = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { npm.cmd -v 2>$null }   # npm.ps1 은 실행 정책에 막힐 수 있음
+if ("$n" -match '^v(\d+)\.' -and [int]$Matches[1] -ge 22 -and $m) { "판정: 이미 있음 - Node(1절을 하지 않음). node $n, npm $m" }
+else { "판정: 설치 필요 - Node(1절). node $(if ($n) { $n } else { '없음' }), npm $(if ($m) { $m } else { '없음' }) (node 22 이상과 npm 이 함께 있어야 함)" }
+$ff = if ($env:HYPERFRAMES_FFMPEG_PATH) { $env:HYPERFRAMES_FFMPEG_PATH } else { 'ffmpeg' }; $fp = if ($env:HYPERFRAMES_FFPROBE_PATH) { $env:HYPERFRAMES_FFPROBE_PATH } else { 'ffprobe' }
+$f = @($ff, $fp | Where-Object { -not ((Get-Command $_ -ErrorAction SilentlyContinue) -and "$(& $_ -version 2>$null)") } | ForEach-Object { Split-Path $_ -Leaf })
+if ($f) { "판정: 설치 필요 - ffmpeg(2절). 돌지 않는 것: $($f -join ' ')" } else { '판정: 이미 있음 - ffmpeg, ffprobe(2절을 하지 않음)' }
+if ((Get-Command git -ErrorAction SilentlyContinue) -and "$(git --version 2>$null)") { '판정: 이미 있음 - git' } else { '판정: 설치 필요 - git(3절의 표)' }
 ```
+**판정은 도구마다 따로다.** `이미 있음` 인 도구의 설치 절은 하지 않고, `설치 필요` 인 것만 그 절로 깐다. ffmpeg 이나 hyperframes 가 없는 것은 Node 를 새로 깔 까닭이 아니다. 새로 깔라고 분명히 말한 것만 예외다. `/banker:setup` 의 목록에서 이 항목을 고른 것은 그런 말이 아니다.
+
 **이미 설치 확인**: `node -v` 가 22 이상 **이고** `ffmpeg` 가 존재 **이고** hyperframes 진단과 스킬셋 확인이 통과하면, 아래 §1~§3 은 건너뛰고 §4 검증만 수행한다.
 - 진단은 전역 설치가 있으면 `hyperframes doctor` 다. 없으면 아래 네트워크 확인이 통과한 뒤에만 `npx hyperframes doctor` 를 부른다. 깔린 것이 없는 `npx` 는 패키지를 받으려 해, 오프라인이면 약 70초 뒤 실패하고 그 실패가 "미설치" 로 읽힌다.
 - 스킬셋 확인은 같은 방법으로 부르는 `skills check` 다(종료 0 이면 깔려 있고 최신). `doctor` 는 스킬셋이 없어도 통과한다(0.8.216 실측).
@@ -55,7 +78,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view hyperframes version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`hyperframes`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다. 찍힌 임시 폴더는 따로 지운다(`rm -rf "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
 - `npm` 이 없으면(명령 없음) 오프라인이 아니라 확인하지 못한 것이다. Node 를 먼저 갖춘다(`setup-node`).
 - `npm ping` 은 npm 의 프록시 설정(`proxy`, `https-proxy`)을 따른다. 사내 미러만 열린 망이면 그 미러가 쓰이는지 npm 설정을 본다.
-- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
+- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). 종료 127 은 `curl` 이 없는 것이라 오프라인이 아니다. OS 꾸러미 관리자로 깔고 다시 보거나, 깔 수 없으면 "curl 이 없어 확인하지 못함" 으로 적는다. `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
 - Windows PowerShell 에서는 같은 주소를 `curl.exe --ssl-no-revoke -sSI -o NUL --connect-timeout 5 --max-time 10 <주소>` 로 보고 `$LASTEXITCODE` 가 0 인지 본다(PowerShell 5.1 의 `curl` 은 `Invoke-WebRequest` 별칭이다). `curl.exe` 는 Windows 시스템 프록시를 따르지 않고 `HTTPS_PROXY` 만 따른다. `--ssl-no-revoke` 는 폐지 목록 서버에 닿지 못하는 망에서 Schannel 의 폐지 확인 실패를 오프라인으로 읽지 않게 한다. 닿는지만 보고 받은 내용은 쓰지 않으므로 이 확인에만 준다. `curl.exe` 가 없으면 `$LASTEXITCODE` 에 앞 명령의 값이 남으므로 `Get-Command curl.exe -ErrorAction SilentlyContinue` 로 먼저 보고, 없으면 확인하지 못한 것으로 적는다. `npm ping` 은 `Push-Location ~; npm ping --fetch-retries=0 --fetch-timeout=10000 --no-update-notifier; Pop-Location` 처럼 홈에서 부르고 돌아온다(돌아오지 않으면 뒤 단계가 프로젝트가 아니라 홈에서 돈다). PowerShell 에는 15초 감시를 두지 않는다(Windows 의 연결 시간 제한은 약 21초로 알려져 있다. 미실측).
 - 사내 미러만 열린 망이면 확인 주소를 그 미러로 바꿔 본다.
 - OS 패키지 관리자(dnf, apt, brew, winget)의 단계는 자기 설정의 미러를 쓰므로 이 확인과 관계없이 시도하고, 실패하면 그 단계를 실패로 보고한다.
@@ -68,13 +91,15 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 ## 1. Node ≥22 확보
 목적은 Node>=22 확보이지 특정 설치 경로 강제가 아니다.
-이미 nvm 등 버전 매니저로 관리 중이면 `nvm install --lts && nvm alias default 'lts/*'` 로 충분하다(Linux 는 `setup-node` 1~3절의 libatomic 줄을 먼저. 멀티버전 관리·RHEL8 glibc 사전확인 등 상세 절차는 `setup-node` 스킬 참조).
+0절의 판정이 `설치 필요 - Node` 일 때만 이 절을 한다. 22 이상의 Node 가 이미 돌면 새 판을 깔거나 기본 버전을 바꾸지 않는다.
+22 미만이나 npm 없는 Node 를 nvm 등 버전 매니저로 관리 중이면 `nvm install --lts && nvm alias default 'lts/*'` 로 충분하다(Linux 는 `setup-node` 1~3절의 libatomic 줄을 먼저. 멀티버전 관리·RHEL8 glibc 사전확인 등 상세 절차는 `setup-node` 스킬 참조).
 
 ### macOS (Apple Silicon / Intel)
 ```bash
-brew install node
-node -v
+bash "<S>/scripts/brew-bottle.sh" node && node -v
 ```
+`<S>` 는 이 스킬 폴더의 절대 경로다. 이 명령이 묶음이 있는지 보고 깔기까지 하므로 `brew install` 을 따로 치지 않는다. 소스로 빌드해야 하면(묶음이 없는 Intel Mac) 깔지 않고 종료 3 으로 끝난다.
+종료 3 이면 llvm, rust 까지 소스로 빌드하게 되므로 `setup-node` 로 위임한다.
 Apple Silicon(`/opt/homebrew`)·Intel(`/usr/local`) 차이는 `brew` 가 자동 흡수 — 스크립트는 두 아키텍처에 동일 적용.
 
 ### Linux — Ubuntu / Debian
@@ -99,7 +124,7 @@ else
   curl -fsSL --connect-timeout 10 --max-time 120 -o "$T/nodesource.sh" https://rpm.nodesource.com/setup_22.x \
     && sudo -E bash "$T/nodesource.sh" && ok=1
 fi
-if [ "$ok" = 1 ]; then sudo dnf install -y nodejs && { command -v npm >/dev/null || sudo dnf install -y npm; }; else echo "Node 22 저장소(AppStream 22 스트림, NodeSource)를 갖추지 못해 nodejs 를 설치하지 않음. setup-node 로 위임"; fi
+if [ "$ok" = 1 ]; then sudo dnf install -y nodejs && if command -v npm >/dev/null; then L="nodejs 에 딸려 옴"; elif sudo dnf install -y npm; then L="이번에 깖"; else L="못 깖"; fi && echo "답에 그대로 옮길 줄: npm: $L"; else echo "Node 22 저장소(AppStream 22 스트림, NodeSource)를 갖추지 못해 nodejs 를 설치하지 않음. setup-node 로 위임"; fi
 node -v; npm -v
 ```
 찍힌 임시 폴더는 위와 같이 따로 지운다(`rm -rf "<찍힌 경로>"`).
@@ -126,9 +151,9 @@ hyperframes 렌더러(headless Chrome 캡처 + ffmpeg 인코딩)가 요구하는
 
 ### macOS
 ```bash
-brew install ffmpeg
-ffmpeg -version | head -1
+bash "<S>/scripts/brew-bottle.sh" ffmpeg && ffmpeg -version | head -1
 ```
+종료 3 이면 깔지 않은 것이다. 소스로 빌드하지 않고 아래 폴백(`ffmpeg-static`)을 쓴다.
 
 ### Linux — Ubuntu / Debian
 ```bash
@@ -174,12 +199,14 @@ export HYPERFRAMES_FFPROBE_PATH="$(node -e "console.log(require('@ffprobe-instal
 
 | OS | git 설치 |
 |---|---|
-| macOS | `brew install git` |
+| macOS | `xcode-select --install` (뜨는 창에서 설치. git 이 명령줄 도구에 들어 있어 소스 빌드가 없음) |
 | Ubuntu, Debian | `sudo apt-get install -y git` |
 | RHEL, Rocky | `sudo dnf install -y git` |
 | Windows | `winget install --id Git.Git -e` (새 셸부터 잡힘) |
 
 git 을 설치할 수 없으면 `skills update` 를 부르지 않고 "git 이 없어 스킬셋을 설치하지 않음" 으로 보고한다.
+
+전역 설치가 없으면 어느 단계에서나 `npx hyperframes <명령>` 으로만 부르고 `@latest` 나 판을 붙이지 않는다. npx 는 적은 글마다 따로 깔아 두어, `hyperframes@latest` 로 받은 것은 `npx hyperframes` 가 쓰지 못하고 다시 깐다(`motion-graphic-make` 도 판 없이 부른다).
 ```bash
 hf() { if command -v hyperframes >/dev/null; then hyperframes "$@"; else npx hyperframes "$@"; fi; }   # 전역 설치가 있으면 그것을 부른다
 hf skills update
@@ -230,23 +257,24 @@ hyperframes browser path     # 끝이 chrome-headless-shell.exe 여야 함
 - Windows 실측(2026-12-24, hyperframes 0.8.216, Chrome 154, headless shell 없음, SSH 세션): `snapshot` 1회에 4625 가 3건 늘었다. hyperframes 가 그 한 번에 전체판 Chrome 을 세 번(GPU 확인, 캡처, 시작 진단) 새 프로필로 띄운다.
   - 잠금 한도가 10회면 이런 스냅숏 네 번으로 계정이 잠긴다. 실패한 스냅숏을 바로 되풀이하지 않는다.
   - 그 스냅숏은 `The browser did not finish starting within 30000 ms.` 로 159초 뒤 종료 1 이었다. 세 번 모두 브라우저가 답하지 않아 상한을 다 쓴 시간이다: GPU 확인 120초, 캡처 30초, 시작 진단 8초(0.8.216 코드. 답하지 않는 가짜 브라우저로 Linux 에서 같은 글과 158초를 재현). 전체판 Chrome 이 SSH 세션에서 답하지 않은 까닭은 모른다.
-- Windows 실측(2026-12-25, 같은 PC 와 SSH 세션, hyperframes 가 받은 `chrome-headless-shell` 152.0.7977.30): `snapshot` 은 2초에서 4초 만에 종료 0 으로 PNG 3장을 냈고 4625 는 늘지 않았다.
+- Windows 실측(2026-12-25, 같은 PC 와 SSH 세션, hyperframes 가 받은 `chrome-headless-shell`): `snapshot` 은 2초에서 4초 만에 종료 0 으로 PNG 3장을 냈고 4625 는 늘지 않았다.
 
 ## 4. 검증 (보고 의무)
+설치 뒤의 첫 보고에도, "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 앞의 글을 기억으로 옮기지 않는다. 확인 명령을 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. 아무것도 내려받지 않으므로 오프라인에서도 돌린다. 몇 분 걸릴 수 있어 도구의 시간 제한을 600초로 준다.
 ```bash
-node -v                                                    # v22.x.x 이상 기대
-command -v ffmpeg >/dev/null && ffmpeg -version | head -1 || echo "시스템 ffmpeg 없음 — ffmpeg-static 폴백 확인"
-[ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
-command -v hyperframes >/dev/null && echo "hyperframes=전역 명령 있음" || echo "hyperframes=전역 명령 없음(npx 로만 씀)"
-if command -v hyperframes >/dev/null; then hyperframes doctor; hyperframes skills check; else npx hyperframes doctor; npx hyperframes skills check; fi   # 진단(node, ffmpeg)과 스킬셋 확인
+bash "<S>/scripts/setup-check.sh"
 ```
-- 전역 설치가 없고 0단계 확인이 오프라인이면 진단을 부르지 않는다. Unknown 에 "오프라인이라 hyperframes 진단을 하지 못함" 으로 적는다.
-- `skills check` 가 `fetch failed` 와 종료 1 이면 GitHub 에 닿지 못한 것이다. 스킬셋을 "없음" 이 아니라 "확인하지 못함" 으로 적는다.
-- 전역 명령이 없으면(PowerShell 은 `Get-Command hyperframes -ErrorAction SilentlyContinue` 로 봄) hyperframes 를 "설치했다" 고 적지 않는다. 아래 보고의 고정 줄을 적는다.
-- 깔린 도구의 판을 보고에 적는다: node(`node -v`), ffmpeg(`-version` 첫 줄), hyperframes(`doctor` 의 `Version` 줄).
-
-4-field 보고: 변경(설치 경로·판·ffmpeg 확보 방식) / Evidence(위 출력) / 검증(`node -v`≥22 + `hyperframes doctor` 통과 + `skills check` 종료 0) / Unknown(권한·네트워크 제약으로 시스템 ffmpeg 불가 등, 가짜 성공 금지).
-전역 명령이 없으면 Unknown 첫 줄과 뒤의 답에 이 줄을 그대로 옮겨 적음(`<판>` 만 `doctor` 의 판으로 바꿈): "전역 설치 없이 `npx hyperframes` 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: `npm i -g hyperframes@<판>`"
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
+```
+- 명령마다 셸을 새로 띄워 node, ffmpeg, ffprobe, hyperframes, `doctor`, `skills check`, git, 한글 글꼴(Linux)을 잰다. 하나가 죽거나 멈춰도 끝까지 가고, 안 되는 것이 있어도 종료 0 이다.
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
+- 그 아래에 덧붙인다: 이번에 바꾼 것(winget 이 고친 사용자 PATH 도 바꾼 것)과 고른 설치 경로, 실패한 설치, 확인하지 않은 것(예: 실제 렌더). 물음에 답할 때는 물은 것만 덧붙인다.
+- 실패한 설치에는 이번에 실제로 돌린 설치 명령 가운데 0 이 아닌 코드로 끝난 것만 적고, 그 종료 코드와 오류를 붙인다. 설치 전 확인의 오류(예: `npm ls -g hyperframes` 의 `ENOENT`)는 설치 실패가 아니다. 그런 설치 명령이 없으면 "실패한 설치 없음" 이라고 적는다.
+- 글에 없는 것을 된다고 적지 않는다. 전역 명령이 없다고 나오면 hyperframes 를 "설치했다" 고 적지 않는다. 사용 데이터는 글의 그 줄로만 알리고, 보내지 않았다고 덧붙이지 않는다.
+- PATH 를 고치는 명령은 글에 나온 줄만 준다. `setx PATH` 는 주지 않는다. 사용자의 PATH 를 덮거나 1024자에서 자른다.
+- 스크립트가 `[보낼 글 끝]` 을 내지 못했으면(예: 정책이 `.ps1` 을 막음) 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
 
 ## 함정
 - **RHEL8/Rocky8 dnf 모듈 nodejs 버전**: AppStream 스트림이 22 미만일 수 있음(사전 `dnf module list nodejs` 확인) → NodeSource 저장소 또는 `setup-node`(nvm) 로 위임.

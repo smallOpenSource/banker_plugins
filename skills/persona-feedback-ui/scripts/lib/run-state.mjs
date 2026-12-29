@@ -25,7 +25,7 @@ export class PfError extends Error {
 // Phases of a run in order. The two checkpoints sit between them (after candidates and after proposal) and are kept
 // in run.json `checkpoints`, not here.
 export const PHASES = ['prepare', 'scout', 'current', 'candidates', 'panel', 'opinions', 'verdicts', 'items', 'wording',
-  'previews', 'proposal', 'modify', 'after', 'compare', 'after-wording', 'reports', 'mirror', 'reviews', 'finish'];
+  'previews', 'proposal', 'modify', 'after', 'compare', 'after-wording', 'reports', 'mirror', 'briefing', 'reviews', 'finish'];
 
 // Limits of plan 6.5 (6). singleProbes caps the probes replayed alone in `previews`; finalMinutes covers modify to compare.
 export const PREVIEW_LIMITS = { single: 48, combined: 32, alternative: 6, total: 86, comboStates: 64, comboProbes: 48,
@@ -56,6 +56,11 @@ export function hashPath(path) {
 }
 
 /** JSON.parse of a file's text, without the BOM that PowerShell puts in front. */
+// The same words as in commands/front-qa/front-qa-report.mjs.
+const NOTHING = /^(?:(?:(?:해당|(?:사용자의? ?)?답)[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+/** A reason that somebody wrote, or '' when it only says that there is none. */
+export const NO_REASON = "'없음' 은 까닭이 아님";
+export const filledIn = (v) => { const s = (v ?? '').trim(); return NOTHING.test(s.replace(/[\s.!]+$/, '')) ? '' : s; };
 export const parseJson = (text) => JSON.parse(text.replace(/^\uFEFF/, ''));
 
 export function readJson(file) {
@@ -94,7 +99,12 @@ export const titleOf = (html) => (/<title[^>]*>([^<]*)/i.exec(html)?.[1] ?? '').
   return code && code <= 0x10ffff ? String.fromCodePoint(code) : all;
 }).trim();
 
-export const readRun = (runDir) => readJson(join(runDir, 'run.json'));
+/** run.json of a run. One that an earlier version made lacks a phase of now, and cannot go on. */
+export function readRun(runDir) {
+  const run = readJson(join(runDir, 'run.json')), lacks = run.phases ? PHASES.filter((name) => !run.phases[name]) : [];
+  if (lacks.length) throw new PfError(`앞선 판으로 만든 실행 폴더라 이어 갈 수 없음. 그때 없던 단계: ${lacks.join(', ')}. 이 폴더는 그대로 두고 start <목업.html> 로 새로 시작`, 2);
+  return run;
+}
 
 /** The run folder of a command: --run <dir>, or cwd when it holds run.json. */
 export function resolveRun({ options = {}, cwd }) {
@@ -326,8 +336,8 @@ export function closeCheckpoint(runDir, n) {
 const NEEDS_ANSWER = { panel: 1, modify: 2 };
 const STATUS_TEXT = { pending: '대기', running: '중단됨', failed: '실패' };
 // The command that goes on with a phase.
-const COMMAND = { prepare: 'preflight', scout: 'explore open', current: 'shoot cur', candidates: 'panel candidates', panel: 'panel fetch', opinions: 'opinions check', verdicts: 'opinions check --freeze', items: 'items check', wording: 'wording extract',
-  previews: 'preview build', proposal: 'preview candidates', modify: 'modify compose', after: 'compare', compare: 'compare', 'after-wording': 'wording extract', reports: 'report', mirror: 'mirror', reviews: 'reviews', finish: 'finish' };
+const COMMAND = { prepare: 'preflight', scout: 'explore open', current: 'shoot cur', candidates: 'panel candidates', panel: 'panel fetch', opinions: 'opinions assign 을 아직 하지 않았으면 먼저 하고, 의견을 모은 뒤 opinions check', verdicts: 'opinions check --freeze', items: 'items check', wording: 'wording extract',
+  previews: 'preview build', proposal: 'preview candidates', modify: 'modify compose', after: 'compare', compare: 'compare', 'after-wording': 'briefing shoot 와 장의 검토를 아직 하지 않았으면 references/briefing.md 대로 화면마다 장을 쓰는 것부터 하고, 그 뒤 wording extract', reports: 'report', mirror: 'mirror', briefing: 'briefing build', reviews: 'reviews', finish: 'finish' };
 // What a finished phase made, in a few words for a session that did not see it.
 const MADE = {
   scout: ['screen-plan.json', (d) => `화면 ${d.screens.length}개, 상태 ${d.screens.flatMap((s) => s.states).length}개`], panel: ['panel.json', (d) => `${d.personas.length}명`],
@@ -338,6 +348,26 @@ function madeBy(runDir, name) {
   try { const [file, say] = MADE[name]; return `(${say(readJson(join(runDir, file)))})`; } catch { return ''; } // no summary is no reason to stop
 }
 
+// A session set a wakeup of 20 minutes while the name and summary agents worked. It rang right after the question of
+// checkpoint 2, and the short answer to it covered the question.
+const NO_TIMER = '기다릴 때: 하위 에이전트가 끝나면 알림이 옴(Codex 는 wait_agent). 깨우기(ScheduleWakeup)나 되풀이 예약(CronCreate)을 걸지 않음. 물음이나 보고 뒤에 울려 그 답이 덮음';
+
+/**
+ * The last lines of a command after checkpoint 1: the next phase and that nobody is asked before it. Runs ended their
+ * turn there with a summary, or to ask whether the cost is all right. '' where the session has to stop or wait: before
+ * the answer of checkpoint 1, while checkpoint 2 waits, after a stop or a failure, and when every phase is done.
+ */
+export function goOn(runDir) {
+  const run = readRun(runDir), asked = checkpointOf(run, 2), next = nextPhase(runDir);
+  const stopped = [1, 2].some((n) => existsSync(join(runDir, `approval-${n}.json`)) && readJson(join(runDir, `approval-${n}.json`)).answer === 'stopped');
+  if (!checkpointOf(run, 1)?.closedAt || (asked && !asked.closedAt) || stopped || !next || run.phases[next.name].status === 'failed') return '';
+  const at = PHASES.indexOf(next.name), show = !asked && at >= PHASES.indexOf('modify');
+  const where = show ? '다음 단계: 확인 2. 그 단계의 명령: draft open 을 아직 하지 않았으면 먼저 하고, checkpoint open 2'
+    : run.phases[next.name].status === 'running' ? `하던 단계: ${at} ${next.name}` : `다음 단계: ${at} ${next.name}. 그 단계의 명령: ${COMMAND[next.name]}`;
+  const until = asked ? '더 묻는 자리는 없음. finish 를 마치고 결과 보고를 보낼 때까지' : '다음에 묻는 자리는 확인 2. 그 전에는';
+  return `${where}\n${NO_TIMER}\n묻지 않고 같은 턴에서 이어 감. ${until} 비용, 시간, 범위, 진행 여부를 묻거나 진행 정리만 보내고 턴을 끝내지 않음\n`;
+}
+
 function resumeRun(runDir, mock, stdout) {
   const run = readRun(runDir);
   assertInputUnchanged(run);
@@ -345,10 +375,10 @@ function resumeRun(runDir, mock, stdout) {
   const next = nextPhase(runDir), finished = PHASES.slice(0, next ? PHASES.indexOf(next.name) : undefined).filter((p) => run.phases[p]?.status === 'done');
   const lines = [`실행 폴더: ${runDir}`, '재개: 입력 해시 일치', `끝난 단계: ${finished.map((p) => `${p}${madeBy(runDir, p)}`).join(', ') || '없음'}`];
   const answered = (c) => { const file = join(runDir, `approval-${c.n}.json`); return existsSync(file) && readJson(file).answer; };
-  for (const c of run.checkpoints) lines.push(`확인 ${c.n}: ${c.closedAt ? '답을 받음' : '답을 기다림'}`);
+  for (const c of run.checkpoints) lines.push(`확인 ${c.n}: ${c.closedAt ? '답을 받음' : '아직 답을 받지 않음'}`);
   const n = NEEDS_ANSWER[next?.name], waiting = checkpointOf(run, n), stopped = run.checkpoints.find((c) => c.closedAt && answered(c) === 'stopped');
   if (stopped) lines.push(`멈춘 까닭: 확인 ${stopped.n} 에서 사용자가 중단함. 이 실행은 더 진행하지 않음`);
-  else if (n && !waiting?.closedAt) lines.push(`다음 단계: 확인 ${n}(${waiting ? '답을 기다림' : '열지 않음'})`, `다음 명령: ${n === 2 && !waiting ? 'draft open, ' : ''}checkpoint open ${n}`);
+  else if (n && !waiting?.closedAt) lines.push(`다음 단계: 확인 ${n}(${waiting ? '아직 답을 받지 않음' : '열지 않음'})`, `다음 명령: ${n === 2 && !waiting ? 'draft open, ' : ''}checkpoint open ${n}`);
   else if (next) {
     const p = run.phases[next.name];
     lines.push(`다음 단계: ${next.name}(${next.reason})`);

@@ -6,7 +6,7 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -136,6 +136,225 @@ test("no command in the skill docs hides a failed command behind a pipe that alw
   assert.ok(!DEAD_FALLBACK.test("x --help | grep -q y || echo none"));
 });
 
+// The Bash tool runs commands in the user's own shell, which is zsh on a Mac (and Codex there uses /bin/zsh -lc). zsh ends
+// a whole command line when an unquoted pattern matches no file ("no matches found"), so docs-setup listed no Python at all
+// on a Mac without ~/.venvs. The other shapes are bash only: zsh has pipestatus from 1, no ${!x} or ${x^^}, another read -p,
+// and keeps status and path for itself. A .sh file that is run with `bash <file>` may use all of them.
+const FENCED = /^[ \t]*(?:> ?)?(`{3,}|~{3,})[ \t]*([\w+-]*)[^\n]*\n([\s\S]*?)^[ \t]*(?:> ?)?\1[ \t]*$/gm;
+const COMMAND = /^(?:[A-Z_]+=\S* )*(?:node|npm|npx|git|curl|cd|sudo|brew|python3?|uvx?|ls|rm|cp|mv|cat|echo|export|find|grep|sed|awk|chmod|mkdir|tmux|docker|claude|codex|om[cx]|command|which|\[|for|if|kill|open|tar|unzip|java|jq|gh)\s/;
+const blank = (s) => s.replace(/[^\n]/g, "_");
+// { at, text }: the shell blocks of a doc, and the commands quoted in its sentences
+function shellTexts(doc) {
+  const out = [];
+  const prose = doc.replace(FENCED, (whole, _fence, lang, body, start) => {
+    const at = doc.slice(0, start).split("\n").length + 1;
+    if (/^(?:bash|sh|zsh|shell|console)$/.test(lang) || (!lang && body.split("\n").some((l) => COMMAND.test(l.trim())))) out.push({ at, text: body });
+    return blank(whole);
+  });
+  prose.split("\n").forEach((line, i) => {
+    for (const m of line.matchAll(/(`+)(.+?)\1(?!`)/g)) if (COMMAND.test(m[2].trim())) out.push({ at: i + 1, text: m[2].trim() });
+  });
+  return out;
+}
+// The same text without heredoc bodies, single quotes and comments, and without double quotes too: a pattern is live only bare.
+const HEREDOC = /(<<-?[ \t]*(["']?)(\w+)\2[^\n]*\n)([\s\S]*?)(^[ \t]*\3[ \t]*$)/gm;
+const live = (text) => text.replace(HEREDOC, (_all, head, _q, _tag, body, end) => head + blank(body) + end)
+  .replace(/\\[^\n]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'|(^|[\s;])#[^\n]*/gm, (s, before) => (s[0] === '"' ? s : blank(s).replace(/^_/, before === undefined ? "_" : before || "_")));
+const bare = (text) => live(text).replace(/"(?:\\[\s\S]|[^"\\])*"/g, blank);
+const BASH_ONLY = /PIPESTATUS|BASH_\w+|\$\{!\w|\$\{\w+(?:\^|,)|\bread\s+-\w*[pa]|\b(?:mapfile|readarray|shopt)\b|\b(?:declare|local|typeset)\s+-A|(?:^|[\s;(])(?:status|path)=|\s=[a-z]\w*/;
+// a word with * or ? or [..] in it. Not live as a file pattern: a case arm, the right side of a test, ${x#pat}, arithmetic, a <placeholder>
+const GLOB = /(?:^|[\s=(])(?!\[|\$\(\()[^\s;|&()<>]*(?:[*?]|\w\[[^\]\s]+\])[^\s;|&()<>]*/;
+const NOT_FILES = /<[^<>\n;|&]+>|\$\{[^}]*\}|\$\(\([^\n]*?\)\)|\[\[[^\n]*?\]\]|\$[?*]|(?:^|\bin\b|;;)[^\n()]*\)(?=\s|$)/gm;
+function zshBreaks(text) {
+  const plain = live(text).split("\n"), files = bare(text).replace(NOT_FILES, blank).split("\n");
+  return text.split("\n").flatMap((line, i) => (BASH_ONLY.test(plain[i]) || GLOB.test(files[i]) ? [{ i, line: line.trim() }] : []));
+}
+// Left as they are, with the reason. An entry no longer needed fails the test: take it out.
+const ZSH_FINE = new Map([
+  ["pathToFileURL(process.argv[1])", "JavaScript in double quotes, inside a $(...) that is itself in double quotes"],
+  ["-name '*.omcbak')\" ] || for b in \"$R\"/scripts/*.omcbak;", "runs only after find on the same line has seen such a file"],
+  ["java -jar tools/plantuml-epl-*.jar", "without the jar both shells fail; with it both run"],
+  ["ls -d skills/*/", "an example whose count is 0 in both shells when nothing matches"],
+]);
+
+test("no shell command in the skill docs breaks in zsh, the shell of a Mac", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f) && !/\/(vendor|test-fixtures)\//.test(f));
+  const needed = new Set();
+  let seen = 0;
+  const hits = docs.flatMap((f) => shellTexts(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n")).flatMap(({ at, text }) => {
+    seen += 1;
+    return zshBreaks(text).filter(({ line }) => {
+      const why = [...ZSH_FINE.keys()].find((k) => line.includes(k));
+      if (why) needed.add(why);
+      return !why;
+    }).map(({ i, line }) => `${f}:${at + i}: ${line}`);
+  }));
+  assert.ok(seen > 600, `found ${seen} shell texts`);
+  assert.deepEqual(hits, []);
+  assert.deepEqual([...ZSH_FINE.keys()].filter((k) => !needed.has(k)), [], "exceptions no longer needed");
+});
+
+test("the zsh guard's patterns catch the shapes they are for, in a block and in a sentence", () => {
+  const caught = (text) => zshBreaks(text).length > 0;
+  for (const text of ["ls -d ~/.venvs/*/bin/python /usr/bin/python3* 2>/dev/null", 'for b in "$R"/scripts/*.omcbak; do echo "$b"; done', "curl -ks https://x.test/a?b=1", "curl -ks <url>/assets/index-*.js", "pip install pkg[extra]",
+    'echo "exit=${PIPESTATUS[0]}"', 'echo "${!name}"', 'echo "${x^^}"', 'read -p "계속? " ans', "declare -A seen", "status=$?", "path=/tmp/x", "echo ok\nrm -f *.log"]) assert.ok(caught(text), text);
+  for (const text of ["find . -name '*.log' -delete", 'case "$x" in *debian*) echo d ;; esac', "case x in\n  a|*b)  echo d \\\n    ;;\nesac", '[[ "$x" == *y ]] && echo y', 'echo "$? * ${x%.*}"', "echo $((2 * 3)) $?",
+    "ls   # 예: *.log", "cat <<'EOF'\n*.log ${!x}\nEOF", 'if [ -n "$x" ]; then echo a; fi', "rc=$?; echo $rc"]) assert.ok(!caught(text), text);
+  const doc = "글\n\n   ```bash\n   ls *.a\n   ```\n그리고 `ls *.b` 와 `*.c` 파일, ``ls *.d``\n```powershell\nls *.e\n```\n";
+  assert.deepEqual(shellTexts(doc).map(({ at, text }) => [at, text.trim()]), [[4, "ls *.a"], [6, "ls *.b"], [6, "ls *.d"]]);
+});
+
+// The awk of a Mac (the one true awk, version 20200816) takes no bare comparison among the arguments of print and printf:
+// `printf "%s", x == "" ? "a" : x` is a syntax error there and runs in GNU awk, so rc-lines.sh told nobody on a Mac which
+// lines an installer had added (2026-12-29). In parentheses both read it. A bare > is no error anywhere: it writes to a file
+// of that name, so it is caught before a number only. The second pattern is what GNU awk has and that one does not.
+const AWK_CALL = /\bawk\s+(?=['"-])/g;
+const AWK_PROGRAM = /(?:-[vF]\s*(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"])+\s+)*(?:'([^']*)'|"\$\{?(\w+)\}?"|"((?:\\[^]|[^"\\])*)")/y;
+const AWK_TOKEN = /"(?:\\[^]|[^"\\\n])*"|#[^\n]*|\\\n|(?<=(?:^|[(,{};!~&|\n]|\b(?:print|return))[ \t]*)\/(?:\\.|\[\^?\]?[^\]\n]*\]|[^/\\\n])+\//g;
+const GNU_AWK = /\b(?:gensub|strftime|systime|mktime|asorti?|patsplit|isarray|typeof|strtonum|PROCINFO|IGNORECASE|BEGINFILE|ENDFILE|RT|FPAT|FIELDWIDTHS|LINT|TEXTDOMAIN)\b|\|&|\bmatch\((?:[^(),]|\([^()]*\))*,(?:[^(),]|\([^()]*\))*,|@(?:include|load)\b|\\\\?[ySsWw<>B`']/;
+// The programs of a shell text with the line each starts on. One it cannot read (awk -f, a variable set elsewhere) has no text
+function awkPrograms(text) {
+  return [...text.matchAll(AWK_CALL)].map((m) => {
+    AWK_PROGRAM.lastIndex = m.index + m[0].length;
+    const [, single, name, double] = AWK_PROGRAM.exec(text) ?? [];
+    const program = single ?? double ?? (name && new RegExp(`(?:^|[\\s;])${name}='([^']*)'`).exec(text)?.[1]);
+    return { i: text.slice(0, m.index).split("\n").length - 1, program };
+  });
+}
+// The arguments of each print and printf that are not in parentheses, strings and patterns blanked
+function printArgs(program) {
+  let code = program.replace(AWK_TOKEN, (s) => (s === "\\\n" ? " " : blank(s)));
+  for (let inner = ""; inner !== code;) { inner = code; code = code.replace(/\([^()]*\)|\[[^[\]]*\]/g, (s) => "_".repeat(s.length)); }
+  return [...code.matchAll(/\bprintf?\b((?:,\s*\n|&&\s*\n|\|\|\s*\n|[^;}\n])*)/g)].map((m) => m[1]);
+}
+const awkBreaks = (program) => GNU_AWK.test(program.replace(/(^|[\s;{}])#[^\n]*/g, "$1")) || printArgs(program).some((args) => /[=!<>]=|<|>\s*\d/.test(args));
+
+test("no awk program that ships is one the awk of a Mac cannot read", () => {
+  const read = (f) => readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
+  const files = repoFiles().filter((f) => /^(skills|commands|codex|hooks|bin)\//.test(f) && !/\/(vendor|test-fixtures)\//.test(f));
+  const commands = (v) => (typeof v === "string" ? [{ at: 1, text: v }] : v && typeof v === "object" ? Object.values(v).flatMap(commands) : []);
+  const texts = (f) => (f.endsWith(".sh") ? [{ at: 1, text: read(f) }] : f.endsWith(".md") ? shellTexts(read(f)) : /(^|\/)hooks\.json$/.test(f) ? commands(JSON.parse(read(f))) : []);
+  const found = files.flatMap((f) => texts(f).flatMap(({ at, text }) => awkPrograms(text).map(({ i, program }) => ({ where: `${f}:${at + i}`, program }))));
+  assert.ok(found.length > 40, `found ${found.length} awk programs`);
+  assert.deepEqual(found.filter(({ program }) => program === undefined || awkBreaks(program)).map(({ where }) => where), []);
+});
+
+test("the awk guard catches the shapes it is for, and reads the program out of a command", () => {
+  for (const p of ['END { printf "%s\\n", x == "" ? "a" : x }', "{ print $1 != 2 }", "{ print a, b <= c; next }", "{ print a,\n  b == c }", '{ if (x) print "}" y == 1 }', "{ print a[1] == 2 }", "{ print (a) == (b) }", "{ print n > 0 }",
+    '{ print gensub(/a/, "b", 1) }', "{ match($0, /(a)/, m) }", "/\\yfoo/", '$0 ~ "\\\\sx"', "BEGIN { IGNORECASE = 1 }", 'BEGIN { "date" |& getline d }']) assert.ok(awkBreaks(p), p);
+  for (const p of ['END { printf "%s\\n", (x == "" ? "a" : x) }', "$1 == 2 { print $2 }", "{ print(a == b) }", '{ if (a == b) print c; else if (d != e) print f }', '{ print "a == b", /x<=y/ ? 1 : 2 }', '{ print $0 > "/dev/stderr" }', "{ print x }\n$1 >= 3 { n++ }",
+    'function f(s) { return s == "" }', "{ print a[(b == c)] } # d == e gensub", "{ sub(/[^/]*==/, \"\"); print; x = y == z }", "{ print a in b ? 1 : 2 }"]) assert.ok(!awkBreaks(p), p);
+  assert.deepEqual(awkPrograms("# awk 는\nx | LC_ALL=C awk -F'\\t' -v a=\"$b\" '\n  { print }'\nA='{ y }'; awk \"$A\" f; awk -f z.awk; awk \"NR==1\""), [{ i: 1, program: "\n  { print }" }, { i: 3, program: "{ y }" }, { i: 3, program: undefined }, { i: 3, program: "NR==1" }]);
+});
+
+// Claude Code puts the words of a skill's or command's argument into its text before the model reads it: $0 is the first word,
+// $1 the second. A bash function that said "$1" ran with a word of the user's request instead (setup-lsp printed "✓ 와 initialize",
+// setup-python looked for a tool named "설치만"). Measured on 2.1.358: "$1", \\$1, $1$1 and $ARGUMENTS[1] change; ${1}, ${1%% *}, $@, $#,
+// awk's $(1) and $2.4 stay. \$1 loses its backslash there and keeps it in Codex, which changes nothing, so it is no way out.
+// Write ${1}, and $(1) in awk. $ARGUMENTS is the one form meant to change. Files the model reads by itself (references) are left as they are.
+const ARG_WORD = /\$\d+(?!\w|\.\d)|\\\$(?:\d|ARGUMENTS)|\$ARGUMENTS(?=\w|\[)/;
+
+test("no skill or command text holds a shape Claude Code replaces with a word of the argument", () => {
+  const docs = repoFiles().filter((f) => /^(?:skills\/[^/]+\/SKILL|commands\/.+)\.md$/.test(f));
+  assert.ok(docs.length > 70, `found ${docs.length} docs`);
+  const hits = docs.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((line, i) => (ARG_WORD.test(line) ? [`${f}:${i + 1}: ${line.trim()}`] : [])));
+  assert.deepEqual(hits, []);
+});
+
+test("the argument guard's pattern catches the shapes that were measured to change, and no other", () => {
+  for (const s of ["$0", '"$1"', "\\$1", "\\\\$1", "$2$3", "'$1\\u0022'", "$$1", "{print $2}", "$1==", "$0.", "$0한", "$ARGUMENTS[0]", "$ARGUMENTS_X", "\\$ARGUMENTS", "\\$0.10"]) assert.match(s, ARG_WORD);
+  for (const s of ["${1}", "${1:-x}", "${1%% *}", "$2.4", "$0.10", "$1_x", "$1a", "$@", "$*", "$#", "$(1)", "$ARGUMENTS", "$name", "\\$HOME"]) assert.doesNotMatch(s, ARG_WORD);
+});
+
+// A value that differs by OS, told only in a comment, is run as written: on a Mac a session wrote its PATH lines to ~/.bashrc,
+// which zsh never reads, because "# macOS는 $HOME/.zshrc" stood beside the assignment. The code chooses the value: case, if.
+// Also the install lines of two package managers in one block with no condition, and a start-up file named without looking at the shell.
+const OS_WORD = /(?:macOS|\bMac\b|Darwin|Linux|Windows|Ubuntu|Debian|RHEL|Rocky|Fedora)/;
+const OS_VALUE = new RegExp(`\\S.*\\s#.*${OS_WORD.source}\\s?(?:은|는|이면|에서는|에선|:)?\\s+["'\`]?(?:\\$|~|%|[A-Z]:|\\/\\w)`);
+const FIXED_RC = />>\s*["']?(?:~|\$HOME|\$\{HOME\})\/\.(?:bashrc|zshrc|bash_profile|profile)\b/;
+const RC_CHOSEN = /^RC_FILE="\$HOME\/\.bashrc"[^\n]*\ncase "\$\{SHELL:-\}/m;
+function osByComment(text) {
+  const lines = text.split("\n").map((l) => l.trim());
+  const managers = ["dnf", "apt"].every((m) => lines.some((l) => new RegExp(`^(?:sudo )?${m}(?:-get)? (?:-y )?install`).test(l)));
+  const hits = lines.filter((l) => OS_VALUE.test(l) || FIXED_RC.test(l));
+  if (managers) hits.push(`dnf and apt in one block: ${lines.find((l) => /\bdnf\b/.test(l))}`);
+  if (/^RC_FILE="\$HOME\/\.\w+"/m.test(text) && !RC_CHOSEN.test(text)) hits.push("RC_FILE without a look at $SHELL");
+  return hits;
+}
+
+test("no shell command in the skill docs leaves the value of another OS to a comment", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f) && !/\/(vendor|test-fixtures)\//.test(f));
+  assert.deepEqual(docs.flatMap((f) => shellTexts(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n"))
+    .flatMap(({ at, text }) => osByComment(text).map((line) => `${f}:${at}: ${line}`))), []);
+  for (const text of ['RC_FILE="$HOME/.bashrc"    # macOS는 $HOME/.zshrc', "D=/opt/x   # Windows: C:\\x", "echo 'export A=1' >> ~/.bashrc",
+    "sudo dnf install -y a     # RHEL/Rocky\nsudo apt-get install -y a # Debian"]) assert.ok(osByComment(text).length > 0, text);
+  for (const text of ["curl -sSI https://x.test   # RHEL, Rocky 의 저장소", "tmux -V   # Rocky8 은 3.6a", "if command -v dnf >/dev/null; then sudo dnf install -y a\nelse sudo apt-get install -y a; fi",
+    'RC_FILE="$HOME/.bashrc"   # 새 터미널\ncase "${SHELL:-}:$(uname -s)" in *) ;; esac']) assert.deepEqual(osByComment(text), [], text);
+});
+
+// In a repository that has OMC effect records its hook refuses to remove or move a path it cannot read, so an install block
+// with `mv "$T/new" ...` never ran there. The path is written out (the skill has it printed first), or the file is copied.
+const UNREAD_MOVE = /(?:^|[;&|({]|\b(?:then|do|else))\s*(?:sudo )?(?:rm|rmdir|unlink|mv)\s[^;&|\n]*\$(?!(?:HOME|PWD)\b|\{(?:HOME|PWD)\})/m;
+
+test("no shell block of the skill docs removes or moves a path held in a variable, which OMC's effect guard refuses", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
+  assert.deepEqual(docs.flatMap((f) => shellTexts(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n"))
+    .filter(({ text }) => UNREAD_MOVE.test(live(text))).map(({ at, text }) => `${f}:${at}: ${UNREAD_MOVE.exec(live(text))[0].trim()}`)), []);
+  for (const text of ['tar -x && mv "$T/new" ~/.local/x', 'rm -rf "$T"', '[ -e a ] || { mv a "${T}/old"; }']) assert.ok(UNREAD_MOVE.test(live(text)), text);
+  for (const text of ['rm -rf "<찍힌 경로>"', "mv new ~/.local/x", 'install -m 755 "$T/a" ~/.local/bin/', 'rm -f "$HOME/a"', 'echo "rm $T"', "git rm $F"]) assert.ok(!UNREAD_MOVE.test(live(text)), text);
+});
+
+// Claude Code puts the plugin's folder in place of ${CLAUDE_PLUGIN_ROOT} in a hook's command and args before any shell sees
+// them. $CLAUDE_PLUGIN_ROOT it leaves to the shell, and on Windows without Git Bash that is PowerShell, where it is an empty
+// variable: node then read the hook's input as code, and no hook of banker ran (2026-12-29). A quote closed before the rest of
+// the path ("${...}"/hooks/x) makes two words there, and no quote breaks a folder with a space.
+const HOOK_ROOT = /\$CLAUDE_PLUGIN_ROOT|(?<!")\$\{CLAUDE_PLUGIN_ROOT\}|\$\{CLAUDE_PLUGIN_ROOT\}(?!\/[^"\s]+")/;
+// The six install skills hold a line for each shell in one: the first is read by sh alone, with no word splitting (IFS=, set -f)
+const FOR_SH = /^echo \\" >\/dev\/null; set -f; IFS=; exec sh \$CLAUDE_PLUGIN_ROOT\/hooks\/with-node\.sh [^"]*#\\" \| Out-Null; /;
+const hookRootBreaks = (line) => HOOK_ROOT.test(line.replace(FOR_SH, ""));
+
+test("every hook names the plugin's folder in the one shape all shells read", () => {
+  const seen = [];
+  const strings = (v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
+  for (const h of strings(JSON.parse(readFileSync(join(ROOT, "hooks/hooks.json"), "utf8")).hooks)) if (h.includes("PLUGIN_ROOT")) seen.push(["hooks/hooks.json", h]);
+  assert.ok(seen.length >= 7, `found ${seen.length} commands in hooks.json`);
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f) && !/\/(vendor|test-fixtures)\//.test(f)), before = seen.length;
+  for (const f of docs) {
+    const head = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n"))?.[1] ?? "";
+    for (const line of (/^hooks:\n((?:[ \t].*\n?)*)/m.exec(head)?.[1] ?? "").split("\n")) if (line.includes("PLUGIN_ROOT")) seen.push([f, line.trim().replace(/^command: '(.*)'$/, "$1")]);
+  }
+  assert.ok(seen.length - before >= 11, `found ${seen.length - before} hook lines in front matter`);
+  assert.deepEqual(seen.filter(([, line]) => hookRootBreaks(line)).map(([f, line]) => `${f}: ${line}`), []);
+});
+
+test("the hook guard's pattern catches the shapes that fail in a shell", () => {
+  const sh = 'echo \\" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh a.mjs b. #\\" | Out-Null; ';
+  for (const line of ['node "$CLAUDE_PLUGIN_ROOT"/hooks/a.mjs', 'node "$CLAUDE_PLUGIN_ROOT/hooks/a.mjs"', 'node "${CLAUDE_PLUGIN_ROOT}"/hooks/a.mjs', "node ${CLAUDE_PLUGIN_ROOT}/hooks/a.mjs", "node '${CLAUDE_PLUGIN_ROOT}/hooks/a.mjs'",
+    'node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "$CLAUDE_PLUGIN_ROOT"/hooks/a.mjs', `${sh}node "$CLAUDE_PLUGIN_ROOT/hooks/a.mjs"`, "exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh a.mjs"]) assert.ok(hookRootBreaks(line), line);
+  for (const line of ['node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "${CLAUDE_PLUGIN_ROOT}/hooks/a.mjs" b.mjs', 'args: ["${CLAUDE_PLUGIN_ROOT}/skills/x/a.mjs"]', `${sh}node "$env:CLAUDE_PLUGIN_ROOT/hooks/a.mjs"`]) assert.ok(!hookRootBreaks(line), line);
+});
+
+// Homebrew has no bottles for some Intel Macs and builds from source there: `brew install python@3.12` ran for more than 20
+// minutes and stopped the PC from answering. A skill installs a formula with scripts/brew-bottle.sh, which looks at the
+// forecast and installs in one command. The one-liner before it (`brew install --dry-run X ... || brew install X`) was typed
+// with `;` in place of `||` in two of three sessions, and the source build started (2026-12-28).
+const BREW = /\bbrew install (?!--)/;
+const BREW_JOINED = /\bbrew install --dry-run\b.*\bbrew install (?!--dry-run)/;
+
+test("no skill doc has a Mac build a Homebrew formula from source without asking first", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
+  const hits = docs.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n")
+    .flatMap((line, i) => (BREW.test(line) && !/Apple/.test(line) ? [`${f}:${i + 1}: ${line.trim()}`] : [])));
+  assert.deepEqual(hits, []);
+});
+
+test("nothing shipped joins the Homebrew forecast and the install in one line to type", () => {
+  const texts = repoFiles().filter((f) => /^(skills|commands|codex|bin|hooks)\/.*\.(md|sh|ps1|mjs|js|cjs|py|json)$/.test(f) && !/\.test\.|(^|\/)test_/.test(f));
+  assert.deepEqual(texts.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n")
+    .flatMap((line, i) => (BREW_JOINED.test(line) ? [`${f}:${i + 1}`] : []))), []);
+  for (const joint of ["||", ";", "&&"]) assert.match(`brew install --dry-run tmux 2>&1 | grep -A 99 'would build from source' ${joint} brew install tmux`, BREW_JOINED);
+});
+
 // vertical-pptx-setup was in the README table of what /banker:setup calls, and its own description named the command,
 // while the list of the command did not have it.
 test("a skill the README or its own description puts under /banker:setup is in the list of that command", () => {
@@ -149,11 +368,14 @@ test("a skill the README or its own description puts under /banker:setup is in t
 });
 
 // A Codex session listed the names of each group alone: AskUserQuestion shows a description per option, a list in text does not.
+// Another gave every item its line but only named the permission item, so that line is there to copy.
 test("/banker:setup has Codex show a line of what it is with every item, and the permission item apart at the end", () => {
   for (const f of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) {
     const t = readFileSync(join(ROOT, f), "utf8");
     assert.match(t, /Codex 런타임엔 AskUserQuestion 이 없으므로 아래 "Codex 의 목록" 대로/, f);
-    assert.match(t, /\*\*Codex 의 목록\*\*:[^\n]*항목마다 한 줄씩 `<이름>: <무엇인지>`[^\n]*이름만 나열하지 않는다\.[^\n]*목록 끝에 따로[^\n]*`넣지 않음 \(권장\)`, `넣기 \(위험\)`/, f);
+    assert.match(t, /\*\*Codex 의 목록\*\*:[^\n]*항목마다 한 줄씩 `<이름>: <무엇인지>`[^\n]*이름만 나열하지 않는다\.[^\n]*목록 끝에 따로[^\n]*글자 그대로[^\n]*\r?\n +```text\r?\n +setup-bypass-permissions: 모든 세션의 도구 실행 확인을 끔\. 선택지: 넣지 않음 \(권장\), 넣기 \(위험\)\r?\n +```\r?\n/, f);
+    // Claude Code keeps its own question for it
+    assert.match(t, /단일 선택 질문 하나로 따로 묻는다\(`multiSelect: false`\)\. 선택지는 `넣지 않음 \(권장\)`, `넣기 \(위험\)` 순서다/, f);
     // every item has the description the line is made from
     assert.deepEqual(t.split(/\r?\n/).filter((l) => /^ {3}- \*\*(?:setup-|[\w-]+-setup)/.test(l) && !/^ {3}- \*\*[\w-]+\*\* — \S.{9,}/.test(l)), [], f);
   }
@@ -250,18 +472,19 @@ function rawArgs(rest) {
   }
   return args.filter(Boolean);
 }
-// The stdio written in the call, else in an options object it names (the nearest one above it), else null.
-function stdioOf(args, before) {
+// The option written in the call, else in an options object it names (the nearest one above it), else null.
+function optionOf(key, args, before) {
   const own = args.slice(1).join(", ");
-  const at = (s) => s.match(/\bstdio\b\s*(?::\s*([^]*))?/);
-  if (at(own)) return at(own)[1] ?? "stdio";
+  const at = (s) => s.match(new RegExp(`\\b${key}\\b\\s*(?::\\s*([^]*))?`));
+  if (at(own)) return at(own)[1] ?? key;
   for (const [, name] of own.replace(/(["'`])(?:\\[^]|(?!\1)[^\\])*\1/g, "").matchAll(/(?<!\w|(?<!\.\.)\.)([A-Za-z_]\w*)\b(?!\s*[(:.])/g)) {
     const made = [...before.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${name}\\s*=\\s*\\{`, "g"))].pop();
     const found = made && at(rawArgs(before.slice(made.index + made[0].length)).join(", "));
-    if (found) return found[1] ?? "stdio";
+    if (found) return found[1] ?? key;
   }
   return null;
 }
+const stdioOf = (args, before) => optionOf("stdio", args, before);
 // The asynchronous starts a file takes from child_process under their own names, or calls as cp.spawn and the like.
 const ASYNC = ["spawn", "fork", "execFile", "exec"];
 const TAKES_ASYNC = /(?:import\s*\{([^}]*)\}\s*from|const\s*\{([^}]*)\}\s*=\s*(?:await\s+import|require)\()\s*["'](?:node:)?child_process["']/g;
@@ -306,20 +529,27 @@ function nodePipes(name, stdio, args, before) {
 }
 const NODE_PROGRAM = /^(?:process\.execPath|process\.argv\[0\]|process\.argv0|node|realOr\(process\.execPath\)|["'`](?:node|npm|npx)(?![\w-]).*)$/;
 const runsNode = (program, before) => NODE_PROGRAM.test(program) || (NAME.test(program) && NODE_PROGRAM.test(valueOf(program, before) ?? ""));
-// Each start the sandbox breaks: "<program>: stdin" (a pipe) or "<program>: output" (a node program's, piped) for a sync
-// one, "<program>: async".
+// A shell hands its pipes on to what the command starts. A command not written out there may be npm test (front-qa's
+// count of the tests read nothing inside the sandbox).
+const WRITTEN = /^(?:(["'])(?:\\[^]|(?!\1)[^\\])*\1|`(?:\\[^]|(?!\$\{)[^`\\])*`)$/;
+function shellRunsAny(name, args, before) {
+  if (name !== "execSync" && !/^(?!false\b|undefined\b|null\b)/.test(optionOf("shell", args, before) ?? "false")) return false;
+  return !WRITTEN.test(args[0]) && !(NAME.test(args[0]) && WRITTEN.test(valueOf(args[0], before) ?? ""));
+}
+// Each start the sandbox breaks: "<program>: stdin" (a pipe) or "<program>: output" (a node program's, or a shell's with
+// any command, piped) for a sync one, "<program>: async".
 function pipedStarts(text) {
   if (!/child_process/.test(text) && !STARTERS.some((s) => text.includes(s))) return [];
   const code = codeLines(text).join("\n");
   const hits = (withoutTakenStarters(code).match(STARTER_VALUE) ?? []).map((name) => `${name} as a value: stdin`);
   hits.push(...asyncStarts(code));
-  for (const m of code.matchAll(/\b(?:spawnSync|execFileSync|execSync)\s*\(/g)) {
+  for (const m of code.matchAll(/\b(spawnSync|execFileSync|execSync)\s*\(/g)) {
     const args = rawArgs(code.slice(m.index + m[0].length));
     const before = code.slice(0, m.index);
     const [stdin, stdout, stderr] = pipesOf(stdioOf(args, before), before);
     const program = args[0].split("\n")[0].slice(0, 60);
     if (stdin) hits.push(`${program}: stdin`);
-    if ((stdout || stderr) && runsNode(program, before)) hits.push(`${program}: output`);
+    if ((stdout || stderr) && (runsNode(program, before) || shellRunsAny(m[1], args, before))) hits.push(`${program}: output`);
   }
   return hits;
 }
@@ -336,6 +566,12 @@ const PIPED_FOR = [
     "skills/presentation-graphic-gen/scripts/pptx-anim-com.mjs: ps: stdin",
     "skills/presentation-graphic-gen/scripts/pptx.mjs: ps: stdin",
     "skills/transfer-string/scripts/transfer-string.mjs: spawnSync as a value: stdin", // PyManager's list
+    'skills/motion-sites/scripts/motion-sites.mjs: [cmd, ...args].join(" "): output',
+    'skills/ralph-qa/references/verifier-probe.mjs: viaCmd ? `"${exe}"` : exe: output',
+    ...["codex/command-skills/front-qa", "commands/front-qa", ...["ralph-qa", "ultra-chain", "visual-ralph"].map((s) => `skills/${s}/references`)].map((d) => `${d}/run-cost.mjs: ["omc", ...args].join(" "): output`),
+  ]],
+  ["both commands are written there: npm.cmd on Windows, elsewhere npm writes to the shell's own pipe", [
+    String.raw`skills/vertical-pptx/build_a4p.js: win ? 'npm.cmd root -g' : 'r=$(npm root -g) && printf "%s\\n: output`,
   ]],
   ["only where /proc has no answer (macOS)", [
     "codex/skills/teamwork/scripts/teamwork.mjs: ps: stdin",
@@ -383,6 +619,8 @@ const PIPED_FOR = [
     "skills/omc-patch/scripts/probe-pm.mjs: process.execPath: output",
   ]],
   ["spawnPiped's question whether this is that sandbox", [
+    ...["commands/front-qa/test-summary", "codex/command-skills/front-qa/test-summary", "skills/ralph-qa/references/test-summary",
+      "skills/ralph-qa/references/gate-evidence", "skills/ultraqa/references/gate-evidence", "codex/skills/ralph/scripts/gate-evidence"].map((f) => `${f}.mjs: "/bin/sh": stdin`),
     ...["make-evidence/scripts", "build-testbox/scripts", "persona-feedback-ui/scripts/lib"].map((d) => `skills/${d}/spawn-piped.mjs: "/bin/sh": stdin`),
     'skills/init-dir/templates/scripts/lib/service.mjs: "/bin/sh": stdin',
     'skills/init-dir/templates/tests/run.mjs: "/bin/sh": stdin',
@@ -434,6 +672,10 @@ test("the sandbox guard's patterns catch the shapes they are for", () => {
     ['spawnSync(process.argv[0], [f], { stdio: ["ignore", "pipe", "pipe"] });', "process.argv[0]: output"],
     ['const exe = process.execPath;\nspawnSync(exe, [f], { stdio: ["ignore", "pipe", "pipe"] });', "exe: output"],
     ['spawnSync(process.execPath, [f], { stdio: ["ignore", "ignore", "pipe"] });', "process.execPath: output"],
+    ['spawnSync(command, { cwd: repo, shell: true, stdio: ["ignore", "pipe", "pipe"] });', "command: output"],
+    ['const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, { ...o, shell: true });', "exe: output"],
+    ['const o = { shell: true, stdio: ["ignore", "pipe", "ignore"] };\nspawnSync(`${tool} test`, o);', "`${tool} test`: output"],
+    ['execSync(command, { stdio: ["ignore", "pipe", "pipe"] });', "command: output"],
     ['spawnSync(process.execPath, [f], { stdio: ["ignore"] });', "process.execPath: output"],
     ['const io = ["pipe", "pipe", "pipe"];\nspawnSync(exe, args, { stdio: io, timeout: 5 });', "exe: stdin"],
     ['const stdio = "pipe";\nspawnSync(exe, args, { stdio });', "exe: stdin"],
@@ -452,7 +694,8 @@ test("the sandbox guard's patterns catch the shapes they are for", () => {
   ]) assert.deepEqual(pipedStarts(line), want, line);
   for (const line of ['import { spawn, spawnSync } from "node:child_process";', "// spawnSync(exe, args) keeps a pipe", 'spawnSync("git", args, { stdio: ["ignore", "pipe", "pipe"] });',
     'spawnSync(exe, args, { cwd, stdio: "inherit" });', 'spawnSync(process.execPath, [f], { stdio: "ignore" });', "spawnSync(process.execPath, [f], { stdio: [fd, out, err] });",
-    'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, o);', 'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, { ...o, shell: true });',
+    'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, o);', 'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, { ...o, shell: false });',
+    'spawnSync(command, { shell: true, stdio: ["ignore", out, err] });', 'const line = "git status";\nspawnSync(line, { shell: true, stdio: ["ignore", "pipe", "pipe"] });',
     'import { spawn } from "node:child_process";\nspawn(cmd, args, { stdio: ["ignore", fd, fd] });', 'import { spawn } from "node:child_process";\nspawn(cmd, args, { stdio: "ignore", detached: true });',
     'import { spawn } from "node:child_process";\nspawn(browser, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });', 'import { fork } from "node:child_process";\nfork(file, args, { stdio: ["ignore", "ignore", "ignore", "ipc"] });',
     'import { spawnSync } from "node:child_process";\nconst m = /a/.exec(text); exec(bin, ["-V"]);', 'import { spawnPiped } from "./spawn-piped.mjs";\nspawnPiped(cmd, args, { cwd }, done);',
@@ -461,4 +704,63 @@ test("the sandbox guard's patterns catch the shapes they are for", () => {
     "spawnSync('r=$(npm root -g) && printf \"%s\\\\n\" \"$r\"', { shell: true, stdio: ['ignore', 'pipe', 'ignore'] });"]) {
     assert.deepEqual(pipedStarts(line), [], line);
   }
+});
+
+// OMC's PreToolUse hook reads any call that holds the word node and names .omc itself, its state or the effect journal
+// as a forged journal record and blocks it. A session looked into .omc and ran run-cost.mjs in one call, and stopped there.
+const WITH_OMC = ["commands/front-qa.md", "codex/command-skills/front-qa/SKILL.md", ...["ultra-init", "all-in-one", "ultra-chain", "visual-ralph", "ralph-qa"].map((k) => `skills/${k}/SKILL.md`)];
+const namesOmc = (command) => /\bnode\b/.test(command) && command.replaceAll("\\", "/").split(/[\s'"`;&|()<>=]+/).some((w) => /(^|\/)\.omc(\/state(\/effects(\/.*)?)?)?\/*\*?$/.test(w));
+// The commands of a document: every fenced shell block as one call, and what stands in backquotes in the text.
+function commandsIn(text) {
+  const blocks = [], prose = [];
+  let block = null;
+  for (const line of text.split("\n")) {
+    const fence = /^\s*```(\S*)/.exec(line);
+    if (fence && block) { if (/^(bash|sh|powershell|)$/.test(block.lang)) blocks.push(block.lines.join("\n")); block = null; }
+    else if (fence) block = { lang: fence[1], lines: [] };
+    else (block ? block.lines : prose).push(line);
+  }
+  return [...blocks, ...[...prose.join("\n").matchAll(/`([^`\n]+)`/g)].map((m) => m[1])];
+}
+
+test("the skills beside OMC call banker's node commands one at a time, and none names what OMC's effect guard keeps", () => {
+  for (const f of WITH_OMC) {
+    const text = readFileSync(join(ROOT, f), "utf8");
+    assert.match(text, /\*\*banker 의 `node` 명령은 하나씩 따로 부른다\(Claude Code\)\.\*\*[^\n]*묶지 않는다[^\n]*`\[EFFECT GUARD\]`[^\n]*그 명령만 그대로 한 번 다시 부른다\.[^\n]*그래도 막히면[^\n]*멈춘다\. 훅의 상태 파일을 만들거나 훅을 끄지 않는다/, f);
+    assert.deepEqual(commandsIn(text).filter(namesOmc), [], f);
+  }
+  const own = shipped.filter((f) => /^(commands\/front-qa|codex\/command-skills\/front-qa|skills\/(ultra-chain|visual-ralph|ralph-qa))\//.test(f));
+  assert.ok(own.length > 30, `found ${own.length} scripts`);
+  assert.deepEqual(own.filter((f) => /state[\\/]effects|["'`]effects["'`]|effect-accept/.test(readFileSync(join(ROOT, f), "utf8"))), [], "no script of theirs touches the journal the guard keeps");
+});
+
+test("the effect guard's shapes: the call that was blocked, and the same command alone", () => {
+  for (const c of ['ls -la .omc; RQ="/r"; node "$RQ/run-cost.mjs" start "/p"', "node a.mjs /p/x.png; ls .omc/a/ .omc/state 2>&1", "node -e 1; grep -rn x . --exclude-dir=.omc", "node a.mjs 'C:\\p\\.omc\\state\\effects\\x.json'"]) assert.ok(namesOmc(c), c);
+  for (const c of ["node '/r/run-cost.mjs' start '/p' --question-tool yes", "node a.mjs '/p/.omc/plans/a.json'", "node a.mjs init --base .omc/ultra-chain", "ls -la .omc"]) assert.ok(!namesOmc(c), c);
+  assert.deepEqual(commandsIn("a `node x` b\n```bash\nls .omc\nnode y\n```\n```js\nnode z\n```\n"), ["ls .omc\nnode y", "node x"]);
+});
+
+// Only the files a surface lists in codex/manifest.json go into its Codex copy. A new file that a listed one imports was
+// once left out of the list: every test ran beside the source and passed, and the copy could not have started.
+test("every file a listed supporting file imports from its own folder is in the manifest's list too", () => {
+  const { surfaces } = JSON.parse(readFileSync(join(ROOT, "codex/manifest.json"), "utf8"));
+  const missing = surfaces.filter((s) => s.supportingFiles).flatMap(({ name, supportingFiles }) => supportingFiles.filter((f) => /\.m?js$/.test(f)).flatMap((f) => {
+    const text = readFileSync(["commands", "skills", "codex/skills"].map((d) => join(ROOT, d, name, f)).find((x) => existsSync(x)), "utf8");
+    return [...text.matchAll(/^(?:import|export)\b(?:[^;"'(]*?\bfrom)?\s*["'](\.\.?\/[^"']+)["']/gm)].map((m) => posix.join(posix.dirname(f), m[1]))
+      .filter((x) => !supportingFiles.some((l) => l === x || x.startsWith(`${l.replace(/\/$/, "")}/`))).map((x) => `${name}: ${f} imports ${x}`);
+  }));
+  assert.deepEqual(missing, []);
+});
+
+// A skill is installed alone, so each script that takes a reason has its own copy of the words that are none ("없음",
+// "-", "N/A"). A list that lags behind lets "해당 없음" excuse a check again.
+const TAKES_A_REASON = ["codex/skills/ralph/scripts/ralph-state.mjs", "skills/audit-web-page/harness.py", "skills/deep-research/scripts/research-report.mjs", "skills/play-qa/scripts/plan.mjs",
+  "skills/progress-mon/scripts/pm-adr.mjs", "skills/single-mockup/references/common.mjs", "skills/ultraqa/references/uqa-run.mjs"];
+test("the scripts that take a reason hold one list of the words that are no reason", () => {
+  const lists = TAKES_A_REASON.map((f) => /^const NOTHING = \/(.+)\/i;$|^NOTHING = re\.compile\(\s*r"(.+)",\s*re\.I,\s*\)$/m.exec(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n")));
+  assert.deepEqual(TAKES_A_REASON.filter((_, i) => !lists[i]), []);
+  assert.equal(new Set(lists.map((m) => (m[1] || m[2]).replaceAll("\\/", "/"))).size, 1);
+  const word = new RegExp(lists[0][1], "i");
+  for (const s of ["", "없음", "해당 없음", "해당사항 없음", "해당이 없습니다", "-", "None", "N/A", "na"]) assert.ok(word.test(s), s);
+  for (const s of ["외부 요청 없음을 확인", "상태 파일이 없음", "답 없음", "점수가 없는 게임", "no server", "x"]) assert.ok(!word.test(s), s);
 });

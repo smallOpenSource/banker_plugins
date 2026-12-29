@@ -2,12 +2,14 @@
 """그림으로 놓치기 쉬운 흠을 수치로 찾는다: 겹친 면, 파고듦, 닿지 않는 팔, 튀는 움직임, 화면 밖, 볼 것이 없는 짝.
 
 장면 파일이 줄 수 있는 것
-- HERO: 늘 화면 안에 있어야 하는 물체 목록. 비어 있으면 그것도 흠
+- HERO: 늘 화면 안에 있어야 하는 물체 목록. 비어 있으면 그것도 흠. SOLID 에 없는 물체에 파고든 것도 본다(Strays)
 - SOLID: [(움직이는 물체, 막는 물체, 허용 깊이 m)] 파고들면 안 되는 짝. 딸린 물체까지 보고, 숨긴 물체는 보지 않는다
 - JUMP: 한 장 사이에 움직여도 되는 거리(화면 높이에 견준 비율, 기본 0.12).
   앞뒤 장은 거의 멈춰 있는데 한 장만 이 값의 1/4 넘게 움직여도 튐으로 본다(팔꿈치가 뒤집힐 때)
 """
 
+import json
+import math
 import sys
 from collections import defaultdict
 from itertools import combinations
@@ -20,6 +22,8 @@ from mathutils.geometry import intersect_ray_tri
 
 FACE_MIN = 2e-5  # 이보다 작은 면(m^2)은 보지 않는다
 GAP = 4e-4  # 두 면이 이보다 가까우면 같은 자리로 본다
+SINK = 0.006, 0.05  # 적지 않은 짝은 이 깊이(m)와 주인공의 가장 얇은 쪽의 이 비율 가운데 큰 값까지 둔다
+STILL = 1e-3  # 원점이 이보다 덜 옮겼으면(m) 그 물체에 붙은 부품으로 본다
 THIN = 1e-3  # 겹친 자리의 넓이를 긴 쪽으로 나눈 값(m)이 이보다 작으면 스친 것
 
 
@@ -217,6 +221,92 @@ def pair(mover, solid):
     return [x for x in a if x not in b], b
 
 
+def top(o):
+    """o 가 든 묶음의 맨 위 물체."""
+    return top(o.parent) if o.parent else o
+
+
+def room(o, dg):
+    """물체를 감싼 상자의 가장 낮은 점과 가장 높은 점(월드 자리)."""
+    e = o.evaluated_get(dg)
+    pts = [e.matrix_world @ Vector(c) for c in e.bound_box]
+    return [[f(p[i] for p in pts) for i in range(3)] for f in (min, max)]
+
+
+def meet(a, b):
+    return all(a[0][i] <= b[1][i] and b[0][i] <= a[1][i] for i in range(3))
+
+
+class Strays:
+    """SOLID 에 적지 않은 짝 가운데 주인공이 낀 것. 24개쯤의 시각에서 본다.
+
+    서로 옮겨 다니는 물체끼리 파고들면 흠이다. 늘 같은 자리에 붙어 있는 것(몸통에 박은 바퀴, 화분에 심은 줄기)은 일부러 박은
+    부품일 수 있어 흠으로 세지 않고 이름만 낸다. 한 묶음(parent)의 부품끼리는 보지 않는다.
+    겉면이 열린 물체는 안쪽을 알 수 없어 재지 않는다. 면이 위와 앞을 보는 kit 의 배경만 잰다.
+    """
+
+    def __init__(self, shot):
+        self.heroes = getattr(shot, "HERO", [])
+        self.solid = getattr(shot, "SOLID", [])
+        sides = ([[x.name for x in (o, *o.children_recursive)] for o in row[:2]] for row in self.solid)
+        self.listed = {frozenset((a, b)) for one, two in sides for a in one for b in two}
+        self.near, self.open, self.deep, self.places = {}, {}, {}, []
+
+    def look(self, f, dg):
+        objs = visible_meshes()
+        rooms, made, done = {o.name: room(o, dg) for o in objs}, {}, set()
+        self.places.append({o.name: o.matrix_world.copy() for o in objs})
+        for hero in self.heroes:
+            parts = [x for x in family(hero) if x.name in rooms]
+            if not parts:
+                continue
+            low, high = ([pick(rooms[x.name][k][i] for x in parts) for i in range(3)] for k, pick in enumerate((min, max)))
+            limit = max(SINK[0], SINK[1] * min(b - a for a, b in zip(low, high)))
+            for a, b in self.pairs(parts, [o for o in objs if top(o) != top(hero)], rooms, done):
+                self.measure(hero, a, b, limit, made, dg, f)
+
+    def pairs(self, parts, others, rooms, done):
+        """상자가 겹치는 짝. 주인공끼리의 짝은 한 번만 낸다."""
+        for a in parts:
+            for b in others:
+                key = frozenset((a.name, b.name))
+                if key not in self.listed and key not in done and meet(rooms[a.name], rooms[b.name]):
+                    done.add(key)
+                    yield a, b
+
+    def measure(self, hero, a, b, limit, made, dg, f):
+        for o in (a, b):
+            made[o.name] = made.get(o.name) or Solid(o, dg)
+        what = f"{hero.name} > {b.name}"
+        if not made[b.name].closed and not b.name.startswith("backdrop"):
+            self.open[what] = True
+            return
+        self.near[what] = True
+        most = depth(made[a.name], made[b.name])
+        if most > max(limit, self.deep.get(what, (0,))[0]):
+            self.deep[what] = (most, f, a.name, b.name)
+
+    def joined(self, a, b):
+        """한쪽의 원점이 다른 쪽에서 볼 때 늘 같은 자리인가. 제자리에서 도는 바퀴도 붙은 것이다."""
+        rows = [(p[a], p[b]) for p in self.places if a in p and b in p]
+        for one in (rows, [r[::-1] for r in rows]):
+            spots = [x.inverted_safe() @ y.translation for x, y in one]
+            if max((s - spots[0]).length for s in spots) < STILL:
+                return True
+        return False
+
+    def tell(self, watch):
+        """파고든 것은 흠으로 적고, 무엇을 보았는지는 흠이 아니라 사실이라 따로 낸다."""
+        stuck = {}
+        for what, (most, f, a, b) in self.deep.items():
+            if self.joined(a, b):
+                stuck[what] = round(most * 1000, 1)
+            else:
+                watch.note("파고듦", what + "(SOLID 에 없음)", round(most * 1000, 1), f)
+        facts = {"solid": [f"{a.name} > {b.name}" for a, b, _ in self.solid], "near": [*self.near], "stuck": stuck, "open": [*self.open]}
+        print("CBV PAIRS " + json.dumps(facts, ensure_ascii=False), flush=True)
+
+
 def on_screen(parts, cam):
     """물체들의 상자를 합친 화면 범위(x0, x1, y0, y1). 0~1 이 화면 안."""
     pts = [world_to_camera_view(bpy.context.scene, cam, o.matrix_world @ Vector(c)) for o in parts for c in o.bound_box]
@@ -307,21 +397,47 @@ def spill(watch, f):
             watch.note("밖으로 나감", p.name, p.lost, f)
 
 
+class Lens:
+    """카메라가 처음 장에서 가장 많이 달라진 만큼: 돈 각도, 옮긴 거리(m), 배율. 흠이 아니라 사실이라 따로 낸다."""
+
+    def __init__(self):
+        self.first, self.turn, self.shift, self.wide = None, 0.0, 0.0, []
+
+    def look(self, cam, dg):
+        spot, way, _ = cam.matrix_world.decompose()
+        self.first = self.first or (spot, way)
+        by = self.first[1].rotation_difference(way)  # by.angle 은 0 가까이에서 어림이 커 멈춘 카메라도 0.1도로 나올 수 있다
+        self.turn = max(self.turn, math.degrees(2 * math.atan2(math.hypot(by.x, by.y, by.z), abs(by.w))))
+        self.shift = max(self.shift, (spot - self.first[0]).length)
+        self.wide.append(cam.calc_matrix_camera(dg, x=16, y=9)[0][0])
+
+    def tell(self):
+        """실행기의 줄(CBV CHECK)은 흠으로 세어지므로 여기서 바로 찍는다."""
+        facts = {"turn": round(self.turn, 1), "shift": round(self.shift, 3), "zoom": round(max(self.wide) / min(self.wide), 2)}
+        print("CBV CAMERA " + json.dumps(facts), flush=True)
+
+
 def run(player, total):
     """모든 장을 훑어 걸린 것만 돌려준다. 겹친 면은 6개 시각에서 본다."""
-    watch, stops = Watch(player.shot), {round(i * (total - 1) / 5) for i in range(6)}
+    watch, lens, stops = Watch(player.shot), Lens(), {round(i * (total - 1) / 5) for i in range(6)}
+    strays, step = Strays(player.shot), total // 24 + 1
     if not getattr(player.shot, "HERO", []):
         watch.note("주인공 없음", "HERO", 1, 0)
     for f in range(total):
         player.show(f)
         dg, cam = bpy.context.evaluated_depsgraph_get(), bpy.context.scene.camera
         watch.solids(f, dg)
+        if f % step == 0 or f == total - 1:
+            strays.look(f, dg)
+        lens.look(cam, dg)
         watch.heroes(f, cam)
         watch.jumps(f, cam, dg)
         reach(watch, f)
         if f in stops:
             for (a, b), area in same_plane(visible_meshes(), dg, cam.matrix_world.translation).items():
                 watch.note("겹친 면", f"{a} = {b}", round(area * 1e4, 1), f)
+    lens.tell()
+    strays.tell(watch)
     spill(watch, total - 1)
     for (kind, what), never in watch.unseen.items():
         if never:

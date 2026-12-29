@@ -38,7 +38,7 @@ test('draft build writes the page, its pictures and a manifest that checkpoint 2
   for (const i of manifest.images) assert.equal(sha256(readFileSync(join(dir, 'checkpoint-2', i.file))), i.sha256);
   assert.equal(readRun(dir).phases.proposal.status, 'done');
   assert.deepEqual(draftProblems(dir), []);
-  assert.match((await ok(pf(dir, 'checkpoint', 'open', '2'))).out, /확인 2: 처음 보임\. 답을 기다림/);
+  assert.match((await ok(pf(dir, 'checkpoint', 'open', '2'))).out, /확인 2: 처음 보임\. 아직 답을 받지 않음/);
   assert.equal(existsSync(join(dir, 'out')), false);
 });
 
@@ -70,6 +70,17 @@ test('the page begins with what has no preview and shows every part of an item',
   assert.match(cardOf(html, 4), /1회차: 화면. 알 수 없음. 확신 0.60 에서 0.70/);
   assert.match(cardOf(html, 5), /시안 없음: 고칠 위치를 찾지 못함/);
   assert.match(cardOf(html, 8), /권고: 현재 화면 유지/);
+});
+
+test('a preview that nobody made and one that a limit stopped have reasons of their own, in the proposal and at checkpoint 2', async (t) => {
+  for (const [reason, words, other] of [['unwritten', '변경 묶음을 쓰지 않음', '시간이나 장수 상한'], ['limit', '시간이나 장수 상한', '변경 묶음을 쓰지 않음']]) {
+    const dir = await built(t, (files) => { files['previews.json'].entries.find((e) => e.items[0] === item(5) && e.status === 'missing').missingReason = reason; }), html = draftOf(dir);
+    assert.ok(html.includes(`S01-5</a> 개선 5: ${words}</li>`), reason);
+    assert.ok(cardOf(html, 5).includes(`시안 없음: ${words}`), reason);
+    const { out } = await ok(pf(dir, 'checkpoint', 'open', '2'));
+    assert.ok(out.includes(`시안 없음 1건\n  S01-5 개선 5(${words})`), out);
+    assert.ok(!html.includes(other) && !out.includes(other), reason);
+  }
 });
 
 test('states that were not played together, open conflicts and omitted combined previews are listed first', async (t) => {
@@ -224,6 +235,17 @@ test('the example of a partial answer names items of this run, and the counts sa
   assert.match(html, /전체 8건, 화면 변경 항목 7건, 문구 변경 항목 1건, 권고대로 승인하면 구현 5건/);
 });
 
+test('the recommended items are numbered in the list and on their cards, and what is not recommended has no number', async (t) => {
+  const dir = await built(t), html = draftOf(dir), part = between(html, '<div class="lead" data-picks>', '</div>'), [first, second] = part.split('권고에 들지 않음');
+  assert.deepEqual([...first.matchAll(/<li><a href="#item-(S\d+-\d+)">/g)].map((m) => m[1]), [1, 2, 3, 6, 7].map(item));
+  assert.deepEqual([...second.matchAll(/<li><a href="#item-(S\d+-\d+)">/g)].map((m) => m[1]), [4, 5, 8].map(item));
+  assert.deepEqual([1, 6, 4, 8].map((n) => /권고 \d+번/.exec(cardOf(html, n))?.[0]), ['권고 1번', '권고 4번', undefined, undefined]);
+  assert.ok(html.indexOf('data-picks') < html.indexOf('data-list'));
+  assert.match(draftProblems(dir, html.replace('권고 4번', '권고 5번')).join(), /S01-6 의 권고 번호가 없음/);
+  assert.match(draftProblems(dir, html.replace(part, part.replace('<li>', '<li>0 '))).join(), /권고 번호의 목록이 항목과 다름/);
+  assert.deepEqual(draftProblems(dir, html.replace(part, '').replace(' data-picks', '')), [], 'a page from before the numbers');
+});
+
 test('an alternative without a preview says so once, and only as a lack where a preview was due', async (t) => {
   const because = (reason) => (files) => {
     const { decisions } = files['decisions-2.json'];
@@ -326,10 +348,15 @@ test('draft open records whether the browser opened and does not touch what was 
   const open = async (reason) => { let out = ''; const code = await commands['draft open'].run({ ...io, stdout: { write: (s) => { out += s; } }, open: async (f) => { seen.push(f); return reason; } }); return { code, out }; };
   const before = manifestOf(dir);
   assert.deepEqual(before.opened, { method: 'not-tried', ok: false });
-  assert.match((await open('')).out, /기본 브라우저로 열었음/);
-  assert.deepEqual(manifestOf(dir), { ...before, opened: { method: 'browser', ok: true } });
-  assert.match((await open('화면이 없는 환경')).out, /열지 못함\(화면이 없는 환경\).*checkpoint-2 폴더를 그대로 옮겨/);
-  assert.deepEqual(manifestOf(dir).opened, { method: 'path-only', ok: false });
+  const told = /\n사용자에게 그대로 할 말: 제시본을 브라우저로 열지 못해 그림을 보여 드리지 못했습니다\. \S.*draft\.html 을 직접 열어 보신 뒤 답해 주십시오\..*\n그림을 읽는 도구로 연 그림은 모델만 봄\. 사용자에게 보였다고 말하지 않음\n$/, shown = (await open('')).out;
+  assert.match(shown, /기본 브라우저로 열었음\n$/);
+  const { at } = manifestOf(dir).opened;
+  assert.ok(Date.parse(at) <= Date.now());
+  assert.deepEqual(manifestOf(dir), { ...before, opened: { method: 'browser', ok: true, at } });
+  const unseen = (await open('화면이 없는 환경')).out;
+  assert.match(unseen, /열지 못함\(화면이 없는 환경\).*checkpoint-2 폴더를 그대로 옮겨/);
+  assert.match(unseen, told);
+  assert.deepEqual(manifestOf(dir).opened, { method: 'path-only', ok: false, at });
   assert.deepEqual(new Set(seen), new Set([join(dir, 'checkpoint-2', 'draft.html')]));
   await ok(pf(dir, 'checkpoint', 'open', '2'));
   writeFileSync(join(dir, 'checkpoint-2/draft.html'), `${draftOf(dir)} `);

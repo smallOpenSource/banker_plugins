@@ -1,22 +1,10 @@
 // wp-svg.mjs: bar, line and pie charts as inline SVG for the HTML deck (no library). Values come from wp-model.mjs
 // as finite numbers; text is escaped; colours are 6-digit hex.
 import { PALETTE } from "./wp-model.mjs";
+import { GRID, niceAxis, valueText } from "./wp-values.mjs";
 
 export const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const f = (n) => Math.round(n * 10) / 10;
-
-/** A "nice" axis: [min, max, step] covering the values with about 5 steps. */
-export function niceAxis(values) {
-  let lo = values.reduce((a, b) => Math.min(a, b), 0);
-  let hi = values.reduce((a, b) => Math.max(a, b), 0);
-  if (lo === hi) hi = lo + 1;
-  const raw = (hi - lo) / 5;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
-  lo = Math.floor(lo / step) * step;
-  hi = Math.ceil(hi / step) * step;
-  return [lo, hi, step];
-}
 
 /** Decimal places a step needs: 0.25 needs 2, 0.02 needs 2, 5 needs 0. */
 export function decimalsOf(step) {
@@ -46,40 +34,59 @@ function axes(c, box) {
   const axis = niceAxis(c.series.flatMap((s) => s.values));
   const [lo, hi] = axis;
   const y = (v) => box.y + box.h - ((v - lo) / (hi - lo)) * box.h;
-  const grid = tickLabels(axis).map((t) => `<line x1="${box.x}" x2="${box.x + box.w}" y1="${f(y(t.v))}" y2="${f(y(t.v))}" stroke="#D5D8DC"/>`
+  const grid = tickLabels(axis).map((t) => `<line x1="${box.x}" x2="${box.x + box.w}" y1="${f(y(t.v))}" y2="${f(y(t.v))}" stroke="#${GRID}"/>`
     + `<text x="${box.x - 10}" y="${f(y(t.v)) + 5}" font-size="14" text-anchor="end">${esc(t.text)}</text>`).join("");
-  const unit = c.unit ? `<text x="${box.x}" y="${box.y - 14}" font-size="14">${esc(c.unit)}</text>` : "";
+  const unit = c.unit ? `<text x="${box.x}" y="16" font-size="14">${esc(c.unit)}</text>` : "";
   return { y, svg: grid + unit };
 }
 
+/** The plot: room above it for the unit and the highest value, below it for the labels, the legend and low values. */
+function plotOf(c, w, h) {
+  const under = c.values?.below.flat().some(Boolean) ? 16 : 0;
+  return { x: 80, y: 44, w: w - 110, h: h - 114 - under, labelY: h - 46 };
+}
+
+/** The value of one bar or point, above it (or below); the white edge keeps it readable over a line. */
+function valueAt(c, k, i, x, y) {
+  if (!c.values) return "";
+  const { pt, decimals, below } = c.values;
+  const size = f((pt * 96) / 72);
+  const at = below[k][i] ? y + size + (c.kind === "line" ? 6 : 1) : y - (c.kind === "line" ? 10 : 5);
+  return `<text class="v" x="${f(x)}" y="${f(at)}" font-size="${size}" text-anchor="middle" stroke="#FFFFFF" stroke-width="3" paint-order="stroke">${esc(valueText(c.series[k].values[i], decimals))}</text>`;
+}
+
 function labelsAt(c, box, slot) {
-  return c.labels.map((l, i) => `<text x="${f(box.x + slot * (i + 0.5))}" y="${box.y + box.h + 24}" font-size="14" text-anchor="middle">${esc(l)}</text>`).join("");
+  return c.labels.map((l, i) => `<text x="${f(box.x + slot * (i + 0.5))}" y="${box.labelY}" font-size="14" text-anchor="middle">${esc(l)}</text>`).join("");
 }
 
 function bar(c, w, h) {
-  const box = { x: 80, y: 30, w: w - 110, h: h - 100 };
+  const box = plotOf(c, w, h);
   const { y, svg } = axes(c, box);
   const slot = box.w / c.labels.length;
   const bw = (slot * 0.7) / c.series.length;
+  const texts = [];
   const bars = c.series.map((s, k) => s.values.map((v, i) => {
     const x = box.x + slot * i + slot * 0.15 + bw * k;
     const top = Math.min(y(v), y(0));
+    texts.push(valueAt(c, k, i, x + bw / 2, y(v)));
     return `<rect x="${f(x)}" y="${f(top)}" width="${f(bw)}" height="${f(Math.abs(y(v) - y(0)))}" fill="#${PALETTE[k % PALETTE.length]}"/>`;
   }).join("")).join("");
-  return svg + bars + labelsAt(c, box, slot) + legend(c.series.map((s) => s.name), w, h - 16);
+  return svg + bars + texts.join("") + labelsAt(c, box, slot) + legend(c.series.map((s) => s.name), w, h - 16);
 }
 
 function line(c, w, h) {
-  const box = { x: 80, y: 30, w: w - 110, h: h - 100 };
+  const box = plotOf(c, w, h);
   const { y, svg } = axes(c, box);
   const slot = box.w / c.labels.length;
+  const texts = [];
   const lines = c.series.map((s, k) => {
     const color = PALETTE[k % PALETTE.length];
     const pts = s.values.map((v, i) => [f(box.x + slot * (i + 0.5)), f(y(v))]);
+    texts.push(...pts.map((p, i) => valueAt(c, k, i, p[0], p[1])));
     return `<polyline fill="none" stroke="#${color}" stroke-width="3" points="${pts.map((p) => p.join(",")).join(" ")}"/>`
       + pts.map((p) => `<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="#${color}"/>`).join("");
   }).join("");
-  return svg + lines + labelsAt(c, box, slot) + legend(c.series.map((s) => s.name), w, h - 16);
+  return svg + lines + texts.join("") + labelsAt(c, box, slot) + legend(c.series.map((s) => s.name), w, h - 16);
 }
 
 function pie(c, w, h) {

@@ -59,6 +59,35 @@ test("a sentence only the page to delete has is found before the deletion, and a
   assert.match(done.out, /남은 것 0개/);
 });
 
+test("before a deletion the check prints the body of each page that changed, and only then", () => {
+  const p = project({ "hall.md": page("Hall", KEY), "menu.md": page("Menu", LUNCH), "tea.md": page("Tea", "차는 네 시에 낸다.") });
+  p.put("tea.md", page("Tea", "차는 네 시에 낸다.", { tags: ["ops", "tea"] }));
+  assert.doesNotMatch(p.check("--without=hall").out, /시작 ====/, "something is left, so there is nothing to delete yet");
+  p.put("menu.md", page("Menu", `${LUNCH}\n\n### 과거 경위(superseded)\n\n\`\`\`\nls\n\`\`\`\n${KEY}`));
+  const r = p.check("--without=hall");
+  assert.equal(r.code, 0, r.out);
+  assert.ok(r.out.includes(`==== menu.md 시작 ====\n# Menu\n\n${LUNCH}\n\n### 과거 경위(superseded)\n\n\`\`\`\nls\n\`\`\`\n${KEY}\n==== menu.md 끝 ====\n`), r.out);
+  assert.doesNotMatch(r.out, /tea\.md|보이지 않은/, "only the tags of tea.md changed");
+  assert.match(r.out, /남은 것 0개: 위에 나온 본문을 읽고 맞으면 --without 의 쪽을 지워도 됨\n$/);
+  p.drop("hall.md");
+  assert.doesNotMatch(p.check().out, /시작 ====/);
+});
+
+test("a changed page past the output limit is named as not shown, never cut, and the last line says so", () => {
+  const long = Array.from({ length: 300 }, (_, i) => `창고 ${i}번 칸에는 상자가 ${i}개 있다.`).join("\n");
+  for (const [folder, shows] of [["omx_wiki", false], [".omc/wiki", true]]) {
+    const p = project({ "hall.md": page("Hall", KEY), "menu.md": page("Menu", LUNCH), "store.md": page("Store", long) }, folder);
+    p.put("menu.md", page("Menu", `${LUNCH}\n${KEY}`));
+    p.put("store.md", page("Store", `${long}\n문은 북쪽에 있다.`));
+    const r = p.check("--without=hall");
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /==== menu\.md 끝 ====/);
+    assert.equal(r.out.includes("==== store.md 시작 ===="), shows);
+    assert.equal(r.out.includes("창고 0번"), shows, "no part of a page that does not fit");
+    if (!shows) assert.match(r.out, /본문을 보이지 않은 쪽 1개[^\n]*wiki_read[^\n]*\n {2}store\.md \(\d+바이트\)\n[^\n]*\n남은 것 0개: 본문을 보이지 않은 쪽 1개까지 읽고/);
+  }
+});
+
 test("a link to a removed page and a sentence left on two pages keep the check from passing", () => {
   const p = two();
   p.put("menu.md", page("Menu", `${LUNCH}\n${KEY}\n금요일에는 국수가 나온다.\n\n관련: [[hall]]`));

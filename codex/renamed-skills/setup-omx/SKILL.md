@@ -42,7 +42,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view oh-my-claude-sisyphus version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`oh-my-claude-sisyphus`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다. OMX 를 설치할 때는 이름을 `oh-my-codex` 로 바꿔 묻는다. 찍힌 임시 폴더는 따로 지운다(`rm -rf "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
 - `npm` 이 없으면(명령 없음) 오프라인이 아니라 확인하지 못한 것이다. Node 를 먼저 갖춘다(`setup-node`).
 - `npm ping` 은 npm 의 프록시 설정(`proxy`, `https-proxy`)을 따른다. 사내 미러만 열린 망이면 그 미러가 쓰이는지 npm 설정을 본다.
-- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
+- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). 종료 127 은 `curl` 이 없는 것이라 오프라인이 아니다. OS 꾸러미 관리자로 깔고 다시 보거나, 깔 수 없으면 "curl 이 없어 확인하지 못함" 으로 적는다. `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
 - Windows PowerShell 에서는 같은 주소를 `curl.exe --ssl-no-revoke -sSI -o NUL --connect-timeout 5 --max-time 10 <주소>` 로 보고 `$LASTEXITCODE` 가 0 인지 본다(PowerShell 5.1 의 `curl` 은 `Invoke-WebRequest` 별칭이다). `curl.exe` 는 Windows 시스템 프록시를 따르지 않고 `HTTPS_PROXY` 만 따른다. `--ssl-no-revoke` 는 폐지 목록 서버에 닿지 못하는 망에서 Schannel 의 폐지 확인 실패를 오프라인으로 읽지 않게 한다. 닿는지만 보고 받은 내용은 쓰지 않으므로 이 확인에만 준다. `curl.exe` 가 없으면 `$LASTEXITCODE` 에 앞 명령의 값이 남으므로 `Get-Command curl.exe -ErrorAction SilentlyContinue` 로 먼저 보고, 없으면 확인하지 못한 것으로 적는다. `npm ping` 은 `Push-Location ~; npm ping --fetch-retries=0 --fetch-timeout=10000 --no-update-notifier; Pop-Location` 처럼 홈에서 부르고 돌아온다(돌아오지 않으면 뒤 단계가 프로젝트가 아니라 홈에서 돈다). PowerShell 에는 15초 감시를 두지 않는다(Windows 의 연결 시간 제한은 약 21초로 알려져 있다. 미실측).
 - 사내 미러만 열린 망이면 확인 주소를 그 미러로 바꿔 본다.
 - Codex sandbox 가 네트워크를 막는 모드(기본 `workspace-write`, `read-only`)에서는 `CODEX_SANDBOX_NETWORK_DISABLED=1` 이 서고 확인이 모두 실패한다(curl 종료 7, npm `EPERM`). 블록의 첫 줄이 그렇다고 알린다. 그때는 '오프라인' 이 아니라 'sandbox 가 네트워크를 막음' 으로 보고하고, 승인을 받아 sandbox 밖에서 확인부터 다시 한다. Claude Code sandbox 안(`SANDBOX_RUNTIME=1`)에서는 허용 목록 밖 주소를 sandbox 프록시가 막는다. Windows PowerShell 에서는 `$env:CODEX_SANDBOX_NETWORK_DISABLED -eq '1'` 로 본다.
@@ -53,6 +53,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ## Claude Code · OMC
 - **이미 설치(`omc` 존재)** 면 최신화만 한다:
   ```bash
+  node "<이 스킬 디렉터리 절대경로>/scripts/settings-diff.mjs" before omc      # 쓰던 설정을 적어 둠(값은 적지 않음)
   omc update      # 플러그인·npm 패키지·CLAUDE.md 동기화
   ```
 - `omc update` 가 중간에 실패하거나 끝난 뒤에도 `ralph verify` 가 없으면, CLI 만 직접 올린다:
@@ -61,6 +62,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
   ```
 - **미설치** 면 설치한 뒤 구성한다:
   ```bash
+  node "<이 스킬 디렉터리 절대경로>/scripts/settings-diff.mjs" before omc
   (cd ~ && npm install -g oh-my-claude-sisyphus@latest --no-update-notifier)
   omc setup
   ```
@@ -68,22 +70,24 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
   - node-gyp 의 Python `SyntaxError`: 기본 `python3` 이 3.6 이라서다. `export npm_config_python=<3.8 이상 python 의 경로>`(예: `/usr/bin/python3.11`)
   - `-std=c++20` 을 모른다는 오류: 기본 gcc 가 낡아서다. `ls /opt/rh` 에 있는 가장 새 툴셋을 켠다(예: `source /opt/rh/gcc-toolset-13/enable`)
 - 설치 뒤 `omc` 를 찾지 못하면 `$(npm prefix -g)/bin` 이 PATH 에 있는지 본다. 새 터미널에서만 잡힐 수 있다.
-- 확인: `omc --version`, 위 `ralph verify` 점검 통과, Claude 재시작·`/reload-plugins` 후 `/oh-my-claudecode:*` 노출.
+- 확인: `omc --version`, 위 `ralph verify` 점검 통과, `node "<이 스킬 디렉터리 절대경로>/scripts/settings-diff.mjs" after omc`(쓰던 설정이 어떻게 됐는지), Claude 재시작·`/reload-plugins` 후 `/oh-my-claudecode:*` 노출.
 
 ## Codex CLI · OMX (oh-my-codex)
 - **미설치** 면 설치한 뒤 구성한다:
   ```bash
+  node "<이 스킬 디렉터리 절대경로>/scripts/settings-diff.mjs" before omx      # 쓰던 설정을 적어 둠(값은 적지 않음)
   (cd ~ && npm install -g oh-my-codex@latest --no-update-notifier)
   omx --version
   omx setup --scope user
   ```
-- **이미 설치** 면 `omx update`(최신 정식판을 받고 구성까지 갱신). 구성만 다시 하려면 `omx setup`(멱등).
+- **이미 설치** 면 같은 `before omx` 를 먼저 돌리고 `omx update`(최신 정식판을 받고 구성까지 갱신). 구성만 다시 하려면 `omx setup`(멱등).
 - 설치 범위는 사용자(`~/.codex`)가 기본이다. 사용자가 이 저장소에만 두려 할 때만 저장소에서 `omx setup --scope project` 를 쓴다.
 - 전역 npm 폴더와 `~/.codex` 에 쓴다. Codex 샌드박스가 막으면 그 명령만 샌드박스 밖 실행 승인을 요청한다. 승인을 받을 수 없으면 명령을 보고하고 멈춘다.
-- 확인: `omx --version`, `omx doctor`. Codex 를 다시 시작해야 스킬과 훅이 보인다.
+- 확인: `omx --version`, `omx doctor`, `node "<이 스킬 디렉터리 절대경로>/scripts/settings-diff.mjs" after omx`(쓰던 설정이 어떻게 됐는지). Codex 를 다시 시작해야 스킬과 훅이 보인다.
 
 ## 검증·보고
 - OMC: `omc --version` + `ralph verify` 점검 / OMX: `omx --version`. 반영엔 재시작·`/reload-plugins`(Claude)가 필요할 수 있다.
+- 쓰던 설정이 어떻게 됐는지는 확인 줄의 `after` 가 낸 글을 보고에 그대로 넣는다. 나중에 "내가 쓰던 설정은 그대로야?" 라고 물어도 `after` 를 다시 돌려 그 글로 답한다. 기록이 없으면 그 글이 그렇다고 적는다.
 - 바뀐 것을 알린다. OMC 는 `<설정 폴더>` 의 `settings.json`(훅, statusLine), `CLAUDE.md`, `agents/`, `skills/`, `hooks/`, OMX 는 `~/.codex` 의 `config.toml`, `hooks.json`, `AGENTS.md`, `agents/`, `prompts/`, `skills/` 에 쓴다. `settings.json` 만 되돌리면 나머지는 남으므로 "원래대로 돌아간다" 고 하지 않는다.
 - 설치하지 못했으면 패키지 이름, 실행한 명령, 오류를 함께 알린다.
 - 실패·불명확은 정직 보고(가짜 성공 금지).

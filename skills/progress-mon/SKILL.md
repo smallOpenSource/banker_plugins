@@ -106,7 +106,7 @@ progress-mon skill body marker v1
 ADR 탭이 생기기 전 판으로 init 한 프로젝트는 `adr.json` 이 없고 메모리의 규칙 줄도 옛 판이다. 다음 인자 없는 호출에서 한 번 채운다.
 
 1. 진행 전에 한 번 묻는다: "ADR 탭 자료가 없습니다. 코드와 문서를 읽어 `adr.json` 을 쓰고 메모리의 progress-mon 규칙 줄을 새 판으로 바꿀까요?"
-   - Claude Code 는 AskUserQuestion, Codex 는 request_user_input 으로 묻는다(선택지: 진행, 이번에는 건너뜀)
+   - Claude Code 는 AskUserQuestion, Codex 는 request_user_input 으로 묻는다. 질문 도구가 없으면 번호 붙인 평문 선택지로 묻고 답을 기다린다(선택지: 진행, 이번에는 건너뜀)
    - 사용자가 `--auto` 를 붙여 불렀거나(예 `/progress-mon --auto`, 스크립트에는 넘기지 않음) 다른 스킬이 자동 진행으로 불렀으면 묻지 않는다
    - 건너뜀이면 원래 표의 일만 한다
 2. `<data>/state.json` 의 `memory`(`{kind, path}`)를 읽어 `init` 을 다시 실행한다. 다른 자료 파일은 이미 있으면 그대로 둔다
@@ -124,7 +124,7 @@ ADR 탭이 생기기 전 판으로 init 한 프로젝트는 `adr.json` 이 없�
 WBS 탭이 생기기 전 판으로 init 한 프로젝트는 `wbs.json` 이 없고 메모리의 규칙 줄도 옛 판이다. 다음 인자 없는 호출에서 한 번 채운다. 방법은 ADR 단계와 같다.
 
 1. 진행 전에 한 번 묻는다: "WBS 탭 자료가 없습니다. 계획과 기록을 읽어 `wbs.json` 을 쓰고 메모리의 progress-mon 규칙 줄을 새 판으로 바꿀까요?"
-   - Claude Code 는 AskUserQuestion, Codex 는 request_user_input 으로 묻는다(선택지: 진행, 이번에는 건너뜀, 다시 묻지 않음)
+   - Claude Code 는 AskUserQuestion, Codex 는 request_user_input 으로 묻는다. 질문 도구가 없으면 번호 붙인 평문 선택지로 묻고 답을 기다린다(선택지: 진행, 이번에는 건너뜀, 다시 묻지 않음)
    - `--auto` 로 불렀거나 다른 스킬이 자동 진행으로 불렀으면 묻지 않고 진행한다
    - `ADR 없음` 도 함께 보이면 두 단계를 한 질문으로 묻고, `init` 다시 실행은 한 번만 한다
    - 건너뜀이면 원래 표의 일만 한다. 다음 인자 없는 호출에서 다시 묻는다
@@ -141,7 +141,7 @@ WBS 탭이 생기기 전 판으로 init 한 프로젝트는 `wbs.json` 이 없�
 `--static` 이 처음 만든 자료 폴더는 계속 갱신하지 않으므로 `init --memory later` 로 만들어 갱신 규칙이 없다. `status` 가 `갱신 규칙: 미등록(묻기)` 줄을 낸다. 다음 인자 없는 호출에서 한 번 묻는다.
 
 1. 묻는다: "진척도 화면 자료는 스냅샷용으로 만들어져 갱신 규칙이 없습니다. 메모리에 progress-mon 갱신 규칙을 등록하고 계속 갱신할까요?"
-   - Claude Code 는 AskUserQuestion, Codex 는 request_user_input 으로 묻는다(선택지: 등록, 등록하지 않음(다시 묻지 않음))
+   - Claude Code 는 AskUserQuestion, Codex 는 request_user_input 으로 묻는다. 질문 도구가 없으면 번호 붙인 평문 선택지로 묻고 답을 기다린다(선택지: 등록, 등록하지 않음(다시 묻지 않음))
    - `--auto` 로 불렀거나 다른 스킬이 자동 진행으로 불렀으면 묻지 않고 등록하지 않는다. 다음 인자 없는 호출에서 다시 묻는다
 2. 등록이면 `init --runtime <rt> --memory <종류> [--memory-dir <자동 메모리 폴더>]` 를 실행한다(종류는 런타임 표의 `--memory`, Codex 는 승인 요청). 자료 파일은 그대로 두고 규칙만 등록하며 `state.json` 의 `memory` 가 그 종류로 바뀌어 갱신 규칙 줄이 사라진다. 출력은 "init 절차" 3 처럼 알린다. 출력 끝 `다음 할 일` 은 따르지 않는다
 3. 등록하지 않음이면 `<data>/config.json` 에 `"ruleAsk": false` 를 적는다(`references/config.md`). 그 뒤 줄은 `갱신 규칙: 미등록(묻지 않음)` 이다. 다시 켜려면 그 키를 지우거나 `true`
@@ -242,7 +242,7 @@ WBS 탭이 생기기 전 판으로 init 한 프로젝트는 `wbs.json` 이 없�
    - 그래도 남은 `WARN density` 줄은 그대로 사용자에게 보고한다(실패 아님). 줄 끝의 대상 이름이 고칠 곳이다(`references/authoring.md`)
    - `WARN density wbs` 줄은 근거가 있는 것만 보충한다(담당 등). 날짜를 만들어 넣지 않는다. 날짜 근거가 없는 작업은 `pending`, `notes` 에 둔다. `wbs.json` 이 없으면 WBS 밀도 줄은 나오지 않는다
    - 자동 배치 WARN(`이름표 덮음`, `이름표가 그림 밖`)은 배치 조언이다. 자동 배치 선은 상자와 영역 제목을 돌아가므로 `선이 상자 지남` 은 보통 없다. 연결을 하한 아래로 지우지 않는다(`references/arch.md` 의 "자동 배치 WARN 줄이기")
-   - `자기 연결` WARN 은 그 연결의 `from` 이나 `to` 를 실제 상대로 고친다
+   - `자기 연결` WARN 은 그 연결의 `from` 이나 `to` 를 실제 상대로 고친다. `그려지지 않는 선`, `우선순위의 근거가 없음` WARN 은 줄에 적힌 대로 고친다
 12. 정리 단계. 10 의 3회 뒤에도 FAIL 이 남으면
     - 탭 파일(`req-spec.json`, `reqs.json`, `flow.json`, `arch.json`, `wbs.json`)은 FAIL 이 난 그 파일만 지워 "자료 없음" 으로 둔다
     - 예외: `wbs.json` 의 `주말이나 공휴일` FAIL 은 지우지 않는다. 9 의 주말과 공휴일 규칙으로 고친다. 지웠으면 `config.json` 에 `"wbsAsk": false` 를 적어 다음 호출이 다시 묻지 않게 한다
@@ -261,6 +261,7 @@ WBS 탭이 생기기 전 판으로 init 한 프로젝트는 `wbs.json` 이 없�
     - 지난 커밋은 커밋 시각과 해시로 기록한다. `git log -n <수> --format="%h %cI %s"` 의 `%cI` 를 `--at`, `%h` 를 `--commit` 에 넘긴다(예 `item --key c-1a2b3c4 --status done --text '<제목>' --at 2026-10-20T12:34:56+09:00 --commit 1a2b3c4`). `--at` 이 없으면 모든 항목이 기록한 지금 시각으로 보인다. `--commit` 이 없으면 commit Hash 칸이 빈다
 14. `check` 를 다시 실행한다. 13 의 기록으로 `history 비고` 같은 밀도 줄이 바뀐다. 새 FAIL 이 있으면 고친다. 남은 `WARN` 은 보고한다
 15. `start` 를 실행하고 URL 을 보고한다
+    - `init` 뒤 첫 `start` 가 내는 `답에 그대로 옮길 줄:` 뒤의 글(규칙을 적은 파일, 남은 FAIL 과 WARN)을 보고에 글자 그대로 넣는다. `start` 를 못 했으면 3 의 파일 이름과 14 의 남은 줄을 적는다
 
 - 자료가 없는 탭을 만들 수 없을 때(문서와 코드에 근거 없음)는 그 파일을 쓰지 않는다. 화면은 "자료 없음" 과 만드는 법을 보인다
 - 사용자 문서는 덧붙이기만 한다. 표식 `<!-- progress-mon:rule -->` 이 이미 있으면 다시 덧붙이지 않는다

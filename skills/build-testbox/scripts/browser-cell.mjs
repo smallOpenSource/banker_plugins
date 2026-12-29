@@ -5,7 +5,7 @@
 //
 //   node browser-cell.mjs --playwright <playwright entry file> --spec <spec.json>
 //
-// spec: { url, jobs, timeoutMs, settleMs, outDir, profileDir?, cells: [{ id, device, browser, png }] }
+// spec: { url, jobs, timeoutMs, launchMs, settleMs, outDir, profileDir?, cells: [{ id, device, browser, png }] }
 // profileDir: where new profiles go (default: the OS temp folder); the parent removes it when it ends this process.
 // Prints one line "BANKER_TESTBOX_RESULT <json>": { cells: [...] } or { fatal, detail }.
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -182,7 +182,7 @@ export async function pool(items, jobs, fn) {
 
 async function runBrowser(pw, name, cells, spec) {
   const startedAt = new Date().toISOString();
-  const launched = await launchBest(pw, name, Math.min(spec.timeoutMs, 60000), process.platform, spec.profileDir);
+  const launched = await launchBest(pw, name, spec.launchMs, process.platform, spec.profileDir);
   if (!launched.browser) {
     const endedAt = new Date().toISOString();
     return cells.map((c) => ({ id: c.id, status: "unverified", reason: launched.reason, detail: launched.detail, startedAt, endedAt }));

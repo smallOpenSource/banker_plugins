@@ -1,0 +1,193 @@
+// 공통 관행이 거의 없을 때, 한 그룹의 관행과 같은 일을 말할 만한 다른 그룹의 구절을 표와 받은 원문에서 찾는다. 의존성 없음, Node 16.7 이상.
+// 같은지는 정하지 않는다. "겹치는 관행 없음" 이라는 까닭만 적고 지나간 결과 둘에서, 시험 실행을 먼저 하라는 두 그룹의 구절이 다른 낱말로 적혀 있었다.
+// 그래서 낱말 말고 일의 종류로 견준다. 이름은 한글이고 구절은 영어라 두 언어의 낱말을 함께 둔다. 분야의 낱말은 넣지 않는다.
+const WORK = [
+  /\b(?:test(?:s|ed|ing)?|trial|try|no-?op|dry[- ]runs?|rehears\w+|pilot\w*|proof of concept|prototyp\w+|experiment\w*|simulat\w+|staging|sandbox\w*|drills?)\b|시험|리허설|예행|테스트|실험|시범|모의/i,
+  /\b(?:verif\w+|validat\w+|check(?:s|ed|ing|sum\w*)?|compar\w+|match(?:es|ed|ing)?|confirm\w*|reconcil\w+|inspect\w*|audit\w*|(?:in)?consisten\w+)\b|검증|확인|비교|대조|점검|검사|일치/i,
+  /\b(?:cop(?:y|ies|ied|ying)|backfill\w*|duplicat\w+|replicat\w+|transfer\w*|import\w*)\b|복사|백필|복제|적재|옮/i,
+  /\b(?:chunk\w*|batch\w*|increment\w+|gradual\w*|ramp\w*|percentage|canar\w+|phase[sd]?|slowly|staged?|small\w*|one by one|partial\w*|roll(?:ing|ed)?[- ]?out|subset)\b|청크|배치|점진|단계|천천히|나눠|나누|작게|소규모|비율|조금씩|일부/i,
+  /\b(?:two|three|four|five|six|seven|several|multiple|\d+)[- ](?:\w+[- ])?(?:steps?|phases?|stages?|parts|releases|rounds|waves)\b|(?:여러|[두세네]|다섯|\d+) ?(?:단계|차례|번|릴리스|회차)|(?:나눠|나누어|순차)/i,
+  /\b(?:roll(?:s|ed|ing)?[- ]?back\w*|revert\w*|undo|abort\w*|restor\w+|fall ?back|back(?:ing)? out)\b|롤백|되돌|복구|복원|원복/i,
+  /\b(?:remov\w+|delet\w+|drop(?:s|ped|ping)?|retir\w+|deprecat\w+|clean(?:s|ed|ing)?[- ]?up|decommission\w*)\b|제거|삭제|정리|폐기/i,
+  /\b(?:monitor\w*|alert\w*|metrics?|dashboard\w*|observ\w+|measur\w+|track\w*|benchmark\w*)\b|모니터|관측|관찰|알림|지표|측정|감시/i,
+  /\b(?:review\w*|approv\w+|sign[- ]?off|feedback|critique\w*|peers?)\b|검토|리뷰|승인|의견/i,
+  /\b(?:own(?:s|er|ers|ership)|responsib\w+|accountab\w+|decid\w+|decisions?|assign\w*)\b|담당|책임|결정|맡/i,
+  /\b(?:document(?:s|ed|ing)?|written|templates?|checklists?|rfcs?|proposals?|specs?|specification\w*|runbooks?|playbooks?)\b|문서|양식|템플릿|체크리스트|제안서|명세/i,
+  /\b(?:throttl\w+|paus\w+|postpon\w+|delay\w*|suspend\w*|rate[- ]limit\w*|back(?:s|ing)? off)\b|늦추|늦춤|멈추|멈춤|멈춘|미루|미룸|지연한|속도/i,
+  /\b(?:dual\w*|parallel|simultaneous\w*|side by side|in sync)\b|이중|동시|양쪽|병행/i,
+  /\b(?:automat\w+|scripts?|pipeline\w*|continuous\w*)\b|자동|스크립트|파이프라인/i,
+  /\b(?:post-?mortems?|incidents?|blameless\w*|retrospectiv\w+|lessons?|root causes?)\b|사후|회고|사고|교훈/i,
+  /\b(?:cut[- ]?over|swap\w*|switch\w*|promot\w+|failover)\b|컷오버|교체/i,
+  /\b(?:plan(?:s|ned|ning)?|estimat\w+|schedul\w+|time ?lines?|scop(?:e|es|ing))\b|계획|일정|추정|범위/i,
+  /\b(?:encrypt\w*|permissions?|access control|least privilege|secrets?|credential\w*|authenti\w+|authoriz\w+)\b|암호|권한|인증|비밀/i,
+  /\b(?:depend(?:s|ed|ing|en\w+)?|rel(?:y|ies|ied|ying)|obsolete|outdated|legacy|no longer|backwards?[- ]compat\w*)\b|의존|호환|더는|더 이상/i, // 아직 기대는 것이 있는 동안의 순서
+  /\b(?:users?|customers?|stakeholders?|interview\w*|survey\w*|usability)\b|사용자|고객|인터뷰|설문/i,
+];
+const COMMON = new Set('that this with from your will have when they them then than into also more most each such only some been being were what which while where there their these those after before about over under other using used uses make makes made need needs must should could would does very just like same many much even once here both because between through during first every'.split(' '));
+const ORDERS = /^(?:first|always|never|then|finally|use|run|make|do|keep|build|try|test|write|ask|check|start|you|each|every|all|for each)\b|\b(?:should|must|need to|recommend\w*|we|before)\b|(?:한다|하십시오|하세요|합니다)[.]?$/i;
+const PAIRS = 10, IN_TABLE = 7, PER_ROW = 3, PER_GROUP = 2, ASIDES = 2; // 한 번에 견줄 짝, 그 가운데 표의 줄끼리 먼저 두는 것, 관행 하나에, 그 가운데 한 그룹에서, 실패나 품질 기준의 줄이 든 것
+// 단계적 출시와 되돌리기는 순서로도 검증으로도 적고, 통과 기준은 품질로도 검증으로도 적는다
+const NEAR = [['작업 순서', '검토와 검증'], ['품질 기준', '검토와 검증']];
+
+const letters = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const cleaned = (s) => s.replace(/\[([^\]]*)\]\([^()\s]*\)/g, '$1').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+const isPassage = (s) => s.length <= 400 && !/[:?]$/.test(s) && s.split(' ').length >= (/[가-힣]/.test(s) ? 4 : 6);
+
+// 쪽에서 구절로 옮길 만한 문장. 목록의 줄은 저마다 한 문장으로 본다
+export function passages(page) {
+  const items = page.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/gm, '\n\n');
+  return [...new Set(items.split(/(?<=[.!?。]["\u201d)]?)\s+|\n\s*\n/).map(cleaned).filter(isPassage))];
+}
+
+const wordsIn = (s) => new Set((s.toLowerCase().match(/[a-z][a-z-]{3,}/g) ?? []).filter((w) => !COMMON.has(w)).map((w) => w.replace(/(?:ing|ies|ed|es|s)$/, '')));
+const marked = (d) => ({ ...d, keys: [...WORK.flatMap((w, i) => (w.test(`${d.name ?? ''} ${d.quote}`) ? [i] : [])), ...wordsIn(d.quote)] });
+
+// 드문 것이 겹칠수록 높다. 일의 종류가 하나도 겹치지 않으면 0
+function closeness(a, b, rarity) {
+  const both = a.keys.filter((k) => b.keys.includes(k)), kinds = (d) => d.keys.filter(Number.isInteger).length;
+  if (!both.some(Number.isInteger)) return 0;
+  const sum = both.reduce((n, k) => n + rarity(k) * (Number.isInteger(k) ? 1 : 0.35), 0);
+  return (sum / Math.sqrt((1 + kinds(a)) * (1 + kinds(b)))) * (ORDERS.test(b.quote) ? 1.25 : 1) * (b.name ? 1.25 : 1);
+}
+
+// 두 줄의 관점이 같으면 2, 가까우면 1
+function kinship({ views: a = [] }, { views: b = [] }) {
+  if (a.some((v) => b.includes(v))) return 2;
+  return NEAR.some(([x, y]) => (a.includes(x) && b.includes(y)) || (a.includes(y) && b.includes(x))) ? 1 : 0;
+}
+
+function rarityIn(all) {
+  const seen = new Map();
+  for (const d of all) for (const k of d.keys) seen.set(k, (seen.get(k) ?? 0) + 1);
+  return (k) => Math.log((all.length + 1) / (seen.get(k) + 0.5));
+}
+
+// 앞에서부터 max 개가 찰 때까지. 관행 하나와 그룹 하나에 몰리지 않게 한다
+function take(scored, max) {
+  const out = [];
+  for (const { a, b } of scored) {
+    const near = out.filter((p) => p.includes(a)), beside = (p) => p.some((d) => d.aside);
+    if (beside([a, b]) && out.filter(beside).length >= ASIDES) continue;
+    if (out.length < max && near.length < PER_ROW && near.filter((p) => p.some((d) => d !== a && d.group === b.group)).length < PER_GROUP && out.filter((p) => p.includes(b)).length < PER_ROW) out.push([a, b]);
+  }
+  return out;
+}
+
+// 이미 적은 관행끼리 먼저 견준다. 그룹마다 제 글의 세부대로 이름을 지어, 낱말로는 겹치지 않는 두 줄이 넓게 보면 같은 일인 결과가 되풀이되었다.
+// 그래서 공통 관행이 하나도 없으면, 관점이 같거나 가까운 줄끼리는 겹치는 낱말이 없어도 짝으로 낸다. 남은 자리는 받은 원문의 구절과, 관점이 먼 줄로 채운다
+// rows: 표의 줄 [{ name, group, quote, views, aside: 실패나 품질 기준의 줄이라 일의 종류가 둘 이상 겹칠 때만 냄, ... }], pages: [{ group, url, text }]. read: 이미 읽어 다시 내지 않을 구절. wide: 겹치는 낱말이 없는 줄끼리도 냄
+// [[표의 줄, 다른 그룹의 줄이나 { group, url, quote }]]
+export function findPairs(rows, pages, read = [], wide = true) {
+  const quoted = rows.map((r) => letters(r.quote)), old = [...quoted.filter((_, i) => !rows[i].aside), ...read.map(letters)].filter(Boolean);
+  const fresh = (quote) => { const q = letters(quote); return !old.some((r) => r.includes(q) || q.includes(r)); };
+  const mine = rows.filter((r, i) => quoted.indexOf(quoted[i]) === i).map(marked);
+  const theirs = pages.flatMap(({ group, url, text }) => passages(text).filter(fresh).map((quote) => marked({ group, url, quote })));
+  const has = (name, group) => rows.some((r) => r.name === name && r.group === group); // 이미 같은 이름으로 묶인 그룹
+  const scored = (own, others, rarity) => own.flatMap((a, i) => [...own.slice(i + 1), ...others].filter((b) => b.group !== a.group && !has(a.name, b.group))
+    .map((b) => ({ a, b, kin: kinship(a, b), kinds: a.keys.filter((k) => Number.isInteger(k) && b.keys.includes(k)).length, score: closeness(a, b, rarity) }))).sort((x, y) => y.score - x.score);
+  // 일의 종류가 둘 이상 겹치는 줄끼리는 관점과 표가 달라도 먼저 낸다
+  const rank = (p) => (p.kinds > 1 ? 3 : p.a.aside || p.b.aside ? 0 : p.kin);
+  const first = take(scored(mine, [], rarityIn(mine)).filter((p) => rank(p) && (wide || p.score > 0)).sort((x, y) => rank(y) - rank(x)), IN_TABLE);
+  const main = mine.filter((r) => !r.aside), taken = first.flat().map((d) => letters(d.quote)), others = theirs.filter((d) => !taken.includes(letters(d.quote)));
+  const rest = scored(main, others, rarityIn([...main, ...others])).filter(({ a, b, score }) => score > 0 && !first.some((p) => p.includes(a) && p.includes(b)));
+  return [...first, ...take(rest, PAIRS - first.length)].map((pair) => pair.map(({ keys, aside, ...d }) => d));
+}
+
+// ---------- 못 찾았다는 방법 ----------
+
+// "세 그룹 본문에서 확인 안 됨" 이라고 적은 방법이 받은 본문 셋에 모두 있던 결과가 있었다. 방법의 이름만 떠올리고 다른 말로는 찾지 않았다.
+// 그래서 그 일을 부르는 다른 말을 여럿 적게 하고, 그 말들을 받은 글에서 스크립트가 찾는다
+const HITS = 5; // 방법 하나에 보이는 줄
+const RARE = 0.02; // 한 낱말로 찾을 때, 받은 글의 줄 가운데 이보다 많이 나오는 낱말은 뒤로 미룬다. 짧은 글에서는 FLOOR 줄까지 본다
+const FLOOR = 5;
+const KEPT = 2; // 그런 줄에 남겨 두는 자리
+const LINE = 600; // 문장 부호가 없어 이보다 긴 덩이는 줄이나 낱말 자리에서 나눈다. 버리면 0건이라고 잘못 센다
+const FILLER = new Set(['the', 'and', 'for', 'with', 'from', 'into']);
+
+// 낱말의 끝바꿈을 뗀 것. batches 와 batch, copying 과 copies 와 copy 가 같아진다
+const rootOf = (w) => w.replace(/(?<=[a-z]{3})(?:ing|ied|ies|ed|es|s)$/, '').replace(/(?<=[a-z]{2})[ey]$/, '').replace(/([b-df-hj-np-tv-z])\1$/, '$1');
+const rootsOf = (s) => [...new Set((s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => (w.length > 2 || /[^a-z]/.test(w)) && !FILLER.has(w)).map(rootOf))];
+
+// words 가운데, 방법의 이름과 앞의 말에 없는 영어 낱말을 보태는 것들. "batch copy" 와 "copy in batches" 는 하나로 센다
+export function otherWords(method, words) {
+  const seen = new Set(rootsOf(method));
+  return words.filter((w) => {
+    const fresh = rootsOf(w).filter((r) => /^[a-z]/.test(r) && !seen.has(r));
+    fresh.forEach((r) => seen.add(r));
+    return fresh.length;
+  });
+}
+
+function linesOf(page) {
+  const items = page.replace(/^[ \t]*(?:[-*+]|\d+[.)]|#+)[ \t]+/gm, '\n\n').split(/(?<=[.!?。]["\u201d)]?)\s+|\n\s*\n/);
+  const cut = (s) => (s.length > LINE ? s.split('\n').flatMap((l) => (l.length > LINE ? l.match(/[^]{1,400}(?:\s|$)|[^]{1,400}/g) : [l])) : [s]);
+  return items.flatMap(cut).map(cleaned).filter((s) => s.split(' ').length >= (/[가-힣]/.test(s) ? 2 : 3));
+}
+
+// 한 줄도 걸리지 않은 여러 낱말의 말에 든 드문 낱말들 [{ word, roots, flat: '' }]. "batch backfill" 로만 찾아 0건이라 적은 글에 "backfill missing data" 가 있었다.
+// 줄이 많이 걸리는 낱말(table, update)은 방법을 가리키지 않으므로 뺀다. 그런 낱말뿐이면 0건이라 하지 않고 가장 드문 것 하나로 찾는다
+function rareWords(lines, wants, idle) {
+  const whole = new Set(wants.filter((w) => w.roots.length === 1).flatMap((w) => w.roots)), alone = new Map();
+  for (const w of idle) for (const word of w.word.toLowerCase().match(/[a-z][a-z\d]{3,}/g) ?? []) if (!COMMON.has(word) && !whole.has(rootOf(word))) alone.set(rootOf(word), word);
+  const found = [...alone].map(([root, word]) => ({ word, roots: [root], flat: '', count: lines.filter((l) => l.roots.has(root)).length })).filter((w) => w.count > 0).sort((a, b) => a.count - b.count);
+  const rare = found.filter((w) => w.count <= Math.max(FLOOR, lines.length * RARE));
+  return rare.length ? rare : found.slice(0, 1);
+}
+
+// 드문 말이 든 것부터, 쪽마다 하나씩 먼저. lines: [{ url, quote, said: 든 말들 }]
+function ranked(lines, wants) {
+  const times = new Map(wants.map((w) => [w, lines.filter((l) => l.said.includes(w)).length]));
+  const score = (l) => l.said.reduce((n, w) => n + 1 / times.get(w), 0), sorted = [...lines].sort((a, b) => score(b) - score(a));
+  const first = sorted.filter((l, i) => sorted.findIndex((x) => x.url === l.url) === i);
+  return [...first, ...sorted.filter((l) => !first.includes(l))];
+}
+
+// 낱말마다 돌아가며 한 줄씩. 한 낱말의 줄이 자리를 다 차지하지 않게 한다
+function inTurn(lines, wants) {
+  const out = [];
+  for (let size = -1; size < out.length && out.length < HITS;) {
+    size = out.length;
+    for (const w of wants) out.push(...lines.filter((l) => l.said.includes(w) && !out.includes(l)).slice(0, 1));
+  }
+  return out;
+}
+
+// 받은 글에서 words 가운데 하나라도 낱말이 모두 든 줄. alone 이면 그 말들의 드문 낱말 하나만 든 줄도 찾아 적어도 KEPT 자리에 둔다. pages: [{ group, url, text }]
+// { total: 모든 줄의 수, alone: 줄을 찾은 낱말들, hits: [{ group, url, quote, next: 제목 같은 줄이면 그 다음 줄 }] }
+export function findWords(pages, words, alone = false) {
+  const wants = words.map((word) => ({ word, roots: rootsOf(word), flat: letters(word) })).filter((w) => w.roots.length), seen = new Set();
+  const lines = pages.flatMap(({ group, url, text }) => linesOf(text).map((quote, i, list) => ({ group, url, quote, flat: letters(quote), roots: new Set(rootsOf(quote)), next: /[.!?。]["\u201d)]?$/.test(quote) ? '' : list[i + 1] ?? '' })))
+    .filter((l) => !seen.has(l.flat) && seen.add(l.flat));
+  const has = (l, w) => w.roots.every((r) => l.roots.has(r)) || ((w.flat.length > 5 || /[^a-z\d]/.test(w.flat)) && l.flat.includes(w.flat));
+  const saying = (list) => lines.flatMap((l) => { const said = list.filter((w) => has(l, w)); return said.length ? [{ ...l, said }] : []; });
+  const whole = saying(wants), idle = wants.filter((w) => !whole.some((l) => l.said.includes(w))), rare = alone ? rareWords(lines, wants, idle) : [], more = saying(rare).filter((l) => !whole.some((x) => x.flat === l.flat));
+  const hits = [...ranked(whole, wants).slice(0, HITS - Math.min(KEPT, more.length)), ...inTurn(ranked(more, rare), rare)].slice(0, HITS).map(({ group, url, quote, next }) => ({ group, url, quote, next }));
+  return { total: whole.length + more.length, alone: rare.filter((w) => more.some((l) => l.said.includes(w))).map((w) => w.word), hits };
+}
+
+const TITLE = 14, TITLES = 2, NAMES = 3; // 제목이나 목록의 줄로 볼 낱말 수의 끝, 방법 하나에 보이는 수, 방법의 이름으로 볼 앞의 말. 뒤의 말은 수를 채운 것(rollback 에 postpone)일 수 있다
+const MARK = /^[ \t]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]+/;
+
+// 쪽의 절 제목과 목록의 줄 [{ quote, before, next }]. HTML 에서 온 글은 표시가 없어, 위아래가 빈 짧은 줄을 그것으로 본다.
+// 그런 줄이 문장으로 끝나면 이웃한 줄도 짧을 때만 목록이다. 아니면 한 문장짜리 문단이다
+function titlesOf(page) {
+  const blocks = [], lines = page.split(/\r?\n/), blank = (l) => !l?.trim();
+  lines.forEach((line, i) => {
+    if (blank(line)) return;
+    const quote = cleaned(line.replace(MARK, '')), heading = /^[ \t]*#/.test(line), marked = MARK.test(line), whole = blank(lines[i + 1]) || MARK.test(lines[i + 1]);
+    blocks.push({ quote, short: Boolean(quote) && quote.split(' ').length <= TITLE && (heading || (whole && (marked || blank(lines[i - 1])))), listed: marked || !/[.!]$/.test(quote) });
+  });
+  const beside = (i, step) => (blocks[i + step]?.quote ?? '').slice(0, 200);
+  return blocks.flatMap(({ quote, short, listed }, i) => (short && (listed || blocks[i - 1]?.short || blocks[i + 1]?.short) && !/\?$|[={};$<>\\]|":/.test(quote)
+    ? [{ quote, before: beside(i, -1), next: beside(i, 1) }] : []));
+}
+
+// 절 제목이나 목록의 줄 가운데 방법의 이름이 든 것. 쪽마다 하나씩 먼저, 이름만 있는 제목과 명령은 뒤로. [{ group, url, quote, before, next }]
+export function findTitles(pages, words) {
+  const wants = words.slice(0, NAMES).map((word) => ({ roots: rootsOf(word), flat: letters(word) })).filter((w) => w.roots.length && w.flat.length > 2), seen = new Set();
+  const says = (quote) => { const roots = new Set(rootsOf(quote)), flat = letters(quote); return wants.some((w) => w.roots.every((r) => roots.has(r)) || (w.flat.length > 5 && flat.includes(w.flat))); };
+  const all = pages.flatMap(({ group, url, text }) => titlesOf(text).map((t) => ({ group, url, ...t }))).filter((t) => says(t.quote) && !seen.has(letters(t.quote)) && seen.add(letters(t.quote)));
+  const bare = (t) => t.quote.split(' ').length <= 2 || /:\/\/|(?:^|\s)--/.test(t.quote), sorted = [...all.filter((t) => !bare(t)), ...all.filter(bare)];
+  const first = sorted.filter((t, i) => sorted.findIndex((x) => x.url === t.url) === i);
+  return [...first, ...sorted.filter((t) => !first.includes(t))].slice(0, TITLES);
+}

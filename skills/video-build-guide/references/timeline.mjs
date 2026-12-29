@@ -19,7 +19,7 @@ const LONGEST = 3600;
 
 // 칸마다 [맞는지, 어떤 값인지, 꼭 있어야 하는가]. 문서의 표와 같은지 시험이 견줌.
 export const FIELDS = {
-  segments: { id: [(v) => ID.test(String(v)), '영문 소문자, 숫자, -', true], slot: [...text, true], use: [...version, true], start: num(0, LONGEST), end: num(0, LONGEST), speed: num(0.5, 2), hold: num(0, 60), crop: point, cover: list, text: list, sound: [(v) => v === 'keep' || v === 'mute', 'keep 이나 mute'], gain: num(-40, 24), fade: num(0, 10) },
+  segments: { id: [(v) => ID.test(String(v)), '영문 소문자, 숫자, -', true], slot: [...text, true], use: [...version, true], start: num(0, LONGEST), end: num(0, LONGEST), why: text, speed: num(0.5, 2), hold: num(0, 60), crop: point, cover: list, text: list, sound: [(v) => v === 'keep' || v === 'mute', 'keep 이나 mute'], gain: num(-40, 24), fade: num(0, 10) },
   cover: { box: [...box, true], from: num(0, LONGEST), to: num(0, LONGEST), with: [...cover, true] },
   text: { words: [...text, true], x: num(0, 100), y: num(0, 100), size: num(1, 50), color, back: color, font: text, from: num(0, LONGEST), to: num(0, LONGEST) },
   narration: { slot: [...text, true], use: [...version, true], segment: [...text, true], at: num(0, LONGEST), gain: num(-40, 24) },

@@ -36,12 +36,24 @@ export function cbv(args, { env, tool = path.join(HERE, 'cbv.mjs') } = {}) {
   return { code: r.status, out: r.stdout, err: r.stderr, last: JSON.parse(lines[lines.length - 1]) };
 }
 
-// 영상 폴더. shots: { '01-a': '파이썬' }
+// 시안에서 특징을 다 찾고 장면 둘을 적은 장면표
+export const PLAN = '| 물건 | 알아볼 특징 | 시안에서 찾은 것 |\n|---|---|---|\n| 책상 | 다리 4개 | 있음: 아래쪽 |\n| 공 | 구를 때 도는 점 | 있음: 가운데 |\n| 상자 | 닫힌 뚜껑 | 있음: 오른쪽 |\n'
+  + '\n| 장면 | 초 | 보이는 것 | 움직임 | 카메라 |\n|---|---|---|---|---|\n| 01-a | 1 | 책상과 공 | 구름 | 카메라 움직이지 않음 |\n| 02-b | 0.5 | 상자 | 멈춤 | 카메라 움직이지 않음 |\n';
+
+// 장면마다 시안을 3번 본 기록
+export function seedRounds(dir, shots) {
+  fs.mkdirSync(path.join(dir, 'out', 'still'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'out', 'still', 'rounds.json'), JSON.stringify(Object.fromEntries(shots.map((n) => [n, ['a', 'b', 'c']]))));
+}
+
+// 시안 검토까지 마친 영상 폴더. shots: { '01-a': '파이썬' }
 export function makeProject(dir, shots, video = {}) {
   fs.mkdirSync(path.join(dir, 'shots'), { recursive: true });
   fs.cpSync(path.join(HERE, 'kit'), path.join(dir, 'kit'), { recursive: true, filter: (f) => !/__pycache__/.test(f) });
   for (const [name, text] of Object.entries(shots)) fs.writeFileSync(path.join(dir, 'shots', name + '.py'), text);
   fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify({ size: [192, 108], fps: 8, samples: 2, color: 'Standard', ...video }));
+  fs.writeFileSync(path.join(dir, 'plan.md'), PLAN);
+  if (Object.keys(shots).length) seedRounds(dir, Object.keys(shots));
   return dir;
 }
 
@@ -118,6 +130,8 @@ if (process.env.FAKE_CRASH) {
   process.kill(process.pid, process.env.FAKE_CRASH);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
 }
+if (job.do === 'check') console.log('CBV CAMERA ' + (text.match(/CAMERA (\\{.*\\})/) || [, '{"turn":0,"shift":0,"zoom":1}'])[1]);
+if (job.do === 'check') console.log('CBV PAIRS ' + (text.match(/PAIRS (\\{.*\\})/) || [, '{"solid":[],"near":[],"stuck":{},"open":[]}'])[1]);
 if (job.do === 'check' && /FAULT/.test(text)) console.log('CBV CHECK ' + JSON.stringify({ kind: '튐', what: 'box', value: 20, unit: '%', at: 0.5 }));
 const [w, h] = job.size.map((x) => Math.round((job.zoom ? x / job.zoom[2] : x + 2 * job.pad) * job.scale / 100));
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(ms || 0));

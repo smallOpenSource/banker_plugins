@@ -51,7 +51,7 @@ printf 'url = "%s/"\n' "$H" | curl --ssl-no-revoke -K - -sSI -o /dev/null --conn
 - `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view playwright version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`playwright`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다. 찍힌 임시 폴더는 따로 지운다(`rm -rf "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
 - `npm` 이 없으면(명령 없음) 오프라인이 아니라 확인하지 못한 것이다. Node 를 먼저 갖춘다(`setup-node`).
 - `npm ping` 은 npm 의 프록시 설정(`proxy`, `https-proxy`)을 따른다. 사내 미러만 열린 망이면 그 미러가 쓰이는지 npm 설정을 본다.
-- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
+- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). 종료 127 은 `curl` 이 없는 것이라 오프라인이 아니다. OS 꾸러미 관리자로 깔고 다시 보거나, 깔 수 없으면 "curl 이 없어 확인하지 못함" 으로 적는다. `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
 - PyPI 는 pip 이 쓰는 색인(`PIP_INDEX_URL`, `pip config list` 의 `install.index-url` 이나 `global.index-url`, 없으면 pypi.org)의 작은 쪽(`<색인>/pip/`)을 본다.
 - `pip config get` 은 `PIP_CONFIG_FILE` 로 준 파일을 읽지 않아(pip 25.0 실측) `pip config list` 를 읽는다.
 - Rocky 8 의 기본 pip(9.0.3, `pip3`)은 `config` 명령이 없고 `pip` 이름은 없다(Rocky 8.10 실측). 그래서 판 붙은 python(3.13, 3.12, 3.11)의 pip 도 차례로 본다.
@@ -76,7 +76,14 @@ printf 'url = "%s/"\n' "$H" | curl --ssl-no-revoke -K - -sSI -o /dev/null --conn
 ```bash
 # Linux non-root 예
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
-grep -q PLAYWRIGHT_BROWSERS_PATH ~/.bashrc 2>/dev/null || echo 'export PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright' >> ~/.bashrc
+case "${SHELL:-}" in */zsh) RC_FILE="${ZDOTDIR:-$HOME}/.zshrc" ;; *) RC_FILE="$HOME/.bashrc" ;; esac
+O=$(sed -nE "s/^[^#]*PLAYWRIGHT_BROWSERS_PATH=(\"([^\"]*)\"|'([^']*)'|([^ ;]*)).*/\2\3\4/p" "$RC_FILE" 2>/dev/null | tail -1)   # 전부터 적힌 자리
+case "$O" in
+  "") if echo 'export PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright' >> "$RC_FILE"; then L="이번에 PLAYWRIGHT_BROWSERS_PATH 줄을 더함. 되돌리려면 그 줄을 지움"; else L="쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi ;;
+  '$HOME/.cache/ms-playwright' | '${HOME}/.cache/ms-playwright' | '~/.cache/ms-playwright' | "$PLAYWRIGHT_BROWSERS_PATH") L="이 명령 전에 이미 같은 자리($O)가 적혀 있어 바꾸지 않음" ;;
+  *) L="이 명령 전에 이미 다른 자리($O)가 적혀 있어 바꾸지 않음. 새 터미널은 그 자리를 보고, 이번에 받는 자리는 $PLAYWRIGHT_BROWSERS_PATH" ;;
+esac
+printf '%s\n' "답에 그대로 옮길 줄: $RC_FILE: $L"
 ```
 
 ## 2. 브라우저 설치 (Node vs Python · conda 없으면 venv)
@@ -112,9 +119,10 @@ native: `npx playwright install chromium` (headless Chromium 동작, Xvfb 불필
   ```bash
   F=/etc/profile.d/playwright.sh
   # 일반 사용자로 쓸 수 있는지. 폴더가 777 이어도 상위 폴더가 막혀 있으면 들어가지 못함
-  can() { if [ "$(id -u)" = 0 ]; then runuser -u nobody -- test -w "$1"; else test -w "$1"; fi; }
+  can() { if [ "$(id -u)" = 0 ]; then runuser -u nobody -- test -w "${1}"; else test -w "${1}"; fi; }
   B=$(unset PLAYWRIGHT_BROWSERS_PATH; [ -r "$F" ] && . "$F" >/dev/null 2>&1; echo "${PLAYWRIGHT_BROWSERS_PATH:-}")   # 전에 정한 자리(예: /app/playwright-browsers)
-  [ -n "$B" ] && can "$B" || { B=/opt/playwright-browsers; sudo mkdir -p "$B" && sudo chmod -R 777 "$B"; }
+  [ -n "$B" ] && can "$B" || { B=/opt/playwright-browsers; A="폴더가 없었음"; [ ! -e "$B" ] || A=$(stat -c %a "$B" 2>/dev/null) || A="재지 못함"
+    sudo mkdir -p "$B" && sudo chmod -R 777 "$B" && echo "답에 그대로 옮길 줄: $B: 안의 것까지 권한을 777 로 바꿈(누구나 쓸 수 있음. 전: $A). 되돌리는 명령: \`sudo chmod -R go-w $B\`"; }
   if can "$B"; then
     echo "브라우저 자리: $B"
     sudo tee "$F" >/dev/null <<PW
@@ -168,25 +176,44 @@ XVFB
 
 ## 4. 검증 (보고 의무)
 ```bash
-[ "$(uname -s)" = Linux ] && { ps -ef | grep -q "[X]vfb.*:99" && echo "Xvfb :99 up" || echo "Xvfb down (화면을 띄우는 headed 실행에만 필요, §3)"; }
+[ "$(uname -s)" = Linux ] && { ps -C Xvfb -o args= 2>/dev/null | grep -q ":99" && { export DISPLAY="${DISPLAY:-:99}"; echo "Xvfb :99 up"; } || echo "Xvfb down (화면을 띄우는 headed 실행에만 필요, §3)"; }
 [ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
 grep -qs 'platform:el8' /etc/os-release && echo "지원: RHEL 8 계열은 Playwright 의 공식 지원 밖(ubuntu24.04 용 빌드로 돎). Playwright 를 올리면 뜨지 않을 수 있음"
-# launch smoke test: 실제로 띄워 빈 화면을 찍는다. §2 에서 깐 길의 줄 하나만 돌린다(--version 은 브라우저를 띄우지 않는다)
+# headed: 화면을 띄우는 Chromium 을 실제로 띄웠다 닫는다. "headed launch OK", "headed launch 실패", "headed: 재지 않음" 가운데 한 줄이 나온다
+bash "<S>/scripts/headed-check.sh" npx --no playwright   # venv: ~/.venvs/playwright/bin/playwright, conda: conda run -n playwright playwright
+# headless: 실제로 띄워 빈 화면을 찍는다. §2 에서 깐 길의 줄 하나만 돌린다(--version 은 브라우저를 띄우지 않는다)
 S=$(mktemp -d); echo "임시 폴더: $S"
-npx playwright screenshot about:blank "$S/a.png" && echo "launch OK"                                 # Node
-(cd ~ && ~/.venvs/playwright/bin/playwright screenshot about:blank "$S/a.png") && echo "launch OK"   # venv
-conda run -n playwright playwright screenshot about:blank "$S/a.png" && echo "launch OK"             # conda
+npx playwright screenshot about:blank "$S/a.png" && echo "headless launch OK"                                 # Node
+(cd ~ && ~/.venvs/playwright/bin/playwright screenshot about:blank "$S/a.png") && echo "headless launch OK"   # venv
+conda run -n playwright playwright screenshot about:blank "$S/a.png" && echo "headless launch OK"             # conda
 ```
-Windows PowerShell 에서는 `npx playwright screenshot about:blank "$env:TEMP\pw-check.png"; $LASTEXITCODE` 가 0 이면 뜬 것이다.
+`<S>` 는 이 스킬 폴더의 절대 경로다. **`playwright screenshot` 은 `DISPLAY` 가 있어도 늘 headless 로 뜬다.** headed 가 된다는 말은 `headed launch OK` 줄이 나왔을 때만 적고, 확인 명령에 다른 이름표를 붙이지 않는다. `xvfb-run` 을 쓰는 PC 는 그 줄 앞에 `xvfb-run -a` 를 붙인다.
+
+Windows PowerShell 에서는 `npx playwright screenshot about:blank "$env:TEMP\pw-check.png"; $LASTEXITCODE` 가 0 이면 headless 로 뜬 것이다. headed 는 재지 않는다. 판은 `npx --no playwright install --dry-run chromium` 이 낸다(내려받지 않음).
+
+새 터미널에 관한 말은 아래 줄이 새 셸에서 잰 것만 적는다. 뒤의 "새 터미널에서 되나" 에도 그때 다시 돌린다. 재지 않은 셸은 말하지 않는다.
+```bash
+P='npx --no playwright'   # venv: ~/.venvs/playwright/bin/playwright, conda: conda run -n playwright playwright
+H="<S>/scripts/headed-check.sh"; S=$(mktemp -d); echo "임시 폴더: $S"; case "${SHELL:-}" in */bash | */zsh) Z=$SHELL ;; *) Z=bash ;; esac
+for o in -lic $([ "$(uname -s)" = Darwin ] || echo -ic); do   # 로그인 셸과, Linux 는 로그인이 아닌 셸도
+  echo "새 셸(${Z##*/} $o)"
+  env -u PLAYWRIGHT_BROWSERS_PATH -u DISPLAY PATH=/usr/local/bin:/usr/bin:/bin P="$P" S="$S" H="$H" "$Z" "$o" 'cd ~; echo "PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-설정 안 함}"
+    if eval "$P screenshot about:blank \"$S/a.png\""; then echo "headless launch OK"; else echo "headless launch 실패, 종료 $?"; fi
+    eval "bash \"$H\" $P"   # headed. 이 셸의 설정이 DISPLAY 를 정하지 않으면 "재지 않음"
+    eval "$P install --dry-run chromium" | grep -iE "^[^ ].*chrom|location:.*chrom"' < /dev/null   # 이 Playwright 가 쓰는 판과 자리. 내려받지 않음
+done
+```
 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 확인과 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
 
 마지막 보고는 이 틀로 쓴다. 이미 있어서 설치하지 않았을 때도 같다.
 ```
-변경: <설치 항목, env 파일. 없으면 "없음">
+변경: <설치 항목, env 파일, 위 명령이 낸 `답에 그대로 옮길 줄:` 뒤의 글 모두. 없으면 "없음">
 브라우저 자리: <폴더>, PLAYWRIGHT_BROWSERS_PATH=<값. 기본 폴더라 정하지 않았으면 "설정 안 함">
 지원: <위 확인이 찍은 "지원:" 줄 그대로. 찍히지 않았으면 이 줄을 뺌>
 Evidence: <위 출력>
-검증: <launch OK, 또는 오류와 종료 코드>
+검증 headless: <headless launch OK, 또는 오류와 종료 코드>
+검증 headed: <위 확인이 찍은 headed 줄 그대로. 찍히지 않았으면 "재지 않음">
+새 터미널: <새 셸마다 찍힌 값, headless 결과, headed 줄 그대로, 판>
 Unknown: <빠진 라이브러리, 관리자에게 요청할 것 등>
 ```
 
@@ -194,5 +221,5 @@ Unknown: <빠진 라이브러리, 관리자에게 요청할 것 등>
 - **RHEL8 `npx playwright install` 경고**: ubuntu24.04 폴백 빌드라 라이브러리 불일치 가능 → dnf 라이브러리(§3) + 별도 브라우저(§2)가 안전.
 - **non-root 라이브러리 벽**: 시스템 `.so` 부재는 user-space로 못 넘기도 함 → 정직히 "관리자 dnf 필요" 보고(가짜 성공 금지).
 - **DISPLAY 미설정**: headless 는 `DISPLAY` 도 Xvfb 도 필요 없다(Rocky 8.10 실측). Linux 에서 화면을 띄우는 headed 실행만 `DISPLAY` 가 없거나 Xvfb 가 죽으면 launch 가 실패한다. 그때 §3 을 본다.
-- **env 미적용**: `/etc/profile.d`·`~/.bashrc` 는 새 셸에만 적용 → 현재 셸엔 `source` 하거나 명령에 인라인 `DISPLAY=:99 PLAYWRIGHT_BROWSERS_PATH=… ` export.
+- **env 미적용**: `/etc/profile.d`·`~/.bashrc` 는 새 셸에만 적용(RHEL 계열의 기본 `~/.bashrc` 는 `/etc/bashrc` 를 거쳐 `/etc/profile.d` 도 읽으므로 로그인 셸이 아니어도 됨) → 현재 셸엔 `source` 하거나 명령에 인라인 `DISPLAY=:99 PLAYWRIGHT_BROWSERS_PATH=… ` export.
 - **MCP 공유**: `@playwright/mcp` 등은 같은 `PLAYWRIGHT_BROWSERS_PATH` env 면 동일 브라우저를 공유 → 중복 설치 불필요.

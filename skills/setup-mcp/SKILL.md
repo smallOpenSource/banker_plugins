@@ -17,16 +17,19 @@ remove 후 재-add). 답변은 한글(기술 토큰 영문).
 - **Claude Code**: `claude mcp add <name> -s user -- <command> ...` - CLI 가 설정을 직접 관리.
 - **Codex**: 현재 공식 CLI `codex mcp add <name> -- <command> ...` 로 등록(내부적으로 `$CODEX_HOME/config.toml`,
   `CODEX_HOME` 이 없으면 `~/.codex/config.toml` 의 `[mcp_servers.<name>]` 에 기록) - 단 `startup_timeout_sec`(기본 10초, 첫 npx/uvx 다운로드 대비 300초로
-  올려야 함)은 CLI 플래그로 노출되지 않는다 → **Python replace-or-append** 로 그 필드만 추가 패치한다.
+  올려야 함)은 CLI 플래그로 노출되지 않는다 → `scripts/codex-timeout.mjs` 가 그 필드만 넣는다.
 
 ## 0. 감지 (먼저, 추정 금지)
 ```bash
 command -v npx >/dev/null && echo "npx=yes" || echo "npx=no (setup-node 먼저)"
 command -v uvx >/dev/null && echo "uvx=yes" || echo "uvx=no (setup-python 먼저)"
-command -v claude >/dev/null && claude mcp list 2>/dev/null
-command -v codex >/dev/null && codex mcp list 2>/dev/null
+for c in claude codex; do if command -v "$c" >/dev/null; then echo "$c=yes"; "$c" mcp list 2>/dev/null; else echo "$c=no"; fi; done
 C="${CODEX_HOME:-$HOME/.codex}/config.toml"; [ -f "$C" ] && grep -c 'startup_timeout_sec = 300' "$C"
 ```
+```powershell
+foreach ($c in 'claude', 'codex') { if (Get-Command $c -ErrorAction SilentlyContinue) { "$c=yes"; & $c mcp list } else { "$c=no" } }
+```
+- `yes` 로 찍힌 런타임에는 모두 등록한다(Claude Code 는 3절, Codex 는 4절. 지금 쓰는 런타임만이 아니다). `no` 로 찍힌 때만 그 런타임이 없어 등록하지 않았다고 적는다.
 
 ### 네트워크 확인 (내려받기 전)
 
@@ -49,7 +52,7 @@ printf 'url = "%s"\n' "$I/pip/" | curl --ssl-no-revoke -K - -sSI -o /dev/null --
 - `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view @modelcontextprotocol/server-sequential-thinking version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`@modelcontextprotocol/server-sequential-thinking`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다. 찍힌 임시 폴더는 따로 지운다(`rm -rf "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
 - `npm` 이 없으면(명령 없음) 오프라인이 아니라 확인하지 못한 것이다. Node 를 먼저 갖춘다(`setup-node`).
 - `npm ping` 은 npm 의 프록시 설정(`proxy`, `https-proxy`)을 따른다. 사내 미러만 열린 망이면 그 미러가 쓰이는지 npm 설정을 본다.
-- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
+- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). 종료 127 은 `curl` 이 없는 것이라 오프라인이 아니다. OS 꾸러미 관리자로 깔고 다시 보거나, 깔 수 없으면 "curl 이 없어 확인하지 못함" 으로 적는다. `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
 - PyPI 는 pip 이 쓰는 색인(`PIP_INDEX_URL`, `pip config list` 의 `install.index-url` 이나 `global.index-url`, 없으면 pypi.org)의 작은 쪽(`<색인>/pip/`)을 본다.
 - `pip config get` 은 `PIP_CONFIG_FILE` 로 준 파일을 읽지 않아(pip 25.0 실측) `pip config list` 를 읽는다.
 - Rocky 8 의 기본 pip(9.0.3, `pip3`)은 `config` 명령이 없고 `pip` 이름은 없다(Rocky 8.10 실측). 그래서 판 붙은 python(3.13, 3.12, 3.11)의 pip 도 차례로 본다.
@@ -162,6 +165,7 @@ codex mcp add git -- uvx mcp-server-git
 
 codex mcp remove fetch 2>/dev/null
 codex mcp add fetch -- uvx mcp-server-fetch
+node "<S>/scripts/codex-timeout.mjs"      # startup_timeout_sec = 300. <S> 는 이 스킬 폴더
 
 codex mcp list
 ```
@@ -169,55 +173,22 @@ codex mcp list
 ```bash
 codex mcp remove tavily 2>/dev/null
 codex mcp add tavily --env TAVILY_API_KEY=YOUR_TAVILY_API_KEY -- npx -y tavily-mcp
+node "<S>/scripts/codex-timeout.mjs" tavily
 ```
 
-`startup_timeout_sec` 패치(기본 10초는 첫 npx/uvx 다운로드엔 부족) - **Python replace-or-append** 로 방금
-등록한 테이블에만 삽입하고 그 외(OMX 가 배포한 엔트리 등)는 건드리지 않는다(멱등: 이미 있으면 스킵).
-`tomllib` 는 Python **3.11+** 전용이라(RHEL8/Rocky8 기본 `python3` 는 3.6 인 경우가 흔함) 블록의 첫 두 줄이
-인터프리터를 고른다. 3.11 이상이 없으면 `uv` 로 돌린다(uv 가 그 Python 을 받아 둔다. 시스템 Python 은 그대로).
-Python 이 없다는 까닭으로 이 패치를 빼고 끝내지 않는다. `uv` 도 없으면 `setup-python` 으로 먼저 설치한다.
-```bash
-set --; for p in python3.13 python3.12 python3.11 python3; do (cd ~ && "$p" -c "import tomllib") 2>/dev/null && { set -- "$p"; break; }; done
-[ $# -gt 0 ] || set -- uv run --no-project --python 3.11 python
-(cd ~ && "$@" - <<'EOF'   # 홈에서: 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-import os, re
-from pathlib import Path
-import tomllib
-
-CFG = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
-NAMES = ["context7", "sequential-thinking", "filesystem", "git", "fetch"]  # tavily 추가했으면 여기도 추가
-
-text = CFG.read_text(encoding="utf-8")
-tomllib.loads(text)  # 사전 검증 - 깨진 TOML이면 여기서 예외
-
-parts = re.split(r"(?=^\[)", text, flags=re.MULTILINE)
-out = []
-for part in parts:
-    m = re.match(r"\[mcp_servers\.([^\]]+)\]", part)
-    if m and m.group(1) in NAMES and "startup_timeout_sec" not in part:
-        head, _, rest = part.partition("\n")
-        part = f"{head}\nstartup_timeout_sec = 300\n{rest}"
-    out.append(part)
-
-new_text = "".join(out)
-tomllib.loads(new_text)  # 패치 후 재검증
-CFG.write_text(new_text, encoding="utf-8")
-servers = tomllib.loads(new_text).get("mcp_servers", {})
-print("TOML ok:", CFG)
-print("startup_timeout_sec:", {n: servers[n].get("startup_timeout_sec") for n in NAMES if n in servers})   # 모두 300 이어야 함
-EOF
-)
-```
+`codex-timeout.mjs` 는 준 이름(없으면 기본 5종)의 `[mcp_servers.<이름>]` 표에만 `startup_timeout_sec = 300` 을 넣는다. 이미 있는 값과 다른 글은 그대로 둔다.
+- 등록을 나눠 했거나 `codex mcp add` 를 다시 했으면 이것도 다시 돌린다. 등록하면 값이 지워진다.
+- `넣지 못함` 이 찍히면(종료 1) 설정은 그대로다. 찍힌 까닭을 해결하고 다시 돌린다. 해결하지 못하면 까닭을 보고한다.
 
 ## 검증 (보고 의무)
 ```bash
 claude mcp list                                # 각 서버가 ✔ Connected 인지 확인
-codex mcp list --json | (cd ~ && python3 -m json.tool)   # 각 서버 등록 확인(json.tool 은 아무 python3 로 충분)
-grep -c 'startup_timeout_sec = 300' "${CODEX_HOME:-$HOME/.codex}/config.toml"   # 5(+tavily)건 이상 기대. TOML 이 유효한지는 4절 패치의 `TOML ok` 줄로 확인
+codex mcp list                                 # 각 서버 등록 확인
+node "<S>/scripts/codex-timeout.mjs"           # Codex 의 `보고에 옮길 줄`. 등록한 서버가 모두 300 이어야 함(다시 돌려도 같음)
 ```
 - 연결 확인은 `claude mcp list` 의 `✔ Connected` 뿐이다. `Not checked` 는 띄워 보지 않았다는 뜻이고, `codex mcp list` 의 `enabled` 는 등록됐다는 뜻이다. 둘은 "등록함, 연결은 확인하지 못함" 으로 보고하고, 두 런타임의 결과를 섞지 않는다.
 
-4-field 보고: 변경(등록한 서버 목록·config.toml 패치분) / Evidence(위 출력) / 검증(Connected·TOML 유효) /
+4-field 보고: 변경(`yes` 인 런타임마다 등록한 서버 목록, Codex 는 `보고에 옮길 줄` 그대로) / Evidence(위 출력) / 검증(Connected) /
 Unknown(네트워크 차단으로 첫 다운로드 실패 등).
 
 ## 함정
@@ -227,7 +198,6 @@ Unknown(네트워크 차단으로 첫 다운로드 실패 등).
   실키를 노출하지 않는다.
 - **uvx 전제**: uv 미설치 시 git·fetch 서버가 실패 → `setup-python` 선행.
 - **filesystem 디렉터리 범위**: 홈 전체를 넘기면 과다 노출 - 프로젝트 디렉터리로 한정한다.
-- **`codex mcp add` 는 timeout 플래그가 없다**: 위 Python 패치를 별도로 수행해야 300초가 실제로 반영된다.
-- **Windows 인코딩**: config.toml 을 다루는 Python 은 `encoding='utf-8'` 명시(CP949 회피).
+- **`codex mcp add` 는 timeout 플래그가 없다**: 4절의 `codex-timeout.mjs` 를 돌려야 300초가 실제로 반영된다.
 
 ARGUMENTS: [--fs-dir <path>] [--tavily] [--server <name>,...] (없으면 context7·sequential-thinking·filesystem·git·fetch 5종 전부, tavily 는 --tavily 명시 시에만)

@@ -13,7 +13,7 @@ import { found, needBrowser } from '../../../scripts/test-fixtures/find-browser.
 import { pwshEnv } from '../../../scripts/test-fixtures/pwsh-env.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const TOOLS = ['har-to-mock', 'build-single', 'check-single', 'workdir'];
+const TOOLS = ['har-to-mock', 'build-single', 'check-single', 'workdir', 'handoff'];
 const read = (name) => fs.readFileSync(path.join(here, name), 'utf8');
 // 이름(SKILL.md, gates.md ...)에서 글로
 const DOCS = Object.fromEntries([['SKILL.md', read('../SKILL.md')]].concat(
@@ -58,7 +58,7 @@ test('문서 속 옵션이 모두 도구의 --help 에 있음', () => {
   assert.ok(checked > 40, String(checked));
 });
 
-test('도구 4개의 --help 에 종료 0, 1, 2 의 뜻을 적은 줄이 하나씩 있고, build-single 은 --wrap, --external 의 뜻도 적음', () => {
+test('도구 5개의 --help 에 종료 0, 1, 2 의 뜻을 적은 줄이 하나씩 있고, build-single 은 --wrap, --external 의 뜻도 적음', () => {
   TOOLS.forEach((t) => {
     const exits = helpText[t].split('\n').filter((l) => l.startsWith('종료:'));
     assert.strictEqual(exits.length, 1, t);
@@ -130,6 +130,7 @@ test('API 판정: 면제하지 않은 놓친 조회 0 이 기준이고 안내에
   assert.match(rows(DOCS['gates.md'], '3(API 응답 전수)')[0], /`browser\.apiMissesNotAllowed` 0/);
   assert.strictEqual(rows(HANDOFF, '실패로 보이는 조회').length, 1);
   assert.match(DOCS['handoff-template.md'], /\| `\{실패로 보이는 조회\}` \| .*`browser\.allowed`/);
+  assert.match(rows(HANDOFF, '실패로 보이는 조회')[0], /\{실패로 보이는 조회\} \|$/);
 });
 
 test('착수 질문: Codex 는 A1, A2, A3 다음에 A4. 한 번에 3개 이하', () => {
@@ -146,6 +147,27 @@ test('착수 질문: Codex 는 A1, A2, A3 다음에 A4. 한 번에 3개 이하',
     assert.ok(x.options.length >= 2 && x.options.length <= 3 && x.header.length <= 12, x.header);
     x.options.forEach((o) => assert.ok(o.label && o.description, x.id));
   });
+});
+
+test('첫 답은 1묶음 질문: 맨 앞의 실행 순서와 확인 지점 표가 답 전에는 입력 판별과 시험 빌드만 하게 함', () => {
+  const heads = DOCS['SKILL.md'].match(/^## .*$/gm);
+  assert.strictEqual(heads[0], '## 실행 순서');
+  const order = section(DOCS['SKILL.md'], '## 실행 순서');
+  assert.match(order, /^\d\. \*\*첫 답은 1묶음 질문\(A1~A4\)임\.\*\*[^\n]*입력 판별과 시험 빌드만/m);
+  assert.match(order, /질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아님/);
+  assert.match(rows(DOCS['SKILL.md'], '1묶음 답')[0], /시험 빌드만[^|]*본 빌드[^|]*만들지 않음/);
+  // 물을 수 없는 실행의 장부 꼴은 도구가 받는 것과 같은 글
+  const forms = [...read('common.mjs').match(/UNASKED = \/\^\(([^)]*)\)/)[1].split('|')];
+  assert.strictEqual(forms.length, 2);
+  forms.forEach((f) => assert.ok(section(DOCS['ledger.md'], '## 2.').includes('`' + f + ': '), f));
+});
+
+test('넘김은 handoff.mjs 가 시키는 대로 하고, 판정과 sha256 목록과 최종 보고를 손으로 쓰지 않음', () => {
+  assert.match(commandsOf(7).join(), /^node "<R>\/handoff\.mjs" "<작업 폴더>" --site "<사이트>"$/);
+  assert.match(step(7), /판정은 명령이 하위 에이전트의 기록에서 읽음[^\n]*손으로 만들지 않음/);
+  assert.match(step(7), /사이의 줄을 그대로 마지막 답으로 보냄/);
+  assert.match(rows(DOCS['SKILL.md'], '좌석 기다리기')[0], /`run_in_background: false`[^|]*\|[^|]*`wait_agent`[^|]*세션을 다시 부르지 않음/);
+  assert.match(rows(DOCS['SKILL.md'], '질문 기다리기')[0], /도구가 없으면[^|]*턴을 끝냄/);
 });
 
 test('단위 시험 명령마다 시험 파일 조건과 시험 수 조건이 같은 항목에 있음', () => {
@@ -169,7 +191,7 @@ test('기준 개정은 장부 줄이고 workdir.mjs 가 읽음', (t) => {
   assert.strictEqual(r.status, 0, r.stderr);
   const out = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
   const last = out.pop();
-  assert.deepStrictEqual([last.items, last.broken], [6, []]);
+  assert.deepStrictEqual([last.items, last.broken], [9, []]);
   const amended = out.find((l) => /기준 개정/.test(l.item));
   ['before', 'after', 'reason', 'at', 'evidence'].forEach((k) => assert.ok(amended[k], k));
 });
@@ -190,7 +212,9 @@ test('안내 틀: 받은 것에 handoff.sha256 과 OS 마다 대조 명령, 결�
 
 test('고정 문구 9번은 안내 틀의 절과 고치는 법을 지우게 하지 않음', () => {
   const rule = DOCS['preamble.md'].split('\n').find((l) => l.startsWith('9. '));
-  assert.match(rule, /handoff-template\.md 가로줄 아래의 절과 문구를 그대로 씀\(디자인 블록 찾는 법, 고치는 법, __mp, 해시 명령 포함\)/);
+  assert.match(rule, /handoff\.mjs 가 낸 초안의 남은 \{ \} 칸만 채움\. 절\(디자인 블록 찾는 법, 고치는 법, __mp, 해시 명령\)은 지우지 않음\. 단일 파일의 사실과 다른 문장은 사실에 맞게 고치고, 틀의 글자로 되돌리지 않음/);
+  // 틀의 글자를 그대로 쓰라는 말은 어디에도 없음. 그 말 때문에 사실에 맞게 고친 문장을 검토자가 되돌리게 했음
+  eachLine((line, at) => assert.doesNotMatch(line, /문구를 그대로 씀/, at));
   assert.doesNotMatch(rule, /화면과 조회 조건 말만/);
 });
 
@@ -205,8 +229,7 @@ test('검토자는 장부와 재개 파일을 읽지도 쓰지도 않고, 저자
 
 test('고친 뒤에는 같은 검토자에게 이어 보내고, 결과 파일은 손으로 고치지 않음', () => {
   assert.match(section(DOCS['gates.md'], '## 3. 검토 방식'), /파일을 고친 뒤에도[^\n]*`SendMessage`[^\n]*`followup_task`[^\n]*`send_input`/);
-  assert.match(step(7), /3명의 지적을 모두 받은 뒤 한 번에 고침[^\n]*새로 띄우지 않음/);
-  assert.match(step(7), /보고 JSON\(`build\.json`, `check\.json`, `compare\.json`\)은 손으로 고치지 않음/);
+  assert.match(step(7), /고친 뒤에는 명령이 같은 좌석에 이어 보낼 줄을 냄[^\n]*보고 JSON\(`build\.json`, `check\.json`, `compare\.json`\)은 손으로 고치지 않고/);
 });
 
 test('실기기 확인은 4단계에서 요청하고 7단계는 결과 또는 미확인만 적음', () => {
@@ -402,7 +425,7 @@ function inlineOption(name) {
   assert.ok(m, 'SKILL.md 에 ' + name + ' 문장이 없음');
   return ' ' + m[1];
 }
-// 데모 사본과 작업 폴더. run 은 문서의 명령을 셸로 돌리고 종료 0 을 확인, json 은 out/ 의 보고를 읽음
+// 데모 사본과 작업 폴더. run 은 문서의 명령을 셸로 돌리고 종료 코드(exit, 기본 0)를 확인, json 은 out/ 의 보고를 읽음
 function demoRun(t, values) {
   const dir = workDir(t);
   const work = path.join(dir, '작업 폴더');
@@ -414,12 +437,13 @@ function demoRun(t, values) {
   const all = Object.assign({ '<R>': here, '<작업 폴더>': work, '<사이트>': site, '<이름>': '데모 목업', '<다른 페이지 목록>': 'about.html',
     '<API 접두사>': 'api', '<선택자>': 'main, h1, p', '<브라우저 저장소 키>': 'token' }, values);
   fs.writeFileSync(path.join(work, 'empty.list'), '# 상태 없음\n');
-  const run = (cmd, extra) => {
+  fs.writeFileSync(path.join(work, 'ledger.jsonl'), blocks(DOCS['ledger.md'], 'jsonl').join(''));
+  const run = (cmd, extra, exit = 0) => {
     assert.doesNotMatch(cmd, /--redact|--forbid/);
     const line = fill(cmd + (extra || ''), all);
     const r = spawnSync(line, { shell: true, encoding: 'utf8', timeout: 300000,
       env: shellEnv({ SINGLE_MOCKUP_PLAYWRIGHT: found.pw, SINGLE_MOCKUP_CHROMIUM: found.cr }) });
-    assert.strictEqual(r.status, 0, line + '\n' + r.stderr);
+    assert.strictEqual(r.status, exit, line + '\n' + r.stderr);
     return JSON.parse(r.stdout.trim().split('\n').pop());
   };
   return { work, run, json: (name) => JSON.parse(fs.readFileSync(path.join(work, 'out', name), 'utf8')) };
@@ -431,7 +455,6 @@ test('SKILL.md 0~7단계의 명령을 차례로 돌리면 데모 앱에서 모�
   if (!needBrowser(t)) return;
   const d = demoRun(t, { '<진입 HTML>': 'index.html' });
   fs.copyFileSync(path.join(here, 'fixtures', 'demo.har'), path.join(d.work, 'rec.har'));
-  fs.writeFileSync(path.join(d.work, 'ledger.jsonl'), blocks(DOCS['ledger.md'], 'jsonl')[0]);
   fs.writeFileSync(path.join(d.work, 'allow.list'), 'api\tGET /api/unrecorded\t데모가 일부러 부르는 녹화 밖 API\n');
   d.run(commandsOf(0)[0]);
   const [har, token] = commandsOf(2);
@@ -445,8 +468,22 @@ test('SKILL.md 0~7단계의 명령을 차례로 돌리면 데모 앱에서 모�
   const compare = d.json('compare.json');
   assert.deepStrictEqual([compare.browser.editProbe, compare.browser.apiMissesNotAllowed, compare.browser.origStorageSeeded], ['changed', 0, 1]);
   assert.deepStrictEqual([check.fileSha256, compare.fileSha256], [d.json('build.json').outSha256, d.json('build.json').outSha256]);
-  fs.writeFileSync(path.join(d.work, 'out', 'handoff.sha256'), compare.fileSha256 + '  데모 목업.html\n');
-  assert.strictEqual(d.run(commandsOf(7)[0]).checked, 1);
+  // 7단계: 진짜 보고로 관문을 지나 좌석을 부르는 데까지. 좌석의 답은 handoff.test.mjs 가 봄
+  // 장부 예시에는 실패한 줄이 하나 있음. 지금 상태를 적어야 지나감
+  const ledger = path.join(d.work, 'ledger.jsonl');
+  fs.appendFileSync(ledger, blocks(DOCS['ledger.md'], 'jsonl').join(''));
+  assert.match(d.run(commandsOf(7)[0], '', 1).next, /실패로 남은 항목의 지금 상태/);
+  fs.appendFileSync(ledger, JSON.stringify({ step: 4, item: '관문 2(놓친 파일 0)', status: 'done', evidence: 'out/check.json browser.missedFiles 0' }) + '\n');
+  assert.match(d.run(commandsOf(7)[0], '', 1).next, /초안을 냄/);
+  const guide = path.join(d.work, 'out', 'handoff.md');
+  const draft = fs.readFileSync(guide, 'utf8');
+  // 데모에는 그림과 글꼴이 있고, 저장소 값을 넣었고, 녹화에 없는 조회 하나를 면제했음
+  [/페이지 2개, 화면 코드, 그림, 글꼴, 화면 데이터가 들어 있습니다/, /이 파일의 그림 변수: `--mock-asset-/, /글꼴 파일 정의\(`@font-face`\)는/, /\| 로그인 \| 로그인한 상태로 열립니다 \|/, /`token` 를 지운 뒤/, /\{실패로 보이는 화면\}/]
+    .forEach((re) => assert.match(draft, re));
+  assert.doesNotMatch(draft, /\{\?|이 파일에서는 비어 있습니다|undefined|null/);
+  assert.match(d.run(commandsOf(7)[0], '', 1).next, /남은 칸을 채움/);
+  fs.writeFileSync(guide, draft.replace(/\{[^{}\n]+\}/g, '값'));
+  assert.match(d.run(commandsOf(7)[0], '', 1).next, /^좌석 3개/);
 });
 
 test('응답 표가 없는 길의 3, 5단계 명령도 데모 정적 사이트에서 종료 0', (t) => {

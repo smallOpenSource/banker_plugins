@@ -16,14 +16,18 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 설치 파일: `apply-hud.mjs`(설치 스크립트), `omc-hud-custom.mjs`(래퍼 v4), `hud-config.json`(HUD 설정), `LICENSE-omc_hud`(원본 omc_hud 의 MIT 라이선스)
 
 **런타임:** Claude Code 상태표시줄(`<설정 폴더>/settings.json` 의 `statusLine`)이 대상이다.
-Codex 에서 실행했고 요청이 대상을 말하지 않으면, 설치 전에 어느 쪽인지 묻는다(질문 도구가 없으면 번호 선택지를 평문으로). 인자가 `off`, `status` 여도 같다.
+Codex 에서 실행했고 요청이 대상을 말하지 않으면, 다른 명령보다 먼저 아래를 돌려 나온 물음을 그대로 보내고 멈춘다. 인자가 `off`, `status` 여도 같다(`ask off`, `ask status`).
+
+```bash
+node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" ask
+```
 
 | 대상 | 바뀌는 파일(물을 때 함께 적음) | 할 일 |
 |---|---|---|
 | Codex 자신의 상태표시줄 | `~/.codex/config.toml` | 아래 "Codex 상태표시줄" 절을 한다 |
 | 같은 머신의 Claude Code 상태표시줄 | `~/.claude/settings.json`, `~/.claude/hud/` | 아래 0~3단계를 그대로 한다 |
 
-- 물을 수 없는 실행(`codex exec` 등)이고 대상이 없으면 아무것도 설치하지 않고 두 선택지를 알린다. 시험한 두 모델이 대상 없는 요청에 서로 다른 쪽을 설치했다.
+- 물을 수 없는 실행(`codex exec` 등)이어도 같은 글을 보내고 아무것도 설치하지 않는다. 시험한 두 모델이 대상 없는 요청에 서로 다른 쪽을 설치했다.
 - Claude Code 쪽 설치는 `~/.claude` 에 쓴다. Codex 의 `workspace-write` 샌드박스가 이 쓰기를 막으므로, `apply-hud.mjs` 와 `payload-mon on` 은 샌드박스 밖 실행으로 승인을 요청해 돌린다. 승인한 실행은 Codex 0.144.5 에서 확인했다. 승인을 요청할 수 없거나(승인 정책 `never`) 거부되면, 같은 명령을 Codex 입력창에서 `!` 를 붙여 사용자가 직접 실행하게 안내한다(예: `!node "<이 스킬 디렉터리 절대경로>/assets/apply-hud.mjs"`). 사용자가 친 `!` 명령은 샌드박스 밖에서 돈다(Codex 0.144.5, `-a never` 에서 실측). `codex exec` 처럼 사람이 없는 실행이면 그 명령을 보고하고 멈춘다. `--add-dir ~/.claude` 처럼 설정 폴더를 통째로 여는 방법은 쓰지 않는다. 그 세션이 훅과 설정을 고칠 수 있게 되어 샌드박스가 무력해진다.
 - OMX 의 `omx hud --tmux` 는 지금 tmux 창을 나눠 HUD 칸을 새로 띄운다. 사용자가 그 칸을 원한다고 했을 때만 실행한다.
 
@@ -34,14 +38,15 @@ Codex 에서 실행했고 요청이 대상을 말하지 않으면, 설치 전에
 Codex TUI 의 상태표시줄은 `$CODEX_HOME/config.toml`(기본 `~/.codex/config.toml`)의 `[tui]` `status_line` 이다. OMX 는 `omx setup` 에서 이 줄을 `# omx:managed-status-line` 표시와 함께 관리한다.
 
 ```bash
-node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" on [--preset focused|minimal]
-node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" off
+node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" on [--preset focused|minimal] --said '<대상이 Codex 라고 한 사용자의 말 그대로>'
+node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" off --said '<대상이 Codex 라고 한 사용자의 말 그대로>'
 node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" status
 ```
 
+- `--said` 의 말은 이 대화의 앞 턴 것이어도 된다(예: `Codex 쪽으로 켜 줘`, 번호로 답했으면 `1`). 없거나 사용자가 하지 않은 말이면 `on` 과 `off` 는 아무것도 바꾸지 않고 물음을 내며 종료 1 이다.
 - `on` 은 `status_line` 이 없을 때만 OMX 프리셋 항목(기본 `focused`: 모델과 추론 강도, git 브랜치, 남은 컨텍스트, 입력과 출력 토큰, 5시간과 주간 한도)으로 넣고 `# banker:status-line` 표시를 붙인다. OMX 나 사용자가 둔 줄은 바꾸지 않고 누가 둔 것인지 알린다.
 - `off` 는 banker 표시가 붙은 줄만 뺀다. 쓰기 전 원본은 `config.toml.banker-hud.bak` 에 있다.
-- 종료 코드: 0 완료 또는 이미 그 상태, 1 거부(설정 파일이 링크이거나 일반 파일이 아님, 설정 폴더 없음, 모르는 프리셋), 2 예기치 못한 오류, 3 이 계정이 쓸 수 없음.
+- 종료 코드: 0 완료 또는 이미 그 상태, 1 거부(대상의 근거 없음, 설정 파일이 링크이거나 일반 파일이 아님, 설정 폴더 없음, 모르는 프리셋), 2 예기치 못한 오류, 3 이 계정이 쓸 수 없음.
 - `~/.codex` 쓰기라 Codex 의 `workspace-write` 샌드박스에서는 종료 3 이 된다. 그 명령만 샌드박스 밖 실행 승인을 요청한다. 승인을 요청할 수 없거나 거부되면 사용자가 입력창에서 `!` 를 붙여 직접 실행하게 안내한다. `--add-dir ~/.codex` 는 쓰지 않는다.
 - 결과를 보고하고 Codex 를 다시 열어야 보인다고 알린다. 이 경로에서는 위 0~3단계를 하지 않는다.
 - OMX 의 별도 HUD 칸(`omx hud --tmux`)은 지금 tmux 창을 나눈다. 사용자가 그 칸을 원한다고 했을 때만 실행한다.
@@ -166,7 +171,7 @@ node "<이 스킬 디렉터리 절대경로>/../payload-mon/scripts/payload-mon.
 node "<이 스킬 디렉터리 절대경로>/../payload-mon/scripts/payload-mon.mjs" status
 ```
 
-- PL 칸이 켜졌는지, 모듈이 이 판과 같은지, 이 세션의 크기가 나온다.
+- PL 칸이 켜졌는지, 모듈이 이 판과 같은지, 이 세션의 크기가 나온다. 칸이 어떻게 보이는지는 `화면 칸:` 줄 그대로 말한다.
 - `주의: statusLine 명령에 ... 보이지 않습니다` 가 없고 래퍼가 있으면 이 래퍼를 쓴다. 그 줄이 있으면 `settings.json` 의 `statusLine.command` 를 본다.
   - `banker-smart-compact/gate.mjs` 를 부르면 smart-compact 가 원래 명령을 감싼 것이다. 설정 폴더의 `banker-smart-compact/config.json` 에서 `previous.command` 가 `omc-hud-custom.mjs` 를 부르면 이 래퍼가 그 안에서 돌아 화면에 나온다. 켜짐으로 답하고, 다시 설치하지 않는다(설치하면 smart-compact 의 래퍼가 빠진다).
   - 그 밖의 명령이면 이 래퍼는 화면에 나오지 않는다.

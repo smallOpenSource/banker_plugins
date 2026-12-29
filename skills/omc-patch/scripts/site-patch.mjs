@@ -47,6 +47,14 @@ export function stateOf(src, f) {
   return { state: "unknown", sites, marks };
 }
 
+/** 판마다 모양이 다른 자리(otherForms)에서 이 글에 있는 모양과 그 상태. 두 모양이 섞였으면 모르는 모양이다. */
+export function formState(src, f) {
+  const seen = [f, ...(f.otherForms ?? [])].map(({ find, repl }) => ({ find, repl, ...stateOf(src, { find, repl }) })).filter((x) => x.sites + x.marks > 0);
+  if (seen.length < 2) return seen[0] ?? { state: "unknown", sites: 0, marks: 0 };
+  const sum = (k) => seen.reduce((n, x) => n + x[k], 0);
+  return { state: "unknown", sites: sum("sites"), marks: sum("marks") };
+}
+
 /** 원본 글을 패치한 글. 자리가 정확히 하나인 원본이 아니면 null. */
 export function transform(src, f) {
   return stateOf(src, f).state === "original" ? src.replace(f.find, () => f.repl) : null;
@@ -127,7 +135,7 @@ function surveyFile(spec, root, f) {
   if (why) return { ...item, state: "unsafe", why };
   if (!existsSync(path)) return { ...item, state: droppedByOmc(root, f) ? "dropped" : "missing" };
   try { item.src = readFileSync(path, "utf8"); } catch (e) { return { ...item, state: "unreadable", why: e.code || e.message }; }
-  return { ...item, ...stateOf(item.src, f) };
+  return { ...item, ...formState(item.src, f) };
 }
 
 /** 모양을 확인할 줄. OMC 가 없앤 파일의 줄은 뺀다. */

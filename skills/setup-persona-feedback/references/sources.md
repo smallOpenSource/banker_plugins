@@ -91,5 +91,6 @@
 
 ## 출처 표시
 
+- 패널을 뽑기 전에는 `use` 와 `list` 의 끝에 나오는 출처 글을 그대로 쓴다. 네트워크, 동봉 묶음, 등록한 묶음마다 글이 다르다.
 - 결과 보고서에는 `panel.json` 의 `source` 에서 `attribution`, `url`, `revision`, `license`, `licenseUrl`, `changes`, `notices`, `caveats` 를 적는다.
 - 스킬에 든 데이터는 한국판에서 고른 3,000명뿐이다. 출처와 권리는 `assets/README.md` 에 있다. 멕시코(같은 조건 배포)와 영국(상위 통계 고지)은 넣지 않는다.

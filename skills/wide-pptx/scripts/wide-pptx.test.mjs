@@ -8,9 +8,10 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { toHtml } from "./wp-html.mjs";
-import { bulletsHeight, cleanText, imageSize, readDeck } from "./wp-model.mjs";
+import { bulletsHeight, cleanText, imageSize, openSpots, readDeck } from "./wp-model.mjs";
 import { patchChart, patchTable, patchTheme, pptxgen, toPptx } from "./wp-pptx.mjs";
-import { niceAxis, tickLabels } from "./wp-svg.mjs";
+import { tickLabels } from "./wp-svg.mjs";
+import { niceAxis, valueLabels } from "./wp-values.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "wide-pptx.mjs");
@@ -72,6 +73,48 @@ test("chart values must be numbers; pie needs a positive total; several series n
   assert.match(chart({ kind: "pie", labels: ["a", "b"], series: [{ name: "s", values: [0, 0] }] }), /모두 0/);
   assert.match(chart({ labels: ["a"], series: [{ name: "x", values: [1] }, { name: "x", values: [2] }] }), /서로 달라야/);
   assert.equal(chart({ labels: ["a"], series: [{ name: "", values: [1] }] }), "", "one series may be unnamed");
+});
+
+// The words a deck used in a measured session for a target nobody had set yet; the report then said nothing was left.
+const UNSET = { title: "4분기 실적", footer: "담당 TBD", slides: [
+  { type: "title", title: "4분기 실적" },
+  { type: "table", title: "지역별 실적", header: ["지역", "목표"], rows: [["서울", "6.1"], ["부산", "미정"]],
+    caption: "다음 분기 목표는 2027년 1월 8일 본부 회의에서 확정 예정",
+    notes: "서울 6.1억 원입니다. 다음 분기 목표는 아직 정해지지 않았으며 회의에서 확정할 예정입니다. 끝." },
+  { type: "two", title: "비교", left: { heading: "[확인 필요]", bullets: ["가"] }, right: { heading: "나", bullets: ["추후 결정"] } },
+] };
+
+test("openSpots: each place that says a value is not set yet, with its slide and the sentence", () => {
+  assert.deepEqual(openSpots(readDeck(UNSET, HERE).model), [
+    '덱 공통 바닥글: "담당 TBD"',
+    '슬라이드 2 표 2행 2열: "미정"',
+    '슬라이드 2 설명: "다음 분기 목표는 2027년 1월 8일 본부 회의에서 확정 예정"',
+    '슬라이드 2 발표자 노트: "다음 분기 목표는 아직 정해지지 않았으며 회의에서 확정할 예정입니다."',
+    '슬라이드 3 왼쪽 소제목: "[확인 필요]"',
+    '슬라이드 3 오른쪽 글머리 1: "추후 결정"',
+  ]);
+  const words = (w) => openSpots(readDeck({ title: "t", slides: [{ type: "bullets", title: "b", bullets: [w] }] }, HERE).model).length;
+  for (const w of ["목표: 아직 정하지 않음", "1월에 정할 예정", "담당자 미확정", "값은 to be decided", "단가 결정되지 않음", "입력 필요"]) assert.equal(words(w), 1, w);
+  for (const w of ["미정산 3건", "폴더를 지정하지 않음", "요건 확정일 1월 5일", "1월 배포 예정", "8월 7일까지 확정되지 않으면 뺌", "TBDX-100"]) assert.equal(words(w), 0, w);
+});
+
+test("check and build print the places to fill with the deck's path, or say the word search found none", () => {
+  const dir = mkdtempSync(join(tmpdir(), "wide-pptx-"));
+  try {
+    writeFileSync(join(dir, "u.json"), JSON.stringify(UNSET));
+    writeFileSync(join(dir, "ok.json"), JSON.stringify({ title: "t", slides: [{ type: "title", title: "t" }] }));
+    for (const cmd of [["check"], ["build", "--out", "u.html"]]) {
+      const r = run([cmd[0], "--deck", "u.json", ...cmd.slice(1)], dir);
+      assert.equal(r.status, 0, r.stderr);
+      const lines = r.stdout.split("\n").filter((l) => l.startsWith("채울 자리 후보: "));
+      assert.equal(lines.length, 6, r.stdout);
+      assert.match(lines[2], /^채울 자리 후보: 슬라이드 2 설명: "다음 분기 목표는 [^"]*확정 예정" \(고칠 파일: .*u\.json\)$/);
+    }
+    const none = run(["check", "--deck", "ok.json"], dir).stdout;
+    assert.match(none, /^채울 자리 후보: 낱말로 찾은 것은 없음\([^\n]*빈 자리가 없다는 증명은 아님\)$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("control characters are cleaned: U+000B becomes a line break, the rest are dropped", () => {
@@ -185,6 +228,65 @@ test("chart axes are round numbers that cover the values", () => {
   assert.deepEqual(tickLabels(niceAxis([1.2, 0.5])).map((x) => x.text), ["0.00", "0.25", "0.50", "0.75", "1.00", "1.25"]);
   assert.deepEqual(tickLabels(niceAxis([0.02, 0.1])).map((x) => x.text), ["0.00", "0.02", "0.04", "0.06", "0.08", "0.10"]);
   assert.deepEqual(tickLabels([0, 6000, 2000]).map((x) => x.text), ["0", "2,000", "4,000", "6,000"]);
+});
+
+const chartDeck = (...charts) => ({ title: "t", slides: charts.map((chart) => ({ type: "chart", title: "c", chart })) });
+const series = (...values) => values.map((v, i) => ({ name: `s${i}`, values: v }));
+const months = Array.from({ length: 12 }, (_, i) => `${i + 1}월`);
+const SALES = { kind: "bar", labels: ["서울", "부산", "대전"], series: series([6.1, 3.5, 2.8]) };
+const SIGNED = { kind: "bar", labels: ["a", "b"], series: series([-3, 7], [2, 1200]) };
+const TWO = { kind: "line", labels: ["a", "b", "c"], series: series([10, 12, 15], [10.5, 11.5, 2]) };
+const PIE = { kind: "pie", labels: ["a", "b"], series: series([3, 1]) };
+
+test("bar and line charts show every value, decimals kept, in the HTML", () => {
+  const texts = (c) => [...toHtml(readDeck(chartDeck(c), HERE).model).matchAll(/<text class="v" x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]+)<\/text>/g)].map((m) => ({ y: Number(m[2]), v: m[3] }));
+  assert.deepEqual(texts(SALES).map((t) => t.v), ["6.1", "3.5", "2.8"]);
+  assert.deepEqual(texts(SIGNED).map((t) => t.v), ["-3", "7", "2", "1,200"]);
+  const zero = texts({ ...SALES, series: series([0, 5, -5]) });
+  assert.ok(zero[2].y > zero[0].y + 5, "a negative value is under its bar");
+  assert.deepEqual(texts(TWO).map((t) => t.v), ["10.0", "12.0", "15.0", "10.5", "11.5", "2.0"]);
+  assert.deepEqual(texts(PIE), [], "a pie keeps its percentages alone");
+});
+
+test("the values of the PPTX charts: shown, dark, with their decimals, under a negative bar and under the lower of two near points", async () => {
+  const { JSZip } = pptxgen();
+  const zip = await JSZip.loadAsync(await toPptx(readDeck(chartDeck(SALES, TWO, PIE), HERE).model));
+  const charts = await Promise.all(Object.keys(zip.files).filter((n) => /^ppt\/charts\/chart\d+\.xml$/.test(n))
+    .sort((a, b) => /\d+/.exec(a)[0] - /\d+/.exec(b)[0]).map((n) => zip.file(n).async("string")));
+  const labels = (xml) => /<c:ser>[\s\S]*?<c:dLbls>([\s\S]*?)<\/c:dLbls>/.exec(xml)[1];
+  const bar = labels(charts[0]);
+  assert.match(bar, /formatCode="#,##0\.0"[\s\S]*srgbClr val="1B2631"[\s\S]*<c:dLblPos val="outEnd"\/><c:showLegendKey val="0"\/><c:showVal val="1"\/>/);
+  const html = toHtml(readDeck(chartDeck(SALES), HERE).model);
+  const grid = /<c:majorGridlines>[\s\S]*?srgbClr val="([0-9A-F]{6})"/.exec(charts[0])[1];
+  assert.equal(grid, "D5D8DC", "light, so a value over a grid line can be read");
+  assert.deepEqual([...new Set([...html.matchAll(/<line [^>]*stroke="#([0-9A-F]{6})"/g)].map((m) => m[1]))], [grid], "the same colour in the HTML");
+  const sides = [...charts[1].matchAll(/<c:ser>[\s\S]*?<\/c:ser>/g)].map(([s]) => [...s.matchAll(/<c:dLbl><c:idx val="(\d)"\/>([\s\S]*?)<\/c:dLbl>/g)]);
+  assert.deepEqual(sides.map((s) => s.map((m) => m[1])), [["0"], ["1"]], "the lower of the two at a and at b; at c they are far apart");
+  assert.match(sides[0][0][2], /^\s*<c:numFmt [\s\S]*<\/c:txPr>\s*<c:dLblPos val="b"\/><c:showLegendKey val="0"\/>[\s\S]*<c:showBubbleSize val="0"\/>\s*$/, "a label of its own keeps the format and the schema's order");
+  assert.ok(!/<c:showVal val="1"/.test(charts[2]) && charts[2].includes('<c:showPercent val="1"/>') && !/dLblPos val="(outEnd|t|b)"/.test(charts[2]), "the pie is as before");
+});
+
+test("values that would overlap are left out in both outputs, with a warning", async () => {
+  const pick = (c) => { const v = valueLabels(c); return v && [v.pt, v.format]; };
+  assert.deepEqual(pick(SALES), [12, "#,##0.0"]);
+  const near = months.map((_, i) => 10.5 + i / 2);
+  assert.deepEqual(pick({ kind: "bar", labels: months, series: series(near, near) }), [10, "#,##0.0"], "12 months of two series still fit, smaller");
+  assert.deepEqual(pick({ kind: "line", labels: months, series: series(near, near) }), [12, "#,##0.0"], "one above, one below");
+  assert.deepEqual(pick({ ...SALES, series: series([0.1 + 0.2, 1e-3, 5]) }), [12, "#,##0.000"], "the noise of 0.30000000000000004 is not shown");
+  const many = { kind: "bar", labels: months, series: series(near, near, near) };
+  const crowd = { kind: "line", labels: ["a", "b"], series: series([5, 6], [5.1, 6.1], [5.2, 20]) };
+  const floor = { kind: "line", labels: ["a", "b"], series: series([0, 9], [0, 4]) };
+  for (const c of [many, crowd, floor]) {
+    assert.equal(valueLabels(c), null);
+    const { errors, warnings, model } = readDeck(chartDeck(c), HERE);
+    assert.deepEqual([errors, warnings.length], [[], 1]);
+    assert.match(warnings[0], /^slides\[0\]: 차트 값이 많거나 가까워 겹치므로 값 글자를 넣지 않음/);
+    assert.ok(!toHtml(model).includes('class="v"'));
+  }
+  assert.deepEqual(readDeck(chartDeck(SALES, TWO, PIE), HERE).warnings, []);
+  const { JSZip } = pptxgen();
+  const zip = await JSZip.loadAsync(await toPptx(readDeck(chartDeck(many), HERE).model));
+  assert.ok(!/<c:showVal val="1"/.test(await zip.file(Object.keys(zip.files).find((n) => /^ppt\/charts\/chart\d+\.xml$/.test(n))).async("string")));
 });
 
 test("the CLI builds both files, refuses an existing one without --force and leaves no temporary file", () => {

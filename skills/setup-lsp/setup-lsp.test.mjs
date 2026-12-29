@@ -66,8 +66,31 @@ test("Spring 서버가 보는 executeCommand 를 브리지가 알리고, 두 번
   assert.equal(first.status, 0, first.stderr + first.stdout);
   const once = b.read();
   assert.match(once.client, /"configuration": True,\n {20}"executeCommand": \{"dynamicRegistration": False\},\n {16}\},/);
-  assert.equal(b.run().status, 0);
+  const second = b.run(), did = (r, word) => assert.equal(r.stdout.split(/\r?\n/).filter((l) => l.startsWith("답에 그대로 옮길 줄: ") && l.endsWith(`: ${word}`)).length, 2, r.stdout);
+  assert.equal(second.status, 0);
   assert.deepEqual(b.read(), once);
+  did(first, "이번에 고침");
+  did(second, "바꾼 것 없음");
+});
+
+// 이번에 더했는지 전부터 있었는지를 찍지 않으면 보고에서 뒤바뀐다
+for (const sh of ["bash", "/bin/zsh"]) test(`Java, Spring 서버 등록(${sh})은 이번에 더했는지, 전부터 있었는지, 쓰지 못했는지를 나눠 냄`, { skip: WIN ? "chmod 와 가짜 홈이 POSIX 것" : sh !== "bash" && !existsSync(sh) && "zsh 가 없음(macOS 박스에서 돎)" }, () => {
+  const block = [...SKILL.matchAll(/```bash\n([\s\S]*?)\n```/g)].map((m) => m[1]).find((b) => b.includes("cp -n config/default.toml"));
+  const name = `append-${sh.split("/").pop()}`, home = join(root, name), file = join(home, ".local", "src", "lsp-mcp", "config", "default.toml");
+  const b = bridge(name);
+  const go = () => {
+    const r = spawnSync(sh, ["-c", block], { cwd: home, encoding: "utf8", env: { ...process.env, HOME: home } });
+    const said = r.stdout.split("\n").filter((l) => l.startsWith("답에 그대로 옮길 줄: "));
+    assert.equal(said.length, 1, r.stdout + r.stderr);
+    return said[0].replace(`답에 그대로 옮길 줄: ${file}: `, "");
+  };
+  assert.match(go(), /^이번에 \[servers\.java\] 와 .*더함\. 되돌리려면 /);
+  const once = b.read().config;
+  assert.ok(once.includes(`"${home}/.local/spring-boot-ls/`), once);
+  assert.equal(go(), "이 명령 전에 이미 [servers.java] 가 있어 바꾸지 않음");
+  assert.equal(b.read().config, once);
+  rmSync(file); mkdirSync(file);
+  assert.match(go(), /^두 절을 쓰지 못함/);
 });
 
 test("스킬이 깐 vtsls 로 바꾸고, 없던 bash 서버를 더한다", (t) => {
@@ -135,32 +158,111 @@ test("브리지 코드가 바뀌어 고칠 자리가 없거나 둘이면 실패�
 
 // Claude Code 가 Windows 에서 쓰는 Git for Windows 의 bash (System32\bash.exe 는 WSL)
 const BASH = WIN ? [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(Boolean).map((d) => join(d, "Git", "bin", "bash.exe")).find(existsSync) : "bash";
-// 원본의 자리: scripts/lsp_smoke_test.py 는 PYTHONPATH 의 codex_lsp_bridge 를 불러 --config 를 읽고 --file 을 연다
+// 원본의 자리: scripts/lsp_smoke_test.py 는 PYTHONPATH 의 codex_lsp_bridge 를 불러 --config 를 읽고 --file 을 연다. 파일 글이 곧 출력
 const SMOKE = `import argparse, os
 import codex_lsp_bridge
 a = argparse.ArgumentParser()
 for k in ("--config", "--file"): a.add_argument(k, required=True)
 a.add_argument("--timeout", type=float)
 o = a.parse_args()
-open(o.config, encoding="utf-8").read(), open(o.file, encoding="utf-8").read()
-print("document_symbols: ok list(len=1)\\nhover: ok\\nError: cwd=" + os.path.basename(os.getcwd()))
+open(o.config, encoding="utf-8").read()
+print("language_id=x\\nhover: ok null\\n" + open(o.file, encoding="utf-8").read().replace("CWD", os.path.basename(os.getcwd())))
 `;
+const BRIDGED = `[servers.python]
+command = "basedpyright-langserver"
+file_extensions = ["py"]
 
-test("브리지 확인 명령이 원본의 자리(scripts, src, config)를 쓰고 답 줄과 까닭 줄만 보인다", { skip: BASH ? false : "Git Bash 가 없음" }, (t) => {
-  if (!needPython(t, python)) return;
-  const home = join(root, "smoke"), src = join(home, ".local", "src", "lsp-mcp"), bin = join(home, "bin"), work = join(home, "한글 폴더");
-  bridge("smoke");
+[servers.typescript]
+command = "vtsls${EXT}"
+file_extensions = ["ts", "tsx"]
+
+[servers.spring-boot-properties]
+command = "java"
+args = ["-jar", "/없는 곳/spring-boot-language-server.jar"]
+file_extensions = ["yml"]
+
+[servers.bash]
+command = "bash-language-server${EXT}"
+file_extensions = ["sh", "bash"]
+`;
+const py311 = findPython("import sys; sys.exit(sys.version_info < (3, 11))", "3.11 이상");
+const CHECK = fileURLToPath(new URL("scripts/bridge-check.py", import.meta.url));
+
+/** 검증 절의 브리지 확인. servers 는 깔린 실행 파일, files 는 확인용 파일의 이름과 가짜 브리지가 낼 글 */
+function checkBridge(name, { servers, files = {}, installed = true, run }) {
+  const home = join(root, name), src = join(home, ".local", "src", "lsp-mcp"), work = join(home, "한글 폴더");
+  bridge(name, { config: BRIDGED, servers });
   for (const d of [join(src, "scripts"), work]) mkdirSync(d, { recursive: true });
-  writeFileSync(join(src, "scripts", "lsp_smoke_test.py"), SMOKE);
+  if (installed) writeFileSync(join(src, "scripts", "lsp_smoke_test.py"), SMOKE);
   writeFileSync(join(src, "src", "codex_lsp_bridge", "__init__.py"), "");
-  writeFileSync(join(work, "a.ts"), "let a;\n");
-  writeFileSync(join(bin, "python3.12"), `#!/bin/sh\nexec "${pyBin.replaceAll("\\", "/")}" "$@"\n`);
-  chmodSync(join(bin, "python3.12"), 0o755);
-  const blocks = [...SKILL.matchAll(/```bash\n([\s\S]*?)\n```/g)].map((m) => m[1]).filter((b) => b.includes("lsp_smoke_test.py"));
+  for (const [f, text] of Object.entries(files)) if (text !== null) writeFileSync(join(work, f), text);
+  const exe = spawnSync(py311.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: [join(home, "bin"), ...(WIN ? [join(process.env.SystemRoot, "System32")] : [])].join(delimiter) };
+  const paths = Object.keys(files).map((f) => join(work, f));
+  const r = run ? run({ home, exe, env, paths }) : spawnSync(exe, ["-B", CHECK, ...paths], { cwd: home, encoding: "utf8", env });
+  const lines = r.stdout.split(/\r?\n/).filter(Boolean), said = lines.map((l) => l.replace("답에 그대로 옮길 줄: ", ""));
+  assert.ok(lines.length && lines.every((l) => l.startsWith("답에 그대로 옮길 줄: ")), r.stdout + r.stderr);
+  return { status: r.status, said, home, work };
+}
+const OK = "document_symbols: ok list(len=1)\n";
+const RUFF = "ruff 는 lsp_bridge 에 연결되지 않음. 바이너리만 있고 브리지 설정의 어느 서버도 부르지 않음";
+const ABSENT = "서버가 없어 lsp_bridge 에 연결되지 않음: ";
+
+// 216ml: ruff 와 bash 만 깐 세션이 run.sh 하나만 돌리고 "두 서버를 연결하는 브리지" 라고 알림
+test("브리지 확인: ruff 와 bash 만 깔면 답한 것은 bash 뿐이고, ruff 와 .py 는 연결되지 않음으로 나옴", (t) => {
+  if (!needPython(t, py311)) return;
+  const servers = ["ruff", "bash-language-server"];
+  const one = checkBridge("bridge-ruff", { servers, files: { "run.sh": OK } });
+  const rest = [`${ABSENT}python(basedpyright-langserver), typescript(vtsls${EXT}), spring-boot-properties(java)`, RUFF];
+  assert.deepEqual([one.status, one.said], [0, ["lsp_bridge bash(.sh .bash): 브리지로 답함. run.sh 에서 document_symbols: ok list(len=1)", ...rest]]);
+  // .py 를 함께 주면 브리지를 돌리지 않고 실패로 끝남
+  const both = checkBridge("bridge-ruff-py", { servers, files: { "app.py": OK, "run.sh": OK } });
+  assert.deepEqual([both.status, both.said], [1, one.said]);
+});
+
+test("브리지 확인: 돌리지 않은 종류는 확인 안 함이고, 파일을 주지 않으면 성공이 아님", (t) => {
+  if (!needPython(t, py311)) return;
+  const r = checkBridge("bridge-none", { servers: ["basedpyright-langserver", "bash-language-server", "java"] });
+  assert.deepEqual([r.status, r.said], [1, [
+    "lsp_bridge python(.py): 확인 안 함. basedpyright-langserver 는 있으나 이 종류의 파일로 돌리지 않음",
+    `lsp_bridge bash(.sh .bash): 확인 안 함. bash-language-server${EXT} 는 있으나 이 종류의 파일로 돌리지 않음`,
+    `${ABSENT}typescript(vtsls${EXT}), spring-boot-properties(spring-boot-language-server.jar)`,
+  ]]);
+});
+
+test("브리지 확인: 오류로 답하거나, 답이 없거나, 맡은 서버나 파일이 없으면 답한 것으로 세지 않음", (t) => {
+  if (!needPython(t, py311)) return;
+  const files = { "app.py": "document_symbols: error LSPError: 못 함\n", "a.TSX": "LSPError: 죽음 cwd=CWD\n", "run.sh": OK, "a.rs": OK, "없음.sh": null };
+  const r = checkBridge("bridge-bad", { servers: ["basedpyright-langserver", "vtsls", "bash-language-server"], files });
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.said.slice(0, 4), [
+    "lsp_bridge python(.py): 브리지로 답하지 않음. app.py 에서 document_symbols: error LSPError: 못 함",
+    "lsp_bridge typescript(.ts .tsx): 브리지로 답하지 않음. a.TSX 에서 LSPError: 죽음 cwd=한글 폴더",
+    "lsp_bridge bash(.sh .bash): 브리지로 답함. run.sh 에서 document_symbols: ok list(len=1)",
+    "a.rs: 이 파일 종류를 맡은 서버가 브리지 설정에 없어 lsp_bridge 에 연결되지 않음",
+  ]);
+  assert.match(r.said[4], /없음\.sh: 파일이 없어 재지 못함$/);
+});
+
+test("브리지 확인: 브리지가 없으면 확인 안 함과 종료 2", (t) => {
+  if (!needPython(t, py311)) return;
+  const r = checkBridge("bridge-gone", { servers: ["ruff"], files: { "run.sh": OK }, installed: false });
+  assert.equal(r.status, 2);
+  assert.match(r.said.join("\n"), /^브리지 연결은 확인 안 함\. .*에 브리지가 없음$/);
+});
+
+test("검증 절의 브리지 확인 블록이 적힌 그대로 돎", { skip: BASH ? false : "Git Bash 가 없음" }, (t) => {
+  if (!needPython(t, py311)) return;
+  const blocks = [...SKILL.matchAll(/```bash\n([\s\S]*?)\n```/g)].map((m) => m[1]).filter((b) => b.includes("bridge-check.py"));
   assert.equal(blocks.length, 1, "브리지 확인 블록이 하나 있어야 함");
-  const slash = (p) => p.replaceAll("\\", "/"), script = `PATH="$HOME/bin:$PATH"\n${blocks[0].replace("<절대 경로의 파일>", `"${slash(join(work, "a.ts"))}"`)}\n`;
-  const r = spawnSync(BASH, ["-c", script], { cwd: home, encoding: "utf8", env: { ...process.env, HOME: slash(home), USERPROFILE: home, PYTHONIOENCODING: "utf-8" } });
-  assert.equal(r.stdout.replaceAll("\r", ""), "document_symbols: ok list(len=1)\nError: cwd=한글 폴더\n", r.stderr);
+  const slash = (p) => p.replaceAll("\\", "/");
+  const r = checkBridge("bridge-doc", { servers: ["bash-language-server"], files: { "run.sh": OK }, run: ({ home, exe, env, paths }) => {
+    writeFileSync(join(home, "bin", "python3.12"), `#!/bin/sh\nexec "${slash(exe)}" "$@"\n`, { mode: 0o755 });
+    const block = blocks[0].replace("<S>/scripts/bridge-check.py", slash(CHECK)).replace("<절대 경로의 파일들>", paths.map((p) => `"${slash(p)}"`).join(" "));
+    return spawnSync(BASH, ["-c", `PATH="$HOME/bin:$PATH"\n${block}\n`], { cwd: home, encoding: "utf8", env: { ...env, HOME: slash(home), PATH: process.env.PATH } });
+  } });
+  assert.equal(r.status, 0);
+  assert.equal(r.said[0], "lsp_bridge bash(.sh .bash): 브리지로 답함. run.sh 에서 document_symbols: ok list(len=1)");
 });
 
 // 7절의 Codex 설정 블록(heredoc 안쪽)
@@ -188,7 +290,7 @@ test("브리지 등록은 CODEX_HOME 이 있으면 그 폴더의, 없으면 ~/.c
     for (let i = 0; i < 2; i += 1) {
       const r = spawnSync(pyBin, ["-"], { cwd: home, input: registerScript(), encoding: "utf8", env });
       assert.equal(r.status, 0, r.stderr);
-      assert.ok(r.stdout.includes(join(codex, "config.toml")), r.stdout);
+      assert.equal(r.stdout.trimEnd(), `답에 그대로 옮길 줄: patched: ${join(codex, "config.toml")}: ${i ? "이 명령 전에 이미 같은 [mcp_servers.lsp_bridge] 가 있어 바꾸지 않음" : "이번에 [mcp_servers.lsp_bridge] 를 더함. 되돌리려면 그 절을 지움"}`);
       const text = readFileSync(join(codex, "config.toml"), "utf8").replace(/\r\n/g, "\n");
       assert.equal(text, `${kept}\n${registered(home.replaceAll("\\", "/"), WIN ? ".exe" : "")}`, `${i + 1}번째`);
     }
@@ -208,6 +310,7 @@ test("브리지 등록은 Windows 의 홈(C:\\Users\\...)에서도 슬래시 경
   for (let i = 0; i < 2; i += 1) {
     const r = spawnSync(pyBin, ["-"], { cwd: root, input, encoding: "utf8", env: { ...process.env, PYTHONIOENCODING: "utf-8", CODEX_HOME: codex } });
     assert.equal(r.status, 0, r.stderr);
+    if (!i) assert.match(r.stdout, /전부터 있던 \[mcp_servers\.lsp_bridge\] 를 새 값으로 바꿈/);
     assert.equal(readFileSync(file, "utf8").replace(/\r\n/g, "\n"), `${registered("C:/Users/a b", ".exe")}\n[mcp_servers.other]\ncommand = "x"\n`, `${i + 1}번째`);
   }
 });
@@ -268,14 +371,16 @@ function jdtls(name, { before = () => {}, download = true, failNew = false } = {
   const tool = (file, body) => writeFileSync(join(bin, file), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   writeFileSync(join(src, "bin", "jdtls"), "새 판");
   assert.equal(spawnSync("tar", ["-czf", join(dir, "j.tgz"), "-C", src, "bin"]).status, 0);
-  const block = [...SKILL.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes("jdtls.tar.gz"));
+  const blocks = [...SKILL.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]), block = blocks.find((b) => b.includes("jdtls.tar.gz")), swap = blocks.find((b) => b.includes("mv new "));
   tool("curl", download ? `while [ "$1" != -o ]; do shift; done; cp '${join(dir, "j.tgz")}' "$2"` : "exit 22");
   tool("sha256sum", `echo ${/grep -q ([0-9a-f]{64})/.exec(block)[1]}`);
-  if (failNew) tool("mv", 'case "$1" in */new) echo "mv: 못 옮김" >&2; exit 1;; esac; exec /bin/mv "$@"');
+  if (failNew) tool("mv", 'case "$1" in new) echo "mv: 못 옮김" >&2; exit 1;; esac; exec /bin/mv "$@"');
   before(at);
-  const r = spawnSync("bash", ["-c", block], { encoding: "utf8", env: { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` } });
-  const made = /임시 폴더: (.+)/.exec(r.stdout)[1], file = join(at, "bin", "jdtls");
-  return { failed: r.stdout.includes("✗ jdtls 를 깔지 못함"), now: existsSync(file) ? readFileSync(file, "utf8") : null, left: readdirSync(made).sort(), made };
+  const bash = (script) => spawnSync("bash", ["-c", script], { encoding: "utf8", env: { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` } }).stdout;
+  const got = bash(block), made = /임시 폴더: (.+)/.exec(got)[1], file = join(at, "bin", "jdtls");
+  // 받지 못했어도 둘째 블록까지 돌린 경우를 함께 봄. 두 번 돌려도 자리가 그대로여야 함
+  const out = got + bash(swap.replace("<찍힌 경로>", made)); bash(swap.replace("<찍힌 경로>", made));
+  return { failed: out.includes("✗ jdtls 를 깔지 못함"), now: existsSync(file) ? readFileSync(file, "utf8") : null, left: readdirSync(made).sort(), made };
 }
 const old = (at) => { mkdirSync(join(at, "bin"), { recursive: true }); writeFileSync(join(at, "bin", "jdtls"), "옛 판"); };
 const POSIX = { skip: WIN && "POSIX 셸의 블록(Linux, macOS 에서 돎)" };

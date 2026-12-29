@@ -1,10 +1,9 @@
-// workdir.mjs - 작업 폴더의 도우미 명령(가짜 토큰, 장부 읽기, sha256 대조). 셸마다 다른 명령을 대신함
+// workdir.mjs - 작업 폴더의 도우미 명령(가짜 토큰, 장부 읽기). 셸마다 다른 명령을 대신함
 // Node 내장 모듈만 씀(ESM). 파일은 --out 으로만 씀. PowerShell 5.1 의 > 는 UTF-16 으로 씀
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { outputConflict, printResult, readMockTable, reportFailure, writeJson } from './common.mjs';
+import { isAmendment, outputConflict, printResult, readLedger, readMockTable, reportFailure, writeJson } from './common.mjs';
 
 const USAGE = [
   '쓰기: node workdir.mjs <명령>',
@@ -15,9 +14,7 @@ const USAGE = [
   '  ledger <ledger.jsonl> [--todo | --amendments --out <amendments.json>]',
   '    같은 step 과 item 은 마지막 줄만 냄. --todo 는 status 가 fail, redo 인 것만',
   '    --amendments 는 검토자에게 줄 기준 개정 줄을 모두 --out 파일에 씀. 판정 말(status)은 뺌. 빈 칸은 null',
-  '  sha256 <handoff.sha256>',
-  '    줄마다 <sha256>, 빈칸 둘, <파일 이름>. 파일은 목록이 있는 폴더에서 찾아 대조',
-  '종료: 0 통과, 1 대조 실패(다르거나 없는 파일), 2 인자 오류, 입력 못 읽음, --out 이 입력을 덮어씀, 쓰기 실패'
+  '종료: 0 통과, 1 쓰지 않음, 2 인자 오류, 입력 못 읽음, --out 이 입력을 덮어씀, 쓰기 실패'
 ].join('\n');
 const DAY = 24 * 3600;
 
@@ -77,14 +74,10 @@ function token(argv) {
 
 // ---------- ledger ----------
 
-function parseRow(line) {
-  try {
-    const r = JSON.parse(line);
-    return r && typeof r === 'object' && !Array.isArray(r) ? r : null;
-  } catch (e) { return null; }
+function openLedger(file) {
+  try { return readLedger(file); } catch (e) { throw new Error('장부 을(를) 읽을 수 없음: ' + file + ' (' + e.message + ')'); }
 }
 const AMENDMENT = ['step', 'item', 'before', 'after', 'reason', 'evidence', 'at'];
-function isAmendment(r) { return /^기준 개정/.test(r.item) || r.before !== undefined || r.after !== undefined; }
 // 검토자는 저자의 결론이 든 장부를 읽지 않으므로 개정 줄만 따로 냄
 function writeAmendments(o, rows) {
   const clash = outputConflict([{ flag: '--out', file: o.out }], [{ flag: '장부', file: o.files[0] }]);
@@ -96,16 +89,8 @@ function writeAmendments(o, rows) {
 function ledger(argv) {
   const o = readArgs(argv, { values: ['--out'], flags: ['--todo', '--amendments'], files: 1 });
   if (Boolean(o.amendments) !== Boolean(o.out) || (o.amendments && o.todo)) throw new UsageError('--amendments 와 --out 은 함께 주고, --todo 와는 함께 주지 않음');
-  const all = [];
-  const last = new Map();
-  const broken = [];
-  readText(o.files[0], '장부').split(/\r?\n/).forEach((line, i) => {
-    if (!line.trim()) return;
-    const r = parseRow(line);
-    if (!r) { broken.push(i + 1); return; }
-    all.push(r);
-    last.set(JSON.stringify([r.step, r.item]), r);
-  });
+  const { rows: all, broken } = openLedger(o.files[0]);
+  const last = new Map(all.map((r) => [JSON.stringify([r.step, r.item]), r]));
   if (broken.length) process.stderr.write('경고: JSON 객체가 아니라 건너뛴 줄: ' + broken.join(', ') + '\n');
   if (o.amendments) return { out: o.out, amendments: writeAmendments(o, all), broken };
   const rows = Array.from(last.values());
@@ -114,31 +99,9 @@ function ledger(argv) {
   return { items: rows.length, todo: todo.length, broken };
 }
 
-// ---------- sha256 ----------
-
-function parseSum(line) {
-  const m = /^([0-9a-f]{64}) [ *](.+)$/i.exec(line);
-  if (!m) throw new Error('sha256 목록의 줄이 <sha256>, 빈칸 둘, <파일 이름> 꼴이 아님: ' + line);
-  return { sha256: m[1].toLowerCase(), name: m[2] };
-}
-function hashOf(file) {
-  try { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); } catch (e) { return null; }
-}
-function sha256(argv) {
-  const list = readArgs(argv, { values: [], flags: [], files: 1 }).files[0];
-  const sums = readText(list, 'sha256 목록').split(/\r?\n/).filter((s) => s.trim()).map(parseSum);
-  if (!sums.length) throw new Error('sha256 목록이 비어 있음: ' + list);
-  const failed = sums.filter((s) => {
-    const got = hashOf(path.resolve(path.dirname(list), s.name));
-    if (got !== s.sha256) process.stderr.write((got ? 'sha256 이 다름: ' : '파일을 읽을 수 없음: ') + s.name + '\n');
-    return got !== s.sha256;
-  }).map((s) => s.name);
-  return { exit: failed.length ? 1 : 0, checked: sums.length, failed };
-}
-
 // ---------- 명령 ----------
 
-const COMMANDS = { token, ledger, sha256 };
+const COMMANDS = { token, ledger };
 
 function main(argv) {
   const t0 = Date.now();

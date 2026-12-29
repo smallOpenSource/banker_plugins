@@ -29,7 +29,7 @@
 | `redo` | 결정이 바뀌어 다시 해야 함 | 다시 돌림 |
 
 규칙
-- 같은 `step` 과 `item` 이 여러 줄이면 마지막 줄이 현재 상태
+- 같은 `step` 과 `item` 이 여러 줄이면 마지막 줄이 현재 상태. 고쳐서 통과한 항목은 실패한 줄과 같은 `step`, `item` 으로 적음. 이름이 다르면 실패가 남음
 - `evidence` 에 비밀값, 토큰, 내부 비밀번호를 넣지 않음
 - `evidence` 의 경로는 작업 폴더 기준 상대 경로나 절대 경로
 - 한 줄은 한 번에 덧붙임(쓰는 법은 3절). 여러 에이전트가 같은 장부에 동시에 써도 줄이 섞이지 않게 함
@@ -45,6 +45,18 @@
 {"step":4,"item":"관문 2(놓친 파일 0)","status":"fail","evidence":"out/check.json browser.missedFiles 3"}
 {"step":4,"item":"면제 api GET /api/ads","status":"done","evidence":"광고 자리라 받는 팀이 보지 않음. allow.list, out/check.json browser.allowed"}
 ```
+
+1묶음 답은 질문마다 한 줄씩. `build-single` 이 이 네 줄을 보고 본 빌드를 시작함
+
+```jsonl
+{"step":0,"item":"A1 동작 범위","status":"done","evidence":"답: 원래 서비스의 모든 동작"}
+{"step":0,"item":"A2 입력 형태","status":"done","evidence":"답: 빌드된 정적 폴더"}
+{"step":0,"item":"A3 API 응답 출처","status":"done","evidence":"답: 브라우저 녹화(HAR)"}
+{"step":0,"item":"A4 페이지 범위","status":"done","evidence":"답: 진입과 링크로 가는 페이지"}
+```
+
+- `evidence` 는 사용자가 한 답. 묻지 않은 질문을 `done` 으로 적지 않음
+- 묻지 않고 권장값으로 정할 수 있는 때는 둘뿐임. `status` 는 `provisional`, `evidence` 는 `물을 수 없는 실행: <까닭>` 이나 `묻지 말라는 요청: <사용자의 말>` 로 시작함
 
 ## 3. 읽고 쓰는 법
 

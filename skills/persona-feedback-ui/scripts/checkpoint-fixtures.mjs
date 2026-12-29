@@ -4,16 +4,20 @@
 // Items: 1 has the alternatives B (with a preview) and C (without) and K (keep), 2 depends on 1, 3 is a wording,
 // 4 is held below the threshold with a question, 5 is held without a preview, 6 and 7 overlap and have a combination
 // set, 8 keeps the screen as it is.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { commands as draft } from './lib/build-draft.mjs';
 import { chooseSets, hashSets } from './lib/change-set.mjs';
 import { presentedHash } from './lib/checkpoint.mjs';
+import { PREVIEWS, lookAt, noteSlides } from './lib/look.mjs';
 import { closeCheckpoint, createRun, hashJson, hashPath, openCheckpoint, readJson, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
 import { STYLE_PROPS, loadRun } from './lib/schema.mjs';
 import { main } from './pf.mjs';
 import { removeTree } from './remove-tree.mjs';
+
+// The tests may run inside a session, whose record says nothing of the answers made up here.
+for (const name of ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) delete process.env[name];
 
 const REV = 'a1'.repeat(20), AT = '2026-01-02T03:04:05.000Z', SAID = { answeredBy: 'test', userText: '시험용 답' };
 export const BASE = `<!doctype html><title>메모</title>
@@ -70,7 +74,7 @@ function files() {
     'private/names.json': { schemaVersion: 1, people: [{ id: 'P01', names: ['김나래'] }, { id: 'P02', names: ['이다온'] }] },
     'assignments.json': { schemaVersion: 1, rows: [{ personaId: 'P01', screen: 'S01', task: '저장' }, { personaId: 'P02', screen: 'S01', task: '조회' }], uncoveredScreens: [] },
     'opinions.json': { schemaVersion: 1, frozenSha256: hashJson(opinions), opinions, discarded: [], userObservations: [] },
-    'items.json': { schemaVersion: 1, items: [one(1), one(2, 'visual', { dependsOn: [item(1)] }), one(3, 'wording'), one(4), one(5), one(6), one(7), one(8)] },
+    'items.json': { schemaVersion: 1, items: [one(1), one(2, 'visual', { dependsOn: [item(1)] }), one(3, 'wording'), one(4), one(5), one(6), one(7), one(8)], excluded: [{ sources: ['O02'], why: '저장은 S01-1 에서 고침' }] },
     'copy.json': { schemaVersion: 1, entries: [{ id: 'C01', item: item(3), option: 'A', text: '메모 저장' }] },
     'decisions-2.json': { schemaVersion: 1, checkpoint: 2, decisions: [
       decision(1, 'implement', [option('A', '파랑', ['V001']), option('B', '초록', ['V011']), option('C', '아이콘 추가')]), decision(2, 'implement', [option('A', '파랑', ['V002'])]), decision(3, 'implement', [option('A', '메모 저장'), option('B', '저장하기')]),
@@ -115,6 +119,20 @@ export function otherWording(files) {
   files['wording/agreed.json'].sha256.push(sha256('저장하기'));
 }
 
+/** Every preview was looked at. The words are made up. */
+export function lookAll(dir) {
+  if (lookAt(dir, PREVIEWS).pictures) change(dir, PREVIEWS, (v) => { v.pictures.forEach((p, i) => { Object.assign(p, { saw: `시험용 글 ${i + 1}`, fix: '없음' }); }); });
+}
+
+/** Fills the rows of the slides that `briefing shoot` left, or those of slides without pictures for a run without a browser. */
+export function lookAtSlides(dir, { shot = true, fix = () => '없음' } = {}) {
+  for (const f of readdirSync(join(dir, 'briefing')).sort()) {
+    const screen = f.slice(0, -5);
+    if (!shot) noteSlides(dir, screen, readJson(join(dir, 'briefing', f)).slides.map(() => ({ cur: null, aft: null })));
+    change(dir, `agents/briefing-look-${screen}.json`, (v) => { v.pictures.forEach((p, i) => { Object.assign(p, { saw: `시험용 글 ${i + 1}`, fix: fix(p) }); }); });
+  }
+}
+
 /** Fills the hashes that `preview combine` and `draft build` write last. */
 export function present(dir) {
   const file = join(dir, 'previews.json'), previews = readJson(file);
@@ -125,6 +143,7 @@ export function present(dir) {
   const manifest = { schemaVersion: 1, presentedSha256: '', draftSha256: hashPath(join(dir, 'checkpoint-2/draft.html')), images: [{ file: 'img/V001.png', sha256: hashPath(join(dir, 'checkpoint-2/img/V001.png')), label: '시안' }], opened: { method: 'browser', ok: true } };
   writeJson(join(dir, 'checkpoint-2/manifest.json'), manifest);
   writeJson(join(dir, 'checkpoint-2/manifest.json'), { ...manifest, presentedSha256: presentedHash(dir, 2) });
+  lookAll(dir);
 }
 
 /** An empty run folder of a small page. The folder goes when the test ends. */
@@ -137,11 +156,26 @@ export function emptyRun(t) {
   return dir;
 }
 
+/** The files of the agents that wrote the opinions and the verdicts as they are in opinions.json. */
+export function byAgents(dir) {
+  const { opinions } = readJson(join(dir, 'opinions.json'));
+  writeJson(join(dir, 'agents/opinions-01.json'), { opinions: opinions.map(({ id, verdict, verdictReason, ...o }) => o) });
+  writeJson(join(dir, 'agents/verdicts-01.json'), opinions.map(({ id, verdict, verdictReason }) => ({ id, verdict, verdictReason })));
+}
+
+/** The file in which an agent says that every first problem is solved. `more` changes the answers. */
+export function rechecked(dir, more = {}) {
+  const { modifySha256, items } = readJson(join(dir, 'modify/recheck-input.json')), file = join(dir, `agents/recheck-${modifySha256.slice(0, 8)}.json`);
+  writeJson(file, { schemaVersion: 1, checks: items.map(({ item, order }) => ({ item, order, result: 'resolved', withinApprovedFix: true, evidence: '두 그림을 비교함', ...more })) });
+  return file;
+}
+
 /** The run of the header. `change(files)` edits the documents before they are written. `until: 1` stops before the first answer. */
 export function proposalRun(t, change = () => {}, { until = 2 } = {}) {
   const dir = emptyRun(t), all = files();
   change(all);
   for (const [path, value] of Object.entries(all)) if (typeof value === 'string') writeFileAtomic(join(dir, path), value); else writeJson(join(dir, path), value);
+  if (all['opinions.json']) byAgents(dir);
   if (until === 2) {
     const { rule: r, seed, sha, origin } = all['panel-candidates.json'].candidates[0], approvedPanel = { rule: r, seed, sha, origin }, presentedSha256 = presentedHash(dir, 1);
     openCheckpoint(dir, 1);
@@ -173,8 +207,15 @@ export async function openDraft(dir, reason = '') {
   if (code) throw new Error(`draft open: ${code}`);
 }
 
-/** `checkpoint answer` with an answer written to a file. A partial change has to bring the words of the user itself. */
+/**
+ * `checkpoint answer` with an answer written to a file. A partial change has to bring the words of the user itself. The
+ * targets that they do not name are added, as a user would; the tests of the words write their own file with `answerAs`.
+ */
 export function answer(dir, n, value) {
-  writeJson(join(dir, 'answer.json'), { ...SAID, ...(value.answer === 'changed' ? { userText: '' } : {}), ...value });
+  const { userText = '', changes = [] } = value, missing = n === 2 && userText.trim() ? changes.map((c) => c.target).filter((x) => !userText.includes(x)) : [];
+  return answerAs(dir, n, { ...value, ...(value.answer === 'changed' ? { userText: [...missing, userText].join(', ') } : {}) });
+}
+export function answerAs(dir, n, value) {
+  writeJson(join(dir, 'answer.json'), { ...SAID, ...value });
   return pf(dir, 'checkpoint', 'answer', String(n), '--answer', 'answer.json');
 }

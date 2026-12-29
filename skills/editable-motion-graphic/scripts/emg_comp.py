@@ -8,6 +8,7 @@ import functools
 import math
 import os
 import pathlib
+import re
 import shutil
 
 import numpy as np
@@ -362,6 +363,9 @@ FILM_COLOR = (
     "colorspace=smpte170m:color_primaries=bt709:color_trc=bt709:range=tv"
 )
 
+ALPHA_MODE = bytes.fromhex("53c08101")  # WebM 머리의 AlphaMode 1
+CLEAR = 8  # 장마다 가장 투명한 자리의 알파가 이보다 크면 배경이 막힌 영상
+
 
 def _one_record(log):
     """ffmpeg 6.1 은 첫 훑기의 기록을 똑같이 두 번 이어 적고, 둘째 훑기가 그것을 읽지 못하고 멈춘다. 한 벌만 남긴다."""
@@ -496,6 +500,44 @@ def film_frame(film, number, out, ffmpeg):
             1,
             f"영상의 {number}번째 장을 풀지 못했습니다: {done.stderr.strip()[-600:]}",
         )
+
+
+def film_alpha(film, count, ffmpeg):
+    """영상의 모든 장을 libvpx 로 풀어 잰 (알파 최솟값, 최댓값). 투명하지 않은 영상이면 1."""
+    source = [ffmpeg, "-v", "error", "-c:v", "libvpx-vp9", "-i", film]
+    ask = ["-vf", "format=yuva420p,alphaextract,signalstats,metadata=mode=print:file=-"]
+    done = run_quiet([*source, *ask, "-f", "null", "-"], timeout=tool_limit(count))
+    low, high = (
+        [int(v) for v in re.findall(rf"signalstats\.{name}=(\d+)", done.stdout)]
+        for name in ("YMIN", "YMAX")
+    )
+    if done.returncode or not len(low) == len(high) == count:
+        raise Stop(1, f"영상의 투명도를 재지 못했습니다: {done.stderr.strip()[-600:]}")
+    # 브라우저는 이 표시가 없으면 알파를 읽지 않는다
+    marked = ALPHA_MODE in film.read_bytes()[:4096]
+    if max(low) > CLEAR or not marked:
+        raise Stop(
+            1,
+            f"영상의 배경이 투명하지 않습니다: 알파 최솟값이 가장 큰 장은 {max(low)}, "
+            f"ALPHA_MODE {int(marked)}. ffmpeg 을 다른 판으로 바꿔 다시 만드십시오.",
+        )
+    return min(low), max(high)
+
+
+def check_lines(alpha, middle, stills, ratio):
+    """확인하는 에이전트에게 넘길 잰 값. 보통의 도구로 보면 맞는 결과도 틀려 보이는 것들이다."""
+    sizes = []
+    for path in (middle, *stills):
+        with Image.open(path) as image:
+            sizes.append("{}x{}".format(*image.size))
+    names = ", ".join(f"{p.name} {s}" for p, s in zip(stills, sizes[1:]))
+    return [
+        f"투명도: 영상의 알파 최솟값 {alpha[0]}, 최댓값 {alpha[1]}, ALPHA_MODE 1. 배경이 투명함",
+        "픽셀 형식: ffprobe 와 ffmpeg 의 기본 해독기가 yuv420p 로 보이는 것은 투명 VP9 의 정상 표시임. "
+        "그렇게 푼 그림의 배경에 보이는 색 덩어리도 흠이 아님. 직접 풀려면 -i 앞에 -c:v libvpx-vp9 를 줌",
+        f"그림 크기: 영상 {sizes[0]}, {names}. 그림 둘은 영상 크기에 stillScale {ratio:g} 를 곱한 것이 계획이고, "
+        "페이지에는 영상 크기로 보임",
+    ]
 
 
 # 확인용 그림

@@ -1,6 +1,6 @@
 ---
 name: presentation-graphic-gen
-description: "사용자의 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML(검토용, 발표용)과 PPTX(단계마다 자동 재생 영상, 편집 가능한 도형)를 냄. 엔진, 글꼴, 영상 인코더가 스킬 안에 있어 설치와 내려받기 없이 오프라인에서 동작. 정적 16:9 슬라이드는 wide-pptx, MP4 영상만은 video-gen, 10초 안팎 클립은 motion-graphic-make 로 넘김. 'presentation-graphic-gen'/'모션 그래픽 발표 자료'/'키 진행 발표'/'움직이는 발표 자료'/'발표 애니메이션 만들어' 시 사용."
+description: "사용자의 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML(검토용, 발표용)과 PPTX(단계마다 자동 재생 영상, 편집 가능한 도형)를 냄. 엔진, 글꼴, 영상 인코더가 스킬 안에 있어 설치와 내려받기 없이 오프라인에서 동작. 정적 16:9 슬라이드는 wide-pptx, MP4 영상만은 video-gen, 10초 안팎의 모션 그래픽은 motion-graphic-make 로 넘김. 'presentation-graphic-gen'/'모션 그래픽 발표 자료'/'키 진행 발표'/'움직이는 발표 자료'/'발표 애니메이션 만들어' 시 사용."
 argument-hint: "[<대본.md>] [--format html|pptx|both] [--dir <폴더>] [--scenes <폴더>] [--stamp <yymmdd+HHMM>] [--force]"
 ---
 
@@ -61,7 +61,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | `node "<S>/scripts/pptx.mjs" com <파일.pptx> <PNG 폴더> [--force]` | 선택. Windows 의 PowerPoint 로 열고 슬라이드 PNG 를 냄. 그 밖에서는 SKIP. PNG 폴더가 비어 있지 않으면 2 | 0, 1, 2 |
 | `node "<S>/scripts/pptx.mjs" com --anim <편집.pptx> <폴더> --script <대본> [--video] [--force]` | 선택. PowerPoint 가 편집 덱의 효과, 클릭 수, 자동 첫 묶음을 파일대로 읽는지 보고 클릭마다 캡처. 그 밖에서는 SKIP | 0, 1, 2 |
 | `node "<S>/scripts/consensus.mjs" merge\|tally <회차 폴더> --root <대본 폴더> [--apply] [--dry-run]` | 다듬기 회차의 제안 모으기, 투표 집계와 적용, 기록 | 0, 센 좌석 부족 1, 2 |
-| `node "<S>/scripts/consensus.mjs" report <대본 폴더>/polish` | 보고에 옮길 좌석 표와 회차 표 | 0, 2 |
+| `node "<S>/scripts/consensus.mjs" report <대본 폴더>/polish` | 보고에 옮길 좌석 표, 회차 표, `적용한 수정: N곳` 과 채택 목록 | 0, 2 |
 | `node "<S>/scripts/apply-fix.mjs" <accepted.json> [--root <폴더>] [--dry-run]` | 다듬기 회차의 채택 항목을 적용 | 0, 2 |
 
 출력 이름: `<이름>-review-<stamp>.html`, `<이름>-present-<stamp>.html`, `check-<이름>-present-<stamp>/`, `<이름>-recording-<stamp>/`, `<이름>-video-<stamp>.pptx`, `<이름>-edit-<stamp>.pptx`.
@@ -115,10 +115,9 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 종료 코드 2 에 `not overwriting` 이 나오면 덮어쓸지 묻는다.
 
 ### 10. 보고
-- 만든 파일의 절대경로와 크기
-- 게이트 줄(`PASS`, `FAIL`, `SKIP`) 그대로. SKIP 이 하나라도 있으면 `ALL PASS` 라고 쓰지 않는다. `PASS with SKIP (continuity)` 처럼 건너뛴 게이트 이름을 함께 쓴다. `pptx.mjs verify` 의 요약 줄과 `make.mjs` 의 `== done: PASS with SKIP`, `skipped` 줄이 같은 형식이다
-- 시간 예산(섹션별, 합계, 초과 섹션)
-- 다듬기: `consensus.mjs report` 가 낸 좌석 표와 회차 표 그대로, 마지막 0건 회차의 기록 파일
+- 마지막 `make.mjs` 출력 끝의 `== 보고에 그대로 옮길 글` 아래를 줄이지 않고 그대로 옮긴다: 발표 시간(섹션별 어림, 목표, 차이), 게이트, 파일의 절대경로와 크기
+- 게이트가 떨어졌으면 그 `FAIL` 줄 그대로. SKIP 이 하나라도 있으면 `ALL PASS` 라고 쓰지 않는다. `PASS with SKIP (continuity)` 처럼 건너뛴 게이트 이름을 함께 쓴다. `pptx.mjs verify` 의 요약 줄과 `make.mjs` 의 `== done: PASS with SKIP`, `skipped` 줄이 같은 형식이다
+- 다듬기: `consensus.mjs report` 가 낸 좌석 표와 회차 표, `적용한 수정: N곳` 과 채택 목록 그대로, 마지막 0건 회차의 기록 파일
 - 편집 PPTX 의 그림 대체 목록, 움직임 판정(`motion: <N> exact, <N> approx, <N> not possible`)과 `approx`, `not possible` 줄
 - 편집 덱의 `anim-powerpoint` 는 늘 SKIP 이다. `com --anim` 의 `com-show` 가 PASS 나 FAIL 이면 그 끝 줄을 그대로 옮긴다. `com --anim` 을 돌리지 않았거나 `com-show` 가 SKIP 이면 PowerPoint 로 재생해 보지 않았다고 적는다
 - 장면에 넣지 못한 연출과 까닭

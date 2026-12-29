@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { loadRun, validate } from './lib/schema.mjs';
 import * as rs from './lib/run-state.mjs';
 import { ENTRY_ENV } from '../../../scripts/test-fixtures/node-version.mjs';
-import { COMMANDS } from './pf.mjs';
+import { COMMANDS, main } from './pf.mjs';
 
 // chmod does not stop root, and on Windows it does not stop writing into a folder.
 const NO_LOCK = (process.platform === 'win32' || process.getuid() === 0) && 'a folder cannot be made read-only here (Windows or root)';
@@ -291,6 +291,15 @@ test('skipped phases are passed over and a finished run has no next phase', (t) 
   rs.updateRun(dir, (run) => { for (const p of rs.PHASES) run.phases[p].status = 'skipped'; });
   assert.equal(rs.nextPhase(dir), null);
 });
+test('the briefing comes after mirror and before reviews, and briefing build goes on with it', async (t) => {
+  const { root, dir } = setup(t);
+  assert.deepEqual(rs.PHASES.slice(rs.PHASES.indexOf('mirror')), ['mirror', 'briefing', 'reviews', 'finish']);
+  rs.updateRun(dir, (run) => { for (const p of rs.PHASES.slice(0, rs.PHASES.indexOf('mirror'))) run.phases[p].status = 'skipped'; });
+  runPhase(dir, 'mirror', [], ['mirror.json']);
+  assert.match((await start(root, { resume: dir })).out, /다음 단계: briefing\(대기\)\n다음 명령: briefing build\n/);
+  runPhase(dir, 'briefing', [], ['briefing.json']);
+  assert.equal(rs.nextPhase(dir).name, 'reviews');
+});
 test('run.json is refused as a file of a phase, because every phase changes it', (t) => {
   const { dir } = setup(t);
   assert.throws(() => rs.hashInputs(dir, ['run.json']), /run\.json/);
@@ -414,6 +423,20 @@ test('start refuses bad arguments and creates no run folder', async (t) => {
   await refuse({ resume: '.' }, [], /실행 폴더가 아님/);
   assert.equal(existsSync(join(root, 'persona-feedback')), false);
 });
+test('a run folder of an earlier version stops with the reason and what to do, and no command changes it', async (t) => {
+  const { root, dir } = setup(t), file = join(dir, 'run.json'), old = rs.readJson(file), said = /앞선 판으로 만든 실행 폴더라 이어 갈 수 없음\. 그때 없던 단계: briefing\. 이 폴더는 그대로 두고 start <목업\.html> 로 새로 시작/;
+  delete old.phases.briefing;
+  rs.writeJson(file, old);
+  const was = readFileSync(file, 'utf8');
+  for (const work of [rs.goOn, rs.nextPhase, (d) => rs.updateRun(d, () => {})]) assert.throws(() => work(dir), { exitCode: 2, message: said });
+  for (const argv of [['start', '--resume', dir], ['reviews', '--run', dir], ['briefing', 'build', '--run', dir]]) {
+    let err = '';
+    const code = await main(argv, { cwd: root, stdout: { write() {} }, stderr: { write: (s) => { err += s; } } });
+    assert.equal(code, 2, argv[0]);
+    assert.match(err, said, argv[0]);
+  }
+  assert.equal(readFileSync(file, 'utf8'), was);
+});
 test('start --resume refuses other arguments even for a real run folder', async (t) => {
   const { root, dir } = setup(t);
   await assert.rejects(start(root, { resume: dir, panel: '30' }), { exitCode: 2, message: /--resume 과 함께 쓸 수 없는 인자: --panel/ });
@@ -436,7 +459,7 @@ test('start --resume names the next phase and refuses a changed or different inp
   rs.openCheckpoint(dir, 1);
   const r = await start(root, { resume: dir }, ['my notes.html']);
   assert.equal(r.code, 0);
-  assert.match(r.out, /확인 1: 답을 기다림\n다음 단계: scout\(대기\)/);
+  assert.match(r.out, /확인 1: 아직 답을 받지 않음\n다음 단계: scout\(대기\)/);
   assert.equal(rs.readRun(dir).checkpoints.length, 1);
   writeFileSync(join(root, 'other.html'), 'other');
   await assert.rejects(start(root, { resume: dir }, ['other.html']), { exitCode: 1 });
@@ -481,6 +504,40 @@ test('start --resume tells what is done, why the run stopped and the next comman
   assert.match(stopped, /멈춘 까닭: 확인 1 에서 사용자가 중단함/);
   assert.doesNotMatch(stopped, /다음/);
 });
+test('after checkpoint 1 a command ends with the next phase and where the next question is; where the session waits or stops it says nothing', async (t) => {
+  const { dir } = setup(t), upTo = (from, to) => { for (const p of rs.PHASES.slice(rs.PHASES.indexOf(from), to && rs.PHASES.indexOf(to))) runPhase(dir, p, [], [`${p}.json`]); };
+  const ask = /다음에 묻는 자리는 확인 2\. 그 전에는 비용, 시간, 범위, 진행 여부를 묻거나 진행 정리만 보내고 턴을 끝내지 않음\n$/, none = /더 묻는 자리는 없음\. finish 를 마치고 결과 보고를 보낼 때까지 비용/;
+  upTo('prepare', 'panel');
+  assert.equal(rs.goOn(dir), '');
+  rs.openCheckpoint(dir, 1);
+  assert.equal(rs.goOn(dir), '', 'checkpoint 1 waits for its answer');
+  rs.closeCheckpoint(dir, 1);
+  rs.beginPhase(dir, 'panel', {});
+  assert.match(rs.goOn(dir), /^하던 단계: 4 panel\n기다릴 때: [^\n]*ScheduleWakeup[^\n]*CronCreate[^\n]*걸지 않음[^\n]*\n/, 'where the name and summary agents are waited for');
+  rs.writeJson(join(dir, 'panel.json'), {});
+  rs.finishPhase(dir, 'panel', ['panel.json']);
+  upTo('opinions', 'previews');
+  assert.match(rs.goOn(dir), /^다음 단계: 9 previews\. 그 단계의 명령: preview build\n/);
+  assert.match(rs.goOn(dir), ask);
+  rs.beginPhase(dir, 'previews', {});
+  assert.match(rs.goOn(dir), /^하던 단계: 9 previews\n/, 'the command that began it said what is left');
+  rs.failPhase(dir, 'previews', '시간 상한');
+  assert.equal(rs.goOn(dir), '', 'a failure is told as it is');
+  upTo('previews', 'modify');
+  assert.match(rs.goOn(dir), /^다음 단계: 확인 2\.[^\n]*draft open[^\n]*checkpoint open 2\n/);
+  rs.openCheckpoint(dir, 2);
+  assert.equal(rs.goOn(dir), '', 'checkpoint 2 waits for its answer');
+  rs.closeCheckpoint(dir, 2);
+  assert.match(rs.goOn(dir), /^다음 단계: 11 modify\. 그 단계의 명령: modify compose\n/);
+  assert.match(rs.goOn(dir), none);
+  rs.writeJson(join(dir, 'approval-2.json'), { answer: 'stopped' });
+  assert.equal(rs.goOn(dir), '', 'the user stopped the run');
+  rmSync(join(dir, 'approval-2.json'));
+  upTo('modify', 'after-wording');
+  assert.match(rs.goOn(dir), /^다음 단계: 14 after-wording\. 그 단계의 명령: briefing shoot 와 장의 검토를 아직 하지 않았으면 references\/briefing\.md 대로 [^\n]*그 뒤 wording extract\n/);
+  upTo('after-wording');
+  assert.equal(rs.goOn(dir), '', 'every phase is done');
+});
 test('every phase has a command that goes on with it', async (t) => {
   const { root, dir } = setup(t);
   for (const n of [1, 2]) { rs.openCheckpoint(dir, n); rs.closeCheckpoint(dir, n); }
@@ -501,7 +558,7 @@ test('start --resume names an unanswered checkpoint before the phase that needs 
     done(phase);
     assert.equal(await next(), `확인 ${n}(열지 않음)`);
     rs.openCheckpoint(dir, n);
-    assert.equal(await next(), `확인 ${n}(답을 기다림)`);
+    assert.equal(await next(), `확인 ${n}(아직 답을 받지 않음)`);
     rs.closeCheckpoint(dir, n);
     assert.equal(await next(), `${phase}(대기)`);
   }
