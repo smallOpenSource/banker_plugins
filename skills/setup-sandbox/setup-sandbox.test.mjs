@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { findPython, needPython } from "../../scripts/test-fixtures/find-python.mjs";
 import { pwshEnv } from "../../scripts/test-fixtures/pwsh-env.mjs";
-import { PS } from "../../scripts/test-fixtures/setup-check-kit.mjs";
+import { lacks, PS } from "../../scripts/test-fixtures/setup-check-kit.mjs";
 
 const python = findPython("import tomllib", "3.11 이상(tomllib)");
 const root = mkdtempSync(join(tmpdir(), "banker-setup-sandbox-"));
@@ -271,7 +271,6 @@ for (const [name, bin, args] of GIT_SHELLS) test(`${name}: setup-tmux 의 safe.d
 });
 
 // configure 를 가짜 도구만 있는 PATH 로 돌린다. git 은 받은 값을 파일에 적고, python 은 진짜를 부른다.
-const SHELLS = [process.platform !== "win32" && "bash", PS && "powershell"].filter(Boolean);
 const realPython = () => spawnSync(anyPython.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
 const FAKE_GIT = '#!/bin/sh\n[ -z "$GIT_FAIL" ] || { echo "error: could not lock config file" >&2; exit 255; }\ncase "$*" in *--get-all*) cat "$HOME/safe" 2>/dev/null || exit 1 ;; *) for a; do :; done; echo "$a" >> "$HOME/safe" ;; esac\n';
 function configure(shell, name, steps, { tools = {}, env = {}, script = join(HERE, "configure.sh") } = {}) {
@@ -283,7 +282,7 @@ function configure(shell, name, steps, { tools = {}, env = {}, script = join(HER
   try { return { home, ...spawnSync(cmd, [...args, ...steps], { cwd: home, encoding: "utf8", env: { ...base, HOME: home, PATH: bin, LC_ALL: "C.UTF-8", XDG_CONFIG_HOME: "", ...env } }) }; }
   finally { if (ps) rmSync(ps, { recursive: true, force: true }); }
 }
-for (const shell of SHELLS) test(`${shell}: configure 는 git 이 없으면 까닭을 적고 넘어가며, 있는 것과 실패한 것을 완성된 줄로 냄`, { skip: process.platform === "win32" && "가짜 도구가 sh 스크립트" }, (t) => {
+for (const shell of ["bash", "powershell"]) test(`${shell}: configure 는 git 이 없으면 까닭을 적고 넘어가며, 있는 것과 실패한 것을 완성된 줄로 냄`, { skip: process.platform === "win32" ? "가짜 도구가 sh 스크립트" : lacks(shell).skip }, (t) => {
   if (!needPython(t, anyPython)) return;
   const python3 = `#!/bin/sh\nexec "${realPython()}" "$@"\n`;
   const none = configure(shell, "no git", ["git", "codex"], { tools: { python3 } });

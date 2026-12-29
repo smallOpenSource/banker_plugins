@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findPython, needPython } from "../../../scripts/test-fixtures/find-python.mjs";
-import { has, hasNot, Kit, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { has, hasNot, Kit, lacks, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
@@ -36,7 +36,7 @@ function check(shell, tools = ALL, answers = {}, more = {}) {
 const without = (...names) => ALL.filter((n) => !names.includes(n));
 
 for (const shell of RUNNERS) {
-  test(`${shell}: 모두 되면 판과 소비 스킬이 쓸 python 을 적음`, () => {
+  test(`${shell}: 모두 되면 판과 소비 스킬이 쓸 python 을 적음`, lacks(shell), () => {
     const out = check(shell);
     assert.deepEqual([out.if, out.no], [[], []]);
     assert.ok(out.ok[0].startsWith(`python-pptx 1.0.2, pymupdf 1.26.5, Python 3.11.9. arch-diagram 과 pdf-vision-extract 가 쓸 python: ${out.py} (`), out.ok[0]);
@@ -44,21 +44,21 @@ for (const shell of RUNNERS) {
     hasNot(out.note, /Graphviz/);
   });
 
-  test(`${shell}: dot 이 없어 -version 이 16 으로 끝나도, 그림이 되면 된다고 적고 Smetana 로 그렸다고 알림`, () => {
+  test(`${shell}: dot 이 없어 -version 이 16 으로 끝나도, 그림이 되면 된다고 적고 Smetana 로 그렸다고 알림`, lacks(shell), () => {
     const out = check(shell, without("dot"), { "plantuml -version": NO_DOT });
     assert.deepEqual(out.no, []);
     has(out.ok, /^PlantUML 1\.2026\.10, 컴포넌트 그림을 SVG 와 PNG 로 그려 봄\. Graphviz 가 없어 Smetana 로 그림\(그래서 `plantuml -version` 은 판을 낸 뒤 종료 16\) \(`plantuml -tpng a\.puml`, 종료 0\)$/);
     has(out.note, /^Graphviz\(dot, 선택\): 새 터미널에서 찾지 못함\. 없어도 그림은 위처럼 됨\. dot 이 꼭 필요하면 칠 명령: ./);
   });
 
-  test(`${shell}: 종료 0 이어도 오류 글만 든 그림은 안 되는 것으로 적음`, () => {
+  test(`${shell}: 종료 0 이어도 오류 글만 든 그림은 안 되는 것으로 적음`, lacks(shell), () => {
     const out = check(shell, without("dot"), { "plantuml -version": NO_DOT, "plantuml -tsvg *": { beside: { svg: ERROR } } });
     has(out.no, /^PlantUML 1\.2026\.10: `plantuml -tsvg a\.puml` 이 컴포넌트 그림을 그리지 못함\(종료 0, 그림에 든 글: Dot executable does not exist\)\. 칠 명령: .*plantuml -Playout=smetana/);
     hasNot(out.ok, /PlantUML/);
     hasNot(out.note, /그림은 위처럼 됨/);
   });
 
-  test(`${shell}: dot 이 있는데 깨졌으면 dot 과 그림이 모두 안 되는 것`, () => {
+  test(`${shell}: dot 이 있는데 깨졌으면 dot 과 그림이 모두 안 되는 것`, lacks(shell), () => {
     const crash = svg("An error has occurred : java.lang.IllegalStateException: Timeout4", "PlantUML (1.2026.10) has crashed.");
     const broken = { "dot -V": { out: "dot: error while loading shared libraries: libgvc.so.6\n", code: 127 }, "plantuml -version": { out: `${VERSION}Warning : cannot determine dot version\n`, code: 12 }, "plantuml -tsvg *": { beside: { svg: crash } } };
     const out = check(shell, ALL, broken);
@@ -68,7 +68,7 @@ for (const shell of RUNNERS) {
     has(check(shell, ALL, { "plantuml -tsvg *": { beside: { svg: crash } } }).no, /^PlantUML 1\.2026\.10: .*그리지 못함/);
   });
 
-  test(`${shell}: java 가 없거나 돌지 않으면 PlantUML 도 안 되는 것`, () => {
+  test(`${shell}: java 가 없거나 돌지 않으면 PlantUML 도 안 되는 것`, lacks(shell), () => {
     const none = check(shell, without("java"), { "plantuml -version": { out: "plantuml: line 9: exec: java: not found\n", code: 127 } });
     has(none.no, /^java: 명령을 찾지 못함\. 칠 명령: ./);
     has(none.no, /^PlantUML: `plantuml -version` 종료 127, 오류: .*java: not found\. 칠 명령: ./);
@@ -76,26 +76,26 @@ for (const shell of RUNNERS) {
     has(check(shell, ALL, { "java -version": { out: stub, code: 1 }, "plantuml -version": { out: stub, code: 1 } }).no, /^PlantUML: `plantuml -version` 종료 1, 오류: .*Unable to locate a Java Runtime/);
   });
 
-  test(`${shell}: SVG 는 되고 PNG 가 비거나, 멈추거나, plantuml 이 없으면 되는 것으로 적지 않음`, () => {
+  test(`${shell}: SVG 는 되고 PNG 가 비거나, 멈추거나, plantuml 이 없으면 되는 것으로 적지 않음`, lacks(shell), () => {
     const png = check(shell, ALL, { "plantuml -tpng *": { out: "javax.imageio.IIOException: Can't create cache file!\n", beside: { png: "" } } });
     has(png.no, /^PlantUML 1\.2026\.10: SVG 는 그리나 PNG 를 만들지 못함\(`plantuml -tpng a\.puml`, 종료 0, 오류: javax\.imageio\.IIOException/);
     has(check(shell, ALL, { "plantuml -tsvg *": { hang: true } }).no, /^PlantUML 1\.2026\.10: .*그리지 못함\(\d+초 안에 끝나지 않아 멈춤/);
     has(check(shell, without("plantuml")).no, /^PlantUML: 명령을 찾지 못함\. 칠 명령: .*(?:unix-setup\.sh|windows-setup\.mjs)"`$/);
   });
 
-  test(`${shell}: ~/bin 이 새 터미널의 PATH 에 없으면 그 폴더를 더할 명령을 줌`, () => {
+  test(`${shell}: ~/bin 이 새 터미널의 PATH 에 없으면 그 폴더를 더할 명령을 줌`, lacks(shell), () => {
     const at = join(kit.home, "bin");
     cpSync(kit.bin(["plantuml"], GOOD), at, { recursive: true });
     try { has(check(shell, without("plantuml")).no, /^PlantUML 1\.2026\.10, .*깔려 있으나 PATH 에 없어 전체 경로 .*plantuml\S* 로만 됨\. 칠 명령: ./); }
     finally { rmSync(at, { recursive: true, force: true, maxRetries: 5 }); }
   });
 
-  test(`${shell}: 라이브러리가 없으면 그 python 과 칠 명령을 적음`, () => {
+  test(`${shell}: 라이브러리가 없으면 그 python 과 칠 명령을 적음`, lacks(shell), () => {
     const out = check(shell, ALL, { [`py ${LIBS}`]: { out: "ModuleNotFoundError: No module named 'fitz'\n", code: 1 } });
     assert.ok(out.no[0].startsWith(`python-pptx, pymupdf(${out.py}): \`import pptx, fitz\` 종료 1, 오류: ModuleNotFoundError: No module named 'fitz'. 칠 명령: `) && out.no[0].split(out.py).length === 3, out.no[0]);
   });
 
-  if (shell === "powershell") test("powershell: 받은 python 에 없으면 banker-docs venv 를 보고, 칠 명령은 venv 에 까는 것만 줌", (t) => {
+  if (shell === "powershell") test("powershell: 받은 python 에 없으면 banker-docs venv 를 보고, 칠 명령은 venv 에 까는 것만 줌", lacks(shell), (t) => {
     const own = join(kit.home, ".venvs", "banker-docs", "Scripts", "python.exe"), missing = { [`py ${LIBS}`]: { out: "ModuleNotFoundError: No module named 'pptx'\n", code: 1 } };
     const out = check(shell, ALL, missing);
     has(out.no, /칠 명령: \(PowerShell 에서\) `& "[^"]+" -m venv "[^"]+banker-docs"`, 그다음 `& "[^"]+python\.exe" -m pip install -U python-pptx pymupdf`$/);
@@ -114,7 +114,7 @@ for (const shell of RUNNERS) {
     finally { rmSync(join(kit.home, ".venvs"), { recursive: true, force: true }); }
   });
 
-  test(`${shell}: 설치 스크립트가 남긴 줄을 그대로 넣고, 인자가 없으면 정한 python 을 봄`, () => {
+  test(`${shell}: 설치 스크립트가 남긴 줄을 그대로 넣고, 인자가 없으면 정한 python 을 봄`, lacks(shell), () => {
     const cache = join(kit.root, "cache"), ps = shell === "powershell", file = join(ps ? join(kit.root, "local") : cache, "banker", "docs-setup.md");
     const own = join(kit.home, ".venvs", "banker-docs", ...(ps ? ["Scripts", "python.exe"] : ["bin", "python"])), saved = exe(kit.bin(["py"], GOOD), "py");
     const lines = ["설치 스크립트를 2026-12-29 13:15 에 돌림. 한 일은 아래와 같음", "변경: brew install --cask temurin (종료 0)", "하지 않음: graphviz 를 깔지 않음"];

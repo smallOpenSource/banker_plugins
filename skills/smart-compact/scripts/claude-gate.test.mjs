@@ -404,15 +404,15 @@ test("the injected text names the chain and the wiki rule, and leaves the guide 
 // Git for Windows' bash and Windows PowerShell, the two shells Claude Code uses there; sh elsewhere.
 const GIT_BASH = isWin ? [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(Boolean).map((d) => join(d, "Git", "bin", "bash.exe")).find(existsSync) : null;
 const PWSH = isWin ? join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : null;
-const SHELLS = isWin ? [...(GIT_BASH ? [[GIT_BASH, ["-c"]]] : []), [PWSH, ["-NoProfile", "-NonInteractive", "-Command"]]] : [["/bin/sh", ["-c"]]];
+const SHELLS = isWin ? [[GIT_BASH, ["-c"]], [PWSH, ["-NoProfile", "-NonInteractive", "-Command"]]] : [["/bin/sh", ["-c"]]];
 function runAs([shell, args], cmd, input) {
   const r = spawnSync(shell, [...args, cmd], { input, encoding: "utf8", timeout: 60000, windowsHide: true });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.replace(/\r\n/g, "\n");
 }
 
-test("the commands in settings.json run in the shell Claude Code uses: the earlier line, the mark, the text once", () => {
-  for (const shell of SHELLS) {
+test("the commands in settings.json run in the shell Claude Code uses: the earlier line, the mark, the text once", async (t) => {
+  for (const shell of SHELLS) await t.test(`${t.name} (${isWin ? (shell[0] === PWSH ? "PowerShell" : "Git Bash") : "sh"})`, { skip: !shell[0] && "Git for Windows is not installed" }, () => {
     const p = home();
     const line = join(p.config, "line.mjs");
     write(line, 'let s = ""; for await (const c of process.stdin) s += c; console.log(`한글 ${JSON.parse(s).session_id}\\nsecond`);\n');
@@ -427,7 +427,7 @@ test("the commands in settings.json run in the shell Claude Code uses: the earli
     assert.deepEqual(said, { systemMessage: GUIDE, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: nudge(61, 50) } });
     assert.equal(runAs(shell, hook, JSON.stringify(usage(0))), "");
     assert.equal(runAs(shell, hook, "not json"), "");
-  }
+  });
 });
 
 test("an earlier command that fails, or never reads its input, does not break the statusline", posix, () => {

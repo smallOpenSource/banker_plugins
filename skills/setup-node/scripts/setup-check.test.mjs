@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { has, hasNot, Kit, RUNNERS } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { has, hasNot, Kit, lacks, RUNNERS } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SKILL = readFileSync(join(HERE, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
@@ -18,7 +18,7 @@ const quote = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 for (const shell of RUNNERS) {
   const ps = shell === "powershell";
-  test(`${shell}: 새 터미널의 node 와 npm 을 판과 자리로 적고, 거기서 띄운 스크립트도 적음`, () => {
+  test(`${shell}: 새 터미널의 node 와 npm 을 판과 자리로 적고, 거기서 띄운 스크립트도 적음`, lacks(shell), () => {
     const dir = bin("v26.15.1"), out = kit.check(shell, { fresh: [dir] });
     has(out.ok, new RegExp(`^node v26\\.15\\.1, 자리 ${quote(join(dir, "node"))}\\S* \\(\`node -v\`, 종료 0\\)$`));
     has(out.ok, /^npm 11\.21\.3 \(`npm -v`, 종료 0\)$/);
@@ -29,14 +29,14 @@ for (const shell of RUNNERS) {
   });
 
   // macOS 의 세션이 제 PATH 를 물려받은 zsh -ilc 로 재고 새 터미널에서 된다고 적었다
-  test(`${shell}: 이 세션의 PATH 에만 있는 것을 새 터미널에서 된다고 적지 않음`, () => {
+  test(`${shell}: 이 세션의 PATH 에만 있는 것을 새 터미널에서 된다고 적지 않음`, lacks(shell), () => {
     const out = kit.check(shell, { fresh: [bin("v26.15.1", ["npm"])], now: [bin("v26.15.1", ["node"])] });
     has(out.if, /^node v26\.15\.1, 자리 .*칠 명령: /);
     hasNot(out.ok, /node v|스크립트/);
     hasNot(out.note, /물려받음/);
   });
 
-  test(`${shell}: 22 미만과 없는 도구를 된다고 적지 않고 끝까지 잼`, () => {
+  test(`${shell}: 22 미만과 없는 도구를 된다고 적지 않고 끝까지 잼`, lacks(shell), () => {
     const old = kit.check(shell, { fresh: [bin("v18.20.8")] });
     has(old.no, /^node v18\.20\.8: 22 미만이 먼저 잡힘\(자리 .*칠 명령: /);
     has(old.ok, /^npm 11/);
@@ -56,7 +56,7 @@ function withNvm(run) {
   writeFileSync(join(at, "nvm.sh"), `nvm() { echo 0.42.0; }\nexport NVM_DIR="${at}"\nPATH="${dir}:$PATH"\n`);
   try { run({ at, dir, rc: `. "${at}/nvm.sh"` }); } finally { rmSync(at, { recursive: true, force: true }); }
 }
-for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: nvm 을 읽는 새 터미널과 읽지 않는 새 터미널을 나누고, 읽게 하는 명령을 줌`, () => withNvm(({ at, dir, rc }) => {
+for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: nvm 을 읽는 새 터미널과 읽지 않는 새 터미널을 나누고, 읽게 하는 명령을 줌`, lacks(shell), () => withNvm(({ at, dir, rc }) => {
   const core = join(kit.root, "core"), good = kit.check(shell, { fresh: [core], rc });
   has(good.ok, /^nvm 0\.42\.0 \(`nvm --version`, 종료 0\)$/);
   has(good.ok, /^node v26\.15\.1, 자리 /);
@@ -70,7 +70,7 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: n
   assert.deepEqual(bad.ok, []);
 }));
 
-test("powershell: nvm-windows 가 있으면 판을 적고, node 가 없을 때 winget 이 아니라 nvm 의 명령을 줌", { skip: RUNNERS.includes("powershell") ? false : "pwsh 가 없음" }, () => {
+test("powershell: nvm-windows 가 있으면 판을 적고, node 가 없을 때 winget 이 아니라 nvm 의 명령을 줌", lacks("powershell"), () => {
   const out = kit.check("powershell", { fresh: [bin("", ["nvm"])] });
   has(out.ok, /^nvm-windows 1\.2\.2 \(`nvm version`, 종료 0\)$/);
   has(out.no, /^node: 명령을 찾지 못함\. 칠 명령: `nvm install lts`/);
