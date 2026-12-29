@@ -884,6 +884,7 @@
 - `ralph-qa`: 앞 반복의 blocker 대로 고친 것을 다음 반복의 좌석이 "기존 동작이 깨졌다" 며 되돌리라고 해, 반복 한도를 다 쓰고 판정 없이 끝나던 것. 이제 요청, 수용 기준, 저장소 문서의 문장대로 바뀐 동작은 blocker 가 아니고, 그 문장은 앞 반복의 blocker 보다 앞선다. 앞 반복의 요구를 출처-독립이 아닌 좌석에게 보이고, 부딪친 두 기준은 `report` 가 `알림: 사용자가 정할 것` 줄로 싣는다.
 - `setup-pwsh`: Codex 가 Claude Desktop 의 폴더(`%APPDATA%\Claude`)에 `settings.json` 을 만들고 Claude Code 의 Git Bash 경로를 설정했다고 한 것. 이제 `scripts/git-bash-path.ps1` 이 Claude Code 가 읽는 자리에 그 키만 더하고 다시 읽어 확인한다. 이미 있는 다른 값과 깨진 JSON 은 바꾸지 않고 알린다. Windows Terminal 이 깔리지 않았을 때 답에 적을 줄도 정했다.
 - `setup-lsp`: Claude Code 와 Codex 가 다 있는 PC 에서 Codex 브리지를 하지 않고 할지 묻던 것과, 보지 않은 서버를 없다고 적던 것. 이제 `scripts/detect.sh`, `detect.ps1` 이 있는 것, 없는 것, 할 일을 모두 낸다.
+- `setup-lsp`: "ruff 와 bash 서버만" 처럼 서버 이름으로 말했는데 같은 언어의 다른 서버(basedpyright)까지 깔던 것. 이제 이름으로 말하면 그 서버만, 언어로 말하면 그 언어의 서버를 모두 깐다. `ruff` 만 깔아 `.py` 가 Codex 브리지에 닿지 않으면 더 깔지 않고, 그렇다는 것과 원하면 칠 명령을 알린다.
 - `setup-harness-factory`: Agent Teams 를 켤 때 고칠 `settings.json` 의 자리가 적혀 있지 않던 것. 이제 자리를 적는다.
 - 설치 확인 훅: 답을 다시 쓰게 한 뒤 앞 답의 사용자가 할 일(`/reload-plugins` 등)과 남은 것이 사라지던 것. 이제 그것도 다시 적게 한다.
 

@@ -2334,7 +2334,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a later session looked only for the file (Get-Command) and still said omx works, so a script now runs it
     ...['skills/setup-tmux/SKILL.md', 'codex/renamed-skills/setup-tmux/SKILL.md'].map((f) => [f, /^## 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*^bash "<S>\/scripts\/setup-check\.sh"$[^]*-File "<S>\/scripts\/setup-check\.ps1"$[^]*글에 없는 것은 된다거나 안 된다고 적지 않는다/m]),
     // "only the ruff and bash servers" was read as "no bridge", and the report did not say Codex cannot use the servers yet
-    ['skills/setup-lsp/SKILL.md', /서버를 골라 말한 것[^\n]*언어를 고른 것이다[^\n]*§6, §7-Codex[^]*### 7-Codex[^]*등록하지 않았으면 마지막 보고에 반드시 적는다: "서버 바이너리만 깔았고 Codex 에서 아직 도구로 쓰지 못함\(lsp_bridge 미등록\)"[^]*4-field 보고:[^\n]*lsp_bridge 미등록[^\n]*지우지 못해 남은 임시 폴더의 경로/],
+    ['skills/setup-lsp/SKILL.md', /\| 서버 이름[^\n]*말한 그 서버만[^]*서버를 골라 말한 것[^\n]*§6, §7-Codex[^\n]*더 깔지 않는다[^]*### 7-Codex[^]*등록하지 않았으면 마지막 보고에 반드시 적는다: "서버 바이너리만 깔았고 Codex 에서 아직 도구로 쓰지 못함\(lsp_bridge 미등록\)"[^]*4-field 보고:[^\n]*lsp_bridge 미등록[^\n]*지우지 못해 남은 임시 폴더의 경로/],
     // Graphviz's Windows installer leaves PATH alone, and "works in a new terminal" was said of a dot only an env script could reach
     ['skills/docs-setup/SKILL.md', /^## 5\. 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*^bash "<S>\/scripts\/setup-check\.sh"$[^]*-File "<S>\/scripts\/setup-check\.ps1"$[^]*plantuml 은 종료 코드가 아니라 작은 컴포넌트 그림을 그려 보고 판정한다[^]*글에 없는 것을 된다고 적지 않는다/m, /plantuml -version/],
     // On Windows the model put its own winget flags in, left the failed commands and half of what it changed out of the
