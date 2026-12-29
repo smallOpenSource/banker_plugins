@@ -334,9 +334,25 @@ export function lfmCaller(env) {
 // 도구가 낸 글. [{ id, text }]. Claude Code 는 tool_result 의 content, Codex 는 *_output 의 output
 function outputs(row) {
   const p = row.payload || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
-  const flat = (v) => (Array.isArray(v) ? v.map((x) => (x && x.text) || '').join('') : typeof v === 'string' ? parsed(v).output || v : (v && v.output) || '');
+  const flat = (v) => (Array.isArray(v) ? v.map((x) => (x && (x.text || (x.tool_name && x.tool_name + '\n'))) || '').join('') : typeof v === 'string' ? parsed(v).output || v : (v && v.output) || '');
   return parts.filter((c) => c.type === 'tool_result').map((c) => ({ id: c.tool_use_id, text: String(flat(c.content)) }))
     .concat(p.call_id && p.output !== undefined ? { id: p.call_id, text: String(flat(p.output)) } : []);
+}
+// 이 대화에서 도구가 낸 글 [{ tool, input, out }]. Codex 의 코드 실행 안에서 돈 명령도 셈. Claude Code 의 하위 에이전트가 부른 것도 듦. 기록을 찾지 못하거나 읽지 못하면 null
+export function toolOutputs(env) {
+  const files = filesOf(env), named = new Map(), out = [];
+  if (!files.length) return null;
+  const add = (tool, input, text) => { if (text) out.push({ tool, input, out: text }); };
+  try {
+    files.forEach((file) => linesOf(file).filter((l) => /tool_use|tool_result|call|CommandExecution/.test(l)).map(parsed).forEach((row) => {
+      const p = row.payload || {}, item = p.item || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
+      parts.filter((c) => c.type === 'tool_use').forEach((c) => named.set(c.id, [c.name, unescaped(JSON.stringify(c.input))]));
+      if (p.call_id && p.output === undefined) named.set(p.call_id, [p.name || '', unescaped(String(p.arguments || p.input || ''))]);
+      outputs(row).filter((o) => named.has(o.id)).forEach((o) => add(...named.get(o.id), o.text));
+      if (item.type === 'CommandExecution') add('exec_command', [].concat(item.command || '').join(' '), item.aggregated_output || '');
+    }));
+  } catch (e) { return null; }
+  return out;
 }
 // 검색 주소면 그 검색어. 아니면 빈 글
 function queryOf(url) {
@@ -455,13 +471,22 @@ function pagesIn(parts, asked = new Map()) {
 }
 // 다시 받을 때 칠 주소. 로그인 값이나 열쇠로 보이는 것이 들면 물음표 뒤를 뺀 것
 const rawOf = (raw, url) => (/^https?:\/\/[^/?#]*@|[?&][^=&]*(?:key|token|secret|pass|sig|auth|code|cred)[^=&]*=/i.test(raw) || /[^\x21-\x7e]|%(?![\da-f]{2})/i.test(raw) ? url : raw.replace(/[.,;:]+$|#.*$/g, ''));
-const linesOf = (file) => fs.readFileSync(file, 'utf8').split('\n');
+// 긴 대화의 기록은 Node 가 글 하나로 만들 수 있는 길이(512MB)를 넘기도 함. 그때는 끝 부분만 읽음. 앞에서 잘린 줄은 JSON 이 아니라 세지 않음
+const TAIL = 400 * 1024 * 1024;
+function linesOf(file) {
+  const size = fs.statSync(file).size;
+  if (size <= TAIL) return fs.readFileSync(file, 'utf8').split('\n');
+  const bytes = Buffer.alloc(TAIL), fd = fs.openSync(file, 'r');
+  try { return bytes.toString('utf8', 0, fs.readSync(fd, bytes, 0, TAIL, size - TAIL)).split('\n').slice(1); } finally { fs.closeSync(fd); }
+}
 
 // [{ url, raw, result, ok, answered }]. answered 는 본문을 받지 못했어도 응답이 온 적이 있음. 기록을 찾지 못하면 null. mark 는 인터뷰 폴더의 이름이고, 그 이름이 처음 나온 줄부터 봄
 export function openedPages(env, mark) {
   const files = filesOf(env);
   return files.length ? pagesIn(linesSince(files, mark)) : null;
 }
+// 하위 에이전트의 것을 뺀, 이 세션이 스스로 연 쪽. 꼴은 openedPages 와 같음. 기록을 찾지 못하면 빈 배열
+export const ownPages = (env, mark) => pagesIn(linesSince(filesOf(env).slice(0, 1), mark));
 // { why: 받은 것(검색 포함)을 저장하지 못한 까닭 하나. 없으면 빈 글, fetched: fetch 로 받아 본 적이 있음 }
 export function unsavedIn(env, mark) {
   const asked = new Map();
