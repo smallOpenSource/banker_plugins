@@ -13,13 +13,16 @@
  * a file counts only in a run that keeps no records; where records are, the call comes back with the command that uses
  * them. A seat is looked for in the payload folder of this round alone: an earlier run of the session had seats too. `seatLines` and `countLine` go into the report as they are, and
  * `problems` names what does not add up. Nothing here decides the quorum.
+ *
+ * A round whose seats answered and that no record holds is kept from going unseen: leftOut and forgotten find it for
+ * cleanup and prepare, and dropRound writes down one that is given up (`cleanup --dir <d> --drop '<why>'`).
  */
 import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Stop, bases, isFile, listDir, lstatOr, makeRunFolder, norm, runFolder } from "./run-folder.mjs";
-import { agentsOf, bare, findAnswer, keepsRecords, unrecorded } from "./seat-answers.mjs";
-import { fileOf, rawOf } from "./seat-files.mjs";
+import { Stop, bases, isFile, listDir, lstatOr, makeRunFolder, norm, realOr, runFolder } from "./run-folder.mjs";
+import { agentsOf, bare, findAnswer, keepsRecords, showsNone, unrecorded } from "./seat-answers.mjs";
+import { fileOf, isSeatFile, rawOf } from "./seat-files.mjs";
 import { readRun, sessionOf, sha256 } from "./seat-payload.mjs";
 import { SEEN, seenFile } from "./seat-seen.mjs";
 
@@ -29,6 +32,7 @@ export const recordOf = (dir) => join(dir, FILE);
 const ANSWERS = "answers.md";
 const DEFAULT_MAX = 5;
 const FIXED = "fixed";
+const DROPPED = "dropped";
 const SEAT = /^(backbone#[1-9]\d?|backbone-si#[1-9]\d?|external:(?:codex|gemini|opencode))\(([^(){}=,\p{C}]{1,40})\)$/u;
 const VERDICTS = ["APPROVE", "ITERATE", "REJECT", "ERROR"];
 // `command`: what to call instead, on a line of its own so that it can be copied whole.
@@ -50,13 +54,23 @@ function seatOf(arg) {
   return { seat: `${m[1]}(${m[2].trim()})`, verdict };
 }
 
+const droppedIn = (line) => {
+  try {
+    return JSON.parse(line.slice(DROPPED.length + 1));
+  } catch {
+    return null;
+  }
+};
+
 // The record: `max <n>`, then one `<iteration><tab><seat><tab><verdict>` line per value, in the order they were given. A
-// line that ends in <tab>fixed takes the place of what stood for that seat in that iteration (mends()).
+// line that ends in <tab>fixed takes the place of what stood for that seat in that iteration (mends()). `dropped<tab>` and
+// a JSON object stand for a round given up (dropRound).
 export function readRecord(dir) {
-  const rec = { max: DEFAULT_MAX, values: [], unread: 0, fixed: [] };
+  const rec = { max: DEFAULT_MAX, values: [], unread: 0, fixed: [], dropped: [] };
   for (const line of readFileSync(join(dir, FILE), "utf8").split("\n").filter(Boolean)) {
     const [iter, seat, verdict, mark] = line.split("\t");
     if (/^max [1-9]\d{0,2}$/.test(line)) rec.max = Number(line.slice(4));
+    else if (iter === DROPPED && droppedIn(line)) rec.dropped.push(droppedIn(line));
     else if (/^[1-9]\d{0,2}$/.test(iter) && SEAT.test(seat) && VERDICTS.includes(verdict)) {
       const value = { iter: Number(iter), seat, verdict };
       if (mark === FIXED) {
@@ -93,13 +107,23 @@ function iteration(k, values, before) {
   return { line: `반복 ${k} = {${shown.join(", ")}}${gone.length ? ` ← 없는 좌석: ${gone.join(", ")}` : ""}`, problems };
 }
 
-export function reportLines({ max, values, unread = 0, fixed = [] }) {
-  const last = values.reduce((n, v) => Math.max(n, v.iter), 0);
+const lastIter = (values) => values.reduce((n, v) => Math.max(n, v.iter), 0);
+
+const saidBy = ({ seats, known }) => seats.map((s) => `${s.seat} ${s.verdict || (known ? "답 없음" : "확인하지 못함")}`).join(", ") || (known ? "좌석의 답 없음" : "좌석의 답을 확인하지 못함");
+// The rounds given up, each with what its seats had said: neither the count of the rounds nor the quorum takes them in.
+function droppedLine(dropped) {
+  const each = dropped.map((x) => `반복 ${x.after} 뒤 {${saidBy(x)}} 까닭: ${x.why}`);
+  return `버린 회차 ${dropped.length}회(반복 수와 정족수에 세지 않음): ${each.join(" / ")}`;
+}
+
+export function reportLines({ max, values, unread = 0, fixed = [], dropped = [] }) {
+  const last = lastIter(values);
   const before = new Set();
   const rows = Array.from({ length: last }, (_, i) => iteration(i + 1, values.filter((v) => v.iter === i + 1), before));
   const problems = rows.flatMap((r) => r.problems);
   if (last > max) problems.push(`돈 횟수(${last})가 한도(${max})를 넘었다`);
   if (fixed.length) problems.push(`파일로 잘못 준 답을 바로잡았다: ${[...new Set(fixed.map((f) => named([f])))].join(", ")}`);
+  if (dropped.length) problems.push(droppedLine(dropped));
   if (unread) problems.push(`기록에서 읽지 못한 줄이 ${unread}개 있다`);
   return { seatLines: rows.map((r) => `            ${r.line}`), countLine: `반복: ${last}/${max}`, problems };
 }
@@ -190,7 +214,7 @@ function keepGiven(from, dir, iter) {
 export function priorOf(dir, ctx) {
   const { d } = runFolder(dir, ctx, [VERDICTS_KIND]);
   const values = readRecord(d).values;
-  const iter = values.reduce((n, v) => Math.max(n, v.iter), 0);
+  const iter = lastIter(values);
   const seats = [...new Set(values.filter((v) => v.seat.startsWith("backbone")).map((v) => v.seat))].sort(bySeat);
   const answers = new Map();
   for (const a of readAnswers(d).sort((x, y) => x.iter - y.iter)) {
@@ -198,7 +222,7 @@ export function priorOf(dir, ctx) {
     answers.set(a.seat, { iter: a.iter, text: readFileSync(join(d, a.file), "utf8"), raw: isFile(raw) ? raw : null });
   }
   const lost = new Set(seats.filter((s) => values.filter((v) => v.seat === s).pop().verdict === "ERROR"));
-  return { iter, seats, answers, lost };
+  return { dir: d, iter, seats, answers, lost };
 }
 
 // ---- the seats' ids, out of the session's own records
@@ -231,6 +255,9 @@ function runIn(d) {
   }
 }
 
+const payloadFolders = (ctx) => bases(ctx).known.flatMap((base) => listDir(base).filter((n) => /^ralph-qa\.[A-Za-z0-9]+$/.test(n)).map((n) => join(base, n)));
+const recordFolders = (ctx) => bases(ctx).known.flatMap((base) => listDir(base).filter((n) => n.startsWith(`${VERDICTS_KIND}.`)).map((n) => join(base, n))).filter((v) => isFile(recordOf(v)));
+
 // The payload folder of this round for a call that names none: the newest this session prepared whose answers no other
 // record has taken. Null when there is none (a resumed session has a new id).
 function preparedHere(o, ctx) {
@@ -238,8 +265,7 @@ function preparedHere(o, ctx) {
     const run = runIn(d);
     return run?.session === sessionOf(ctx.env) && (!run.record || (o.dir && norm(ctx, run.record) === norm(ctx, resolve(o.dir))));
   };
-  const own = bases(ctx).known.flatMap((base) => listDir(base).filter((n) => /^ralph-qa\.[A-Za-z0-9]+$/.test(n)).map((n) => join(base, n))).filter(mine);
-  return own.reduce((n, d) => (!n || madeAt(d) > madeAt(n) ? d : n), null);
+  return payloadFolders(ctx).filter(mine).reduce((n, d) => (!n || madeAt(d) > madeAt(n) ? d : n), null);
 }
 
 // Whether no seat has judged from the payload folder `d`: neither `--from <d>` nor a record written since it was made
@@ -247,8 +273,7 @@ function preparedHere(o, ctx) {
 export function unjudged(d, ctx) {
   const run = runIn(d);
   if (run?.record || (run && run.session !== sessionOf(ctx.env)) || isFile(join(d, "evidence.md"))) return false;
-  const records = bases(ctx).known.flatMap((base) => listDir(base).filter((n) => n.startsWith(`${VERDICTS_KIND}.`)).map((n) => join(base, n, FILE)));
-  return !records.some((file) => lstatOr(file)?.mtimeMs >= madeAt(d));
+  return !recordFolders(ctx).some((v) => lstatOr(recordOf(v))?.mtimeMs >= madeAt(d));
 }
 
 // A session that has its sub-agents on record takes no answer from a file: the call comes back as the one that reads
@@ -268,12 +293,24 @@ function refuseFiles(o, ctx) {
   ].filter(Boolean).join(". "), d ? commandLine("verdicts", flags, ctx.platform) : null);
 }
 
-// The seats prepare wrote files for in <d>, from the result it left there.
+// What the command `name` left in <d> as its `seats`: those prepare wrote files for, those send ran.
+function seatsIn(d, name) {
+  const file = join(d, `result-${name}.md`);
+  return (isFile(file) && JSON.parse(readFileSync(file, "utf8")).seats) || [];
+}
 function preparedSeats(d) {
-  const file = join(d, "result-prepare.md");
-  const seats = isFile(file) ? JSON.parse(readFileSync(file, "utf8")).seats : null;
-  if (!seats?.length) throw bad(`prepare 가 좌석의 지시 파일을 만든 폴더가 아니다: ${d}`);
+  const seats = seatsIn(d, "prepare");
+  if (!seats.length) throw bad(`prepare 가 좌석의 지시 파일을 만든 폴더가 아니다: ${d}`);
   return seats.map((s) => s.seat);
+}
+
+// The agents given the file of each of these seats of <d>: its path, or the whole text of it.
+function givenTo(d, seats, agents) {
+  const run = basename(d);
+  return seats.map((seat) => {
+    const text = isFile(join(d, fileOf(seat))) ? readFileSync(join(d, fileOf(seat)), "utf8").trim() : null;
+    return { seat, refs: agents.filter((a) => (a.given.has(run) ? a.given.get(run).name === fileOf(seat) : a.told.some((x) => x.trim() === text))).map((a) => a.ref) };
+  });
 }
 
 // One seat's answer when several agents were given its file (one that stopped, or a second one started): the first that
@@ -296,8 +333,7 @@ function firstOf(seat, refs, answer) {
   return { ...one.got, facts: { ...one.got.facts, passed: (one.got.facts.passed || 0) + done.length - 1 } };
 }
 
-// --from <d>: the answer of every seat of <d> that no --answer or --seat names, by the agent given that seat's file (its
-// path, or the whole text of it).
+// --from <d>: the answer of every seat of <d> that no --answer or --seat names, by the agent given that seat's file.
 function answersFrom(o, ctx, answer) {
   const { d } = runFolder(o.from, ctx, ["ralph-qa"]);
   const run = basename(d);
@@ -305,10 +341,7 @@ function answersFrom(o, ctx, answer) {
   const seats = preparedSeats(d).filter((s) => !own.includes(s));
   const agents = agentsOf(ctx.env, { run, since: madeAt(d) - 2000 });
   if (!keepsRecords(agents, run, ctx.env)) throw bad("하위 에이전트의 기록이 없는 실행이다. 좌석마다 답 전문을 파일 도구로 글자 그대로 저장해 --answer '<좌석>=<파일>' 로 준다");
-  const found = seats.map((seat) => {
-    const text = isFile(join(d, fileOf(seat))) ? readFileSync(join(d, fileOf(seat)), "utf8").trim() : null;
-    return { seat, refs: agents.filter((a) => (a.given.has(run) ? a.given.get(run).name === fileOf(seat) : a.told.some((x) => x.trim() === text))).map((a) => a.ref) };
-  });
+  const found = givenTo(d, seats, agents);
   const none = found.filter((f) => !f.refs.length).map((f) => f.seat);
   if (none.length) throw bad(`${none.join(", ")} 의 지시 파일을 받은 하위 에이전트가 기록에 없다. 다음 가운데 그 좌석이 있으면 같은 명령에 --answer '<좌석>=<id>' 를 더한다: ${listed(agents, run)}. 없으면 ${RESEAT} --seat '<좌석>=ERROR' 를 더한다`);
   return found.reduce((done, f) => [...done, firstOf(f.seat, f.refs, (arg) => answer(arg, done))], []);
@@ -324,6 +357,92 @@ function collect(o, ctx, iter, kept, values) {
   return answers.map((a) => ({ ...a, fixed: mends(a, kept, values) }));
 }
 
+// ---- a round no record holds
+// A run once fixed what its fourth round had found and removed the folder with nothing written down: the fifth became
+// "반복 4", three approvals, and no line told of the ITERATE between.
+
+const NO_VERDICT = "판정 줄 없음";
+// What a seat's agents have said that is on no record, as firstOf() takes it, or null.
+function unheld(seat, refs, env, used) {
+  const said = refs.map((ref) => findAnswer(ref, seat, env, used)).filter((a) => a?.verdicts).map((a) => (a.verdicts.length === 1 ? a.verdicts[0] : NO_VERDICT));
+  return said.find((v) => v !== "APPROVE") || said[0] || null;
+}
+
+// Whether the record holds the payload folder named `run` as given up: a cleanup that could not end leaves the folder.
+const gaveUp = (rec, run) => rec.dropped.some((x) => x.run === run);
+
+function heard(d, ctx) {
+  const run = basename(d);
+  const kept = recordFolders(ctx).map((v) => ({ rec: readRecord(v), answers: readAnswers(v), since: lstatOr(recordOf(v))?.mtimeMs >= madeAt(d) }));
+  if (kept.some((k) => gaveUp(k.rec, run))) return { seats: [], open: false, known: true };
+  const used = new Set(kept.flatMap((k) => k.answers.flatMap((a) => [a.key, a.seen])).filter(Boolean));
+  // a seat with no verdict line in its answer is written down as --seat '<seat>=ERROR', which names no answer
+  const lost = (seat) => kept.some((k) => k.since && k.rec.values.filter((v) => v.seat === seat).pop()?.verdict === "ERROR");
+  const agents = agentsOf(ctx.env, { run, since: madeAt(d) - 2000 });
+  const found = givenTo(d, seatsIn(d, "prepare").map((s) => s.seat), agents);
+  const seats = found.map(({ seat, refs }) => ({ seat, verdict: unheld(seat, refs, ctx.env, used) })).map((s) => (s.verdict === NO_VERDICT && lost(s.seat) ? { ...s, verdict: null } : s));
+  const outer = seatsIn(d, "send").filter((s) => s.status === "answered").map((s) => ({ seat: `external:${s.seat}`, verdict: s.facts?.verdict || NO_VERDICT }));
+  const open = seats.some((s) => s.verdict);
+  const strays = agents.some((a) => a.runs.has(run) && !found.some((f) => f.refs.includes(a.ref)));
+  const told = found.length ? keepsRecords(agents, run, ctx.env) || showsNone(ctx.env) : !listDir(d).some(isSeatFile);
+  return { seats: [...seats, ...outer], open, outer: outer.length > 0, known: open || (told && !strays) };
+}
+
+// What the seats of the payload folder <d> have said and no record holds: { seats: [{ seat, verdict }], open (an internal
+// seat has answered), outer (an external one has), known (false when the records do not tell of the internal ones) }. A
+// record that cannot be read holds nothing up.
+export function leftOut(d, ctx) {
+  const run = runIn(d);
+  if (!run || run.record || isFile(join(d, "evidence.md"))) return { seats: [], open: false, known: true };
+  try {
+    return heard(d, ctx);
+  } catch {
+    return { seats: [], open: false, known: false };
+  }
+}
+
+// The command that writes the round of <d> down, in the record <v> when the run has one.
+export function recordCommand(d, v, ctx) {
+  const dir = v && isFile(recordOf(v)) ? v : undefined;
+  return commandLine("verdicts", [["dir", dir], ["iter", String(dir ? lastIter(readRecord(dir).values) + 1 : 1)], ["from", d]], ctx.platform);
+}
+
+// The stop for a round of <d> that would go unseen.
+export function notRecorded(d, left, ctx) {
+  const v = runIn(d)?.into;
+  const message = `ralph-qa: 좌석이 답했는데 적지 않은 회차가 있어 멈췄다: ${d}(${saidBy(left)}). 아무것도 지우지 않았다. 결함을 이미 고쳤어도 그 판정을 먼저 적는다. 입력이 잘못됐거나 사용자가 버리라고 한 회차만 cleanup --dir '<그 폴더>' --drop '<까닭>' 으로 버린다. 버린 회차와 그 판정은 보고에 남는다`;
+  return [{ ok: false, stop: "round-not-recorded", message, next: [`좌석이 다 끝난 뒤 그대로 부르고 그 출력의 next 대로 이어 한다${v ? "" : "(사용자가 --max 를 줬으면 --max <n> 을 더한다)"}`, recordCommand(d, v, ctx)] }, 3, null];
+}
+
+// The stop for prepare: a round whose seats have answered, in <d> itself or in a folder of this run that no cleanup took.
+// `v`: the record this round goes on from; `topOf`: gives the top of the repo it judges.
+export function forgotten(d, v, topOf, ctx) {
+  const same = (a, b) => norm(ctx, realOr(a)) === norm(ctx, realOr(b));
+  const mine = (x) => {
+    const run = runIn(x);
+    if (!run || run.record) return false;
+    return same(x, d) || Boolean(v && run.into && same(run.into, v)) || (run.session === sessionOf(ctx.env) && same(run.repo, topOf()));
+  };
+  for (const x of payloadFolders(ctx).filter(mine)) {
+    const left = leftOut(x, ctx);
+    if (left.open) return notRecorded(x, left, ctx);
+  }
+  return null;
+}
+
+// Gives the round of <d> up: what its seats had said goes into the run's record, for the report to show, and a run with no
+// record yet gets one. Called again for the same folder (a cleanup that could not end) it writes nothing more.
+export function dropRound(d, left, why, ctx) {
+  const run = basename(d);
+  const has = (v) => gaveUp(readRecord(v), run);
+  const into = runIn(d)?.into;
+  const known = recordFolders(ctx).find(has) || (into && isFile(recordOf(into)) ? into : null);
+  const dir = known || makeRunFolder(ctx, VERDICTS_KIND).dir;
+  if (!known) writeFileSync(recordOf(dir), `max ${DEFAULT_MAX}\n`, { mode: 0o600 });
+  if (!has(dir)) appendFileSync(recordOf(dir), `\n${DROPPED}\t${JSON.stringify({ run, after: lastIter(readRecord(dir).values), why, seats: left.seats, known: left.known })}\n`);
+  return dir;
+}
+
 export function verdicts(o, ctx) {
   const max = numberOf("max", o.max);
   const iter = numberOf("iter", o.iter);
@@ -336,6 +455,8 @@ export function verdicts(o, ctx) {
   const given = [...answers, ...said];
   const dir = known || makeRunFolder(ctx, VERDICTS_KIND).dir;
   if (!o.dir) writeFileSync(join(dir, FILE), `max ${max ?? DEFAULT_MAX}\n`, { mode: 0o600 });
+  // a record that began with a round given up has had no first call to take the limit from
+  else if (max !== null && !readRecord(dir).values.length) appendFileSync(join(dir, FILE), `max ${max}\n`);
   if (given.length) appendFileSync(join(dir, FILE), `\n${given.map((g) => `${iter}\t${g.seat}\t${g.verdict}${g.fixed ? `\t${FIXED}` : ""}`).join("\n")}\n`);
   keepAnswers(dir, kept, answers);
   if (o.from) {

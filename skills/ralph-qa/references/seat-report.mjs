@@ -275,7 +275,7 @@ function unfilled(o, ctx) {
 // words of their own. The words are front-qa-report.mjs's. Given for a reason it passed for one: --no-gates "없음" made a
 // report without gates and --user-decides "없음" ended a run with rounds left.
 const NOTHING = /^[\s"'`([]*(?:(?:(?:해당|(?:사용자의? ?)?답)[이은]? ?(?:사항 ?)?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|undefined|nothing|false|[-\u2013\u2014]*)[\s"'`)\].!]*$/i;
-const nothing = (v) => typeof v === "string" && NOTHING.test(v);
+export const nothing = (v) => typeof v === "string" && NOTHING.test(v);
 // The flags such a value is taken out of. The others show it as it is, or a check of their own refuses it.
 const NEEDS_WORDS = ["no-gates", "user-decides", "cleaned", "author-tests", "framing-broken", "same-issue", "plan-by", "probe", "sent"];
 const filled = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => !NEEDS_WORDS.includes(k) || !nothing(v)));
@@ -447,10 +447,12 @@ export function nextStep(o, ctx, dir) {
   return goOn(o, ctx, dir, t, { run, flags, say, outside });
 }
 
-// How many rounds of the record <v> no report tells of: none once report.md was written after the last verdict.
+// How many rounds of the record <v>, those given up too, no report tells of: none once report.md was written after the last.
 export function untold(dir) {
   const [record, told] = [recordOf(dir), join(dir, FILE)].map((p) => lstatOr(p)?.mtimeMs);
-  return record === undefined || told >= record ? 0 : new Set(readRecord(dir).values.map((v) => v.iter)).size;
+  if (record === undefined || told >= record) return 0;
+  const { values, dropped } = readRecord(dir);
+  return new Set(values.map((v) => v.iter)).size + dropped.length;
 }
 
 // A round that ends in ITERATE with rounds left is no end: a run once stopped at 2/5 and handed the user a blocker it could
