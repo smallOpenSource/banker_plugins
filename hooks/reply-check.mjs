@@ -38,6 +38,9 @@
  * - visual-loop.mjs(visual-ralph)도 낸 글만 보내게 한 턴에 한 번 막는다. 보고 뒤에 "값은 바꾸지 않았다" 고 거짓을 덧붙인 세션이 있었다. 그 스킬과
  *   그것이 부르는 스킬(VISUAL_OWN)만 부른 턴이고, 이 대화에서 앞서 ultra-chain 이나 all-in-one 을 부르지 않았을 때만이다. 안쪽의 OMC ralph 도
  *   Stop 훅으로 막으므로 stop_hook_active 가 아니라 기록에 남은 이 훅의 말을 센다.
+ * - play-qa.mjs(play-qa)는 이번 턴에 돌린 게임 폴더의 기록(state.json, plan.json, report.md)을 본다. report 가 돌려보낸 뒤나 run 만 하고
+ *   판정표를 손으로 써서 끝낸 세션이 있었다. 보고 글이 없으면 다음 명령을 주며 한 턴에 세 번까지, 나온 글이 답에 없으면 한 번 막는다. 게임이
+ *   둘이면 둘 다 보고, 같은 게임을 다시 열었으면 마지막에 돌린 폴더만 본다. 다른 스킬이 불렀거나, 브라우저나 게임이 열리지 않았거나, 물음으로 끝난 답은 막지 않는다.
  * - 도구 결과는 마지막 답을 청하기 전에 기록에 쓰이므로 기다리지 않는다. 마지막 답은 늦게 쓰일 수 있어 기록이 아니라 훅 입력
  *   (last_assistant_message)에서 읽는다.
  * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
@@ -53,10 +56,11 @@ const CLOSE = '[보낼 글 끝]';
 const NONE = '[보낼 글 없음]';
 const HANDED = '[넘길 글]'; // 부른 스킬에 넘긴 글. 답으로 보내지 않음. 앞만 잘라 본 출력(head)도 있어 여는 표지를 봄
 const SETUP = 'setup-check.'; // 부르는 것 자체가 글을 냄
-const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final', 'lfm-report.mjs': 'check', 'visual-loop.mjs': 'report', 'vendor-check.mjs': 'final' }; // 스크립트마다 보낼 글을 내는 명령
+const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final', 'lfm-report.mjs': 'check', 'visual-loop.mjs': 'report', 'vendor-check.mjs': 'final', 'play-qa.mjs': 'report' }; // 스크립트마다 보낼 글을 내는 명령
 const INTERVIEW = 'interview.mjs';
 const LFM = 'lfm-report.mjs';
 const VISUAL = 'visual-loop.mjs';
+const PLAY = 'play-qa.mjs';
 const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 꼴(Claude Code 2.1.353)
 const UNSENT_REPLY = '마지막 답에 스크립트가 낸 보낼 글이 없습니다.';
 const EXTRA_REPLY = '마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다.';
@@ -550,6 +554,99 @@ function chainAnswers(input, script, jsonl) {
   return ownsAnswer(input, Date.parse(begun?.timestamp), script === INTERVIEW);
 }
 
+// ---------- 보고 글 없이 끝낸 play-qa ----------
+const UNREPORTED = 'play-qa 의 보고 글이 아직 나오지 않았습니다.';
+const isPlay = (called) => /(?:^|:)play-qa$/.test(called.name);
+const PLAY_OWN = /(?:^|:)(?:play-qa|setup|setup-playwright)$/; // 브라우저가 없으면 play-qa 가 설치 스킬을 부름
+const PLAY_RUN = /play-qa\.mjs["']?\s+["']?(?:run|report)\b["']?(?:[ \t]+(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"';|&<>()]+)))?/g;
+const PLAY_FILE = /((?:[A-Za-z]:|[\\/])[^"\n]*?)[\\/](?:plan\.json|title-\w+\.jpg)/g;
+const ASKING = /\?[\s*_`"')]*(?:\n\s*(?:[-*]|\d+[.)])\s[^\n]*)*\s*$/; // 물음 뒤에 고를 것의 목록이 올 수 있음
+
+/** 게임 폴더의 기록. report 는 나온 보고 글이고, 없거나 그 뒤에 run 을 더 했으면 ''. open 이 끝나지 않았거나 지운 폴더면 null. */
+function gameIn(dir) {
+  const [state, plan, report] = ['state.json', 'plan.json', 'report.md'].map((name) => join(dir, name));
+  try {
+    const { target } = JSON.parse(readFileSync(state, 'utf8'));
+    const done = existsSync(report) && statSync(report).mtimeMs >= statSync(state).mtimeMs;
+    return { dir, target, begun: !/"rows":\s*\[\s*\]/.test(readFileSync(plan, 'utf8')), report: done ? readFileSync(report, 'utf8').trim() : '' };
+  } catch {
+    return null;
+  }
+}
+
+/** 도구 결과 하나를 본 뒤의 games(게임의 주소마다 마지막에 돌린 폴더). 폴더가 보이지 않는 run 과 report 는 앞에서 본 폴더의 것. */
+function withGames(games, last, { asked, text }) {
+  const ran = [...asked.matchAll(PLAY_RUN)], shown = [...text.matchAll(PLAY_RUN), ...text.matchAll(PLAY_FILE)].sort((a, b) => a.index - b.index);
+  const found = [...ran, ...shown].map((m) => m[1] ?? m[2] ?? m[3]).filter((dir) => /^(?:[A-Za-z]:|[\\/])/.test(dir ?? '')).map(gameIn).filter(Boolean);
+  for (const game of found.length || !ran.length || !last ? found : [last]) {
+    games.delete(game.target);
+    games.set(game.target, game);
+  }
+  return found.pop() ?? last;
+}
+
+/** 마지막 실행이 브라우저나 게임을 열지 못해 끝났는지. 인자와 조작표의 오류는 고쳐서 다시 할 수 있음. */
+function cannotPlay(text) {
+  const failed = Math.max(...[...text.matchAll(/^오류: (?!조작표|ENOENT)/gm)].map((m) => m.index), -1);
+  return failed > Math.max(text.lastIndexOf('[다음 차례]'), text.lastIndexOf(CLOSE)) && !text.includes('쓰기: node play-qa.mjs', failed);
+}
+
+/** 이번 턴의 play-qa: 돌린 게임들, 열지 못해 끝났는지, 그만두라고 했는지, 이 훅이 막은 횟수들. */
+function playedIn(jsonl) {
+  const fresh = (quit) => ({ games: new Map(), stuck: false, quit, blocks: 0, resent: 0, fed: false });
+  let turn = fresh(false), last = null;
+  for (const e of eventsOf(jsonl, PLAY)) {
+    if (e.text !== undefined) {
+      last = withGames(turn.games, last, e);
+      if (/^오류: |\[다음 차례\]|\[보낼 글 끝\]/m.test(e.text)) turn.stuck = cannotPlay(e.text);
+    } else if (e.fed !== undefined) {
+      turn.fed = true;
+      turn.blocks += Number(e.fed.includes(UNREPORTED));
+      turn.resent += Number(e.fed.includes(UNSENT_REPLY));
+    } else if (!e.word.startsWith('<task-notification>')) turn = fresh(QUIT.test(e.word));
+  }
+  return { ...turn, games: [...turn.games.values()].map((game) => gameIn(game.dir)).filter(Boolean) };
+}
+
+const playCommand = ({ begun, dir }) => `node "${fileURLToPath(new URL(`../skills/play-qa/scripts/${PLAY}`, import.meta.url))}" ${begun ? 'report' : 'run'} "${dir}"`;
+const unreported = (games, final) => [
+  `${UNREPORTED} 그림을 보고 직접 쓴 결과는 보고가 아닙니다. 판정을 잰 값과 견주지 않았고, 한계와 사용자 몫이 빠집니다. 같은 턴에서 실행합니다:`,
+  ...games.map(playCommand),
+  ...(games.every((game) => game.begun) ? [] : ['run 앞에 처음 화면의 안내를 그 폴더의 plan.json 의 guide 에 옮깁니다(이미 옮겼으면 둡니다).']),
+  `[다음 차례] 가 나오면 실패가 아니라 남은 일이니 그대로 하고 다시 실행합니다. report 가 ${OPEN} 을 내면 그 글을 글자 그대로 마지막 답으로 보냅니다${games.length > 1 ? '(게임마다 하나씩 모두)' : ''}.`,
+  `브라우저나 게임이 열리지 않아 더 할 수 없을 때${final ? '나 이번에도 보고 글이 나오지 않을 때' : ''}만 답의 첫 줄에 "보고 글이 나오지 않음: <출력이 말한 까닭 그대로>" 를 적고, 판정은 확인하지 못한 것으로 적습니다. 사용자가 그만두라고 직접 말했으면 그 말에 맞는 답을 다시 보냅니다. 이 확인이 있었다는 말은 하지 않습니다.`,
+].join('\n');
+
+/** 저절로 깨우는 뒤의 일이 있는지. 게임 서버처럼 play-qa 가 아닌 명령은 끝나기를 기다리는 것이 아님. */
+const awaited = (input) => running({ background_tasks: (Array.isArray(input.background_tasks) ? input.background_tasks : []).filter((t) => typeof t?.command !== 'string' || t.command.includes(PLAY)) });
+
+/** 답으로 보낸 뒤에 뒤에서 돌던 일이 끝나 다시 불린 턴인지. 그때의 답은 "할 일이 없음" 이라 글이 없음. */
+function sentEarlier(jsonl, reply) {
+  let said = '';
+  for (const e of jsonl.split('\n').filter((l) => /"text"|<task-notification>/.test(l)).map(parsed)) {
+    if (!e || e.isSidechain) continue;
+    if (e.type === 'assistant') said = textOf(itemsOf(e, 'text')) || said;
+    else if (textOf(e.message?.content).startsWith('<task-notification>') && plain(said).includes(plain(reply))) return true;
+  }
+  return false;
+}
+
+/** 보고 글을 내지 않았거나 보내지 않은 play-qa 의 답을 막을 이유, 아니면 ''. */
+function playIn(input, jsonl) {
+  const answer = input.last_assistant_message, turn = playedIn(jsonl), left = turn.games.filter((game) => !game.report);
+  if (turn.quit || awaited(input) || !lfmCalls(jsonl, isPlay, (c) => PLAY_OWN.test(c.name)).alone) return '';
+  if (input.stop_hook_active && !turn.fed) return ''; // 막은 기록이 남는 꼴이 바뀌어 셀 수 없음
+  return left.length ? unreportedIn(answer, turn, left) : unsentPlay(answer, turn, jsonl);
+}
+
+const unreportedIn = (answer, turn, left) => (turn.stuck || turn.blocks >= BLOCKS || ASKING.test(answer) ? '' : unreported(left, turn.blocks === BLOCKS - 1));
+
+function unsentPlay(answer, turn, jsonl) {
+  const replies = turn.games.length ? turn.games.map((game) => game.report) : repliesOf(jsonl, PLAY).replies; // 폴더를 지웠으면 기록에 남은 글
+  const unsent = replies.filter((x) => !plain(answer).includes(plain(x)) && !sentEarlier(jsonl, x));
+  return unsent.length && !turn.resent ? resend(unsent, unsent.length < replies.length, PLAY) : '';
+}
+
 /** 이번 턴에 한 번만 막았고, 그 뒤의 답에도 글의 줄이 빠졌는지. 줄은 다 있고 첫 줄을 괄호로 감싼 것 같은 차이로는 다시 막지 않음. */
 function stillUnsent(input, script, jsonl, unsent) {
   const answer = plain(input.last_assistant_message);
@@ -585,7 +682,8 @@ function reasonFor(input, script, jsonl) {
 export function decide(input, script, read = readTail) {
   if (!script || !input || input.agent_id) return null;
   if (!input.transcript_path || typeof input.last_assistant_message !== 'string') return null;
-  const reason = reasonFor(input, script, read(input.transcript_path));
+  const jsonl = read(input.transcript_path);
+  const reason = script === PLAY ? playIn(input, jsonl) : reasonFor(input, script, jsonl);
   return reason ? { decision: 'block', reason } : null;
 }
 
