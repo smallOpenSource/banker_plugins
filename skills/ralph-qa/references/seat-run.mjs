@@ -50,7 +50,7 @@ import { removeFile, removeTree } from "./remove-tree.mjs";
 // The stops a command may end with, as `stop` in its JSON; the skill's table of what to do holds the same set.
 export const STOP_CODES = ["index-missing", "no-diff", "list", "binary-diff", "range-source", "range-link", "range-outside", "file", "markers",
   "spec", "not-a-repo", "base-invalid", "git-failed", "git-timeout", "scan", "too-large", "sent", "sent-mark", "sandboxed", "base-not-private",
-  "base-not-writable", "inside-repo", "busy", "not-prepared", "not-a-run-folder", "split", "cleanup-left", "seat-verdict", "not-over", "not-reported"];
+  "base-not-writable", "inside-repo", "busy", "not-prepared", "not-a-run-folder", "split", "cleanup-left", "author-text", "seat-verdict", "not-over", "not-reported"];
 const EXIT_OF = { scan: 1, "too-large": 4, busy: 5 };
 
 const DAY_MS = 86400 * 1000;

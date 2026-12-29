@@ -128,21 +128,24 @@ function seatText(t, o, reasons) {
 }
 
 const uniq = (list) => [...new Set(list.filter(Boolean))].join(" / ");
+// The session's model by its name: a run copied "세션 모델과 같음" and added that the seats ran on another one.
 function modelText({ same, other, unread }) {
   if (!same.length && !other.length && !unread.length) return "";
-  if (!other.length && !unread.length) return " · 세션 모델과 같음(정족수에 셈)";
+  if (!other.length && !unread.length) return ` · 세션 모델(${uniq(same.map((a) => a.sessionModel))})과 같음(정족수에 셈)`;
+  const what = unread.every((a) => a.model) ? "세션 모델" : "좌석의 모델";
   return [other.length ? ` · 세션 모델(${uniq(other.map((a) => a.sessionModel))})과 다름(정족수에서 뺌): ${other.map((a) => `${a.seat} ${a.model}`).join(", ")}` : "",
-    unread.length ? ` · 세션 모델과 같은지 확인하지 못함: ${unread.map((a) => a.seat).join(", ")}` : ""].join("");
+    unread.length ? ` · 세션 모델과 같은지 확인하지 못함(${what} 이름을 기록에서 재지 못함): ${unread.map((a) => a.seat).join(", ")}` : ""].join("");
 }
 
 function backbone(o, kept, env, models) {
   const type = uniq(kept.map((a) => a.type)) || (o.runtime === "codex" ? "역할 없음(spawn_agent)" : "Plan");
-  const model = uniq(kept.map((a) => a.model)) || o.model || "미상";
+  const read = uniq(kept.map((a) => a.model));
   const strength = uniq(kept.map((a) => a.strength)) || o.strength || "미상";
   const passed = kept.length && kept.every((a) => a.inherited);
   const set = env.CLAUDE_CODE_SUBAGENT_MODEL && o.runtime === "claude" ? ` · CLAUDE_CODE_SUBAGENT_MODEL=${env.CLAUDE_CODE_SUBAGENT_MODEL}` : "";
   const how = passed && !set ? "(상속)" : models.same.length && !models.other.length && !models.unread.length ? "" : "(상속 여부 미상)";
-  return `백본(선언): type=${type} · model=${model}${how} · strength=${passed ? `세션 상속(${strength})` : strength}${set}${modelText(models)}`;
+  const model = read ? `${read}${how}` : `${o.model || "미상"}(기록에서 재지 못함)`;
+  return `백본(선언): type=${type} · model=${model} · strength=${passed ? `세션 상속(${strength})` : strength}${set}${modelText(models)}`;
 }
 
 // The rounds whose raw.md, which the source-independent seat reads, held text of the author's.
