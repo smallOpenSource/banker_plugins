@@ -20,13 +20,24 @@ const TO_FILE = /\s(?:-o|--output|-OutFile)[ =]?\s*(?!\S*(?:\/dev\/null|NUL\b))\
 // 받은 글이 출력에 다 실리지 않은 것. 뒤의 명령이 이어서 읽음
 const ELSEWHERE = /<persisted-output>|running with (?:cell|session) ID/i;
 const WRAPPER = /^(?:Script (?:completed|failed)|Wall time\b.*|Output:|Chunk ID:.*|Process exited .*|Original token count:.*|Warning: truncated output.*|Total output lines:.*|curl: \(\d+\).*)$/gm;
-// 받은 것을 저장하지 못한 오류. 데이터가 왔으므로 쪽은 연결된 것임. 번호(23, 56)는 다른 오류와 겹쳐 글로 가림. 네트워크의 권한 오류(connect EACCES)는 들지 않음
-export const NOT_SAVED = /fail(?:ure|ed) (?:writing|to (?:open|create) the file)|returned error on write|no space left on|read-only file system/i;
-// curl 이 아니라 셸의 넘겨쓰기(>)나 Python, Node 가 파일을 만들지 못한 줄
-const NOT_WRITTEN = /^(?:[^\s:]*\b(?:zsh|bash|sh)(?:\.exe)?: .*(?:not permitted|permission denied|read-only|cannot create|no space left).*|(?:PermissionError|OSError): \[Errno \d+\].*['"].+|(?:Error: )?E(?:PERM|ACCES|ROFS|NOSPC)\b.*, (?:open|mkdir|write)\b.*|.*Access to the path .* is denied.*|.*경로에 대한 액세스가 거부.*)$/im;
-export const UNSAVED = '받은 것을 저장하지 못함', UNSURE = '받았는지 모름. 같은 명령이 ';
+// curl 이 받은 것을 저장하지 못한 오류. 데이터가 왔으므로 쪽은 연결된 것임. 번호(23, 56)는 다른 오류와 겹쳐 글로 가림
+const NOT_SAVED = /fail(?:ure|ed) (?:writing|to (?:open|create) the file)|returned error on write/i;
+// Python, Node, PowerShell 이 파일에 쓰지 못한 줄. 폴더가 없다는 글은 파일에 쓰는 명령이 낸 것만. 네트워크의 권한 오류(connect EACCES)는 들지 않음
+const NOT_WRITTEN = /^(?:(?:PermissionError|OSError): \[Errno \d+\].*['"].+|(?:Error: )?E(?:PERM|ACCES|ROFS|NOSPC)\b.*, (?:open|mkdir|write)\b.*|.*Access to the path .* is denied.*|.*경로에 대한 액세스가 거부.*|(?:(?:Out-File|Set-Content|Add-Content|Tee-Object|Invoke-WebRequest|iwr) ?:|.*\bWriteAll\w+).*(?:find a part of the path|경로의 일부를 찾을 수 없).*)$/i;
+// 셸이 낸 글. 앞말에 줄 번호가 붙기도 함(zsh:1: , bash: line 1: )
+const SHELL_SAID = /^[^\s:]*\b(?:zsh|bash|dash|sh)(?:\.exe)?:(?: ?(?:line )?\d+:)* .*(?:not permitted|permission denied|read-only file system|no space left on|no such file or directory|directory nonexistent)/i;
+const NO_HEREDOC = /(?:can't|cannot) create temp file for here.?document/i;
+const UNSAVED = '받은 것을 저장하지 못함', UNWRITTEN = '파일에 쓰지 못함', UNSURE = '받았는지 모름. 같은 명령이 ';
 // 오류 글을 결과의 글로
 export const resultOf = (why) => (NOT_SAVED.test(why) ? UNSAVED + '(' + why + ')' : why);
+export const isUnsaved = (why) => why.indexOf(UNSAVED) === 0;
+// 결과가 저장 실패면 그 까닭, 아니면 빈 글
+export function lossOf(result) {
+  const why = String(result || '').replace(UNSURE, '');
+  return isUnsaved(why) || why.indexOf(UNWRITTEN) === 0 ? why : '';
+}
+// 셸이 파일을 만들지 못하면 curl 은 돌지 않으므로, 웹이 열렸다는 말은 curl 이 낸 저장 실패에만 함
+export const lossSay = (why) => '연결 실패가 아니라 ' + why + '. ' + (isUnsaved(why) ? '데이터는 왔으므로 웹은 열림' : '웹이 열렸는지는 이 오류로 알 수 없음');
 const BLOCKS = /<!--[^]*?(?:-->|$)|<(head|script|style|header|nav|footer|button|select|noscript|svg)\b[^]*?(?:<\/\1\s*>|$)/gi;
 // 글자 수. 끝까지 온 쪽은 짧아도 본문이지만, 앞부분만 온 쪽에는 메뉴와 알림이 먼저 나옴. 앞부분만 받고 본문을 열었다고 적은 세션이 있음
 const WHOLE_MIN = 20, CUT_MIN = 300, PLAIN_MIN = 10;
@@ -72,25 +83,47 @@ function commandsOf(row) {
   return parts.filter((c) => c.type === 'tool_use' && c.name !== 'WebFetch').map((c) => ({ id: c.id, text: JSON.stringify(c.input) }))
     .concat([p.arguments, p.input].filter((x) => typeof x === 'string').map((text) => ({ id: p.call_id, text })));
 }
+// 쪽을 받는 명령이 넘겨쓰는(>) 파일들. 값을 아는 변수는 풀고, 모르는 변수까지는 떼어 { tail: 그 뒤, open: true } 로 둠
+function redirectsOf(command) {
+  const known = new Map(Array.from(command.matchAll(/(?:^|[\s;&"'`(])(\w+)=(?:"([^"$]*)"|'([^']*)'|([^\s"'`$;&|()]+))/g), (m) => [m[1], m[2] || m[3] || m[4] || '']));
+  const parts = command.split(/&&|\|\||[;\n]/).filter((part) => REQUESTS.test(part));
+  return parts.flatMap((part) => Array.from(part.matchAll(/(?<![-=\d&>])>{1,2}\s*(?![>&])(?:"([^"]*)"|'([^']*)'|((?:\$\{\w+\}|[^\s"'`,;)\]}|&])+))/g), (m) => m[1] || m[2] || m[3] || '')).map((file) => {
+    const full = file.replace(/\$(?:(\w+)|\{(\w+)\})/g, (all, a, b) => (known.has(a || b) ? known.get(a || b) : all)), tail = full.replace(/^(?:~|[^]*\$(?:\w+|\{\w+\}))/, '');
+    return { tail, open: tail !== full };
+  }).filter(({ tail }) => /[\p{L}\p{N}]/u.test(tail));
+}
+// 셸이 그 파일을 만들지 못했다는 줄인가. 같은 글이 없는 명령이나 실행할 수 없는 스크립트에도 나오므로, 넘겨쓰는 파일의 이름이 든 것만 셈
+function shellFailed(line, command) {
+  if (NO_HEREDOC.test(line)) return command.indexOf('<<') >= 0 && REQUESTS.test(command.slice(command.indexOf('<<')));
+  return SHELL_SAID.test(line) && redirectsOf(command).some(({ tail, open }) => new RegExp('\\s' + (open ? '\\S*' : '') + literal(tail) + '(?=:|\\s*$)').test(line));
+}
+// 명령의 출력을 줄로 나눔. 결과를 JSON 으로 찍은 것은 풂
+const linesIn = (out) => out.replace(/"(?:\w*output|std(?:out|err))"\s*:\s*("[^"\\]*(?:\\[^][^"\\]*)*")/g, (all, text) => { try { return '\n' + JSON.parse(text) + '\n'; } catch (e) { return all; } }).split(/\r?\n/);
+const lineLoss = (line) => UNWRITTEN + '(' + line.trim().slice(0, 120) + ')';
 // 셸 명령이 낸 오류들을 차례대로. 받은 글을 head 가 먼저 닫아서 난 23 은 오류가 아니므로, 파일에 두는 명령일 때만 셈
 function failuresOf(command, out) {
-  const saves = command.replace(SAVED, '') !== command || /\s(?:-[a-zA-Z]*O|--remote-name)\b/.test(command);
-  const curl = Array.from(unescaped(out).matchAll(/(?:^|["'])(?:curl(?:\.exe)? ?: )?(curl: \((\d+)\)[^\n"\r]*)/gm)).filter((m) => m[2] !== '23' || saves).map((m) => resultOf(untimed(m[1]).slice(0, 120).trim()));
-  const other = curl.length || !TO_FILE.test(command) ? null : NOT_WRITTEN.exec(unescaped(out));
-  if (other) return [UNSAVED + '(' + other[0].trim().slice(0, 120) + ')'];
-  return curl.length || !saves || !/(?:Process exited with|Exit) code 23\b/i.test(out) ? curl : [UNSAVED + '(curl 종료 23)'];
+  const saves = command.replace(SAVED, '') !== command || /\s(?:-[a-zA-Z]*O|--remote-name)\b/.test(command), lines = linesIn(out);
+  const found = lines.flatMap((line) => {
+    const m = /^(?:curl(?:\.exe)? ?: )?(curl: \((\d+)\).*)/.exec(line);
+    if (m) return m[2] !== '23' || saves ? [resultOf(untimed(m[1]).slice(0, 120).trim())] : [];
+    return shellFailed(line, command) ? [lineLoss(line)] : [];
+  });
+  if (found.length) return found;
+  const other = TO_FILE.test(command) && lines.find((line) => NOT_WRITTEN.test(line));
+  if (other) return [lineLoss(other)];
+  return saves && /(?:Process exited with|Exit) code 23\b/i.test(out) ? [UNSAVED + '(curl 종료 23)'] : [];
 }
-// 오류를 보이는 curl(-S)이 오류 없이 끝났거나 쪽의 글이 보이면 응답이 온 것. 승인 거절이나 없는 명령은 아님
-const REFUSED = /reject|denied|declin|not (?:allowed|permitted|found|recognized)|abort|Script failed|거절|거부|취소/i;
+// 오류를 보이는 curl(-S)이 오류 없이 끝났거나 쪽의 글이 보이면 응답이 온 것. 승인 거절이나 없는 명령, 없는 파일은 아님
+const REFUSED = /reject|denied|declin|not (?:allowed|permitted|found|recognized)|no such file|abort|Script failed|거절|거부|취소|찾을 수 없/i;
 const isAnswered = (command, out) => !ELSEWHERE.test(out) && (/<(?:!doctype|html|head|body)\b|^HTTP\/[\d.]+ \d{3}/im.test(out)
   || (/\bcurl\b[^\n]*\s(?:-[a-zA-Z]*S|--show-error)/.test(command) && !/2>\s*(?:\/dev\/null|NUL|\$null)/i.test(command) && (!REFUSED.test(out) || lettersIn(out) >= CUT_MIN)));
 // 셸 명령이 낸 글을 그 명령의 주소에 이음. 오류 수가 주소 수와 다르면 어느 주소의 오류인지 모름
 function shellResult({ text, urls }, out, add) {
-  const failures = failuresOf(text, out), lost = failures.find(isUnsaved);
+  const failures = failuresOf(text, out), lost = failures.find(lossOf);
   if (!failures.length) { if (isAnswered(text, out)) urls.forEach((url) => add(url, null, false, true)); return; }
   urls.forEach((url, i) => {
     const why = failures.length === urls.length ? failures[i] : urls.length === 1 ? failures[failures.length - 1] : lost && UNSURE + lost;
-    if (why) add(url, why, false, Boolean(lost) && why.indexOf(UNSAVED) >= 0);
+    if (why) add(url, why, false, isUnsaved(lossOf(why)));
   });
 }
 function readRow(line, asked, add) {
@@ -213,7 +246,7 @@ function savedState({ file, rest }, own, later, failed) {
 const isSearch = (text) => REQUESTS.test(text) && SEARCH.test(text);
 // 셸 명령 하나의 검색들 [{ words, state, file }]. 주소를 코드로 만든 때를 보려고 그 명령의 글도 words 에 둠
 function shellSearches(call, own, later) {
-  const pieces = unescaped(call.text).split(CUT).filter(Boolean), failed = failuresOf(unescaped(call.text), own || '').some(isUnsaved); // 저장하지 못했으면 읽을 결과가 없음
+  const pieces = unescaped(call.text).split(CUT).filter(Boolean), failed = failuresOf(unescaped(call.text), own || '').some(lossOf); // 저장하지 못했으면 읽을 결과가 없음
   const saved = savedSearches(pieces).map((s) => ({ at: s.at, words: [s.query], file: NOWHERE.test(s.file) ? '' : s.file, state: savedState(s, own, later, failed) })).filter((s) => s.state !== 'seen');
   const left = saved.length ? pieces.filter((_, i) => !saved.some((s) => s.at === i)).join('\n') : call.text, queries = (left.match(ADDRESS) || []).flatMap(queriesOf);
   return isSearch(left) ? saved.concat({ words: queries.concat(left), state: isBlind(left, own, queries.length) ? 'blocked' : 'seen' }) : saved;
@@ -375,17 +408,18 @@ function bodyRow(line, asked, add) {
   for (const [all, how, url] of line.matchAll(FETCHED)) add(url, how === '받음' && Number((/\((\d+)자/.exec(all) || [])[1]) >= WHOLE_MIN);
 }
 
-const isUnsaved = (result) => String(result).indexOf(UNSAVED) === 0;
+// 저장하지 못한 까닭이 여럿이면 처음 것. curl 이 낸 것은 웹이 열렸음을 알려 주므로 셸이 낸 것보다 먼저 둠
+const worse = (had, why) => (!had || (isUnsaved(why) && !isUnsaved(had)) ? why || had : had);
 // 모르는 결과로 이미 아는 결과를 덮지 않음
 const isNews = (result, page) => Boolean(result) && (result.indexOf(UNSURE) !== 0 || page.result === UNKNOWN);
 // 줄들에서 연 쪽을 셈. parts 는 줄의 배열들
-// asked.lost 는 처음 저장하지 못한 까닭(검색 주소는 쪽이 아니라 결과에 나오지 않으므로 따로 둠), asked.fetched 는 fetch 로 받아 본 적이 있음
+// asked.lost 는 저장하지 못한 까닭(검색 주소는 쪽이 아니라 결과에 나오지 않으므로 따로 둠), asked.fetched 는 fetch 로 받아 본 적이 있음
 function pagesIn(parts, asked = new Map()) {
   const pages = new Map();
   asked.shells = new Map();
   const add = (raw, result, ok = false, answered = false) => {
     const url = clean(String(raw));
-    if (!asked.lost && isUnsaved(result)) asked.lost = result;
+    asked.lost = worse(asked.lost, lossOf(result));
     if (!url) return;
     const page = pages.get(url) || { url, raw: rawOf(String(raw), url), result: UNKNOWN, ok: false, answered: false };
     if (!page.ok && isNews(result, page)) Object.assign(page, { result, ok });

@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { LOST, allWords, authorsOf, bodiesIn, citedIn, fetched, fetchInto, lostNow, namesIn, noteCut, noteLimits, noNewPairs, noteUnmatched, outLines, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, takenOut, vanished } from './lfm-quotes.mjs';
 import { otherWords } from './lfm-pairs.mjs';
 import { toText } from './page-text.mjs';
-import { NO_RESULTS, UNSAVED, addressKey, lfmCaller, openedPages, resultOf, searchesIn, seenAddresses, unsavedIn, withoutResults } from './web-log.mjs';
+import { NO_RESULTS, addressKey, isUnsaved, lfmCaller, lossOf, lossSay, openedPages, resultOf, searchesIn, seenAddresses, unsavedIn, withoutResults } from './web-log.mjs';
 
 const VIEWS = ['작업 순서', '역할과 결정', '품질 기준', '검토와 검증', '도구와 형식', '실패와 대응'];
 const VERDICTS = ['적용', '조정', '제외'];
@@ -1017,9 +1017,11 @@ function tooEarly(dir) {
 }
 
 const gotReply = (dir) => fetched(dir).some((p) => /^(?:HTTP |본문을 받음)/.test(p.result)); // fetch 가 응답을 받은 적이 있음
-// 쪽이나 검색에서 응답이 왔는가. { lost: 저장하지 못한 까닭, urls: 응답이 온 주소 }. 하나도 없으면 null
+// 다시 받아 볼 쪽이 있는가. { lost: 저장하지 못한 까닭, urls: 응답이 왔거나 저장하지 못한 주소 }. 하나도 없으면 null
 function answeredIn(dir) {
-  const mark = path.basename(dir), urls = (openedPages(process.env, mark) ?? []).filter((p) => p.answered).map((p) => p.raw), lost = unsavedIn(process.env, mark).why;
+  const mark = path.basename(dir), { why } = unsavedIn(process.env, mark);
+  const lost = isUnsaved(why) || !fetched(dir).length ? why : ''; // 셸이 파일을 만들지 못한 것뿐이면, fetch 로 한 번 받아 본 뒤에는 그 결과를 따른다
+  const urls = (openedPages(process.env, mark) ?? []).filter((p) => p.answered || (lost && lossOf(p.result))).map((p) => p.raw);
   return urls.length || lost ? { lost, urls } : null;
 }
 
@@ -1038,7 +1040,7 @@ const wasHeld = (dir) => { const own = readStart(dir); return Boolean(own?.held 
 
 function toFetch(dir, got) {
   const { next, file, out } = readStart(dir), urls = got.urls.filter((u) => !/["'`$]/.test(u)).slice(0, 10);
-  return `폴더를 아직 지우지 않음. ${got.lost ? `연결 실패가 아니라 ${got.lost}. 데이터는 왔으므로 웹은 열림` : '응답이 온 주소가 있어 웹은 열림'}. fetch 로는 아직 받지 못했음
+  return `폴더를 아직 지우지 않음. ${got.lost ? lossSay(got.lost) : '응답이 온 주소가 있어 웹은 열림'}. fetch 로는 아직 받지 못했음
 
 [${next ? '다음' : '지금'} 할 일] 쪽을 이 명령으로 받아 조사를 이어 감(저장할 자리는 스크립트가 정함. 샌드박스가 막으면 승인을 한 번 청함): ${command('fetch', dir)} ${(urls.length ? urls : ['<공식 문서나 원본 저장소의 주소>']).map((u) => `"${u}"`).join(' ')}
 읽은 것으로 결과 파일을 쓰고 실행함: ${command('check', file ?? out ?? '<결과 파일>')} "${dir}"
@@ -1049,7 +1051,7 @@ function toFetch(dir, got) {
 function notDone(dir) {
   const pages = pagesOf(dir), why = readStart(dir).why, results = [...pages.values()], read = results.some((p) => p.ok);
   const unread = !read && pages.size ? '연 쪽에서 본문을 받지 못함' : '결과를 검사한 기록이 없음';
-  const lost = !read && !gotReply(dir) && (!pages.size || results.some((p) => p.result.includes(UNSAVED))) && unsavedIn(process.env, path.basename(dir)).why;
+  const lost = !read && !gotReply(dir) && (!pages.size || results.some((p) => lossOf(p.result))) && unsavedIn(process.env, path.basename(dir)).why;
   const reason = why ? `검사를 마치지 못함(${why})` : lost || unread;
   return [`전문가 작업 방식 조사 못 함: ${reason}`,
     ...(pages.size ? [...pages].map(([url, p]) => `- ${url}: ${p.result}`) : ['- 연 주소의 기록을 보지 못함. 이번에 실제로 연 주소와 받은 결과만 적음'])].join('\n');

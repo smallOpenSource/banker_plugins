@@ -2188,6 +2188,16 @@ test("받은 쪽을 저장하지 못했거나 응답이 왔는데 fetch 로 받�
   // 검색만 저장하지 못함, 화면에만 받음
   goes({ rows: [[to(GOOGLE), LOST]] }, (clean, dir) => assert.ok(sent(twice(clean, dir, ["<공식 문서나 원본 저장소의 주소>"])).includes(REASON)));
   goes({ rows: [[`curl -sSL ${B}`, "<html><body>글</body></html>"]] }, (clean, dir) => assert.match(sent(twice(clean, dir, [B])), /연 쪽에서 본문을 받지 못함/));
+  // 셸이 파일을 만들지 못함: curl 이 돌지 않아 웹이 열렸다고 하지 않음. fetch 로도 연결되지 않았으면 바로 끝남
+  const SHELL = "zsh:1: operation not permitted: /System/bk-no", asked = `curl -sSL '${A}' > /System/bk-no`;
+  goes({ rows: [[asked, SHELL]] }, (clean, dir) => {
+    const { stdout } = clean();
+    assert.ok(stdout.startsWith(`폴더를 아직 지우지 않음. 연결 실패가 아니라 파일에 쓰지 못함(${SHELL}). 웹이 열렸는지는 이 오류로 알 수 없음. `) && !stdout.includes("데이터는 왔으므로"), stdout);
+    assert.ok(stdout.includes(` fetch "${dir}" "${A}"\n`), stdout);
+    clean();
+    assert.ok(sent(clean().stdout).startsWith(`전문가 작업 방식 조사 못 함: 파일에 쓰지 못함(${SHELL})\n`));
+  });
+  goes({ rows: [[asked, SHELL]], opened: `${A}\t${DEAD}\n` }, (clean, dir) => { const r = clean(); assert.ok(r.status === 0 && !existsSync(dir) && r.stdout.includes("조사 못 함: 연 쪽에서 본문을 받지 못함\n") && r.stdout.includes("웹 조사 불가"), r.stdout); });
   // 다른 스킬이 부름: 마지막 줄이 그 스킬의 다음 단계로 바로 보내지 않음
   goes({ rows: [[to(A), LOST]], next: ["--next", "2단계로 감"] }, (clean, dir) => {
     const { stdout } = clean();
