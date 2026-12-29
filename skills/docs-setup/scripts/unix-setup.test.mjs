@@ -3,11 +3,12 @@
 // installed on the PC and nothing leaves it. What works in a new terminal is setup-check.test.mjs.
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { findPython, needPython } from "../../../scripts/test-fixtures/find-python.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./unix-setup.sh", import.meta.url));
 const SKILL = readFileSync(new URL("../SKILL.md", import.meta.url), "utf8");
@@ -20,6 +21,9 @@ const PYTHON = `case "$*" in
   *"-m venv "*) mkdir -p "$3/bin"; cp "$0" "$3/bin/python"; exit 0 ;;
   *"-m pip install"*python-pptx*) [ -z "$PIP_FAIL" ] || { echo "ERROR: No matching distribution found for pymupdf"; echo "[notice] more"; exit 1; }; touch "$ROOT/libs"; exit 0 ;;
   *"import sys, pptx"*) [ -f "$ROOT/libs" ] || exit 1; echo "python-pptx 1.0.2, pymupdf 1.26.5, Python 3.11.9" ;;
+  *conda-meta*) case "$0" in */.venvs/* | */envs/*) exit 0 ;; esac; exit 1 ;;
+  *ensurepip*) [ -z "$NO_VENV$OLD" ] || exit 1 ;;
+  *version_info*) echo "\${OLD:-3.11.9}"; [ -z "$OLD" ] || exit 1 ;;
   *--version*) echo "Python 3.11.9" ;;
 esac`;
 const JAVA = `[ -f "$ROOT/java" ] || { echo "The operation couldn't be completed. Unable to locate a Java Runtime." >&2; exit 1; }
@@ -145,17 +149,68 @@ test("닿지 않는 망에서는 받지 않고 까닭을 적으며, 이미 있�
   assert.equal(run({ FAKE_NET: "28" }).code, 0, "다 있으면 망이 없어도 됨");
 });
 
-test("--python 은 그 python 에 깔고, 이 스킬의 것이 아닌 plantuml 은 바꾸지 않고, 틀린 인자는 2", { skip }, (t) => {
+test("--python 이 venv 나 conda 환경이면 그 python 에 깔고, 이 스킬의 것이 아닌 plantuml 은 바꾸지 않고, 틀린 인자는 2", { skip }, (t) => {
   const { root, home, run } = pc(t);
   mkdirSync(`${home}/bin`);
+  mkdirSync(`${root}/envs/x/bin`, { recursive: true });
+  copyFileSync(`${root}/python`, `${root}/envs/x/bin/python`);
   writeFileSync(`${home}/bin/plantuml`, "#!/bin/sh\necho mine\n");
-  const r = run({}, ["--python", "./python"]);
-  has(r, `- 변경: ${root}/./python -m pip install -U python-pptx pymupdf (종료 0)`);
+  const r = run({}, ["--python", "./envs/x/bin/python"]);
+  has(r, `- 변경: ${root}/./envs/x/bin/python -m pip install -U python-pptx pymupdf (종료 0)`);
   has(r, `- 그대로 둠: 이 스킬이 만들지 않은 ${home}/bin/plantuml 이 있어 바꾸지 않음`);
   assert.equal(readFileSync(`${home}/bin/plantuml`, "utf8"), "#!/bin/sh\necho mine\n");
   assert.equal(existsSync(`${home}/.venvs`), false);
   assert.deepEqual([run({}, ["--python", "no-such"]).code, run({}, ["--ask"]).code, run({}, ["--python"]).code], [2, 2, 2]);
   assert.equal(pc(t, { os: "MINGW64_NT-10.0" }).run().code, 2);
+});
+
+const NOT_THERE = (py, home) => `- 하지 않음: ${py} 은 venv 도 conda 환경도 아니라 거기에 깔지 않음(그 python 을 쓰는 다른 프로그램의 꾸러미와 섞이지 않게). 대신 ${home}/.venvs/banker-docs 를 씀`;
+test("--python 이 시스템의 python 이면 거기에 깔지 않고, 그것으로 만든 banker-docs venv 에 깖", { skip }, (t) => {
+  const { root, home, notes, run } = pc(t), py = `${root}/python`, venv = `${home}/.venvs/banker-docs`, r = run({}, ["--python", py]);
+  assert.equal(r.code, 0, r.lines.join("\n"));
+  for (const line of [NOT_THERE(py, home), `- 변경: ${py} -m venv ${venv} (종료 0)`, `- 변경: ${venv}/bin/python -m pip install -U python-pptx pymupdf (종료 0)`]) has(r, line);
+  assert.doesNotMatch(r.shown, new RegExp(`${py} -m pip`));
+  assert.match(readFileSync(notes, "utf8"), new RegExp(`^python=${venv}/bin/python\n`), "확인이 잴 python");
+});
+
+test("--python 의 python 에 이미 있으면 그것을 쓰고, banker-docs 가 되면 그것을 씀", { skip }, (t) => {
+  const one = pc(t), py = `${one.root}/python`;
+  writeFileSync(`${one.root}/libs`, "");
+  has(one.run({}, ["--python", py]), `- 그대로 둠: 이미 있음: python-pptx 1.0.2, pymupdf 1.26.5, Python 3.11.9 (${py})`);
+  assert.equal(existsSync(`${one.home}/.venvs`), false);
+  assert.match(readFileSync(one.notes, "utf8"), new RegExp(`^python=${py}\n`));
+  // 받은 python 에는 없고 banker-docs 에만 있음
+  const two = pc(t), own = `${two.home}/.venvs/banker-docs/bin/python`;
+  mkdirSync(join(own, ".."), { recursive: true });
+  writeFileSync(own, "#!/bin/sh\ncase \"$*\" in *'import sys, pptx'*) echo 'python-pptx 1.0.2, pymupdf 1.26.5, Python 3.12.1' ;; esac\n", { mode: 0o755 });
+  const r = two.run({}, ["--python", `${two.root}/python`]);
+  has(r, NOT_THERE(`${two.root}/python`, two.home));
+  has(r, `- 그대로 둠: 이미 있음: python-pptx 1.0.2, pymupdf 1.26.5, Python 3.12.1 (${own})`);
+  assert.doesNotMatch(r.shown, /-m (?:pip|venv)/);
+});
+
+test("--python 으로 venv 를 만들 수 없으면 어디에도 깔지 않고 까닭과 칠 명령을 냄", { skip }, (t) => {
+  for (const [env, why] of [[{ NO_VENV: "1" }, "venv 나 ensurepip 모듈이 없음(Python 3.11.9)"], [{ OLD: "3.6.8" }, "3.8 미만임(Python 3.6.8)"]]) {
+    const { root, home, run } = pc(t), r = run(env, ["--python", `${root}/python`]);
+    assert.equal(r.code, 1);
+    has(r, `- 사용자가 할 것: ${root}/python 로 venv 를 만들 수 없어 python-pptx, pymupdf 를 설치하지 않음. 까닭: ${why}. 칠 명령(3.8 이상을 찾거나 깔아 만듦): bash "${SCRIPT}"`);
+    assert.doesNotMatch(r.shown, /-m (?:pip|venv)/);
+    assert.deepEqual([existsSync(`${root}/libs`), existsSync(`${home}/.venvs`)], [false, false]);
+  }
+});
+
+test("진짜 python 으로 venv, conda 환경, 그 밖을 가름", { skip }, (t) => {
+  const found = findPython("import sys, venv; sys.exit(sys.version_info < (3, 8) or sys.prefix != sys.base_prefix)", "unix-setup.sh");
+  if (!needPython(t, found)) return;
+  const python = found.bin, root = mkdtempSync(join(tmpdir(), "banker-iso-")), line = readFileSync(SCRIPT, "utf8").match(/^isolated\(\) .*$/m)[0];
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(spawnSync(python, ["-m", "venv", "--without-pip", join(root, "v")]).status, 0);
+  const go = (py) => spawnSync("/bin/bash", ["-c", `${line}\nisolated "$1"`, "x", py]).status;
+  assert.deepEqual([go(join(root, "v", "bin", "python")), go(python), go(join(root, "none"))].map((x) => x === 0), [true, false, false]);
+  const code = line.match(/-c '([^']*)'/)[1], conda = () => spawnSync(python, ["-c", `import sys; sys.prefix = sys.base_prefix = sys.argv[1]; exec(sys.argv[2])`, root, code]).status;
+  assert.equal(conda(), 1);
+  mkdirSync(join(root, "conda-meta"));
+  assert.equal(conda(), 0);
 });
 
 test("남길 자리에 쓰지 못하면 그 줄을 보고에 옮기라고 하고, 남길 때 주소의 사용자 정보는 가림", { skip }, (t) => {
@@ -175,6 +230,7 @@ test("SKILL.md 는 Linux 와 macOS 의 설치를 이 스크립트 한 줄로 하
   const mine = SKILL.split(/^## /m).find((s) => s.startsWith("2. 설치 (Linux, macOS)")) ?? "";
   assert.match(mine, /^bash "<S>\/scripts\/unix-setup\.sh"/m);
   assert.match(mine, /`timeout` 을 붙이지 않는다/);
+  assert.match(SKILL, /^- \*\*자동\(기본\)\*\*: [^\n]*`--python` 을 붙이지 않고 2절을 그대로 부른다\.[^\n]*따로 깔지 않는다/m);
   assert.match(mine, /종료 1 은 [^\n]*그때도 5절로 간다/);
   const blocks = [...SKILL.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1]).join("\n");
   assert.doesNotMatch(blocks, /\btimeout \d|\bbrew |\bdnf |\bcurl /, "따로 칠 설치 명령이 남지 않음");

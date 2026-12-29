@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 새로 연 터미널에서 docs-setup 이 깐 것이 되는지 재고 [보낼 글] 을 냄. unix-setup.sh 가 남긴 줄(변경, 실패, 하지 않은 것)도 넣음. 아무것도 깔거나 내려받지 않음.
-# 쓰기: bash setup-check.sh [python 의 전체 경로, 기본은 unix-setup.sh 가 쓴 것]   (Windows 는 setup-check.ps1). 끝까지 쟀으면 안 되는 것이 있어도 종료 0
+# 쓰기: bash setup-check.sh [python 의 전체 경로. unix-setup.sh 가 쓴 것을 적어 두었으면 그것을 재고 이것은 보지 않음]   (Windows 는 setup-check.ps1). 끝까지 쟀으면 안 되는 것이 있어도 종료 0
 # plantuml 은 종료 코드로 판정하지 않음. dot 이 없으면 -version 은 그림이 되어도 16 이고, 그림은 오류 글만 들어도 0 임(1.2026.6 실측). 그린 그림에 넣은 이름이 있는지 봄
 . "$(dirname "$0")/new-shell.sh"
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -32,9 +32,9 @@ how() {
 # 소비 스킬이 쓸 python 과 두 라이브러리
 check_python() {
   local own=$HOME/.venvs/banker-docs/bin/python fix="bash \"$HERE/unix-setup.sh\""
-  BANKER_PY=$1
-  [ -n "$BANKER_PY" ] || BANKER_PY=$(sed -n 's/^python=//p' "$NOTES" 2> /dev/null)
-  BANKER_PY=${BANKER_PY:-$own}
+  # unix-setup.sh 는 받은 python 이 아니라 venv 에 깔았을 수 있어, 적어 둔 것이 먼저임
+  BANKER_PY=$(sed -n 's/^python=//p' "$NOTES" 2> /dev/null)
+  BANKER_PY=${BANKER_PY:-${1:-$own}}
   export BANKER_PY
   [ "$BANKER_PY" = "$own" ] || fix="$fix --python \"$BANKER_PY\""
   MODE=new
@@ -96,6 +96,7 @@ check_plantuml() {
   DRAWN="없어도 그림은 위처럼 됨. "
 }
 
+[ "$1" != --python ] || shift
 JAVA="" DOT="" DRAWN=""
 check_python "$1"
 check_java

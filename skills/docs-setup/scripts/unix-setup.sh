@@ -3,6 +3,7 @@
 # 쓰기: bash unix-setup.sh [--python <인터프리터>]
 # - 없는 것만 하고, 다시 돌리면 남은 것만 함. 친 설치 명령마다 종료 코드와, 실패하면 오류의 마지막 줄을 적음
 # - 되는지는 setup-check.sh 가 새 터미널에서 재고, 여기서 한 일까지 합쳐 [보낼 글] 을 냄
+# - 꾸러미는 venv 나 conda 환경에만 깖. --python 이 그 밖의 python 이면 그것으로 ~/.venvs/banker-docs 를 만들어 거기에 깖
 # - 비밀번호를 묻지 않음. 권한이 없으면 사용자가 칠 명령을 냄
 # 종료 코드: 0 할 것을 다 함(graphviz 는 하지 않아도 됨), 1 실패했거나 사용자가 할 것이 남음, 2 인자가 틀렸거나 Windows
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -89,6 +90,13 @@ pkg() {
 }
 
 usable() { "$1" -I -c 'import sys, venv, ensurepip; sys.exit(sys.version_info < (3, 8))' </dev/null >/dev/null 2>&1; }
+isolated() { "$1" -I -c 'import os, sys; sys.exit(sys.prefix == getattr(sys, "base_prefix", sys.prefix) and not os.path.isdir(os.path.join(sys.prefix, "conda-meta")))' </dev/null >/dev/null 2>&1; }
+# usable 이 아닌 python 의 까닭
+unusable() {
+  local v
+  if v=$("$1" -I -c 'import sys; print("%d.%d.%d" % sys.version_info[:3]); sys.exit(sys.version_info < (3, 8))' </dev/null 2>/dev/null); then echo "venv 나 ensurepip 모듈이 없음(Python ${v})"
+  elif [ -n "$v" ]; then echo "3.8 미만임(Python ${v})"; else echo "실행되지 않음"; fi
+}
 find_base() {
   local p
   for p in python3.12 python3.11 python3.13 python3.10 python3.9 python3.8 python3; do
@@ -103,6 +111,12 @@ libs() {
 }
 
 need_base() {
+  if [ -n "$ASKED" ]; then
+    BASE=$ASKED
+    usable "$BASE" && return 0
+    note "사용자가 할 것" "${BASE} 로 venv 를 만들 수 없어 python-pptx, pymupdf 를 설치하지 않음. 까닭: $(unusable "$BASE"). 칠 명령(3.8 이상을 찾거나 깔아 만듦): bash \"$HERE/unix-setup.sh\""
+    return 1
+  fi
   find_base && return 0
   if [ "$MAC" = no ]; then pkg "python" "사용자가 할 것" python3.11 "python3 python3-venv" || return 1; fi
   find_base && return 0
@@ -118,6 +132,11 @@ make_venv() {
 python_part() {
   local had
   if had=$(libs); then note "그대로 둠" "이미 있음: ${had} (${PY})"; return; fi
+  if [ -n "$ASKED" ] && ! isolated "$ASKED"; then
+    PY=$VENV/bin/python
+    note "하지 않음" "${ASKED} 은 venv 도 conda 환경도 아니라 거기에 깔지 않음(그 python 을 쓰는 다른 프로그램의 꾸러미와 섞이지 않게). 대신 ${VENV} 를 씀"
+    if had=$(libs); then note "그대로 둠" "이미 있음: ${had} (${PY})"; return; fi
+  fi
   if ! reach "pip 색인"; then
     note 실패 "python-pptx, pymupdf 를 설치하지 않음. ${WHY}"
     # curl 을 깔 권한이 없으면 python 도 사용자가 깖. 칠 명령을 한 번에 모두 냄
