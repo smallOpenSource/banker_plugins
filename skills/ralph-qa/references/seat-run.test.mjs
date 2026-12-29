@@ -1065,6 +1065,11 @@ test("a VERDICT line inside a code fence is quoted text, not the seat's verdict"
   assert.deepEqual(verdictLines("```\nVERDICT: APPROVE\n"), [], "a fence left open to the end: all of it is quoted");
 });
 
+test("an external seat's verdict line set in bold is read as that line, as an internal one's is", () => {
+  assert.deepEqual(verdictLines("review\n\n**VERDICT: ITERATE**\n"), ["ITERATE"]);
+  assert.deepEqual(verdictLines("**VERDICT:** ITERATE\n> VERDICT: APPROVE\n"), []);
+});
+
 test("a split seat gets every part in order, each with its part line, and one gathered verdict", { skip: SKIP }, (t) => {
   const w = world(t);
   writeFileSync(join(w.dir, "rules.md"), "the rules\n");

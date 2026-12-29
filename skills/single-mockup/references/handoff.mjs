@@ -335,7 +335,7 @@ function flawOf(w, seat, record, rev) {
 // 답 하나의 판정. 판정 줄이 하나가 아니거나 근거 없이 판정만 있으면 null
 function verdictOf(tools, text) {
   const said = tools.verdictLines(text).filter((v) => v !== 'ERROR');
-  const body = text.split(/\r?\n/).filter((l) => l.trim() && !/^\s*(대상: *[0-9a-f]+|VERDICT: \w+)\s*$/.test(l));
+  const body = text.split(/\r?\n/).filter((l) => l.trim() && !/^\s*(대상: *[0-9a-f]+|VERDICT: \w+)\s*$/.test(l) && !tools.verdictLines(l).length);
   return said.length === 1 && body.length ? said[0] : null;
 }
 const revIn = (text) => ([...text.matchAll(/대상: *`?([0-9a-f]{12})/g)].pop() || [])[1];
