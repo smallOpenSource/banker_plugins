@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { leftOut, seenByVoters } from "./left-out.mjs";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
+import { enclosing, isCode } from "./source-code.mjs";
 import { parseVotes, render, renderOffline, reviewClaims, reviewFinish, reviewOffline } from "./research-report.mjs";
 
 for (const k of ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]) delete process.env[k]; // 시험을 돌리는 세션의 기록이 섞이지 않게
@@ -48,9 +49,9 @@ const pages = (dir) => { for (const [url, body] of Object.entries(PAGES)) keep(d
 const opened = () => { const d = research(); d.pages.pop(); return d; };
 // 검증자 셋의 답. 셋째는 이슈를 열었고 C-2 는 읽지 못했다.
 const ANSWERS = [
-  `C-1 | 유지 | 문서에 있음 | ${DOC}\nC-2 | 유지 | 문서에 있음 | ${DOC}\nC-3 | 반증 | 문서에 없음 | ${DOC}\n`,
-  `C-1 | 유지 | a | b 를 봄 | ${SRC}, ${DOC}\nC-2 | 유지 | 소스와 같음 | ${SRC}\nC-3 | 반증 | 실패 사례 있음 | ${SRC}\n`,
-  `C-1 | 유지 | 반례 없음 | https://docs.example/issue/1\nC-2 | 확인 못함 | 본문 잘림 | ${DOC}\nC-3 | 유지 | 반례 없음 | ${DOC}\n`,
+  `C-1 | 유지 | 문서에 있음. 문서와 소스: 같음 | ${DOC}\nC-2 | 유지 | 문서에 있음 | ${DOC}\nC-3 | 반증 | 문서에 없음 | ${DOC}\n`,
+  `C-1 | 유지 | a | b 를 봄. 문서와 소스: 같음 | ${SRC}, ${DOC}\nC-2 | 유지 | 소스와 같음 | ${SRC}\nC-3 | 반증 | 실패 사례 있음 | ${SRC}\n`,
+  `C-1 | 유지 | 반례 없음. 문서와 소스: 같음 | https://docs.example/issue/1\nC-2 | 확인 못함 | 본문 잘림 | ${DOC}\nC-3 | 유지 | 반례 없음 | ${DOC}\n`,
 ];
 const IDS = ["C-2", "C-1", "C-3"];
 // 스크립트의 merge 와 같은 꼴
@@ -793,7 +794,7 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
 
 // 2026-12-29 Windows 세션(255w)의 값. 열어 보라고 하자 두 자료를 목록에서 지우고 "missed" 를 비워, 보고서가 "모두 읽음" 이라고 했다
 const BUDGET = "Node 24.21 이후에는 rmSync 가 Windows EPERM 에서 재시도 예산을 지킨다", SPREAD = "Node 버전별 Windows 재시도 동작 차이 전체", PULL = "https://api.github.com/repos/nodejs/node/pulls/64698";
-const MERGED = "nodejs PR 64698 본문에 Windows 의 retryDelay 를 1000 으로 나누는 계산 수정이 있음을 확인. merged_at 2026-08-20 로 병합된 PR 임";
+const MERGED = "nodejs PR 64698 본문에 Windows 의 retryDelay 를 1000 으로 나누는 계산 수정이 있음을 확인. merged_at 2026-08-20 로 병합된 PR 임. 문서와 소스: 같음";
 function dropping(s, between) {
   const d = opened(), left = { text: "PR 64698 과 64017 이 실제로 병합돼 현재 릴리스에 들어갔는지", why: "PR 상태 필드를 확인하지 않음" }, go = (env = {}) => { const r = spawnSync(process.execPath, [script, "check", s.file], { encoding: "utf8", env: { ...process.env, ...env } }); return { status: r.status, out: r.stdout + r.stderr }; };
   pages(s.dir);
@@ -960,6 +961,73 @@ test("고친 자취가 있으면 다섯 번까지 청하고, 검증자를 기다
   assert.equal(status, 0, out);
   assert.doesNotMatch(out, /스크립트가 정함/);
 }));
+
+// 2026-12-28 macOS 세션(255mx): if/else 두 줄만 옮겨 반복문을 빠뜨린 주장이 3:0 "높음" 으로 나갔다
+const NODE_FILE = "https://raw.githubusercontent.com/nodejs/node/main/src/node_file.cc";
+const RM_SYNC = `static bool Other() {
+  return true;
+}
+
+static void RmSync(const FunctionCallbackInfo<Value>& args) {
+  int maxRetries = args[1].As<Int32>()->Value();
+  int recursive = args[2]->IsTrue();
+#ifdef _WIN32
+  bool cleared_readonly = false;
+#endif
+
+  while (maxRetries >= 0) {
+    if (recursive) {
+      std::filesystem::remove_all(file_path, error);
+    } else {
+      std::filesystem::remove(file_path, error);
+    }
+    if (!error) return;
+    if (!can_omit_error(error)) break;
+    maxRetries--;
+  }
+}
+
+static void Next() {
+}
+`;
+const CUT_QUOTE = "if (recursive) { std::filesystem::remove_all(file_path, error); } else { std::filesystem::remove(file_path, error); }";
+
+test("소스 코드를 옮긴 주장: 검증자의 글에 둘러싼 함수를 싣고, 문서와 소스가 같은지 따로 적게 함", () => session((s) => {
+  keep(s.dir, FS, FS_TEXT);
+  keep(s.dir, NODE_FILE, RM_SYNC);
+  s.put("research.json", { question: "다시 시도하는가", answer: ["C-3"], claims: [{ id: "C-3", claim: "단일 파일을 recursive 없이 지우면 maxRetries 는 적용되지 않는다. 기본값은 0 이다", sources: [{ url: FS, quote: "This option is ignored if the recursive option is not true. Default: 0." }, { url: NODE_FILE, quote: CUT_QUOTE }] }], unverified: [], pages: [FS, NODE_FILE].map((url) => ({ url, primary: true, read: true })) });
+  assert.match(s.check().out, ALL_ASKED);
+  for (const n of [1, 2, 3]) {
+    const ask = readFileSync(join(s.round(), `ask-${n}.md`), "utf8");
+    assert.match(ask, /둘러싼 함수의 처음부터 끝까지[^\n]*\n문서와 소스를 함께 단 주장\(C-3\)은/);
+    assert.match(ask, /----- C-3 \| https:\/\/raw\S+ 5~22번째 줄\nstatic void RmSync[^]*  while \(maxRetries >= 0\) \{[^]*maxRetries--;\n  \}\n\}\n-----\n$/);
+  }
+  const vote = (end) => `C-3 | 유지 | 소스도 비재귀일 때 단일 제거를 실행함.${end} | ${FS}, ${NODE_FILE}\n`;
+  s.votes([vote(" 문서와 소스: 같음"), vote(" 문서와 소스: 다름"), vote("")]);
+  assert.match(s.check().out, /검증자 2 의 답[^]*- C-3: 문서의 말과 소스의 동작이 다르다고 적고 "유지" 라고 함/);
+  s.votes(["", vote(" 문서와 소스: 같음")]);
+  assert.match(s.check().out, /"C-3": "<보통 까지>"/);
+  s.put("finish.json", { summary: ["C-3"], confidence: { "C-3": "높음" }, method: "독립 검증자 3명", search: "됨", missed: [], conflicts: [] });
+  assert.match(s.check().out, /확신은 "보통" 까지임\(문서와 소스가 같은 말이라고 세 검증자가 모두 적지는 않음\)/);
+  s.votes(["", "", vote(" 문서와 소스: 같음")]);
+  assert.match(s.check().out, /\| C-3 \|[^\n]*\| 높음 \| 3:0 \|/);
+}));
+
+test("소스 코드인 주소만 소스로 보고, 문서만 단 주장의 글에는 소스 이야기를 넣지 않음", () => {
+  for (const url of [NODE_FILE, "https://github.com/nodejs/node/blob/v24.0.0/lib/fs.js#L10", "https://unpkg.com/a@1/index.mjs", "https://docs.rs/tokio/1/src/tokio/fs/mod.rs.html", "https://go.dev/src/os/file.go"]) assert.ok(isCode(url), url);
+  for (const url of [FS, "https://github.com/vercel/next.js", "https://en.wikipedia.org/wiki/Node.js", "https://raw.githubusercontent.com/nodejs/node/main/doc/api/fs.md", "https://a.example/index.php", "글"]) assert.ok(!isCode(url), url);
+  assert.equal(enclosing(RM_SYNC, "없는 조각이라 찾지 못함"), null);
+  assert.equal(enclosing("def a():\n  pass\n\ndef b(x):\n    for i in x:\n        run_it(i)\n\ndef c():\n  pass\n", "run_it(i) ... for i in x:").text.trim(), "def b(x):\n    for i in x:\n        run_it(i)");
+  const long = enclosing(`function f() {\n${"  step(1);\n".repeat(500)}  target(2);\n${"  step(3);\n".repeat(500)}}\n`, "target(2);");
+  assert.ok(long.text.includes("target(2);") && long.to - long.from <= 140, `${long.from}~${long.to}`);
+  session((s) => {
+    keep(s.dir, FS, FS_TEXT); keep(s.dir, ISSUE, ISSUE_TEXT);
+    const claims = [{ id: "C-1", claim: "maxRetries 의 기본값은 0 이다", sources: [{ url: FS, quote: "Default: 0." }, { url: ISSUE, quote: "never retries on Windows" }] }];
+    s.put("research.json", { question: "다시 시도하는가", answer: ["C-1"], claims, unverified: [], pages: [FS, ISSUE].map((url) => ({ url, primary: true, read: true })) });
+    assert.match(s.check().out, ALL_ASKED);
+    assert.doesNotMatch(readFileSync(join(s.round(), "ask-1.md"), "utf8"), /소스 코드인|문서와 소스|소스의 원문/);
+  });
+});
 
 test("SKILL.md 의 예 둘은 검사를 지나고, 적은 절 이름이 보고서와 같음", () => {
   const skill = readFileSync(join(here, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
