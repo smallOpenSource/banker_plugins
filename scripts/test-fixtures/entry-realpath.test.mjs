@@ -48,6 +48,7 @@ const CASES = {
   "hooks/ralph-continue-codex.mjs": HOOK,
   "hooks/reply-check.mjs": HOOK,
   "hooks/retired-notify.mjs": HOOK,
+  "hooks/stage-check.mjs": HOOK,
   "hooks/stop-codex.mjs": HOOK,
   "hooks/update-notify.mjs": HOOK,
   "scripts/test-files.mjs": {},

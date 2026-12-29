@@ -798,7 +798,7 @@ try {
   // hooks.json), but files[] still ships them, so assert all are packaged like the rest.
   const hookFiles = ['hooks.json', 'obsidize-hook.mjs', 'run.cjs', 'telemetry-count.mjs', 'telemetry-count-skill.mjs',
     'update-fetch.mjs', 'update-notify.mjs', 'update-checkin.mjs', 'retired-notify.mjs', 'gptaku-pypatch.mjs', 'register.mjs', 'graceful-pause.mjs', 'progress.mjs',
-    'progress-fallback.mjs', 'reply-check.mjs', 'with-node.sh'];
+    'progress-fallback.mjs', 'reply-check.mjs', 'stage-check.mjs', 'with-node.sh'];
   for (const f of hookFiles) {
     ok(fs.existsSync(path.join(root, 'hooks', f)), `hooks/${f} exists in the repo`);
   }
@@ -884,7 +884,7 @@ try {
     path.join('skills', 'setup-bypass-permissions', 'scripts', 'bypass-permissions.test.mjs'),
     path.join('skills', 'setup-bypass-permissions', 'scripts', 'fallbacks.test.mjs'),
     path.join('hooks', 'graceful-pause.test.mjs'), path.join('hooks', 'graceful-pause.engine.test.ts'),
-    path.join('hooks', 'progress.test.mjs'), path.join('hooks', 'progress.engine.test.ts'), path.join('hooks', 'register.test.mjs'),
+    path.join('hooks', 'progress.test.mjs'), path.join('hooks', 'progress.engine.test.ts'), path.join('hooks', 'register.test.mjs'), path.join('hooks', 'stage-check.test.mjs'),
     // lineage.py is Python; its test is test_lineage.py (not *.test.mjs). files[] excludes
     // it via `!**/test_*.py`. pkgRoot IS the installed tarball Codex copies from, so this one
     // assertion covers BOTH runtimes: a leaked test would ship to Claude and Codex alike.
