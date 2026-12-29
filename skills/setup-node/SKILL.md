@@ -110,6 +110,7 @@ done
 
 ## nvm 공통 설치 (Rocky8·Ubuntu·Debian·macOS)
 ```bash
+. "<S>/scripts/rc-lines.sh"; rc_save   # 아래 설치가 스스로 고치는 셸 설정 파일을 앞뒤로 견줌
 # 최신 nvm 릴리스 태그 자동확인(하드코딩 회피). 실패 시 수동 확인 안내
 NVM_LATEST=$(curl -fsSL --connect-timeout 10 --max-time 30 https://api.github.com/repos/nvm-sh/nvm/releases/latest \
   | grep -m1 '"tag_name":' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
@@ -137,9 +138,10 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
 ### BANKER_NODE_END ###
 EOF
-then L="이번에 nvm 을 읽는 블록을 더함. 되돌리려면 그 파일에서 BANKER_NODE_BEGIN 줄부터 BANKER_NODE_END 줄까지 지움"
+then L="이번에 nvm 을 읽는 블록을 더함"
 else L="블록을 쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi
 printf '%s\n' "답에 그대로 옮길 줄: $RC_FILE: $L"
+rc_added
 [ ! -s "$HOME/.nvm/nvm.sh" ] || . "$HOME/.nvm/nvm.sh"   # rc 파일을 읽지 않음. Ubuntu 의 .bashrc 는 대화형 셸이 아니면 앞에서 끝나 nvm 이 잡히지 않음
 
 nvm install --lts          # 2026-07 기준 22 이상의 현재 LTS 자동 설치
@@ -187,7 +189,7 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 - 스크립트가 `[보낼 글 끝]` 을 내지 못했으면 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
 
 `Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다. nvm 의 `install.sh` 는 이 절차에서 체크섬을 검증하지 않으므로, 설치 스크립트를 검증했다고 적지 않는다.
-4-field 보고: 변경(nvm 설치 경로·rc 마커·설치된 Node 버전) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
+4-field 보고: 변경(nvm 설치 경로·설치된 Node 버전, 위 명령이 낸 `답에 그대로 옮길 줄:` 뒤의 글 모두(설치가 고친 셸 설정 파일이 여기 있음)) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
 
 ## 함정
 - **새 셸에만 반영**: nvm은 현재 셸에 `source ~/.bashrc`(또는 `~/.zshrc`) 하지 않으면 안 보임.

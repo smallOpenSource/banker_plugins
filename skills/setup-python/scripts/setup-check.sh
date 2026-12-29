@@ -2,6 +2,7 @@
 # 새로 연 터미널에서 python, pipx, uv 가 되는지 재고 [보낼 글] 을 냄. 아무것도 깔거나 내려받지 않음.
 # 쓰기: bash setup-check.sh   (Windows 는 setup-check.ps1). 끝까지 쟀으면 안 되는 것이 있어도 종료 0
 . "$(dirname "$0")/new-shell.sh"
+. "$(dirname "$0")/rc-lines.sh"
 AGAIN='없음(OS 마다 다름). setup-python 스킬의 설치 절을 다시 함'
 
 # 판을 붙여 부르는 python. 깔리지 않은 판은 적지 않고, 하나도 되지 않으면 안 되는 것으로 적음
@@ -53,5 +54,7 @@ check_default
 check_tool pipx
 check_tool uv
 check_index
+RC=$(rc_like '^export PATH=[^=;&|]*/\.local/bin[^=;&|]*$|^(\.|source) "?[^"=;&|]*/\.local/bin/env(\.fish)?"?$')
+[ -z "$RC" ] || say note "~/.local/bin 을 PATH 에 넣는 셸 설정 파일의 줄: $RC. pipx, uv 의 설치나 이 스킬이 더했을 수 있음. 되돌리려면 이 줄도 지움"
 while IFS= read -r line; do say note "$line"; done < <(bash "$(dirname "$0")/brew-bottle.sh" --why python@3.11)   # uv 로 깔았어도 까닭을 남김
 finish

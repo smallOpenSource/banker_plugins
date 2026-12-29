@@ -13,7 +13,7 @@ export const PS = WIN ? join(process.env.SystemRoot, "System32", "WindowsPowerSh
 /** 이 PC 에서 시험할 수 있는 것: Windows 는 PowerShell 5.1, 다른 OS 는 bash 와 (있으면) zsh, pwsh */
 export const RUNNERS = WIN ? ["powershell"] : ["bash", onPath("zsh") && "zsh", PS && "powershell"].filter(Boolean);
 const LIMIT = 8;
-const CORE = ["sh", "bash", "env", "mktemp", "uname", "sed", "tail", "head", "tr", "sleep", "rm", "grep", "cut", "date", "ls", "cat", "cp", "dirname", "find", "perl", "setsid"];
+const CORE = ["sh", "bash", "env", "mktemp", "uname", "sed", "tail", "head", "tr", "sleep", "rm", "grep", "cut", "date", "ls", "cat", "cp", "dirname", "awk", "find", "perl", "setsid"];
 
 // 가짜 도구. answers 의 열쇠는 `이름 인자...`(끝이 * 이면 앞부분만 견줌), 값은 { out, code, hang, die, real, deck, pdf }
 // real 은 진짜 Node 로 돌림, deck 은 마지막 인자에 덱을 씀, pdf 는 마지막 인자의 덱 옆에 PDF 를 씀

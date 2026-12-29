@@ -836,7 +836,7 @@ try {
     ...['init-dir', 'marker-block', 'service-template', 'templates']
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
-    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
+    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'), path.join('skills', 'setup-python', 'scripts', 'rc-lines.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['agent-files', 'approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'look', 'modify', 'names', 'no-overlay', 'opinions',

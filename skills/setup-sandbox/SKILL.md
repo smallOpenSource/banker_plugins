@@ -140,7 +140,7 @@ Windows PowerShell 은 이 줄이다. winget 으로 깐다(`winget install --id 
 [Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/configure.ps1" rust
 ```
 - cargo 가 이미 있으면 깔지도 올리지도 않는다.
-- 깐 판이나 하지 못한 까닭(종료 코드, 오류, 다시 칠 명령)을 `답에 그대로 옮길 줄:` 하나로 낸다. 보고에 그 뒤의 글을 그대로 옮긴다.
+- 깐 판이나 하지 못한 까닭(종료 코드, 오류, 다시 칠 명령)과, rustup 이 고친 셸 설정 파일(Windows 는 사용자 PATH)을 `답에 그대로 옮길 줄:` 로 낸다. 보고에 그 뒤의 글을 모두 그대로 옮긴다.
 
 ## 5. 폴드인 - git safe.directory ($team/worktree)
 공유 워크트리·컨테이너 등 소유자가 다른 repo 에서 git 이 "dubious ownership" 로 명령을 거부하는 문제를

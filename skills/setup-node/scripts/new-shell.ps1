@@ -132,7 +132,7 @@ function Add-PathNote {
   $seen = @(foreach ($dir in @($script:NsPlaces | ForEach-Object { $_.Dir } | Select-Object -Unique)) {
     if ($dirs -contains $dir.TrimEnd('\', '/')) { "$dir ($(@($script:NsPlaces | Where-Object { $_.Dir -eq $dir } | ForEach-Object { $_.Tool } | Select-Object -Unique) -join ', '))" }
   })
-  if ($seen.Count) { Say note "사용자 PATH 에 적혀 있는 자리: $($seen -join ', '). winget 같은 설치 도구가 적는 자리라, 이번에 깔았으면 사용자 PATH 도 이번에 바뀐 것임" }
+  if ($seen.Count) { Say note "사용자 PATH 에 적혀 있는 자리: $($seen -join ', '). 설치 도구가 적는 자리라, 이번에 깔았으면 사용자 PATH 도 이번에 바뀐 것임" }
 }
 
 # 보낼 글을 내고, 맨 끝에 뒤의 물음에 다시 돌릴 명령을 적음(앞의 글을 기억으로 옮기다 틀린 일이 있음). Rest 는 setup-check.ps1 이 받은 인자

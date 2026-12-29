@@ -170,7 +170,8 @@ for (const [name, [cut, what]] of Object.entries(RC_CASES)) for (const sh of ["/
       return said[0].slice(`답에 그대로 옮길 줄: ${rc}: `.length);
     };
     const first = go(), once = readFileSync(rc, "utf8");
-    assert.ok(first.startsWith("이번에 ") && first.includes(what) && first.includes("더함. 되돌리려면 "), first);
+    // setup-node 와 setup-python 은 설치 스크립트가 더한 줄까지 rc_added 가 모아 되돌리는 법과 함께 냄
+    assert.ok(first.startsWith("이번에 ") && first.includes(what) && (/^setup-(?:node|python)$/.test(name) ? first.endsWith("더함") : first.includes("더함. 되돌리려면 ")), first);
     assert.match(go(), /^이 명령 전에 이미 .*바꾸지 않음$/);
     assert.equal(readFileSync(rc, "utf8"), once, "두 번 더하지 않음");
     if (name === "setup-java") {
@@ -406,7 +407,7 @@ test("setup-python 의 감지가 Python, pipx, uv 가운데 모자란 것만 적
 });
 
 test("setup-python 의 공통 설치가 이미 도는 pipx 와 uv 를 다시 받지 않음", { skip: WINDOWS && "bash 블록" }, (t) => {
-  const block = firstBlock(read(PYTHON).split("\n## pipx·uv 공통 설치")[1]);
+  const block = firstBlock(read(PYTHON).split("\n## pipx·uv 공통 설치")[1]).replaceAll("<S>", join(ROOT, "skills/setup-python"));
   const run = (sh, have) => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-pycommon-")));
     t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -911,15 +912,16 @@ test("RHEL 8 의 브라우저 자리는 /opt 이고, 전에 정한 자리는 쓸
     const r = spawnSync("bash", ["-c", `umask 077\n${script}`], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PLAYWRIGHT_BROWSERS_PATH: "/home/me/own" }, ...(root ? { uid: 65534, gid: 65534 } : {}) });
     return [r.stdout.trim(), existsSync(file) ? readFileSync(file, "utf8") : ""];
   };
-  const expected = (place) => [`브라우저 자리: ${place}`, `export PLAYWRIGHT_BROWSERS_PATH=${place}\nexport DISPLAY=:99\n`];
+  const opened = (was) => `답에 그대로 옮길 줄: ${fresh}: 안의 것까지 권한을 777 로 바꿈(누구나 쓸 수 있음. 전: ${was}). 되돌리는 명령: \`sudo chmod -R go-w ${fresh}\`\n`;
+  const expected = (place, was) => [`${was ? opened(was) : ""}브라우저 자리: ${place}`, `export PLAYWRIGHT_BROWSERS_PATH=${place}\nexport DISPLAY=:99\n`];
   try {
-    assert.deepEqual(run(), expected(fresh), "처음이면 /opt. 이 셸의 변수는 따르지 않음");
+    assert.deepEqual(run(), expected(fresh, "폴더가 없었음"), "처음이면 /opt. 이 셸의 변수는 따르지 않음");
     assert.deepEqual(run(), expected(fresh), "다시 돌려도 같음");
     writeFileSync(file, `export PLAYWRIGHT_BROWSERS_PATH=${old}\n`);
     if (root) chownSync(file, 65534, 65534);
     assert.deepEqual(run(), expected(old), "전에 /app 에 깔았으면 그대로");
     chmodSync(app, 0);
-    assert.deepEqual(run(), expected(fresh), "/app 에 들어가지 못하면 /opt");
+    assert.deepEqual(run(), expected(fresh, "777"), "/app 에 들어가지 못하면 /opt");
     rmSync(file);
     rmSync(fresh, { recursive: true });
     chmodSync(opt, 0);

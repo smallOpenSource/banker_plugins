@@ -265,7 +265,7 @@ const realPython = () => spawnSync(anyPython.bin, ["-c", "import sys; print(sys.
 const FAKE_GIT = '#!/bin/sh\n[ -z "$GIT_FAIL" ] || { echo "error: could not lock config file" >&2; exit 255; }\ncase "$*" in *--get-all*) cat "$HOME/safe" 2>/dev/null || exit 1 ;; *) for a; do :; done; echo "$a" >> "$HOME/safe" ;; esac\n';
 function configure(shell, name, steps, { tools = {}, env = {}, timeout } = {}) {
   const home = newDir(`${name} ${shell}`, "home"), bin = newDir(`${name} ${shell}`, "bin");
-  for (const n of ["dirname", "grep", "sed", "tail", "uname", "cat", "head", "mktemp", "rm", "sh", "sleep", "mkdir", "chmod"]) if (!tools[n] && !existsSync(join(bin, n))) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
+  for (const n of ["dirname", "grep", "sed", "tail", "uname", "cat", "head", "mktemp", "rm", "sh", "sleep", "mkdir", "chmod", "awk"]) if (!tools[n] && !existsSync(join(bin, n))) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
   for (const [n, body] of Object.entries(tools)) writeFileSync(join(bin, n), body, { mode: 0o755 });
   const { home: ps, env: base } = shell === "powershell" ? pwshEnv() : { env: {} };
   const [cmd, args] = shell === "powershell" ? [PS, ["-NoProfile", "-NonInteractive", "-File", join(HERE, "configure.ps1")]] : ["/bin/bash", [join(HERE, "configure.sh")]];
@@ -320,6 +320,13 @@ test("bash: rust 단계는 cargo 가 없을 때만 받아 깔고, 임시 폴더�
   const broken = rust("broken", CARGO, { tools: { cargo: '#!/bin/sh\necho "error: rustup could not choose a version of cargo to run" >&2; exit 1\n' } });
   assert.equal(broken.status, 1);
   assert.match(broken.stdout, /이미 있어 깔지 않음\. 그러나 `[^`]*cargo --version` 이 종료 1, 오류: error: rustup could not choose [^\n]*`rustup default stable`\n$/);
+});
+
+test("bash: rust 단계는 rustup 이 고친 셸 설정 파일을 깔지 못했을 때도 냄", FAKE_SH, () => {
+  const edit = `printf '. "$HOME/.cargo/env"\\n' >> "$HOME/.profile"`, line = /^답에 그대로 옮길 줄: [^\n]*\/\.profile: 이번에 새로 생긴 파일\. 이번에 더해진 줄: `\. "\$HOME\/\.cargo\/env"`\. 되돌리려면 [^\n]*\n답에 그대로 옮길 줄: rust: /;
+  const good = rust("rc", `${CARGO}; ${edit}`), bad = rust("rc bad", `${edit}; exit 3`);
+  assert.deepEqual([good.status, bad.status], [0, 1]);
+  for (const r of [good, bad]) assert.match(r.stdout, line);
 });
 
 test("bash: rust 단계는 받지 못하거나 깔지 못하면 까닭과 다시 칠 명령을 내고, 임시 폴더를 남기지 않음", FAKE_SH, () => {

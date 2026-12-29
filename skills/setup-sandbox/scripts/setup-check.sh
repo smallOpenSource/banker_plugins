@@ -2,6 +2,7 @@
 # 새로 연 터미널에서 샌드박스의 기반과 rust, git, Codex 가 되는지 재고 [보낼 글] 을 냄. 아무것도 깔거나 내려받지 않고 설정도 바꾸지 않음.
 # 쓰기: bash setup-check.sh   (Windows 는 setup-check.ps1). 끝까지 쟀으면 안 되는 것이 있어도 종료 0
 . "$(dirname "$0")/new-shell.sh"
+. "$(dirname "$0")/rc-lines.sh"
 NS_MORE="$HOME/.cargo/bin"
 OS=$(uname -s)
 export BK_TOML="${CODEX_HOME:-$HOME/.codex}/config.toml" BK_JSON="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
@@ -123,6 +124,8 @@ check_claude() {
 
 case "$OS" in Linux) check_linux ;; Darwin) check_macos ;; esac
 check_rust
+RC=$(rc_like '^(\.|source) "[^"=;&|]*cargo/env(\.fish)?"$')
+[ -z "$RC" ] || say note "cargo 를 PATH 에 넣는 셸 설정 파일의 줄: $RC. rustup 의 설치가 더했을 수 있음. 되돌리려면 이 줄도 지움"
 check_git
 check_toml
 check_codex

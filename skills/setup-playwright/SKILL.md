@@ -121,7 +121,8 @@ native: `npx playwright install chromium` (headless Chromium 동작, Xvfb 불필
   # 일반 사용자로 쓸 수 있는지. 폴더가 777 이어도 상위 폴더가 막혀 있으면 들어가지 못함
   can() { if [ "$(id -u)" = 0 ]; then runuser -u nobody -- test -w "${1}"; else test -w "${1}"; fi; }
   B=$(unset PLAYWRIGHT_BROWSERS_PATH; [ -r "$F" ] && . "$F" >/dev/null 2>&1; echo "${PLAYWRIGHT_BROWSERS_PATH:-}")   # 전에 정한 자리(예: /app/playwright-browsers)
-  [ -n "$B" ] && can "$B" || { B=/opt/playwright-browsers; sudo mkdir -p "$B" && sudo chmod -R 777 "$B"; }
+  [ -n "$B" ] && can "$B" || { B=/opt/playwright-browsers; A=$(stat -c %a "$B" 2>/dev/null) || A="폴더가 없었음"
+    sudo mkdir -p "$B" && sudo chmod -R 777 "$B" && echo "답에 그대로 옮길 줄: $B: 안의 것까지 권한을 777 로 바꿈(누구나 쓸 수 있음. 전: $A). 되돌리는 명령: \`sudo chmod -R go-w $B\`"; }
   if can "$B"; then
     echo "브라우저 자리: $B"
     sudo tee "$F" >/dev/null <<PW
@@ -206,7 +207,7 @@ done
 
 마지막 보고는 이 틀로 쓴다. 이미 있어서 설치하지 않았을 때도 같다.
 ```
-변경: <설치 항목, env 파일. 없으면 "없음">
+변경: <설치 항목, env 파일, 위 명령이 낸 `답에 그대로 옮길 줄:` 뒤의 글 모두. 없으면 "없음">
 브라우저 자리: <폴더>, PLAYWRIGHT_BROWSERS_PATH=<값. 기본 폴더라 정하지 않았으면 "설정 안 함">
 지원: <위 확인이 찍은 "지원:" 줄 그대로. 찍히지 않았으면 이 줄을 뺌>
 Evidence: <위 출력>

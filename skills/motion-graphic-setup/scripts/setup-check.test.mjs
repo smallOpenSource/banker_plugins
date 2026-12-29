@@ -28,7 +28,7 @@ const without = (...gone) => NAMES.filter((n) => !gone.includes(n));
 test("PowerShell: 찾은 도구의 폴더가 사용자 PATH 에 있으면 그 자리와 도구를 적고, 시스템 PATH 에만 있으면 적지 않음", { skip: !RUNNERS.includes("powershell") && "PowerShell 이 없음" }, () => {
   const ff = kit.bin(["ffmpeg", "ffprobe"], GOOD), rest = kit.bin(without("ffmpeg", "ffprobe"), GOOD);
   const lines = (fresh, machine) => kit.check("powershell", { fresh, env: { T_MACHINE: machine } }).note.filter((l) => l.startsWith("사용자 PATH"));
-  assert.deepEqual(lines([ff], rest), [`사용자 PATH 에 적혀 있는 자리: ${ff} (ffmpeg, ffprobe). winget 같은 설치 도구가 적는 자리라, 이번에 깔았으면 사용자 PATH 도 이번에 바뀐 것임`]);
+  assert.deepEqual(lines([ff], rest), [`사용자 PATH 에 적혀 있는 자리: ${ff} (ffmpeg, ffprobe). 설치 도구가 적는 자리라, 이번에 깔았으면 사용자 PATH 도 이번에 바뀐 것임`]);
   assert.deepEqual(lines([], [ff, rest].join(delimiter)), []);
 });
 

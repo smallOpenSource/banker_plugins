@@ -98,6 +98,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 `sudo -n true` 가 실패하면 에이전트는 암호를 넣을 수 없다. 아래 1~3절의 `sudo` 줄과 공통 설치의 pipx 줄 대신 uv 로 사용자 폴더에 설치한다.
 ```bash
+. "<S>/scripts/rc-lines.sh"; rc_save   # 아래 설치가 스스로 고치는 셸 설정 파일을 앞뒤로 견줌
 export PATH="$HOME/.local/bin:$PATH"
 command -v uv >/dev/null || {
   T=$(mktemp -d); echo "임시 폴더: $T"
@@ -106,6 +107,7 @@ command -v uv >/dev/null || {
 (cd ~ && uv python install 3.11)                      # 0절이 `Python` 을 모자란 것으로 적었을 때만
 (cd ~ && uv tool install pipx --python '>=3.11')      # 0절이 `pipx` 를 모자란 것으로 적었을 때만
 (cd ~ && uv python find '>=3.11')                     # 쓸 python 의 경로
+rc_added
 ```
 - 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 - PATH 는 공통 설치의 rc 블록으로 남긴다.
@@ -162,6 +164,7 @@ py -3.11 --version
 
 ## pipx·uv 공통 설치 (런타임 확보 후)
 ```bash
+. "<S>/scripts/rc-lines.sh"; rc_save   # 아래 설치가 스스로 고치는 셸 설정 파일을 앞뒤로 견줌
 has() { "${1}" --version || "$HOME/.local/bin/${1}" --version; } >/dev/null 2>&1   # 이미 도는 것은 다시 받지 않음
 PY=$(command -v python3.11 || command -v python3.12 || command -v python3.13 || command -v python3.14 || command -v python3)
 # pipx: Debian/Ubuntu 는 apt 가 1순위. 신선 Debian12·deadsnakes python3.11·Ubuntu24.04 는 인터프리터에
@@ -198,9 +201,10 @@ elif cat >> "$RC_FILE" <<'EOF'
 export PATH="$HOME/.local/bin:$PATH"
 ### BANKER_PYTHON_END ###
 EOF
-then L="이번에 ~/.local/bin 을 PATH 에 넣는 블록을 더함. 되돌리려면 그 파일에서 BANKER_PYTHON_BEGIN 줄부터 BANKER_PYTHON_END 줄까지 지움"
+then L="이번에 ~/.local/bin 을 PATH 에 넣는 블록을 더함"
 else L="블록을 쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi
 printf '%s\n' "답에 그대로 옮길 줄: $RC_FILE: $L"
+rc_added
 source "$RC_FILE"
 command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1)" || echo "python3=미설치"
 ```
@@ -209,10 +213,14 @@ command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1
 
 Windows 는 두 블록을 따로 돌린다. 먼저 0절이 `pipx` 를 모자란 것으로 적었을 때만. 0절이 3.11 이 아닌 판만 찾았으면 `-3.11` 을 그 판으로 바꾼다.
 ```powershell
+$U = "$([Environment]::GetEnvironmentVariable('Path', 'User'))" -split ';'   # 설치가 스스로 고치는 사용자 PATH 를 앞뒤로 견줌
 Push-Location ~; py -3.11 -m pip install --user pipx; py -3.11 -m pipx ensurepath; Pop-Location   # 홈에서(지금 폴더의 pip/ 를 실행하지 않게). winget 직후의 python 은 스토어 스텁일 수 있어 py 로 부름
+$N = @("$([Environment]::GetEnvironmentVariable('Path', 'User'))" -split ';' | Where-Object { $_ -and $_ -notin $U })
+if ($N) { "답에 그대로 옮길 줄: 사용자 PATH: 이번에 더해진 자리: $($N -join ', '). 되돌리려면 이 자리를 지움" }
 ```
 0절이 `uv` 를 모자란 것으로 적었을 때만.
 ```powershell
+$U = "$([Environment]::GetEnvironmentVariable('Path', 'User'))" -split ';'   # 설치가 스스로 고치는 사용자 PATH 를 앞뒤로 견줌
 $D = Join-Path $env:TEMP ([guid]::NewGuid())     # 예측할 수 없는 새 폴더(공용 TEMP 에서 남이 미리 둔 파일을 실행하지 않게)
 "임시 폴더: $D"
 try {
@@ -222,6 +230,8 @@ try {
   powershell -ExecutionPolicy ByPass -File $T
   if ($LASTEXITCODE -ne 0) { "uv 설치 스크립트가 실패했습니다(종료 $LASTEXITCODE)" }
 } catch { "uv 설치 스크립트를 받지 못했습니다: $($_.Exception.Message)" }
+$N = @("$([Environment]::GetEnvironmentVariable('Path', 'User'))" -split ';' | Where-Object { $_ -and $_ -notin $U })
+if ($N) { "답에 그대로 옮길 줄: 사용자 PATH: 이번에 더해진 자리: $($N -join ', '). 되돌리려면 이 자리를 지움" }
 ```
 PowerShell 의 임시 폴더도 따로 지운다(`Remove-Item -Recurse -Force "<찍힌 경로>"`). 한 명령에 묶으면 여기서도 `codex exec` 가 전체를 거절한다.
 
@@ -245,7 +255,7 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 - Windows 에서 `python` 이 판을 내지 않으면(스토어 스텁) `python` 대신 `py -3.11` 을 쓰라고 보고한다. 3.11 이 없으면 0절이 찾은 판을 적는다.
 - 스크립트가 `[보낼 글 끝]` 을 내지 못했으면 설치 뒤의 상태는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
 
-4-field 보고: 변경(설치한 python 버전·pipx/uv·rc 마커) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(PEP668·권한 문제로 일부 미설치 등, 가짜 성공 금지).
+4-field 보고: 변경(설치한 python 버전·pipx/uv, 위 명령이 낸 `답에 그대로 옮길 줄:` 뒤의 글 모두(설치가 고친 셸 설정 파일과 사용자 PATH 가 여기 있음)) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(PEP668·권한 문제로 일부 미설치 등, 가짜 성공 금지).
 
 ## 함정
 - **PEP668 externally-managed-environment**(Ubuntu 24.04·Debian 12): 직접 `pip install`이 거부됨 → apt `pipx` 패키지 또는 `--break-system-packages`.
