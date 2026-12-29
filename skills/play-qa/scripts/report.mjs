@@ -359,16 +359,18 @@ function bugKey({ row, idle }, rows) {
   const places = [...new Set(peers.filter((r) => r.device === row.device && r.expect === row.expect).map(place))];
   return base + ' ' + row.expect + ' ' + places.indexOf(place(row));
 }
+/** 끝 글자의 받침에 맞춘 "으로는" 이나 "로는". 받침이 없거나 ㄹ 이면 "로는". 한글이 아닌 끝은 "키(ArrowLeft)" 뿐 */
+const by = (name) => name + (/[가-힣]$/.test(name) && ![0, 8].includes((name.charCodeAt(name.length - 1) - 0xac00) % 28) ? '으로는' : '로는');
 /** 조작 줄의 결함 제목. 방법마다 갈렸으면 안 된 자리와 바뀐 자리를 함께 말함 */
 function pressTitle(group, rows) {
   const splits = group.map((o) => splitOf(o, rows)), fine = [...new Set(splits.flatMap((s) => (s ? s.fine : [])))];
   const acts = [...new Set(group.flatMap((o, i) => (splits[i] ? splits[i].bad : shortName(o.row.do, o.row.device))))].join(', ');
-  return acts + (group[0].row.kind === 'start' ? ': 해도 시작되지 않음' : ': 안내대로 되지 않음') + (fine.length ? '. ' + fine.join(', ') + ' 때는 바뀜' : '');
+  return by(acts) + (group[0].row.kind === 'start' ? ' 시작되지 않음' : ' 안내대로 되지 않음') + (fine.length ? '. ' + fine.join(', ') + ' 때는 바뀜' : '');
 }
 function bugText(group, i, plan, state) {
   const [o] = group, r = o.row, devices = [...new Set(group.map((x) => nameOf(x.row.device)))].join(', '), enter = r.kind === 'start' ? '' : enterWords(o, state);
   const works = r.kind === 'start' ? [...new Set(plan.rows.filter((x) => x.kind === 'start' && x.verdict === '됨').map((x) => actName(x.do, x.device)))] : [];
-  const what = o.idle ? '아무것도 하지 않아도 게임이 멈춤' : o.froze ? o.stuck.name + ': 하고 나면 게임이 멈춤(그대로 두면 멈추지 않음)' : r.kind === 'score' ? (r.at ? '점수나 목숨 숫자가 안내대로 바뀌지 않음' : '이기고 지는 것이 안내대로 되지 않음') : pressTitle(group, plan.rows);
+  const what = o.idle ? '아무것도 하지 않아도 게임이 멈춤' : o.froze ? o.stuck.name + ' 뒤에 게임이 멈춤(그대로 두면 멈추지 않음)' : r.kind === 'score' ? (r.at ? '점수나 목숨 숫자가 안내대로 바뀌지 않음' : '이기고 지는 것이 안내대로 되지 않음') : pressTitle(group, plan.rows);
   const steps = ['게임을 새로 엶(' + devices + ')', ...(enter ? ['시작: ' + enter] : []), ...list(r.prep).map((a) => actName(a, r.device)),
     o.idle ? '아무것도 하지 않고 ' + Math.ceil(filmLength(o.stuck) / 1000) + '초쯤 둠' : r.kind === 'score' ? o.main.way.name + (!Number.isInteger(r.frame) ? '' : '. ' + r.frame + '번 장(시작하고 약 ' + ((r.frame * o.main.shown.every) / 1000).toFixed(1) + '초 뒤)에 그 행동이 일어남') : group.map((x) => nameOf(x.row.device) + ' ' + doneWords(x)).join(' / ')];
   return [i + 1 + '. **' + devices + ': ' + what + '** (줄 ' + group.map((x) => x.row.n).join(', ') + ')', '   - 되풀이할 순서: ' + steps.map((s, k) => k + 1 + ') ' + s).join(' '),

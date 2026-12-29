@@ -466,7 +466,7 @@ test("됨 은 do 의 결과로만 받음. 게임이 멈춘 줄은 결함으로, 
   assert.match(stuck("됨"), /게임이 멈췄음/);
   assert.equal(stuck("결함"), "");
   const { p, state, out } = made({ ...base, verdict: "결함" }, [[froze, froze]]);
-  assert.match(reportText([out], p, state, "dir").join("\n"), /실제 결함: 1건\n1\. \*\*PC: KeyZ 키 [^\n]*하고 나면 게임이 멈춤/);
+  assert.match(reportText([out], p, state, "dir").join("\n"), /실제 결함: 1건\n1\. \*\*PC: KeyZ 키 0\.8초 누름 뒤에 게임이 멈춤/);
 
   const row = { ...base, verdict: "확인하지 못함", because: "게임이 답하지 않아 찍지 못함" }, bad = made(row, [[broke, broke]]);
   assert.match(verdictProblem(bad.out), /run 을 다시 실행함/);
@@ -639,7 +639,7 @@ test("게임 화면 밖에서 끌어 페이지만 밀린 줄은 다른 자리를
   assert.equal(pull(90, false)(), "");
 });
 
-// 2026-12-28 Windows 세션: 멀쩡한 게임(캔버스 y 320 에서 960)에서 탭 (360, 640) 은 시작됐는데 밖을 짚은 more 의 탭 (360, 1100) 때문에 "탭: 해도 시작되지 않음" 을 결함으로 냄
+// 2026-12-28 Windows 세션: 멀쩡한 게임(캔버스 y 320 에서 960)에서 탭 (360, 640) 은 시작됐는데 밖을 짚은 more 의 탭 (360, 1100) 때문에 탭을 해도 시작되지 않는다는 결함으로 냄
 const phoneTap = (at, more, runs, extra) => made({ ...base, device: "phone", kind: "start", do: { tap: at }, more: more.map((tap) => ({ tap })), expect: "게임 화면이 나옴", before: "", after: "게임 화면. 타이틀 사라짐", verdict: "결함", because: "빈 아래쪽 탭 (360, 1100) 은 두 번 다 시작되지 않음", ...extra }, runs);
 const twice = (on, outside = false) => [{ ...shot(on), outside }, { ...shot(on), outside }], told = ({ out, p, state }) => reportText([out], p, state, "dir").join("\n");
 test("more 가 게임 화면 밖을 짚어 그대로인 것은 결함의 근거가 아님. 안을 짚어 그대로인 자리가 있으면 결함으로 받음", () => {
@@ -651,24 +651,32 @@ test("more 가 게임 화면 밖을 짚어 그대로인 것은 결함의 근거�
   assert.equal(verdictProblem(phoneTap([360, 640], [[360, 1100], [360, 900]], [twice(lit), twice(quiet, true), twice(quiet)], { code: "100, 101" }).out), "");
   const heard = phoneTap([360, 640], [[360, 1100], [360, 200]], [twice(lit), twice(quiet, true), twice(lit, true)], { code: "100, 101" });
   assert.equal(verdictProblem(heard.out), "", "밖도 듣는 게임이면 밖의 한 자리가 안 되는 것도 결함");
-  assert.match(told(heard), /휴대폰: 탭 \(360, 1100\) 0\.25초: 해도 시작되지 않음\. 탭 \(360, 640\) 0\.25초, 탭 \(360, 200\) 0\.25초 때는 바뀜/);
+  assert.match(told(heard), /휴대폰: 탭 \(360, 1100\) 0\.25초로는 시작되지 않음\. 탭 \(360, 640\) 0\.25초, 탭 \(360, 200\) 0\.25초 때는 바뀜/);
   assert.match(verdictProblem(phoneTap([360, 1100], [[360, 640]], [twice(quiet, true), twice(lit)]).out), /do 의 시작 자리가 게임 화면 밖[^]*탭 \(360, 640\)/, "do 가 밖이면 more 에서 된 자리로 고치게 함");
 });
 test("자리마다 갈린 결함은 안 된 자리와 된 자리를 제목에 말하고, 순서와 앞뒤 그림도 안 된 자리의 것", () => {
   const part = told(phoneTap([360, 640], [[360, 900]], [twice(lit), twice(quiet)]));
-  assert.match(part, /\*\*휴대폰: 탭 \(360, 900\) 0\.25초: 해도 시작되지 않음\. 탭 \(360, 640\) 0\.25초 때는 바뀜\*\*/);
+  assert.match(part, /\*\*휴대폰: 탭 \(360, 900\) 0\.25초로는 시작되지 않음\. 탭 \(360, 640\) 0\.25초 때는 바뀜\*\*/);
   assert.match(part, /2\) 휴대폰 탭 \(360, 900\) 0\.25초\n[^]*뒤 그림: 처음 화면 그대로/);
   assert.match(part, /\| 1 \| 휴대폰 \| 탭 \(360, 900\) 0\.25초 \| [^|]+\| 처음 화면 \| 처음 화면 그대로 \|/);
-  assert.match(told(phoneTap([360, 640], [[360, 900]], [twice(quiet), twice(quiet)])), /\*\*휴대폰: 탭: 해도 시작되지 않음\*\*/, "모두 안 되면 제목은 전과 같음");
+  assert.match(told(phoneTap([360, 640], [[360, 900]], [twice(quiet), twice(quiet)])), /\*\*휴대폰: 탭으로는 시작되지 않음\*\*/, "모두 안 되면 제목은 전과 같음");
   const probed = phoneTap([360, 900], [], [twice(quiet)]);
   probed.state.probes[waysOf(probed.out.row, probed.p, probed.state)[0].id] = { ok: true, tried: [{ name: "탭 (360, 640) 0.25초", changed: true }] };
   probed.out = outcome(probed.out.row, probed.p, probed.state);
-  assert.match(told(probed), /탭 \(360, 900\) 0\.25초: 해도 시작되지 않음\. 탭 \(360, 640\) 0\.25초 때는 바뀜/, "스크립트가 해 본 다른 자리");
+  assert.match(told(probed), /탭 \(360, 900\) 0\.25초로는 시작되지 않음\. 탭 \(360, 640\) 0\.25초 때는 바뀜/, "스크립트가 해 본 다른 자리");
   const good = { ...probed.out.row, n: 2, do: { tap: [360, 500] }, more: [], verdict: "됨" }, lone = phoneTap([360, 900], [], [twice(quiet)]);
   lone.p.rows.push(good);
-  assert.match(told(lone), /탭 \(360, 900\) 0\.25초: 해도 시작되지 않음\. 탭 \(360, 500\) 0\.25초 때는 바뀜/, "다른 줄에서 된 자리");
+  assert.match(told(lone), /탭 \(360, 900\) 0\.25초로는 시작되지 않음\. 탭 \(360, 500\) 0\.25초 때는 바뀜/, "다른 줄에서 된 자리");
   const key = made({ ...base, more: [{ key: "KeyZ", ms: 2000 }], verdict: "결함", because: "짧게 누르면 안 됨" }, [twice(quiet), twice(lit)]);
-  assert.match(told(key), /PC: KeyZ 키 0\.8초 누름: 안내대로 되지 않음\. KeyZ 키 2\.0초 누름 때는 바뀜/);
+  assert.match(told(key), /PC: KeyZ 키 0\.8초 누름으로는 안내대로 되지 않음\. KeyZ 키 2\.0초 누름 때는 바뀜/);
+});
+
+test("결함 제목은 조작의 종류마다 온전한 문장이고 끝 글자의 받침에 맞음", () => {
+  const title = (row) => /^1\. \*\*(.*?)\*\*/m.exec(told(made({ ...base, verdict: "결함", ...row }, [twice(quiet)])))[1];
+  assert.equal(title({ kind: "start", do: { key: "Space" } }), "PC: Space 키로는 시작되지 않음");
+  assert.equal(title({ do: { key: "ArrowLeft" } }), "PC: 왼쪽 키(ArrowLeft)로는 안내대로 되지 않음");
+  assert.equal(title({ device: "phone", do: { drag: [[360, 900], [150, 900]] } }), "휴대폰: 끌기로는 안내대로 되지 않음");
+  assert.equal(title({ do: { tap: [640, 400] } }), "PC: 클릭으로는 안내대로 되지 않음");
 });
 
 test("다른 안내의 결함은 따로 셈. 같은 안내와 조작은 기기가 달라도 하나", () => {
@@ -711,7 +719,7 @@ test("2026-12-28 Windows 세션의 조작표는 그대로 통과하고 결함 3�
     line(9, "phone", "score", play, "별을 받으면 1점", "점수 0", "점수 0 그대로(3판 모두)", "결함", "별이 막대에 닿는 장(7, 13, 30)에서 막대가 초록으로 바뀌고 별이 사라졌는데 점수는 0 그대로. 휴대폰 게임 화면은 Space 로 들어간 상태에서 잰 것", { guide: 3, secs: 20 }),
   ], { 8: [123, [7, 13, 32, 67, 73]], 9: [144, [7, 13, 30, 36, 42]] });
   assert.deepEqual(got.problems, []);
-  assert.match(got.text(), /실제 결함: 3건[^]*휴대폰, PC: 탭, 클릭: 해도 시작되지 않음/);
+  assert.match(got.text(), /실제 결함: 3건[^]*휴대폰, PC: 탭, 클릭으로는 시작되지 않음/);
 });
 test("2026-12-28 Rocky 8 세션의 조작표: 3판 36초씩 이라고 적은 두 줄을 돌려보내고, 고치면 휴대폰 탭과 PC 클릭을 한 결함으로 셈", () => {
   const start = "타이틀이 사라지고 게임 화면이 나옴", won = "별을 받으면 점수가 1 오름", said = "3판 36초씩 놀아 본 장 중 별이 받침대에 닿아 사라지고 받침대가 초록으로 번쩍이는 장(10번)이 있는데 점수는 내내 0. 안내는 별을 받으면 1점";
@@ -730,7 +738,7 @@ test("2026-12-28 Rocky 8 세션의 조작표: 3판 36초씩 이라고 적은 두
   for (const [, text] of bad.problems) assert.match(text, /because 에 적은 "3판 36초씩"/);
   const good = replay(rows(said.replace("3판 36초씩 놀아 본 장 중 ", "")), films);
   assert.deepEqual(good.problems, []);
-  assert.match(good.text(), /실제 결함: 3건[^]*휴대폰, PC: 탭, 클릭: 해도 시작되지 않음\*\* \(줄 1, 8\)/);
+  assert.match(good.text(), /실제 결함: 3건[^]*휴대폰, PC: 탭, 클릭으로는 시작되지 않음\*\* \(줄 1, 8\)/);
 });
 
 test("안내 번호(guide)를 적지 않은 줄은 같은 조작의 줄과 묶음. 다른 기대나 다른 단추는 묶지 않음", () => {

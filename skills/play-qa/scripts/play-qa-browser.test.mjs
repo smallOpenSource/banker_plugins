@@ -240,7 +240,7 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     assert.ok(got.outs[3].hung >= 2 && got.outs[3].sheets.length === 1, got.log);
     const ok = await reported(got, { 1: { verdict: "됨", because: "Press Enter 글이 사라짐" }, 2: { verdict: "됨" }, 3: { verdict: "결함" } });
     assert.equal(ok.code, 0, ok.text);
-    assert.match(ok.text, /실제 결함: 1건[^]*왼쪽 키[^\n]*하고 나면 게임이 멈춤/);
+    assert.match(ok.text, /실제 결함: 1건[^]*왼쪽 키[^\n]* 뒤에 게임이 멈춤/);
   });
 
   test("페이지만 밀린 Space 는 됨 이 되지 않고 들어가는 방법도 아님. 밀리면서 게임도 답한 키는 바뀜으로 잼", { timeout: 1_500_000 }, async () => {
