@@ -3,7 +3,7 @@
 import { test, after } from "node:test";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -276,4 +276,5 @@ test("a change that keeps an old file time is seen by the fingerprint: the basel
   c.gate();
   c.baseline();
   assert.match(c.now(), /구현 뒤에 돌아 구현 전 기준선이 아님/);
+  assert.deepEqual(readdirSync(c.dir).filter((f) => f.startsWith(".print")), [], "its file is gone again");
 });

@@ -40,7 +40,7 @@
 // skipped without the user's --skip is sent back twice at most; then the run ends as STOPPED, not as done).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -1057,12 +1057,22 @@ function ralphLeft({ dir, meta }) {
   if (!modesOn(meta).some((m) => m.mode === "ralph")) return null;
   return `ralph 의 승인은 기록했는데 ralph 가 아직 켜져 있음. closeout, verify 가 남았으면 ${signoffCommand({ meta })} 의 출력대로 하고 ralph 를 끔: ${clearCall("ralph", sessionOf(meta))}. ${next}`;
 }
-// The fingerprint gate-evidence.mjs keeps with each run, of the tree as it is now, or null.
-function printNow(repo) {
+// The fingerprint gate-evidence.mjs keeps with each run, of the tree as it is now, or null. Its output goes to a file: a pipe of
+// Node's breaks inside the Codex sandbox on Linux.
+function printNow({ dir, meta }) {
+  const file = join(dir, `.print-${process.pid}.json`);
+  let fd;
   try {
-    return JSON.parse(spawnSync(process.execPath, [scriptOf("ralph-qa", "gate-evidence.mjs"), "fingerprint", "--cwd", repo], { encoding: "utf8", windowsHide: true }).stdout).fingerprint ?? null;
+    fd = openSync(file, "w");
+    spawnSync(process.execPath, [scriptOf("ralph-qa", "gate-evidence.mjs"), "fingerprint", "--cwd", meta.repo], { stdio: ["ignore", fd, "ignore"], windowsHide: true });
+    return JSON.parse(readFileSync(file, "utf8")).fingerprint ?? null;
   } catch {
     return null;
+  } finally {
+    if (fd !== undefined) {
+      closeSync(fd);
+      try { unlinkSync(file); } catch { /* a scanner may hold it on Windows: a small file stays in the run folder */ }
+    }
   }
 }
 const ralphBegun = (c) => Boolean(c.hand()?.called("ralph") || ralphNow(c));
@@ -1075,7 +1085,7 @@ function draftOf(c) {
   const begun = c.mine.find((e) => e.status === "started"), files = c.changed();
   if (!files.length || (ralphBaselined(c.meta, Date.parse(begun.t)) ?? ralphBegun(c))) return "";
   const gates = gatesAt(c.dir), kept = join(gates || c.dir, "evidence.md");
-  const stands = baselineStands(c.meta, c.events, gates && existsSync(kept) ? evidenceLines(decodeText(readFileSync(kept))) : [], printNow(c.meta.repo));
+  const stands = baselineStands(c.meta, c.events, gates && existsSync(kept) ? evidenceLines(decodeText(readFileSync(kept))) : [], printNow(c));
   return draftText(stands, { files, copy: cleanCopy(c, gates || "<05-baseline.md 첫 줄의 폴더>"), note: ledgerCommand(c.dir, "build", "note") }, sessionOf(c.meta));
 }
 function buildNow(c, own) {
