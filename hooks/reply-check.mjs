@@ -415,7 +415,7 @@ function unfinishedReport(start, given, dir) {
   const file = start.file ?? start.out ?? given;
   return [
     `${LFM_UNFINISHED} 검사가 돌려보낸 것은 실패가 아니라 남은 차례이고, 몇 번 안에 못 고친 줄만 빼고 한계에 적은 글이 나옵니다. 그만두거나, 어느 쪽으로 할지 사용자에게 묻지 않고, 같은 턴에서 아래를 차례로 합니다.`,
-    start.again ? '1. 맨 아래의 "마지막 check 가 청한 것" 을 합니다(이미 했으면 둡니다).' : `1. 못 한 조사를 마저 하고 결과를 ${file} 에 씁니다(이미 썼으면 둡니다).`,
+    start.again ? '1. 맨 아래의 "마지막 check 가 청한 것" 을 합니다(이미 했거나 할 수 없으면 두고 2번으로 갑니다. 못 한 것만 빠집니다).' : `1. 못 한 조사를 마저 하고 결과를 ${file} 에 씁니다(이미 썼으면 둡니다).`,
     `2. 실행합니다: ${start.again ?? lfmCommand('check', file, dir)}`,
     `3. 또 돌려보내면 그대로 하고 다시 실행합니다. ${OPEN} 이 나오면 그 출력의 [지금 할 일] 을 하고, 그 글을 글자 그대로 마지막 답으로 보냅니다.`,
     `도구가 막혀 더 할 수 없을 때만 2번 대신 실행합니다: ${lfmCommand('clean', dir, file)}`,
