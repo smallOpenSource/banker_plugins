@@ -56,7 +56,7 @@ export function runner(skill, work) {
 /** 영상 폴더. 장면마다 1초 24장 */
 function project({ step }, dir, name) {
   step(`${name}init`, ['init', '--dir', dir]);
-  fs.writeFileSync(path.join(dir, 'plan.md'), '| 알아볼 특징 | 시안에서 찾은 것 |\n|---|---|\n| 가 | 있음: 가운데 |\n| 나 | 있음: 가운데 |\n| 다 | 있음: 가운데 |\n'); // time 은 특징을 찾았다고 적어야 돎
+  fs.writeFileSync(path.join(dir, 'plan.md'), '| 물건 | 알아볼 특징 | 시안에서 찾은 것 |\n|---|---|---|\n| 상자 | 가 | 있음: 가운데 |\n| 상자 | 나 | 있음: 가운데 |\n| 상자 | 다 | 있음: 가운데 |\n\n| 장면 | 초 | 보이는 것 | 움직임 | 카메라 |\n|---|---|---|---|---|\n| 1 | 1 | 상자 | 구름 | 돎 |\n| 2 | 1 | 상자 | 구름 | 돎 |\n'); // time 은 특징을 찾았다고 적어야 돎
   fs.unlinkSync(path.join(dir, 'shots', '01-main.py'));
   fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify({ ...SIZE, color: 'Standard' }));
   put(dir, '01-a', shot());
@@ -82,7 +82,7 @@ export function film(skill, work) {
   const r = runner(skill, work), dir = path.join(work, '작은 영상'), out = path.join(dir, '영상.mp4');
   r.step('codebase-video doctor --smoke', ['doctor', '--smoke']);
   project(r, dir, 'codebase-video ');
-  for (const name of ['still', 'check', 'time']) r.step(`codebase-video ${name}`, [name, '--dir', dir]);
+  for (const [name, ...more] of [['still'], ['still', '--at', '0.2,0.5'], ['still', '--count', '2', '--zoom', '0.5,0.5,3'], ['check'], ['time']]) r.step(`codebase-video ${[name, ...more].join(' ')}`, [name, '--dir', dir, ...more]); // time 은 장면마다 다른 시안을 세 번 봐야 돎
   r.step('codebase-video render', ['render', '--dir', dir, '--limit', '0']);
   const baked = r.step('codebase-video bake', ['bake', '--dir', dir, '--out', out]);
   const seen = r.step('codebase-video verify', ['verify', out]);
@@ -124,6 +124,9 @@ function lookSteps(r, dir) {
 }
 
 function renderSteps(r, dir) {
+  r.step('시안을 한 번만 본 장면이 있으면 time 은 1', ['time', '--dir', dir], { want: 1, has: /02-b 1\/3회/ });
+  r.step('둘째 장면 still --at', ['still', '--dir', dir, '--shot', '2', '--at', '0.2,0.5']);
+  r.step('둘째 장면 still --zoom', ['still', '--dir', dir, '--shot', '2', '--count', '2', '--zoom', '0.5,0.5,3']);
   const time = r.step('time', ['time', '--dir', dir]);
   const t0 = Date.now(), first = r.step('render 상한에 멈춤', ['render', '--dir', dir, '--limit', '0.5'], { want: 4 });
   const before = drawn(dir, '01-a'), rest = r.step('render 이어 그림', ['render', '--dir', dir]);
