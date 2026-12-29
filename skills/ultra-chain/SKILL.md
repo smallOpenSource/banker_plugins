@@ -393,11 +393,11 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    - `02-spec.md` 의 수용 기준
    - 0단계의 `run-cost.mjs` 가 낸 `비용 한도:` 줄을 글자 그대로(없다고 했으면 뺌). ralph 는 그 줄대로 다시 묻지 않고 한도를 건다. `omc budget usd` 를 직접 부르지 않는다. 그 명령이 없는 판은 Claude 를 새로 띄운다. 0단계와 다른 세션이면 `summary` 에 적은 답을 `--answer`, `--said` 로 주어 `start` 를 다시 돌리고 새 줄을 쓴다. 금액을 걸지 못하면 구현을 시작하기 전에 사용자에게 알린다
    - PRD 의 `repoQualityClass`(`prototype`, `production`, `library`)를 저장소 신호(CI, 시험 깊이, 배포 메타데이터)로 정해 넘긴다. ralph 가 사용자에게 묻지 않게 한다
-   - 피드백 명령은 기준선을 기록하기 전에 정하고, 성공 때 출력이 일정하며 실패만 이름을 대는 꼴로 쓰게 한다. ralph 의 확인은 출력의 모든 줄을 지문으로 쓰기 때문이다
-     - node:test: `FORCE_COLOR=0 NODE_NO_WARNINGS=1 node --test --test-reporter=dot 2>&1 | grep -Ev '^[.X]+$'`. 이 꼴은 출력으로만 판정한다(성공하면 grep 의 종료 코드가 1 이다). 6단계 시험과 박스 명령에는 쓰지 않는다
-     - 시각이나 소요 시간을 찍는 러너는 그 줄을 뺀다. 예: vitest 는 `Start at`, `Duration` 줄을 `grep -Ev` 로 거른다
+   - 피드백 명령은 기준선을 기록하기 전에 정하고, 성공 때 출력이 일정하며 실패만 이름을 대는 꼴로 쓰게 한다. 판정은 종료 코드로 한다. 시험을 grep 으로 바로 넘기거나 `|| true` 를 붙이지 않는다(떨어진 시험이 0 으로 끝나 통과가 된다). 떨어졌을 때는 출력의 줄이 지문이 된다
+     - node:test: `o=$(FORCE_COLOR=0 NODE_NO_WARNINGS=1 node --test --test-reporter=dot 2>&1) || { printf '%s\n' "$o" | grep -Ev '^[.X]+$'; exit 1; }`. 성공하면 출력이 없어 시험 수가 남지 않으니 6단계 시험과 박스 명령에는 쓰지 않는다
+     - 시각이나 소요 시간을 찍는 러너는 같은 꼴로 감싸 그 줄을 뺀다. 예: vitest 는 `o=$(FORCE_COLOR=0 npx vitest run 2>&1) || { printf '%s\n' "$o" | grep -Ev '^ *(Start at|Duration) '; exit 1; }`
      - 빌드와 린트도 성공 때 조용한 꼴을 쓴다. 예: `vite build --logLevel error`(파일 크기 줄이 나오지 않는다)
-     - 이 머신이 Windows 면 POSIX 꼴(`grep`)이 돌지 않는다. PowerShell 의 `Select-String -NotMatch` 같은 같은 뜻의 꼴을 쓴다
+     - 이 머신이 Windows 면 cmd 로 돌아 POSIX 꼴이 돌지 않는다. 거르지 않고 `node --test --test-reporter=dot`, `npx vitest run` 을 그대로 쓴다
    - ralph 를 부른 직후 `state_read` 로 ralph 상태를 읽고, 이 세션의 `prd.json`(`.omc/state/sessions/<id>/prd.json`, `OMC_STATE_DIR` 이 있으면 그 아래)이 있는지 본다. ralph 상태를 만드는 것은 프롬프트의 `ralph` 키워드 훅과, Skill(ralph) 호출 뒤의 PostToolUse 훅 `post-tool-verifier.mjs` 다(OMC 5.8.4~5.29.1 에서 확인). 둘 다 이 세션의 `prd.json` 은 만들지 않으니 늘 이 연쇄가 쓴다. 변경이 작아도 코드를 고치기 전에 쓴다. 저장소의 `.omc/prd.json` 에 `stories` 칸만 있으면 OMC 가 만든 처음 틀이고 PRD 가 아니다. 0.34.0 이하의 banker `omc-patch` 가 적용된 OMC 는 그 PostToolUse 훅이 빠져 있어, Skill 로만 불렀으면 상태도 없다. `--critic=critic` 은 훅에는 읽히지 않는다(ralph 스킬 본문은 읽는다).
      - 지금 세션 id 는 `handoff` 에 적힌 `session_id`(Bash 의 `$CLAUDE_CODE_SESSION_ID`)다. 실행 폴더의 번호는 세션 id 가 아니다.
      - `state_write` 는 상태 파일을 통째로 바꾼다. 고칠 때는 읽은 상태의 칸을 모두 두고 한 칸만 바꿔 통째로 쓴다. `session_id` 는 도구 인자와 `state` 안에 둘 다 넣는다. 본문의 `session_id` 가 다르면 Stop 훅이 루프를 잇지 않는다.
@@ -413,7 +413,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    끝나면 `.omc/state/sessions/<id>/prd.json`(`OMC_STATE_DIR` 이 있으면 그 아래)을 `<run>/05-prd.json` 으로 복사한다. ralph 의 반복 한도는 ralph 자신의 것이다. ralph 보고에서 실제로 승인한 검토자가 critic 인지 확인해 기록한다. Skill 경로로 켠 ralph 는 검토자 설정이 architect 로 남을 수 있다. ralph 의 승인은 `build` 에 `note` 하나로 `verdict.by: "ralph-reviewer"` 로 기록한다(좌석 수 검사 대상이 아니다). 이어서 5의 critic 좌석 루프를 돈다.
 4. Codex: banker `$banker-ralph`(플러그인 길 `$banker:ralph`)를 따른다. OMX 의 `$ralph` 는 부르지 않는다(OMX 0.21 이 없앰).
    - 2의 입력 가운데 계획, 목업, 기대 출력, 수용 기준, `handoff` 를 넘긴다. `repoQualityClass`, `prd.json`, `state_read` 는 Claude Code 의 OMC 것이라 넘기지 않는다
-   - 게이트: 계획의 로컬 게이트 목록(게이트마다 명령 하나와 시간 제한)을 넘긴다. 2의 피드백 명령 꼴(`grep -Ev` 로 거른 꼴)이 아니라 종료 코드로 판정하는 보통 명령을 쓴다
+   - 게이트: 계획의 로컬 게이트 목록(게이트마다 명령 하나와 시간 제한)을 넘긴다. 2의 피드백 명령 꼴(출력을 거른 꼴)이 아니라 출력이 다 남는 보통 명령을 쓴다
    - 인터뷰가 끝났으니 `$deep-interview` 를 돌리지 말라고 적는다. 연쇄 전체의 목표(goal)를 완료로 바꾸지 말라고도 적는다. 질문하지 말고 가정을 적으라고 적는다
    - ralph 가 `RALPH COMPLETE` 줄을 낸 뒤에만 다음으로 간다. `RALPH STOPPED` 면 그 까닭으로 `stopped` 를 기록하고 멈춘다
    - ralph 의 게이트 폴더는 이 연쇄의 `<g>` 와 따로다. ralph 가 끝나며 지운다. ralph 의 `RALPH COMPLETE` 줄을 `build` 의 `note` 에 적는다
@@ -609,7 +609,7 @@ STOPPED 뒤에는 한 줄 수정을 포함해 어떤 파일도 고치지 않는�
 - ralph-qa 의 검토자는 시험을 돌리지 않는다. 로컬 게이트는 실행기 기록, OS 는 박스 결과가 증거다. 박스 결과 없이 판정받으면 OS 검증이 빠진다.
 - 반복 0 기준선을 구현 뒤 트리에서 돌리면 이번 변경이 만든 실패가 기준선 실패로 갈려 게이트가 통과한다. 반복 0 은 5단계 1에서만 돌린다.
 - 박스 결과 JSON 은 실행이 끝날 때 한 번 써진다. 끝나기 전에 `chain-ledger.mjs boxes` 를 돌리면 빈 파일이라 실패한다.
-- 피드백 명령의 `grep -Ev` 꼴을 시험 게이트에 쓰면 성공과 실패가 뒤집힌다. 그 꼴은 ralph 의 피드백 명령에만 쓴다.
+- 출력을 거른 피드백 명령을 시험 게이트에 쓰면 성공 때 시험 수가 기록에 남지 않는다. 그 꼴은 ralph 의 피드백 명령에만 쓴다.
 - `audit-mock` 은 목업 도구가 아니다. 코드의 가짜 데이터와 하드코딩을 찾는 감사 도구다.
 - Codex 의 OMX 에는 `visual-verdict` 가 없다(폐기). 7단계 3의 판정 에이전트를 쓴다.
 - `lineage` 는 Claude Code 기록만 읽는다. Codex 세션의 과정은 실행 기록과 8단계 보고서가 전부다.
