@@ -120,7 +120,7 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | `play-qa` | 웹 기반 동작 컨텐츠를 실제 브라우저에서 직접 플레이하는 QA |
 | `ultra-ui-qa` | UI를 기준(디자인 PDF/스펙)과 1:1 대조 QA |
 | `visual-ralph` | 레퍼런스(생성/정적/URL) 기준 프론트 UI를 Visual Verdict(≥90)로 측정 빌드 |
-| `persona-feedback-ui` | 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토. 확인은 패널 구성과 개선 항목 두 번이고, 승인 전에 시안 그림을 보여 줌. 승인한 항목만 소스에 구현해 보고서 2개, 개선본, 전후 대조 화면, 모두를 묶은 `reviews.html` 을 만듦. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않음 |
+| `persona-feedback-ui` | 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토. 확인은 패널 구성과 개선 항목 두 번이고, 승인 전에 시안 그림을 보여 줌. 승인한 항목만 소스에 구현해 보고서 2개, 개선본, 전후 대조 화면, 브리핑, 모두를 묶은 `reviews.html` 을 만듦. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않음 |
 | `build-testbox` | 이 PC 의 자원으로 시험 환경을 꾸림. 127.0.0.1 서비스를 브라우저 행렬(Playwright Chromium, WebKit 의 데스크톱과 모바일 기기 에뮬레이션)로, 배포 명령을 컨테이너 OS(Rocky Linux 8, 9. docker 나 podman)로 병렬 실행하고 칸마다 통과, 실패, 미검증과 사유를 남김. `run` 은 내려받지 않고, 받기는 확인 뒤 `setup --yes` 로만. macOS 칸은 없음 |
 
 ### 스킬: 문서 · 디자인 · 위키

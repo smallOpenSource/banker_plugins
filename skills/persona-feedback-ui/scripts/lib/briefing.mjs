@@ -27,7 +27,7 @@ export const slideFiles = (runDir) => plannedIn(runDir).filter((id) => hasSlides
 
 export function missingSlides(runDir, screens = plannedIn(runDir)) {
   const missing = screens.filter((id) => !hasSlides(runDir, id));
-  return missing.length ? [`장이 없는 화면: ${missing.join(', ')}. ${missing.map(slideFile).join(', ')} 을 쓰고 briefing shoot 를 실행한 뒤 이어감`] : [];
+  return missing.length ? [`장이 없는 화면: ${missing.join(', ')}. ${missing.map(slideFile).join(', ')} 을 references/briefing.md 대로 쓰고, briefing shoot 와 장의 검토를 마친 뒤 이어감`] : [];
 }
 
 const NEEDED = ['run.json', 'screen-plan.json', 'after-plan.json', 'opinions.json', 'items.json', 'approval-2.json', 'status.json', 'recheck.json'];

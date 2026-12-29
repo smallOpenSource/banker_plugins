@@ -16,10 +16,12 @@
 //   insideWords(text)          numbers, selectors and property names that a sentence for the user may not hold
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { slidesBy } from './agent-files.mjs';
 import { missingSlides, slideFiles } from './briefing.mjs';
-import { PfError, beginPhase, canSkip, finishPhase, goOn, hashInputs, hashJson, hashPath, noteOutput, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
+import { keepSlides, slidesLeft } from './look.mjs';
+import { PfError, beginPhase, canSkip, filledIn, finishPhase, goOn, hashInputs, hashJson, hashPath, noteOutput, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { codexModel, codexRanOn } from './said-since.mjs';
-import { SLIDE_TEXTS, STYLE_PROPS, checkDocs, loadRun } from './schema.mjs';
+import { SLIDE_TEXTS, STYLE_PROPS, checkDocs, loadRun, slideTextProblem } from './schema.mjs';
 import { readSeats, runMerge, runTally } from '../consensus.mjs';
 
 const ROUNDS = 5;
@@ -153,7 +155,15 @@ function closeStage(runDir, { files, phase }, pass) {
 // Another started its seats again with a large model, because a seat had named that one as its own.
 const SEAT_MODELS = '좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 모델 목록에서 이름에 luna 가 든 것(맨 앞의 큰 모델이 아님). Codex 에서 세션의 모델로 띄우면 seats.json 의 model 에 이름 대신 session 을 적음. Codex 의 좌석이 답에 적은 모델 이름은 실제와 다를 수 있음. 그 이름으로 seats.json 을 고치거나 다시 띄우지 않음. 고르는 법은 references/wording-loop.md 의 "좌석"\n';
 
-function extract(runDir, stdout) {
+/** Stops before the seats when a slide was not looked at: a slide that is mended after they agreed needs them again. */
+function reviewSlides(runDir, why) {
+  if (why !== undefined && !/[\p{L}\p{N}]/u.test(filledIn(why))) throw new PfError("--no-look 에는 이 실행이 그림을 열 수 없는 까닭을 적음. '없음' 은 까닭이 아님", 2);
+  const left = slidesLeft(runDir), by = slidesBy(runDir);
+  if (left && !why) throw new PfError(`${lateTexts(runDir)[0] ?? `${left}\n그 뒤 wording extract 를 다시 실행. 에이전트를 띄울 수 없으면 세션이 직접 열어 봄. 그림을 열 수 없는 실행이면 wording extract --no-look '<까닭>'. 그러면 최종 보고에 아무도 검토하지 않은 장이라고 나옴`}`);
+  recordMetrics(runDir, 'after-wording', { slidesByAgent: by === 'agent', slidesBySession: by === 'session' });
+}
+
+function extract(runDir, stdout, { 'no-look': noLook } = {}) {
   const { opinions, frozenSha256 } = readJson(join(runDir, 'opinions.json'));
   if (!frozenSha256 || frozenSha256 !== hashJson(opinions)) throw new PfError('의견을 동결하지 않았거나 동결한 뒤 바뀜. opinions check --freeze 를 먼저 실행');
   const stage = stageOf(runDir), before = passes(runDir), last = before.at(-1), [noSlides] = stage.phase === 'after-wording' ? missingSlides(runDir) : [];
@@ -162,6 +172,7 @@ function extract(runDir, stdout) {
     if (sameSources(runDir, readJson(join(runDir, last, 'map.json')))) { stdout.write(`진행 중인 문안 합의를 이어감: ${last}\n${SEAT_MODELS}`); return 0; }
     if (roundsOf(runDir, last).length) throw new PfError(`합의하는 동안 원본 문안이 바뀜: ${last}. 원본을 되돌리거나 이 폴더를 지우고 다시 시작`);
   }
+  if (stage.phase === 'after-wording') reviewSlides(runDir, noLook);
   const agreed = agreedOf(runDir), byText = new Map();
   for (const { text, label, max = Infinity, file, path } of textsIn(runDir, stage.files)) {
     const t = clean(text);
@@ -266,9 +277,8 @@ function givenByUser(runDir) {
   return (e) => e.places.some((p) => p.file === 'copy.json' && changes.some((c) => [entries[p.path[1]].item, items.find((x) => x.id === entries[p.path[1]].item)?.decisionId].includes(c.target) && clean(c.userText).includes(e.text)));
 }
 
-/** What to do about an agreed text that a slide cannot hold. */
-const refit = (runDir, pass) => (roundsOf(runDir, pass).length < ROUNDS ? `할 일: 위의 칸과 상한, 쓰지 않는 글자를 좌석 지시에 적고 ${pass} 에 회차를 더 함. 새 합의가 0건이 되거나 ${ROUNDS}회차가 될 때까지 한 뒤 wording apply 를 다시 실행`
-  : `할 일: ${pass} 폴더를 지우고 장의 글을 먼저 줄인 뒤 wording extract 부터 다시 함`);
+/** Why a slide cannot hold a text, or ''. Its own text did fit when the pictures were taken. */
+const unfit = (e, text) => (text === e.text ? '' : e.places.filter((p) => p.file.startsWith('briefing/')).map((p) => slideTextProblem(p.path.at(-1), text)).find(Boolean) ?? '');
 
 function apply(runDir, stdout) {
   const pass = passes(runDir).at(-1), map = pass && readJson(join(runDir, pass, 'map.json'));
@@ -283,6 +293,8 @@ function apply(runDir, stdout) {
   if (!texts || texts.some((t) => !t)) throw new PfError(`${pass}/text.md 의 번호 줄이 없거나 바뀌었거나 빈 문안이 있음`);
   const given = givenByUser(runDir), kept = map.entries.flatMap((e, i) => (texts[i] !== e.text && given(e) ? [[i, texts[i]]] : []));
   for (const [i] of kept) texts[i] = map.entries[i].text;
+  const long = map.entries.flatMap((e, i) => (unfit(e, texts[i]) ? [`장에 넣을 수 없어 원래 글로 둠: ${e.label}. ${unfit(e, texts[i])}. 합의한 제안: ${texts[i]}\n`] : []));
+  map.entries.forEach((e, i) => { if (unfit(e, texts[i])) texts[i] = e.text; });
 
   const docs = new Map();
   const load = (file) => { if (!docs.has(file)) docs.set(file, readJson(join(runDir, file))); return docs.get(file); };
@@ -298,12 +310,12 @@ function apply(runDir, stdout) {
   const all = loadRun(runDir);
   for (const [file, value] of docs) all.set(file, { ...all.get(file), value });
   const problems = checkDocs(all, { groups: ['items', 'compare', 'briefing'], only: [...docs.keys()] });
-  if (problems.length) throw new PfError(`합의한 문안을 넣으면 검사에 실패함. 원본은 그대로임\n${[...problems, ...(problems.some((p) => p.startsWith('briefing/')) ? [refit(runDir, pass)] : [])].join('\n')}`);
-  for (const [file, value] of docs) writeJson(join(runDir, file), value);
+  if (problems.length) throw new PfError(`합의한 문안을 넣으면 검사에 실패함. 원본은 그대로임\n${problems.join('\n')}${problems.some((p) => p.startsWith('briefing/')) ? `\n할 일: ${pass} 폴더를 지우고 장을 고친 뒤 briefing shoot 부터 다시 함` : ''}`);
+  keepSlides(runDir, () => { for (const [file, value] of docs) writeJson(join(runDir, file), value); });
   writeJson(agreedFile(runDir), { schemaVersion: 1, sha256: [...new Set([...agreedOf(runDir), ...texts.map(key)])].sort() });
   writeJson(join(runDir, pass, 'map.json'), { ...map, applied: true });
   closeStage(runDir, stage, pass);
-  stdout.write(`합의한 문안을 넣음: ${pass}, 바뀐 문안 ${texts.filter((t, i) => t !== map.entries[i].text).length}개. 의견 해시는 그대로임\n${kept.map(([i, other]) => `사용자가 정한 문구라 고치지 않음: ${texts[i]}. 합의한 제안: ${other}. 오류이면 보고에 적음\n`).join('')}`);
+  stdout.write(`합의한 문안을 넣음: ${pass}, 바뀐 문안 ${texts.filter((t, i) => t !== map.entries[i].text).length}개. 의견 해시는 그대로임\n${kept.map(([i, other]) => `사용자가 정한 문구라 고치지 않음: ${texts[i]}. 합의한 제안: ${other}. 오류이면 보고에 적음\n`).join('')}${long.join('')}`);
   if (leftAtLimit(runDir, pass)) stdout.write(`${CAPPED}. 실행은 멈추지 않고 다음 단계로 계속함. 멈춘 사실은 01 의 한계와 finish 의 옮길 줄에 나옴\n`);
   return 0;
 }
@@ -317,7 +329,7 @@ const command = (work, usage = '', options = {}) => ({
   },
 });
 export const commands = {
-  'wording extract': command(extract),
+  'wording extract': command(extract, "[--no-look '<장의 그림을 볼 수 없는 까닭>'] ", { 'no-look': { type: 'string' } }),
   'wording merge': command(merge),
   'wording tally': command(tally, '[--dry-run] [--exclude <후보 번호,...>] ', { 'dry-run': { type: 'boolean' }, exclude: { type: 'string' } }),
   'wording apply': command(apply),

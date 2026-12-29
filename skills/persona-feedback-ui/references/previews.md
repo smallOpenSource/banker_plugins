@@ -130,7 +130,7 @@ id 가 없는 요소에 번호만 있으면 새 요소인지 알 수 없다. 거
 ### 그림을 보는 검토 에이전트
 
 - 받는 것: `previews/img/` 의 그림, 현재 그림, 항목의 `problem` 과 `fix`, `previews.json`
-- 쓰는 것: `previews/look.json` 의 `saw` 와 `fix`(고칠 점, 없으면 `없음`). 그림을 하나씩 열어 보고(Claude Code 는 `Read`, Codex 는 `view_image`) 그 그림에서 보이는 것을 바로 적음. 열지 않은 그림은 비워 둠. 형식은 `contracts.md` 의 "look.json"
+- 쓰는 것: `previews/look.json` 의 `saw` 와 `fix`(고칠 점, 없으면 `없음`). 그림을 하나씩 열어 보고(Claude Code 는 `Read`, Codex 는 `view_image`) 그 그림에서 보이는 것을 바로 적음. 열지 않은 그림은 비워 둠. 형식은 `contracts.md` 의 "그림을 본 기록에 채울 칸"
 - 돌려줄 것: 항목마다 문제 없음 또는 고칠 점
 - 보는 것: 박스가 고친 곳을 가리키는지, 겹침, 잘림, 어색한 간격, 이웃 요소와의 균형, 시안이 없는 까닭이 맞는지
 - 하지 않는 일: 변경 묶음 고치기. 새 개선을 제안하기

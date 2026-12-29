@@ -75,7 +75,7 @@ ${Object.keys(COMMANDS).map((c) => `  ${c}`).join('\n')}
 `;
 
 // These end with lines of their own: the next phase, the models of the seats, and what the report has to copy.
-const OWN_END = ['start', 'wording extract', 'wording merge', 'wording tally', 'finish', 'verify-run', 'stop'];
+const OWN_END = ['start', 'briefing shoot', 'wording extract', 'wording merge', 'wording tally', 'finish', 'verify-run', 'stop'];
 /** What a session does after this command, in the last lines: an agent acts on what it read last. '' outside a run folder. */
 async function goOnAfter(name, code, options, cwd) {
   if (code > 1 || OWN_END.includes(name)) return '';

@@ -9,7 +9,7 @@ import { dataOf } from './lib/build-mirror.mjs';
 import { FILES, TEST_ANSWER, noticeOf } from './lib/build-reports.mjs';
 import { jsonText, stripShim } from './lib/html-inject.mjs';
 import { hashJson, hashPath, readJson, readRun, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
-import { change, item, pf } from './checkpoint-fixtures.mjs';
+import { change, item, lookAtSlides, pf } from './checkpoint-fixtures.mjs';
 import { finishedRun, ok, png, put, shootBriefing } from './report-fixtures.mjs';
 import { removeFile } from './remove-tree.mjs';
 
@@ -333,11 +333,25 @@ test('texts changed after the consensus, an old or lost picture and a check that
   removeFile(join(dir, INDEX));
   await refused(dir, /찍은 그림의 기록이 없음: shots\/briefing\/index\.json\. briefing shoot 를 먼저 실행/, 2);
 });
+test('briefing shoot leaves a row to fill for every slide, with the boxes in pixels of the picture, and names the look as the next step', async (t) => {
+  const LOOK = 'agents/briefing-look-S01.json', dir = await briefed(t), shoot = async (...more) => (await ok(pf(dir, 'briefing', 'shoot', ...more))).out;
+  updateRun(dir, (r) => { for (const [name, p] of Object.entries(r.phases)) p.status = ['after-wording', 'reports', 'mirror', 'briefing', 'reviews', 'finish'].includes(name) ? 'pending' : 'skipped'; Object.assign(r.phases.compare, { status: 'done', startedAt: '2026-01-02T03:04:05.000Z', elapsedMs: 1, totalElapsedMs: 1 }); });
+  const first = await shoot();
+  assert.match(first, /찍은 그림 0개[^\n]*\n검토하지 않은 장: S01 1, 2, 3, 4, 5, 6번째, S02 1번째\n할 일: 장을 쓰지 않은 검토 에이전트[^\n]*\n그 뒤: 고칠 점이 있으면 장을 고치고 briefing shoot 를 다시 실행\. 없으면 wording extract\n/);
+  const { shots } = readJson(join(dir, INDEX)), cur = shots.find((s) => s.name === 'cur-S01-a'), rows = readJson(join(dir, LOOK)).pictures, { dpr } = readRun(dir).viewports[0];
+  assert.deepEqual([rows.length, rows[1].id, rows[1].cur], [6, 'S01 2번째 장', { file: cur.file, sha256: cur.sha256, size: [1440 * dpr, 400 * dpr], boxes: { '#list': [120, 110, 100, 20].map((n) => n * dpr), '#save': [120, 60, 80, 30].map((n) => n * dpr) } }]);
+  assert.deepEqual([dpr, rows[2].aft.boxes['#list'][1]], [2, (110 - shots.find((s) => s.name === 'aft-S01-a:review').top) * dpr], 'from the top of the picture');
+  assert.equal(readJson(join(dir, 'agents/briefing-look-S02.json')).pictures[0].aft, null);
+  lookAtSlides(dir, { fix: (p) => (p.id === 'S01 2번째 장' ? '상자가 다른 단추를 가리킴' : '없음') });
+  assert.match(await shoot(), /건너뛴 그림 \d+개[^\n]*\n다음 단계: 14 after-wording\. 그 단계의 명령: briefing shoot 와 장의 검토를 아직 하지 않았으면 [^\n]*wording extract\n/);
+  change(dir, S1, (d) => { d.slides[1].head = '고친 제목'; });
+  assert.match(await shoot(), /\n검토하지 않은 장: S01 2번째\n/, 'only what changed is looked at again');
+});
 test('briefing build waits for the slides and the reports', async (t) => {
   const dir = await briefed(t);
   removeFile(join(dir, 'out', FILES.proposals));
   await refused(dir, /단계에 필요한 파일이 없음: out\/01-uiux-improvement\.html/, 2);
   removeFile(join(dir, S2));
-  await refused(dir, /장이 없는 화면: S02\. briefing\/S02\.json 을 쓰고 briefing shoot 를 실행/);
+  await refused(dir, /장이 없는 화면: S02\. briefing\/S02\.json 을 references\/briefing\.md 대로 쓰고, briefing shoot 와 장의 검토를/);
   assert.throws(() => briefingProblems(dir), { message: /브리핑이 없음: out\/presentational\.html\. briefing build 를 먼저 실행/, exitCode: 2 });
 });

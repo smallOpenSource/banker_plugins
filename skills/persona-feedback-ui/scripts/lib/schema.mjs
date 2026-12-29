@@ -10,7 +10,7 @@
 // Unknown keys are refused, so a misspelt field cannot pass as a missing optional one.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { PHASES, PfError, assertInputUnchanged, hashJson, parseJson, readJson, readRun, resolveRun, sha256, writeJson } from './run-state.mjs';
+import { PHASES, PfError, assertInputUnchanged, hashJson, parseJson, readJson, readRun, resolveRun, sha256, writeJson, filledIn } from './run-state.mjs';
 
 // ---------- names shared with the measuring and comparing modules ----------
 
@@ -562,14 +562,18 @@ const recheck = doc({ checks: arr(obj({ item: itemId, order: oneOf('before-first
 /** The texts of a slide: the name of each place and how many characters it may have. */
 export const SLIDE_TEXTS = { who: ['직업', 16], when: ['보는 때', 30], now: ['지금 화면', 60], head: ['제목', 42], body: ['설명', 110] };
 const BANNED = /[→⇒←↑↓·…※★✓✗●■—–!]|\p{Extended_Pictographic}/u;
+/** Why the place `k` of a slide cannot hold a text, or ''. */
+export function slideTextProblem(k, text) {
+  const [, max] = SLIDE_TEXTS[k], n = [...text].length, bad = BANNED.exec(text);
+  return n > max ? `${n}자임. ${max}자까지` : bad ? `쓰지 않는 글자 ${bad[0]}` : '';
+}
 const boxes = arr(arr(text, 1));
 const slide = obj({ state: text, opinion: str, items: arr(itemId), ...Object.fromEntries(Object.keys(SLIDE_TEXTS).map((k) => [k, str])), cur: boxes, aft: boxes, aftBy: oneOf('', 'review'), curSteps: steps, aftSteps: steps }, (s, problem) => {
-  for (const [k, [name, max]] of Object.entries(SLIDE_TEXTS)) {
-    const unused = s.opinion ? k === 'now' : ['who', 'when'].includes(k), n = [...s[k]].length, bad = BANNED.exec(s[k]);
+  for (const [k, [name]] of Object.entries(SLIDE_TEXTS)) {
+    const unused = s.opinion ? k === 'now' : ['who', 'when'].includes(k), wrong = slideTextProblem(k, s[k]);
     if (unused && s[k]) problem(`${name}: 의견이 ${s.opinion ? '있는' : '없는'} 장에서는 비움`, `.${k}`);
-    if (!unused && !s[k].trim()) problem(`${name}: 비었음`, `.${k}`);
-    if (n > max) problem(`${name}: ${n}자임. ${max}자까지`, `.${k}`);
-    if (bad) problem(`${name}: 쓰지 않는 글자 ${bad[0]}`, `.${k}`);
+    if (!unused && !filledIn(s[k])) problem(`${name}: 비었음`, `.${k}`);
+    if (wrong) problem(`${name}: ${wrong}`, `.${k}`);
   }
 });
 /** Says which slide a problem is in, counted as the readers of text.md do. */

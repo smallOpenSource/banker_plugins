@@ -3,12 +3,13 @@
 // picture is called by the hash of its input, so one that is there already is not taken again.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { readBriefing, shotsOf } from './briefing.mjs';
+import { readBriefing, shotOf, shotsOf } from './briefing.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { MAX_SIDE, replay } from './capture.mjs';
 import { withoutSpelling } from './html-inject.mjs';
+import { noteSlides, slidesLeft } from './look.mjs';
 import { tellProblems } from './report-kit.mjs';
-import { PfError, assertInputUnchanged, hashPath, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
+import { PfError, assertInputUnchanged, goOn, hashPath, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { removeFile } from '../remove-tree.mjs';
@@ -102,6 +103,21 @@ async function takeAll(runDir, { run, format }, todo, keep) {
   return failed;
 }
 
+/** One side of a slide for the one who looks at it: the picture, and its size and the boxes in pixels of the picture. */
+function pictureOf(data, slide, side, made) {
+  const shot = shotOf(data, slide, side), { file, sha256: sha, top, height, boxes } = made.get(shot?.name) ?? {};
+  if (!shot) return null;
+  const { w, dpr } = shot.viewport, pixels = (list) => list.map((n) => Math.round(n * dpr));
+  return { file, sha256: sha, size: pixels([w, height]), boxes: Object.fromEntries(slide[side].flat().map((s) => { const [x, y, bw, bh] = boxes[s]; return [s, pixels([x, y - top, bw, bh])]; })) };
+}
+/** Makes the rows of the slides to look at, and says what comes next. */
+function tellLook(runDir, data, taken, stdout) {
+  const made = new Map(taken.map((s) => [s.name, s])), screens = [...new Set(data.slides.map((s) => s.screen))];
+  for (const screen of screens) noteSlides(runDir, screen, data.slides.filter((s) => s.screen === screen).map((s) => ({ cur: pictureOf(data, s, 'cur', made), aft: pictureOf(data, s, 'aft', made) })));
+  const left = slidesLeft(runDir, screens);
+  stdout.write(left ? `${left}\n그 뒤: 고칠 점이 있으면 장을 고치고 briefing shoot 를 다시 실행. 없으면 wording extract\n${goOn(runDir).replace(/^.*\n/, '')}` : goOn(runDir));
+}
+
 async function shoot(runDir, { screens, stdout, stderr }) {
   const run = readRun(runDir);
   assertInputUnchanged(run);
@@ -126,6 +142,7 @@ async function shoot(runDir, { screens, stdout, stderr }) {
   stdout.write(`장 ${data.slides.length}개, 찍은 그림 ${todo.length - failed.size}개, 건너뛴 그림 ${wanted.size - todo.length}개, ${(size / 1048576).toFixed(1)}MB\n`);
   if (failed.size) return tellProblems(shots.filter((s) => failed.has(s.input)).map((s) => `${s.screen}:${s.state} ${SIDES[s.side][1]}(briefing/${s.screen}.json 의 ${s.on.join(', ')}번째 장). ${failed.get(s.input)}`), stderr);
   for (const f of readdirSync(join(runDir, DIR))) if (f !== 'index.json' && !files.has(f)) removeFile(join(runDir, DIR, f));
+  tellLook(runDir, data, taken, stdout);
   return 0;
 }
 

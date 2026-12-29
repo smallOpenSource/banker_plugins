@@ -5,7 +5,7 @@
 // it goes on from the answer over the briefing to reviews.html. What only `finish` writes is not there yet.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answer, byAgents, change, openDraft, pf, proposalRun, rechecked } from './checkpoint-fixtures.mjs';
+import { answer, byAgents, change, lookAtSlides, openDraft, pf, proposalRun, rechecked } from './checkpoint-fixtures.mjs';
 import { readJson, sha256, updateRun, writeJson } from './lib/run-state.mjs';
 import { approvalRecords, compose, diff, edit, openSpace, record, rule } from './modify-fixtures.mjs';
 import { removeTree } from './remove-tree.mjs';
@@ -142,7 +142,10 @@ export async function goOn(dir, slides = SLIDES) {
   rechecked(dir);
   await ok(dir, 'compare');
   for (const [screen, list] of Object.entries(slides)) writeJson(join(dir, `briefing/${screen}.json`), { schemaVersion: 1, slides: list });
-  for (const command of [['briefing', 'shoot'], ['report'], ['mirror'], ['briefing', 'build'], ['reviews']]) await ok(dir, ...command);
+  for (const command of [['briefing', 'shoot'], ['report'], ['mirror'], ['briefing', 'build'], ['reviews']]) {
+    await ok(dir, ...command);
+    if (command[1] === 'shoot') lookAtSlides(dir);
+  }
 }
 
 /** A temp folder with the complete run in `first`. `copy(from)` gives a run of its own to each test; `close()` removes everything. */

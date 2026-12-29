@@ -34,7 +34,7 @@ test('a screen without slides is named with its file and the next command', asyn
   const dir = await briefed(t);
   assert.deepEqual(missingSlides(dir), []);
   removeFile(join(dir, S2));
-  assert.deepEqual(missingSlides(dir), ['장이 없는 화면: S02. briefing/S02.json 을 쓰고 briefing shoot 를 실행한 뒤 이어감']);
+  assert.deepEqual(missingSlides(dir), ['장이 없는 화면: S02. briefing/S02.json 을 references/briefing.md 대로 쓰고, briefing shoot 와 장의 검토를 마친 뒤 이어감']);
   assert.deepEqual(missingSlides(dir, ['S01']), []);
   assert.throws(() => readBriefing(dir), { message: missingSlides(dir)[0], exitCode: 1 });
   assert.deepEqual([...new Set(readBriefing(dir, { screens: ['S01'] }).slides.map((s) => s.screen))], ['S01']);

@@ -332,7 +332,7 @@ const NEEDS_ANSWER = { panel: 1, modify: 2 };
 const STATUS_TEXT = { pending: '대기', running: '중단됨', failed: '실패' };
 // The command that goes on with a phase.
 const COMMAND = { prepare: 'preflight', scout: 'explore open', current: 'shoot cur', candidates: 'panel candidates', panel: 'panel fetch', opinions: 'opinions assign 을 아직 하지 않았으면 먼저 하고, 의견을 모은 뒤 opinions check', verdicts: 'opinions check --freeze', items: 'items check', wording: 'wording extract',
-  previews: 'preview build', proposal: 'preview candidates', modify: 'modify compose', after: 'compare', compare: 'compare', 'after-wording': 'wording extract', reports: 'report', mirror: 'mirror', briefing: 'briefing build', reviews: 'reviews', finish: 'finish' };
+  previews: 'preview build', proposal: 'preview candidates', modify: 'modify compose', after: 'compare', compare: 'compare', 'after-wording': 'briefing shoot 와 장의 검토를 아직 하지 않았으면 references/briefing.md 대로 화면마다 장을 쓰는 것부터 하고, 그 뒤 wording extract', reports: 'report', mirror: 'mirror', briefing: 'briefing build', reviews: 'reviews', finish: 'finish' };
 // What a finished phase made, in a few words for a session that did not see it.
 const MADE = {
   scout: ['screen-plan.json', (d) => `화면 ${d.screens.length}개, 상태 ${d.screens.flatMap((s) => s.states).length}개`], panel: ['panel.json', (d) => `${d.personas.length}명`],

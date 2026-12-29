@@ -2,6 +2,7 @@
 //   notWritten(runDir, docs)      { texts, verdicts }: opinions whose words or verdict no file in agents/ has, before the freeze
 //   unmerged(runDir, docs, ids)   opinions of these that an agent wrote again and the session has not taken over yet
 //   rechecksOf(runDir, id, items) the answers of agents/recheck-<id>*.json, and whether an agent or the session wrote them
+//   slidesBy(runDir)              whether an agent or the session looked at the slides of the briefing, '' when no record tells
 //   noteWriters(runDir, docs)     keeps in agents/writers.json who wrote the opinions and the names, as far as a record tells
 //   madeLines(runDir)             how the opinions, names, items and previews came about, counted for the user
 // A session wrote an opinion that did not fit the screen again by itself, gave it the verdict "confirmed", and told the
@@ -11,7 +12,7 @@
 // then nothing is refused for that and the lines say so.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fixesOf } from './look.mjs';
+import { fixesOf, slidesSeen } from './look.mjs';
 import { readJson, readRun, writeJson } from './run-state.mjs';
 import { claudeRecord } from './said-since.mjs';
 import { sourcesIn } from './schema.mjs';
@@ -114,6 +115,15 @@ export function rechecksOf(runDir, id, items, env = process.env) {
   return { checks: found.filter((x) => !refused.includes(x)).map((x) => x.row), refused: refused.map((x) => x.row.item), by: found.some(own) ? 'session' : found.length && found.every((x) => wrote(x.file)) ? 'agent' : '' };
 }
 
+// ---------- who looked at the slides ----------
+
+export function slidesBy(runDir, env = process.env) {
+  const record = recordOf(runDir, env), { rows } = slidesSeen(runDir);
+  if (!record || !rows.length) return '';
+  const byAgent = (r) => record.agents.some((a) => wroteWords(a, r.record, r.saw));
+  return rows.every(byAgent) ? 'agent' : rows.some((r) => !byAgent(r) && wroteWords(record.session, r.record, r.saw)) ? 'session' : '';
+}
+
 // ---------- who wrote ----------
 
 /** Who wrote the names: 'agent', 'session', or '' when the record does not tell. */
@@ -152,6 +162,13 @@ function recheckLine(runDir) {
   const { recheckByAgent: agent, recheckBySession: own } = readRun(runDir).phases.compare.metrics ?? {};
   return agent === undefined ? [] : [`처음 문제가 풀렸는지의 확인: ${agent ? '하위 에이전트가 봄' : own ? '하위 에이전트 없이 구현한 세션이 직접 봄' : '누가 봤는지 기록에 없음'}`];
 }
+/** Who looked at the slides and what is left of it. No line before there are slides. */
+function slideLines(runDir) {
+  const { slides, unseen, left, rows } = slidesSeen(runDir), { slidesByAgent: agent, slidesBySession: own } = readRun(runDir).phases['after-wording'].metrics ?? {};
+  return [...(rows.length ? [`브리핑의 장 ${rows.length}개의 검토: ${agent ? '하위 에이전트가 봄' : own ? '하위 에이전트 없이 세션이 직접 본 장이 있음' : '누가 봤는지 기록에 없음'}`] : []),
+    ...(unseen ? [`브리핑의 장 ${slides}개 가운데 ${unseen}개는 아무도 검토하지 않음. 상자가 엉뚱한 곳을 가리킬 수 있음`] : []),
+    ...(left.length ? [`브리핑의 검토에서 나왔으나 고치지 않은 점 ${left.length}건`, ...left.map((x) => `  ${x}`)] : [])];
+}
 const NAMES = { agent: '하위 에이전트가 찾음', session: '하위 에이전트 없이 세션이 찾음' };
 
 /** Which findings became items, and which did not and why. Every opinion is in one of the counts. */
@@ -173,6 +190,7 @@ export function madeLines(runDir) {
     ...itemLines(opinions, read('items.json')),
     `합성 인물의 이름: ${NAMES[writers?.names] ?? '누가 찾았는지 기록에 없음'}. 요약: ${summed === personas.length ? `${summed}명 모두 하위 에이전트가 쓴 글` : `${personas.length}명 가운데 ${personas.length - summed}명의 글이 하위 에이전트가 쓴 파일에 없음. 세션이 만든 글임`}`,
     ...recheckLine(runDir),
+    ...slideLines(runDir),
     ...(left.length ? [`시안의 그림 검토에서 나왔으나 고치지 않은 점 ${left.length}건`, ...left.map((x) => `  ${x}`)] : []),
     ...(untold.length ? [`본 것만 적고 고칠 점이 있는지는 적지 않은 시안 그림 ${untold.length}장: ${untold.join(', ')}`] : []),
   ];

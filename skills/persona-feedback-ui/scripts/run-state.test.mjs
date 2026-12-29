@@ -519,7 +519,9 @@ test('after checkpoint 1 a command ends with the next phase and where the next q
   rs.writeJson(join(dir, 'approval-2.json'), { answer: 'stopped' });
   assert.equal(rs.goOn(dir), '', 'the user stopped the run');
   rmSync(join(dir, 'approval-2.json'));
-  upTo('modify');
+  upTo('modify', 'after-wording');
+  assert.match(rs.goOn(dir), /^다음 단계: 14 after-wording\. 그 단계의 명령: briefing shoot 와 장의 검토를 아직 하지 않았으면 references\/briefing\.md 대로 [^\n]*그 뒤 wording extract\n/);
+  upTo('after-wording');
   assert.equal(rs.goOn(dir), '', 'every phase is done');
 });
 test('every phase has a command that goes on with it', async (t) => {
