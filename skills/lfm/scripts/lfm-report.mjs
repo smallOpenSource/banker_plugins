@@ -1161,7 +1161,8 @@ function salvaged(dir) {
 // clean 뒤에 낼 말. 나온 적이 없는 [보낼 글] 을 보내라고 하지 않는다
 function afterClean(dir, result) {
   const { sent, next, why } = readStart(dir), kept = salvaged(dir);
-  const web = why || answeredIn(dir) ? '' : '웹 관문에서 끝냈으면 첫 줄을 "웹 조사 불가: <도구가 낸 오류 그대로>" 로 바꿈. ';
+  const [url, got] = [...pagesOf(dir)].find(([, p]) => !p.ok) ?? [], error = url ? `${url}: ${got.result}` : '<도구가 낸 오류 그대로. 받은 오류가 없으면 "WebSearch 와 WebFetch 가 이 세션에 없음">';
+  const web = why || answeredIn(dir) ? '' : `웹 관문에서 끝냈으면 첫 줄을 "웹 조사 불가: ${error}" 로 바꿈. `;
   if (next) return sent ? '' : `[넘길 글]\n${kept ?? notDone(dir)}\n[넘길 글 끝]${web && `\n${web.trim()}`}`;
   if (!result) return '';
   if (kept) return `[보낼 글]\n${kept}\n[보낼 글 끝]\n[지금 할 일] ${SEND}`;

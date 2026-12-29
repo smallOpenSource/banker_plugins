@@ -338,6 +338,22 @@ function outputs(row) {
   return parts.filter((c) => c.type === 'tool_result').map((c) => ({ id: c.tool_use_id, text: String(flat(c.content)) }))
     .concat(p.call_id && p.output !== undefined ? { id: p.call_id, text: String(flat(p.output)) } : []);
 }
+// 이 대화에서 도구가 낸 글 [{ tool, input, out }]. Codex 의 코드 실행 안에서 돈 명령도 셈. skip 에 맞는 호출(모델이 적은 글을 되비추는 것)은 뺌. 기록을 찾지 못하거나 읽지 못하면 null
+export function toolOutputs(env, skip) {
+  const files = filesOf(env), named = new Map(), out = [];
+  if (!files.length) return null;
+  const add = (tool, input, text) => { if (text && !(skip && skip.test(input))) out.push({ tool, input, out: text }); };
+  try {
+    files.forEach((file) => linesOf(file).filter((l) => /tool_use|tool_result|call|CommandExecution/.test(l)).map(parsed).forEach((row) => {
+      const p = row.payload || {}, item = p.item || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
+      parts.filter((c) => c.type === 'tool_use').forEach((c) => named.set(c.id, [c.name, unescaped(JSON.stringify(c.input))]));
+      if (p.call_id && p.output === undefined) named.set(p.call_id, [p.name || '', unescaped(String(p.arguments || p.input || ''))]);
+      outputs(row).filter((o) => named.has(o.id)).forEach((o) => add(...named.get(o.id), o.text));
+      if (item.type === 'CommandExecution') add('exec_command', [].concat(item.command || '').join(' '), item.aggregated_output || '');
+    }));
+  } catch (e) { return null; }
+  return out;
+}
 // 검색 주소면 그 검색어. 아니면 빈 글
 function queryOf(url) {
   const asked = SEARCH.test(url) ? new URLSearchParams(url.replace(/^[^?]*\?/, '').replace(/#.*$/, '')) : null;
