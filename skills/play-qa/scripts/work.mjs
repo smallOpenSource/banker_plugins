@@ -230,7 +230,7 @@ async function watchOnce(ctx, way) {
   const acts = way.play ? playActs(way.play, good(ctx.state.runs[way.id]).length) : way.acts;
   const got = await withGame(ctx.bw, ctx.game, way.device, way, (page) => film(page, acts, { tail: 0, every: WATCH_EVERY, atLeast: way.secs * 1000 }));
   const keys = await load(ctx.bw, 'watch', got.shots), seen = await ctx.bw.ask('lookAtWatch', keys, way.at);
-  const out = { ok: true, ...seen, scrolled: got.scrolled, left: got.left, frames: got.shots.length, every: Math.round(got.times[got.times.length - 1] / (got.shots.length - 1)) };
+  const out = { ok: true, ...seen, scrolled: got.scrolled, left: got.left, frames: got.shots.length, every: Math.round(got.times[got.times.length - 1] / (got.shots.length - 1)) || WATCH_EVERY };
   // 볼 그림은 첫 판과, 앞 판보다 볼 것이 더 있는 판(점수가 바뀜 > 닿은 장이 있음 > 살펴볼 장이 있음 > 아무 일도 없음)
   const before = good(ctx.state.runs[way.id]), gain = (r) => (r.score.changes.length ? 4 : list(r.score.other).length ? 3 : r.events.some((e) => e.touch) ? 2 : r.events.length ? 1 : 0), needed = !before.length || gain(seen) > Math.max(...before.map(gain));
   if (needed) out.sheets = await watchSheets(ctx, way, keys, seen, before.length);

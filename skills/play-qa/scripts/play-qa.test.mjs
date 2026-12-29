@@ -8,8 +8,9 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { biggest, boardOf, changedCells, drawnCells, busyNear, followsTouch, happenings, isThing, movedBy, placesOf, playBox, readings, restless, without } from "./measure.mjs";
 import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
-import { OPEN_SIDE, sheetSize } from "./lens.mjs";
-import { DEVICES, keyOf, leftFor } from "./player.mjs";
+import { OPEN_SIDE, lookAtRun, lookAtWatch, sheetSize } from "./lens.mjs";
+import * as measure from "./measure.mjs";
+import { DEVICES, film, keyOf, leftFor } from "./player.mjs";
 import { cellsOf, doubt, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteDoubt, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
 import { PLAYS, closeShape, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, touchesOf, waysOf, workOn } from "./work.mjs";
@@ -1017,6 +1018,71 @@ test("명령: 닿은 장을 두고 확인하지 못함 이라 한 줄은 report 
   assert.match(last.stdout, /실제 결함 0건\n\n먼저 직접 확인할 것[^\n]*\n- \*\*PC: 잰 것은[^\n]*7번 장/);
   Object.assign(f.score, { verdict: "결함", frame: 7 });
   assert.doesNotMatch(f.report().stdout, /먼저 직접 확인할 것/, "다시 보고 결함으로 고침");
+});
+
+// 2026-12-29 Windows 브라우저 시험: 붐비는 PC 에서 찍는 도중 링크로 옮겨 가 화면이 찍히지 않자, 떠난 줄이 아니라 "끝내지 못함" 이 됨
+const HOME = { url: "http://x/game", loaderId: "1" }, AWAY = { url: "http://x/away", loaderId: "2" };
+/** 화면을 차례로 내는 가짜 페이지. 오류는 던짐. 마지막 것은 되풀이. where 도 같음 */
+function pageOf(shots, wheres, more) {
+  const next = (list) => (list.length > 1 ? list.shift() : list[0]);
+  return { device: DEVICES.pc, send: async () => {}, scroll: async () => [0, 0], scrollTo: async () => {}, hung: async () => false, where: async () => next(wheres),
+    shot: async () => { const s = next(shots); if (s instanceof Error) throw s; return s; }, ...more };
+}
+test("찍는 도중 다른 주소로 옮겨 가도 다 찍은 뒤에 옮겨 간 것과 같은 결과를 냄. 멈춘 것과 죽은 것은 전처럼 오류", async () => {
+  const lost = new Error("Page.captureScreenshot: Not attached to an active page"), dead = new Error("Page.captureScreenshot: the browser exited (SIGKILL)"), quietly = new Error("Page.captureScreenshot: no reply in 25000 ms");
+  const go = (page, act = { wait: true, ms: 60 }, more) => film(page, [act], { tail: 40, every: 10, ...more });
+  const mid = await go(pageOf(["a", lost, "away"], [HOME, AWAY]));
+  assert.deepEqual([mid.shots, mid.times.length, mid.endAt, mid.left, mid.scrolled], [["a", "away"], 2, 1, AWAY.url, 0]);
+  const only = await go(pageOf(["a", lost], [HOME, AWAY]));
+  assert.deepEqual([only.shots, only.times, only.endAt, only.left], [["a"], [0], 0, AWAY.url], "옮겨 간 화면도 찍히지 않음");
+  const late = await go(pageOf(["a", lost], [HOME, AWAY]), { wait: true, ms: 1 }, { every: 60 });
+  assert.deepEqual([late.shots, late.endAt], [["a"], 0], "조작이 끝난 뒤의 장이 찍히지 않아도 있는 장을 가리킴");
+  const long = await go(pageOf(["a", "b", "c", lost, "away"], [HOME, AWAY]), { wait: true, ms: 20 }, { atLeast: 5000 });
+  assert.deepEqual([long.shots, long.left], [["a", "b", "c", "away"], AWAY.url], "점수 줄의 긴 촬영은 거기서 끝냄");
+  const sent = [], acts = [{ wait: true, ms: 60 }, { key: "Enter", ms: 10 }];
+  await film(pageOf(["a", lost], [HOME, AWAY], { send: async (m) => sent.push(m) }), acts, { tail: 0, every: 10 });
+  await new Promise((r) => setTimeout(r, 120));
+  assert.deepEqual(sent, [], "옮겨 간 페이지에는 남은 조작을 넣지 않음");
+  const broken = { send: async () => { throw new Error("Input.dispatchKeyEvent: Inspected target navigated or closed"); } }, key = { key: "Enter", ms: 10 };
+  const after = await go(pageOf(["a", "b"], [HOME, AWAY], broken), key);
+  assert.deepEqual([after.left, after.shots.length > 1], [AWAY.url, true], "조작이 던진 오류도 옮겨 간 것이면");
+  await assert.rejects(go(pageOf(["a", "b"], [HOME], broken), key), /navigated or closed/);
+  await assert.rejects(go(pageOf(["a", lost], [HOME])), /active page/, "옮겨 가지 않았으면");
+  await assert.rejects(go(pageOf(["a", dead], [HOME, null])), /the browser exited/);
+  await assert.rejects(go(pageOf(["a", quietly], [HOME], { hung: async () => true })), (e) => e.hung === true && e.shots.length === 1);
+});
+test("찍은 장이 첫 장뿐이어도 조작 줄과 점수 줄을 잼", () => {
+  Object.assign(globalThis, measure, { window: { shots: new Map([["a", picture([[100, 200, 40, 10, BLUE]])]]) }, OffscreenCanvas: class { getContext() { let img; return { drawImage: (v) => { img = v; }, getImageData: () => img }; } } });
+  try {
+    const run = lookAtRun(["a"], 0, "0".repeat(900));
+    assert.deepEqual([run.peak, countOf(run.active), run.moved], [0, 0, null], "peak 는 있는 장");
+    const seen = lookAtWatch(["a"], [100, 100, 40, 20]);
+    assert.deepEqual([seen.score.changes, seen.score.other, seen.events], [[], [], []]);
+  } finally { for (const name of [...Object.keys(measure), "window", "OffscreenCanvas"]) delete globalThis[name]; }
+});
+const countOf = (on) => on.split("1").length - 1;
+test("찍는 도중 옮겨 간 줄은 끝내지 못한 것이 아니라 떠난 줄로 적고 장이 하나뿐이어도 그림까지 만듦(조작 줄, 점수 줄)", async () => {
+  const dir = join(tmp, "left-midway"), move = { ...base, n: 1, do: { key: "Enter", ms: 20 } }, score = { ...base, n: 2, kind: "score", at: [1, 1, 9, 9], secs: 1, do: { wait: true, ms: 20 } }, p = plan(["안내 하나", "안내 둘"], [move, score], { noStart: true });
+  mkdirSync(join(dir, "shots"), { recursive: true });
+  writeFileSync(join(dir, "shots", "title-pc.png"), "");
+  const play = { x: 0, y: 0, w: 9, h: 9 }, state = { target: "x", devices: { pc: { boot: 0, drawn: 100, play } }, enter: {}, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] }, [way] = waysOf(move, p, state), [watch] = waysOf(score, p, state);
+  nextWork(p, state).put({ ok: true, acts: [], play });
+  state.controls[controlId(way)] = [1, 2].map(() => ({ ...shot(quiet), files: { before: "title-pc", end: "title-pc" } }));
+  state.probes[way.id] = { ok: true, tried: [] };
+  const seen = { firstLook: { play, blank: false, drawn: 100 }, unlike: 0, lookAtRun: { ...shot(quiet), peak: 0 }, lookAtWatch: { score: { changes: [], held: 0, noisy: true, blank: false, other: [] }, events: [] }, drawSheet: "" };
+  // film 은 where 로 시작해 첫 장을 찍음. 그 뒤로는 옮겨 가는 중이라 찍히지 않음
+  const openPage = async () => {
+    let asked = 0, filmed = 0;
+    return pageOf([], [], { where: async () => (asked++ ? AWAY : HOME), outside: async () => false, close: async () => {}, shot: async () => { if (asked && filmed++) throw new Error("Not attached to an active page"); return "aa"; } });
+  };
+  const bw = { errors: [], ask: async (name) => structuredClone(seen[name]), openPage };
+  const says = [];
+  for (let i = 0; nextWork(p, state) && i < 12; i++) await workOn({ bw, dir, state, url: "x", began: Date.now() }, p, 60000, (t) => says.push(t));
+  assert.deepEqual(says, []);
+  const outs = p.rows.map((r) => outcome(r, p, state));
+  assert.deepEqual(outs.map((o) => [o.error, o.left, o.sheets.length]), [[undefined, AWAY.url, 1], [undefined, AWAY.url, 1]]);
+  assert.equal(state.runs[watch.id][0].every, 200);
+  assert.match(measuredWords(outs[0]), /게임의 주소를 떠나 http:\/\/x\/away 로 옮겨 감/);
 });
 
 test("명령: 인자 오류와 없는 폴더는 2, 브라우저가 없으면 3", () => {
