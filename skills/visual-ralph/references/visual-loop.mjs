@@ -336,13 +336,18 @@ const codex = (dir) => /[\\/]\.omx[\\/]/.test(resolve(dir));
 const repoOf = (dir) => git(dir, "rev-parse", "--show-toplevel")?.trim() || resolve(dir).replace(/[\\/]\.om[cx][\\/].*$/, "");
 const keptBare = (dir) => join(dir, "tokens.md");
 
-/** What the run left without a name: { left: ["색 9가지(#f3ebd9, ...)"], names }; `why` when it is meant so; null when it cannot tell. */
+const listed = (list) => `${list.length}가지(${list.slice(0, 5).join(", ")}${list.length > 5 ? " 등" : ""})`;
+
+/**
+ * What sends the run back: { left: ["색 9가지(#f3ebd9, ...)"], names }, empty as soon as a kind has one name. What the
+ * report says of the names is in wrote and unread. `why` when it is meant so; null when it cannot tell.
+ */
 function bareValues(dir) {
   const [repo, began] = [repoOf(dir), ["approval.md", "shot-1.png"].map((f) => changedAt(join(dir, f))).filter(Boolean)];
   const h = began.length ? hardcoded(repo, baseOf(repo, "", Math.min(...began))) : null;
   if (!h) return null;
-  const say = (kind, list) => (list.length ? [`${kind} ${list.length}가지(${list.slice(0, 5).join(", ")}${list.length > 5 ? " 등" : ""})`] : []);
-  return { left: [...say("색", h.color), ...say("간격", h.space)], names: h.names, why: existsSync(keptBare(dir)) ? readFileSync(keptBare(dir), "utf8").trim() : "" };
+  const say = (kind, list) => (list.length ? [`${kind} ${listed(list)}`] : []);
+  return { ...h, left: [...say("색", h.color), ...say("간격", h.space)], why: existsSync(keptBare(dir)) ? readFileSync(keptBare(dir), "utf8").trim() : "" };
 }
 
 function nameLines(dir, { last, v }, { left, names }) {
@@ -354,10 +359,20 @@ function nameLines(dir, { last, v }, { left, names }) {
   ];
 }
 
+function kindLine(kind, { named, bare }) {
+  if (!named && !bare.length) return `${kind}은 더한 것 없음`;
+  return `${kind}은 ${named ? "이름 있음" : "이름 없음"}, 값 그대로${bare.length ? ` ${listed(bare)}` : "인 것 없음"}`;
+}
+
 function namesLine(bare) {
   if (!bare) return "색과 간격의 이름: 재지 못함(견줄 git 커밋이 없음)";
-  if (!bare.left.length) return "색과 간격의 이름: 이름 없이 값만 남은 것 없음";
-  return `색과 간격의 이름: ${bare.left.join(", ")}가 값 그대로임${bare.why ? `. 까닭: ${bare.why}` : ""}`;
+  const { wrote: { color, space }, unread, why } = bare;
+  return [
+    `색과 간격의 이름: ${kindLine("색", color)}`, kindLine("간격", space),
+    ...(why && color.bare.length + space.bare.length ? [`까닭: ${why}`] : []),
+    ...(unread.length ? [`읽지 못해 세지 않은 파일 ${listed(unread)}`] : []),
+    "작업 전 커밋 뒤에 더하거나 바꾼 줄의 CSS 속성과 Tailwind 클래스에서 #, rgb() 꼴의 색과 px, rem, em 간격만 셈",
+  ].join(". ");
 }
 
 // Which two pictures a number is about: a reviewer took "0 pixels differ", said of two shots of the run, for the picture's.
@@ -496,7 +511,7 @@ function report(dir, o) {
   const [s, file] = [state(dir), o.out || join(dir, "report.md")];
   const bare = s.last ? bareValues(dir) : null;
   const why = left(s, o, bare);
-  const rest = s.last ? [measured(dir, s.last), "판정자가 적은 차이(눈으로 본 것이 섞임. 위의 잰 값과 어긋나면 잰 값이 맞음):", ...bullets(s.v?.differences ?? [])] : ["재지 못함"];
+  const rest = s.last ? [measured(dir, s.last), "판정자가 적은 차이(눈으로 본 것이 섞임. 위의 잰 값과 어긋나면 잰 값이 맞음):", ...(s.v ? bullets(s.v.differences) : ["- 판정이 없어 모름"])] : ["재지 못함"];
   return {
     code: why.length ? 1 : 0, file, note,
     lines: [
