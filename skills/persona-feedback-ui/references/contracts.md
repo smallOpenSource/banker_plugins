@@ -516,7 +516,7 @@
 | 개선 화면에만 있는 상태(`origin` 이 `new`) | 현재 화면에 없으면 비워도 됨 | 위와 같음 |
 
 - 그 화면의 의견은 한 번씩, 상태는 한 번 이상 나와야 한다. 화살표, 가운뎃점, 줄임표, 느낌표, 긴 줄표, 그림 문자는 거부한다.
-- `origin` 이 `existing` 이고 `aftSteps` 가 있는 상태에는 `aftBy` 가 `"review"` 인 장이 있어야 한다.
+- `origin` 이 `existing` 이고 `aftSteps` 가 있는 상태에는 `aftBy` 가 `"review"` 인 장이 있어야 한다. `originalReplay` 가 `intended-change` 면 그 상태의 모든 장이 그래야 한다.
 
 ## 이어질 스킬을 위한 접점
 

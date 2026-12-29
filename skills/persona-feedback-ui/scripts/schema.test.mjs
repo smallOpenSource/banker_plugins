@@ -609,6 +609,7 @@ const SLIDES = [
   ['장이 없는 상태', (f) => f[B1].slides.pop(), /S01\.json: 장이 없는 상태: b/],
   ['장이 없는 새 상태', (f) => { addNew(f); f[B1].slides.pop(); }, /S01\.json: 장이 없는 상태: n/],
   ['개선 화면의 동작으로 찍은 장이 없는 상태', (f) => planned(f), /S01\.json: aftBy 가 "review" 인 장이 없는 상태: b/],
+  ['원래 동작이 안 되는 상태의 장 가운데 aftBy 가 없는 장', (f) => { planned(f, { originalReplay: 'intended-change', reason: '단추를 바꿈' }); s1(f, 4).aftBy = 'review'; f[B1].slides.push(slide('b')); }, /^[^\n]*S01\.json 5번째 장: .*원래 동작으로 들어갈 수 없는 상태임\. aftBy 를 "review" 로 적음$/],
   ['개선 화면만의 동작이 없는 상태의 aftBy', (f) => { s1(f, 4).aftBy = 'review'; }, /S01\.json 4번째 장: .*aftBy 를 비움/],
   ['새 상태의 aftBy', (f) => addNew(f, { aftBy: 'review' }), /S01\.json 5번째 장: .*aftBy 를 비움/],
   ['자리가 없는 의견의 장', (f) => Object.assign(s1(f, 2), { cur: [], aft: [] }), /S01\.json 2번째 장: 의견이 가리킨 자리를 cur 에 적음/],
@@ -631,6 +632,7 @@ for (const [name, change, expected] of SLIDES) {
 }
 for (const [name, change] of [
   ['개선 화면의 동작으로 찍은 장', (f) => { planned(f); s1(f, 4).aftBy = 'review'; }],
+  ['원래 동작도 되는 상태의 aftBy 가 없는 둘째 장', (f) => { planned(f); s1(f, 4).aftBy = 'review'; f[B1].slides.push(slide('b')); }],
   ['두 쪽에 자리가 있는 의견 없는 장', (f) => Object.assign(s1(f, 1), { cur: [['#save', '#list']], aft: [['#save']] })],
   ['자리를 정하지 못한 의견의 장', (f) => { Object.assign(f['opinions.json'].opinions[0], { verdict: 'not-found', verdictReason: '화면에 없음' }); Object.assign(s1(f, 2), { cur: [], aft: [] }); }],
   ['개선 화면이 없는 상태의 왼쪽 자리', (f) => { noImproved(f); for (const n of [2, 3]) s1(f, n).aft = []; }],

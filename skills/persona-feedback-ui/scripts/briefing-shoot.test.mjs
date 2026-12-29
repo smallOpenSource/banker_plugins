@@ -202,10 +202,10 @@ describe('the pictures of a briefing', { skip: SKIP }, () => {
     slides(dir, (list) => { for (const q of ['#task-sort', '#end']) list.push(slide('plain', { cur: [[q]], aft: [['#fresh']] })); });
     const was = records(dir), r = await shoot(dir);
     assert.equal(r.code, 1);
-    assert.match(r.err, /S01:gone 현재 화면\. 보이는 요소가 없음: #nowhere/);
-    assert.match(r.err, /S01:late 현재 화면\. 잘못된 선택자: a\[/);
-    assert.match(r.err, /S01:veil 현재 화면\. 짚을 자리가 그림 밖에 있음: #mark\. .*scroll/);
-    assert.match(r.err, /S01:plain 현재 화면\. 그림의 높이가 16383 장치 픽셀을 넘음\. .*scroll/);
+    assert.match(r.err, /S01:gone 현재 화면\(briefing\/S01\.json 의 \d+번째 장\)\. 보이는 요소가 없음: #nowhere/);
+    assert.match(r.err, /S01:late 현재 화면\(briefing\/S01\.json 의 \d+번째 장\)\. 잘못된 선택자: a\[/);
+    assert.match(r.err, /S01:veil 현재 화면\(briefing\/S01\.json 의 \d+번째 장\)\. 짚을 자리가 그림 밖에 있음: #mark\. .*scroll/);
+    assert.match(r.err, /S01:plain 현재 화면\(briefing\/S01\.json 의 \d+번째 장\)\. 그림의 높이가 16383 장치 픽셀을 넘음\. .*scroll/);
     assert.match(r.err, /검사 실패 4건/);
     assert.deepEqual([validate('briefing-shots', read(dir, INDEX)), records(dir)['cur-S01-gone'], existsSync(join(dir, was['cur-S01-gone'].file))], [[], was['cur-S01-gone'], true]);
     slides(dir, (list) => { list.length -= 2; for (const s of list) if (['gone', 'late'].includes(s.state)) s.cur = [['#task-sort']]; else if (s.state === 'veil') s.cur = s.aft = []; });

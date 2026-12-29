@@ -9,11 +9,17 @@ import { pathToFileURL } from 'node:url';
 import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
 import { writePagedMock } from '../../../scripts/test-fixtures/persona-paged.mjs';
 import { openBrowser } from './lib/browser-adapter.mjs';
-import { headTags, injectHead, injectShim, jsonText, scriptText, stripShim, styleText } from './lib/html-inject.mjs';
+import { headTags, injectHead, injectShim, jsonText, scriptText, stripShim, styleText, withoutSpelling } from './lib/html-inject.mjs';
 import { serve } from './lib/static-server.mjs';
 
 const SETTINGS = { clock: { startAt: '2026-03-02T01:00:00.000Z', timezone: 'Asia/Seoul' }, seed: 'one' };
 
+test('the mark against red lines goes into the <html> tag only, and not into the text of a script', () => {
+  const print = '<script>w.document.write("<html><body>x</body></html>");</script>';
+  assert.equal(withoutSpelling(`<!-- <html> --><!doctype html><HTML lang="ko">${print}`), `<!-- <html> --><!doctype html><HTML spellcheck="false" lang="ko">${print}`);
+  assert.equal(withoutSpelling(`<html>${print}`), `<html spellcheck="false">${print}`);
+  assert.equal(withoutSpelling(`<!doctype html><title>x</title>${print}`), `<!doctype html><title>x</title>${print}`);
+});
 test('only a real head counts: not one in a script, a comment, an attribute or a style', () => {
   const page = `<!doctype html><!-- <head> --><html><head lang="ko" data-x="<head>"><title><head></title><style>/* <head> */</style></head>
     <body><script>const a = '<head>', b = "<\\/script><head>";</script><header>x</header></body></html>`;

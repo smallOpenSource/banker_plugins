@@ -30,7 +30,7 @@ node "<S>/scripts/pf.mjs" briefing build --run "<실행 폴더>"
 1. 화면 전체를 보이는 첫 장. 첫 상태를 쓰고 `cur`, `aft` 를 비운다.
 2. 의견마다 한 장. 그 의견이 보고 말한 상태를 쓴다. `cur` 의 마지막 상자에는 의견이 가리킨 요소(`opinions.json` 의 `selector`)를 둔다.
 3. 의견이 없는 상태마다 한 장.
-4. `after-plan.json` 의 `aftSteps` 로만 볼 수 있는 개선 화면은 `"aftBy": "review"` 인 장에서 보인다. 의견의 장에 써도 되고, 두 화면을 견주기 어려우면 한 장을 따로 둔다.
+4. `after-plan.json` 의 `aftSteps` 로만 볼 수 있는 개선 화면은 `"aftBy": "review"` 인 장에서 보인다. 의견의 장에 써도 되고, 두 화면을 견주기 어려우면 한 장을 따로 둔다. 그 상태의 `originalReplay` 가 `intended-change` 이면 개선 화면이 원래 동작으로는 열리지 않으므로 그 상태의 모든 장에 적는다.
 
 - 구현한 항목의 번호는, 개선제안 보고서가 그 항목의 그림을 보이는 상태의 장 `items` 에 적는다. 그 상태는 승인한 시안(`approval-2.json` 의 `previewId`)을 찍은 상태다. `after-plan.json` 에 그 항목을 위해 더한 새 상태가 있으면 새 상태다. 이어진 의견의 장이 그 상태에 있으면 적지 않아도 된다. 빠지면 `briefing build` 가 항목과 상태의 이름을 알린다.
 - 짚는 요소는 두 화면에서 같은 대상을 고른다. 현재 화면의 선택자는 `elements.json`, 개선 화면의 선택자는 `shots/aft/elements.json` 에서 찾는다. 개선 화면에서 모양이나 자리가 바뀌었으면 바뀐 요소를 짚는다.

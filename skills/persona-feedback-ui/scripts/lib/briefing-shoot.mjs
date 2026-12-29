@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { readBriefing, shotsOf } from './briefing.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { MAX_SIDE, replay } from './capture.mjs';
+import { withoutSpelling } from './html-inject.mjs';
 import { tellProblems } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, hashPath, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { validate } from './schema.mjs';
@@ -88,7 +89,7 @@ async function takeAll(runDir, { run, format }, todo, keep) {
   const failed = new Map(), servers = {}, queue = [...todo];
   try {
     // the red line under a word that the browser does not know is no part of the page
-    for (const [side, [file]] of Object.entries(SIDES)) servers[side] = await serve({ html: readFileSync(join(runDir, file), 'utf8').replace(/<html\b/i, '$& spellcheck="false"') });
+    for (const [side, [file]] of Object.entries(SIDES)) servers[side] = await serve({ html: withoutSpelling(readFileSync(join(runDir, file), 'utf8')) });
     await withBrowser((browser) => Promise.all(Array.from({ length: PAGES }, async () => {
       for (let shot = queue.shift(); shot; shot = queue.shift()) {
         try { keep(shot, await take(browser, shot, { url: servers[shot.side].url, run, format })); } catch (e) {
@@ -123,7 +124,7 @@ async function shoot(runDir, { screens, stdout, stderr }) {
   const files = new Set(index.shots.map((s) => s.file.slice(DIR.length + 1)));
   const size = [...files].reduce((sum, f) => sum + (statSync(join(runDir, DIR, f), { throwIfNoEntry: false })?.size ?? 0), 0);
   stdout.write(`장 ${data.slides.length}개, 찍은 그림 ${todo.length - failed.size}개, 건너뛴 그림 ${wanted.size - todo.length}개, ${(size / 1048576).toFixed(1)}MB\n`);
-  if (failed.size) return tellProblems(shots.filter((s) => failed.has(s.input)).map((s) => `${s.screen}:${s.state} ${SIDES[s.side][1]}. ${failed.get(s.input)}`), stderr);
+  if (failed.size) return tellProblems(shots.filter((s) => failed.has(s.input)).map((s) => `${s.screen}:${s.state} ${SIDES[s.side][1]}(briefing/${s.screen}.json 의 ${s.on.join(', ')}번째 장). ${failed.get(s.input)}`), stderr);
   for (const f of readdirSync(join(runDir, DIR))) if (f !== 'index.json' && !files.has(f)) removeFile(join(runDir, DIR, f));
   return 0;
 }

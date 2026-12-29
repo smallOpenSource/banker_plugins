@@ -9,6 +9,7 @@
 //                                   'cur' or 'aft'. null when the improved page cannot enter the state
 //   shotsOf(data)                   every different picture once, in the order of the slides, with
 //     targets  the selectors of each slide that shows it, [] for a slide without a box, each list once
+//     on       which slides of its screen show it, as numbers
 //     input    the hash that shots/briefing/index.json records. It changes when the picture has to be taken again
 //   itemsOf(data, slide)            numbers of the items linked to its opinion and of those it names itself
 //   resultOf(data, slide)           null, 'kept', 'left', 'open', 'fixed' or 'partly'
@@ -80,9 +81,10 @@ export function shotsOf(data) {
   for (const slide of data.slides) for (const side of ['cur', 'aft']) {
     const shot = shotOf(data, slide, side);
     if (!shot) continue;
-    if (!shots.has(shot.name)) shots.set(shot.name, { ...shot, targets: new Map() });
+    if (!shots.has(shot.name)) shots.set(shot.name, { ...shot, targets: new Map(), on: [] });
     const selectors = [...new Set(slide[side].flat())].sort();
     shots.get(shot.name).targets.set(selectors.join('\n'), selectors);
+    shots.get(shot.name).on.push(data.slides.filter((s) => s.screen === slide.screen).indexOf(slide) + 1);
   }
   const { run: { clock, randomSeed }, format, source } = data;
   return [...shots.values()].map((shot) => {

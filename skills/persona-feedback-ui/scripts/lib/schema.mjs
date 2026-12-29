@@ -953,6 +953,7 @@ const RULES = [
       const id = path.slice(9, -5), screen = plan.screens.find((s) => s.id === id);
       if (!screen) { problem(`${path}: 없는 화면의 장`); continue; }
       const own = after.states.filter((s) => s.screen === id), added = own.filter((s) => s.origin === 'new').map((s) => s.key), ways = own.filter((s) => s.origin === 'existing' && s.aftSteps.length).map((s) => s.key);
+      const replaced = own.filter((s) => ways.includes(s.key) && s.originalReplay === 'intended-change').map((s) => s.key); // the current steps do not lead there any more
       const keys = [...screen.states.map((s) => s.key), ...added], notImproved = all('spec').filter(([, s]) => s.id === id).flatMap(([, s]) => s.states.filter((x) => !x.aft).map((x) => x.key));
       list.forEach((s, i) => {
         const say = (message) => problem(`${path} ${i + 1}번째 장: ${message}`), opinion = o.opinions.find((x) => x.id === s.opinion);
@@ -961,6 +962,7 @@ const RULES = [
         if (opinion && (opinion.screen !== id || opinion.state !== s.state)) say(`${s.opinion} 은 ${opinion.screen}:${opinion.state} 를 보고 쓴 의견임`);
         for (const x of s.items) if (!v.items.some((y) => y.id === x)) say(`없는 항목: ${x}`);
         if (s.aftBy && !ways.includes(s.state)) say('개선 화면만의 동작이 없는 상태임. aftBy 를 비움');
+        if (!s.aftBy && replaced.includes(s.state) && !notImproved.includes(s.state)) say('개선 화면에서는 원래 동작으로 들어갈 수 없는 상태임. aftBy 를 "review" 로 적음');
         const cur = s.cur.length > 0, aft = s.aft.length > 0, onlyAft = aft && added.includes(s.state); // a new state may show what the current page lacks
         if (['screen-wide', 'route-mismatch', 'not-found'].includes(opinion?.verdict)) { if (cur || aft) say('자리를 정하지 못한 의견임. cur 와 aft 를 비움'); return; }
         if (opinion?.verdict === 'confirmed' && opinion.selector && !cur && !onlyAft) say('의견이 가리킨 자리를 cur 에 적음');
