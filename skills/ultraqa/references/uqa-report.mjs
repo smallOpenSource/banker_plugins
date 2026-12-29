@@ -5,10 +5,10 @@
  * the keys of NOTES); a key it left out reads "기록 없음" and stops nothing.
  *
  *   treeFiles(snap, base, env)        { path: { hash, untracked } } of what differs from the commit `base`, or null
- *   readNotes(d)                      { notes, problem, noneReported }: notes.md as lists of lines; an unreadable file
- *                                     is no notes. noneReported: it says [] for "reported", so none was run by hand
- *   buildReport(run)                  { short(lastLine), full, missing }: the text to send, the whole report, and the
- *                                     NOTES keys it wants and lacks
+ *   readNotes(d)                      { notes, problem, saidNone }: notes.md as lists of lines; an unreadable file is
+ *                                     no notes. saidNone: the keys it gives as [], so there was none
+ *   buildReport(run)                  { short(lastLine), full, missing, blank }: the text to send, the whole report, the
+ *                                     NOTES keys it wants and lacks, and those of them that [] answers
  *   reportPlaces(d, ctx)              the files the report of run folder d may be in, the first the one to use
  *   savedReport(places)               { file, short } of a report an earlier cleanup saved, or null
  *   saveReport(places, made, ctx)     { file, short }, or a stop naming why it could not be written
@@ -80,7 +80,7 @@ export function readNotes(d) {
   if (!text.trim()) return { notes: empty, problem: null };
   try {
     const got = JSON.parse(text.replace(/^\uFEFF/, "").replace(/^\s*```\w*\r?\n([\s\S]*?)\r?\n```\s*$/, "$1"));
-    return { notes: Object.fromEntries(Object.keys(NOTES).map((k) => [k, linesOf(got?.[k])])), problem: null, noneReported: Array.isArray(got?.reported) && !got.reported.some(asLine) };
+    return { notes: Object.fromEntries(Object.keys(NOTES).map((k) => [k, linesOf(got?.[k])])), problem: null, saidNone: Object.keys(NOTES).filter((k) => Array.isArray(got?.[k]) && !got[k].some(asLine)) };
   } catch (e) {
     return { notes: empty, problem: `notes.md 를 JSON 으로 읽지 못함: ${e.message.split("\n")[0]}` };
   }
@@ -223,7 +223,7 @@ function riskLines(rows, notes) {
   return [...orNone([...notes.risks, ...open]), ...(left.length ? [`- 돌리지 않은 시나리오: ${left.join(", ")}(까닭은 행렬)`] : [])];
 }
 
-export function buildReport({ d, state, evidence, rows, st, files, notes, noneReported, outside, max }) {
+export function buildReport({ d, state, evidence, rows, st, files, notes, saidNone = [], outside, max }) {
   const short = shortener(d, state.repo);
   const observed = evidence.filter((r) => r.kind === "observed");
   const all = failuresOf(observed.filter((r) => ofGoal(state.gates, r)), rows, short, state.gates);
@@ -232,10 +232,14 @@ export function buildReport({ d, state, evidence, rows, st, files, notes, noneRe
   const diff = changes(state.files, files);
   const told = Object.fromEntries(Object.entries(notes).map(([k, l]) => [k, l.map(short)]));
   const said = [...evidence.filter((r) => r.kind === "reported").map((r) => `${r.id} 순환 ${r.iter}: ${cell(short(r.text))}`), ...told.reported];
-  const wants = { criteria: true, boundary: true, risks: true, decide: state.finished?.end !== "complete", diagnosis: failures.length > 0, harness: mended.length > 0, fixes: !diff || diff.changed.length > 0, reported: !said.length && !noneReported };
+  // must: the records call for a line. may: they cannot show there was none, so only [] in notes.md says it. A key in
+  // neither reads "없음" by the records alone: no failure seen, or one tree from the first run to now.
+  const must = { criteria: true, boundary: true, risks: true, decide: state.finished?.end !== "complete", diagnosis: failures.length > 0, harness: mended.length > 0, fixes: !diff || diff.changed.length + diff.lost.length > 0, reported: false };
+  const may = { decide: true, fixes: new Set(observed.map((r) => r.fingerprint)).size > 1, reported: !said.length };
+  const wants = Object.fromEntries(Object.keys(must).map((k) => [k, must[k] || (may[k] === true && !saidNone.includes(k))]));
   const missing = Object.keys(wants).filter((k) => wants[k] && !told[k].length);
   const run = { d, state, rows, st, outside, max, short, observed, failures, mended, probes, told, said, tree: treeLines(diff), none: (k) => (wants[k] ? NONE : "없음") };
-  return { short: (last) => shortText(run, last), full: fullText(run), missing };
+  return { short: (last) => shortText(run, last), full: fullText(run), missing, blank: missing.filter((k) => !must[k]) };
 }
 
 // What the user reads: each line stands for a section of the file its last line names.
