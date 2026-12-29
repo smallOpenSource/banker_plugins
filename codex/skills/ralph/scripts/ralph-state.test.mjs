@@ -514,6 +514,7 @@ test("continueFor: keeps only the starting session going while its run is active
   start(w);
   const ask = (turn, sessionId = SESSION) => continueFor({ cwd: w.repo, sessionId, turnId: turn }, ctxOf(w));
   assert.match(ask("t1"), /banker ralph 실행이 아직 active 다/);
+  assert.match(ask("t1"), /완성된 답을 이미 보냈으면, ralph 를 마친 뒤 그 답을 처음부터 끝까지 다시 마지막 답으로 보낸다/, "words about ralph never stand in for the report");
   assert.match(ask("t1"), /1\/5/, "a second hook in the same turn does not count again");
   assert.equal(ask("t1", "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0002"), null, "another session (a reviewer) may stop");
   for (const turn of ["t2", "t3", "t4", "t5"]) assert.ok(ask(turn));

@@ -695,8 +695,8 @@ function stopsWithoutChange(d, s, turnId) {
 const sameSession = (s, sessionId, transcript) => Boolean(s.session)
   && (UUID.test(String(sessionId || "")) ? s.session === sessionId : new RegExp(`${s.session}\\.jsonl$`, "i").test(String(transcript || "")));
 
-// The active run of this session in the repo at cwd, or null.
-function activeRun({ cwd, sessionId, transcript }, ctx) {
+// The active run of this session in the repo at cwd, or null. ultra-chain's ledger asks it too: it counts nothing.
+export function activeRun({ cwd, sessionId, transcript }, ctx) {
   if (!cwd || (!UUID.test(String(sessionId || "")) && !transcript)) return null;
   let root;
   try {
@@ -727,6 +727,7 @@ export function continueFor(input, ctx = { env: process.env, platform: process.p
   return [`banker ralph 실행이 아직 active 다(게이트 폴더 ${run.dir}, 반복 ${s.iter}/${s.max}). 끝내지 말고 이어 간다.`,
     `node '${fileURLToPath(import.meta.url)}' check --dir '${run.dir}' --cwd '${run.root}' 로 빠진 것을 보고, 출력의 todo 와 banker ralph SKILL.md 절차대로 계속한다.`,
     "모두 맞으면 done 으로 끝낸다. 사용자 결정이 필요하거나 같은 실패가 반복되면 stop --reason 으로 멈추고 보고한다.",
+    "이 턴에 완성된 답을 이미 보냈으면, ralph 를 마친 뒤 그 답을 처음부터 끝까지 다시 마지막 답으로 보낸다(그 글을 낸 명령이 있으면, 예: ultra-chain 의 chain-final.mjs, 다시 돌려 나온 글). ralph 를 마쳤다는 글로 대신하지 않는다.",
     `(기록 변화 없이 멈추려 한 횟수 ${seen.count}/${CONTINUE_LIMIT})`].join(" ");
 }
 

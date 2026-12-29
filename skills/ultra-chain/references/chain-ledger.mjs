@@ -46,6 +46,7 @@ import { recentAgents, settleCritic } from "./critic-seats.mjs";
 import { freeHand, interviewOpen, interviewWays, readHand, researchWays } from "./chain-resume.mjs";
 import { approved as approves, readReviews } from "./review-records.mjs";
 import { modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
+import { finishRalph, openRalph } from "./chain-ralph.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
 import { compareExpected, isOutput } from "./chain-compare.mjs";
 import { framesOf, viewsOf, writeFrames } from "./chain-frame.mjs";
@@ -940,6 +941,13 @@ function judgePlanNow(c, judged) {
   if (c.hand()?.called("ralph-qa")) return judgeWays(c, judged.again, typed);
   return `${withArgs(c, `${bankerCall(c, "ralph-qa")}${judged.again}`, `--lens=plan --agents=${c.agents} --max=${c.meta.flags ? c.meta.flags.max ?? 5 : "<--max 값, 없으면 5>"} 와 3단계 4의 목록.`)}${typed}`;
 }
+// What ends a ralph this session still has open, or null.
+function ralphLeft({ dir, meta }) {
+  const next = `끝나면 ${showCommand(dir)} 로 다음 하나를 받음`, open = openRalph(meta);
+  if (open) return `${finishRalph(open)}. ${next}`;
+  if (!modesOn(meta).some((m) => m.mode === "ralph")) return null;
+  return `ralph 의 승인은 기록했는데 ralph 가 아직 켜져 있음. closeout, verify 가 남았으면 ${signoffCommand({ meta })} 의 출력대로 하고 ralph 를 끔: ${clearCall("ralph", sessionOf(meta))}. ${next}`;
+}
 function buildNow(c, own) {
   const step = ralphNow(c);
   if (step) return step;
@@ -978,17 +986,18 @@ const NOW = {
     const own = lackOf(c, GATES.build.approvals[0]);
     if (own) return buildNow(c, own);
     const seats = lackOf(c, GATES.build.approvals[1]);
-    if (!seats) return doneCommand(c);
+    const open = ralphLeft(c);
+    if (!seats) return open ?? doneCommand(c);
     const since = sinceHalt("build", c.events);
     if (c.meta.gated && spentRounds(c.dir, since, c.meta)) return spentText(c.dir, since, c.meta);
     const round = Math.max(0, ...c.mine.filter(isCritic).map((e) => e.round ?? 1)) + 1;
-    if (modesOn(c.meta).some((m) => m.mode === "ralph")) return `ralph 의 승인은 기록했는데 ralph 가 아직 켜져 있음. closeout, verify 가 남았으면 ${signoffCommand(c)} 의 출력대로 하고 ralph 를 끔: ${clearCall("ralph", sessionOf(c.meta))}. 끝나면 ${showCommand(c.dir)} 로 다음 하나를 받음`;
+    if (open) return open;
     return `5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again} 좌석마다 ${NAMED_BY[c.codex]} ${seatIds("critic", c.agents).map((id) => seatName(c.codex, id, round)).join(", ")}. 이 이름으로 답을 찾음. ${seats.again ? `고칠 때 ${DECIDE}. ` : ""}회차마다 모든 좌석의 지시에 이 말을 그대로 넣음: "${JUDGE_BY}" 답을 받으면 고치거나 다음 회차를 띄우기 전에 바로 기록함`;
   },
   qa: (c) => {
     const judged = lackOf(c, GATES.qa.approvals[0]);
     if (!judged && c.missing.length && c.meta.reports) return reportNow(c);
-    return c.missing.length ? qaNow(c) : doneCommand(c);
+    return c.missing.length ? qaNow(c) : ralphLeft(c) ?? doneCommand(c);
   },
   visual: (c) => {
     if (c.lacks(COMPARE_LACK)) return `7단계 1대로 실제 출력을 \`${slashed(resolve(c.dir))}/actual/\` 에 mock/expected/ 와 같은 이름으로 만들고 ${compareCommand(c.dir)} 를 돌림. 대조 기록은 이 명령이 만드니 손으로 쓰지 않음. 출력의 now 가 그다음 일(캡처, 판정자)을 냄`;
@@ -1021,6 +1030,22 @@ function checkEarly(dir, event, meta) {
   if (!meta?.gated || event.stage !== "build" || event.status !== "started") return;
   const early = earlyChanges(dir, readEvents(dir).events, [event]);
   if (early.length) throw new UsageError(earlyLine(early, meta.tree));
+}
+
+// A build or a qa is not done while a ralph of this session is open: what it changed last has no word of its reviewer yet,
+// and its Stop hook would go on after the report. The Codex one always ends by its own `done` or `stop`. OMC's is turned
+// off by a tool that may miss it, so that one sends the record back RALPH_BACKS times at most (chain-final.mjs then ends it).
+const RALPH_BACKS = 2;
+function checkRalph(dir, event, meta) {
+  if (!meta?.gated || event.status !== "done" || !["build", "qa"].includes(event.stage)) return;
+  const left = ralphLeft({ dir, meta });
+  if (!left) return;
+  if (meta.runtime !== "codex") {
+    const { events } = readEvents(dir), nth = events.slice(freshFrom(event.stage, events)).filter((e) => e.stage === event.stage && e.ralphBack).length + 1;
+    if (nth > RALPH_BACKS) return;
+    appendLine(dir, { t: new Date().toISOString(), stage: event.stage, status: "note", ralphBack: nth });
+  }
+  throw new UsageError(`${event.stage} 의 done 을 기록할 수 없습니다. ralph 를 끝내지 않았습니다.\n[지금 할 일] ${left}`);
 }
 
 // The two questions the ledger itself sends the chain to ask: whether to go on over uncommitted changes, and the mock's
@@ -1440,6 +1465,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
   checkQuorum(event, meta);
   checkSpent(events, event, given.from);
   checkGate(dir, event, meta);
+  checkRalph(dir, event, meta);
   checkSpec(dir, event, meta);
   checkSpentRounds(dir, event, meta);
   if (halts(event) && !(meta && standing(dir).offers === event.stage)) for (const check of [checkRounds, checkStopped, checkGivenUp]) check(dir, event, meta);
