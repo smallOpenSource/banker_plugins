@@ -60,6 +60,19 @@ for (const shell of RUNNERS) {
     assert.deepEqual(out.ok, []);
   });
 
+  // 263md: 설치 전부터 PATH 에 있던 /usr/local/bin 에 깔렸는데 "이미 열려 있던 터미널에서는 새 tmux 를 못 씀" 이라고 적었다
+  test(`${shell}: 이 세션의 PATH 로 잡히는 tmux 가 새 셸의 것과 같은지, 다른지, 없는지를 재서 적음`, lacks(shell), () => {
+    const dir = bin(ALL), old = bin(["tmux"], { "tmux -V": { out: "tmux 2.7\n" } }), dead = bin(["tmux"], { "tmux -V": { code: 1 } });
+    const says = (now, fresh = dir) => kit.check(shell, { fresh: [fresh], now }).note.filter((l) => /옛 PATH 로/.test(l)).map((l) => l.replaceAll(dir, "<새>").replaceAll(old, "<옛>").replaceAll(dead, "<죽음>").replace(/[\\/]tmux(?:\.cmd)?(?=[( )])/g, "/tmux"));
+    const who = "PATH 가 이 세션과 같은, 이미 열려 있던 터미널";
+    assert.deepEqual(says([dir]), [`tmux 는 옛 PATH 로도 됨: 이 세션의 PATH 에도 그 폴더(<새>)가 있음. ${who}에서는 새로 열지 않아도 같은 tmux 를 씀`]);
+    assert.deepEqual(says([old, dir]), [`옛 PATH 로는 다른 자리의 tmux 가 잡힘: 이 세션의 PATH 에서는 <옛>/tmux(tmux 2.7)가 먼저임. ${who}은 새로 열어야 새 셸의 tmux(<새>/tmux)를 씀`]);
+    assert.deepEqual(says([dead]), [`옛 PATH 로는 다른 자리의 tmux 가 잡힘: 이 세션의 PATH 에서는 <죽음>/tmux(판을 읽지 못함)가 먼저임. ${who}은 새로 열어야 새 셸의 tmux(<새>/tmux)를 씀`]);
+    assert.deepEqual(says([]), [`tmux 는 옛 PATH 로는 안 됨: 이 세션의 PATH 에서 찾지 못함. ${who}은 새로 열어야 tmux 를 씀`]);
+    assert.deepEqual(says([dir], old), [], "새 셸의 tmux 를 쓸 수 없으면 적지 않음");
+    assert.deepEqual(says([dir], bin(["git"])), [], "이 세션에만 있으면 적지 않음");
+  });
+
   test(`${shell}: 3.2 미만, 없는 tmux, 세션을 못 만드는 tmux 를 가림`, lacks(shell), () => {
     for (const [v, good] of [["2.7", false], ["next-3.1", false], ["3.2a", true], ["3.10", true]]) {
       const dir = bin(ALL, { "tmux -V": { out: `tmux ${v}\n` } }), out = kit.check(shell, { fresh: [dir] });

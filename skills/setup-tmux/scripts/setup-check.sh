@@ -10,7 +10,7 @@ check_tmux() {
   v=$(pick '^tmux (next-)?[0-9]+\.[0-9]+[0-9a-z.]*'); v=${v#tmux }
   if [ "$CODE" != 0 ] || [ -z "$v" ]; then fails tmux 'tmux -V' "$FIX"; return; fi
   case "${v#next-}" in
-    3.[2-9]* | 3.[1-9][0-9]* | [4-9].* | [1-9][0-9].*) works "tmux $v, 자리 $AT" 'tmux -V'; check_session ;;
+    3.[2-9]* | 3.[1-9][0-9]* | [4-9].* | [1-9][0-9].*) works "tmux $v, 자리 $AT" 'tmux -V'; check_session; check_open "$AT" ;;
     *) say no "tmux $v: 3.2 미만이 먼저 잡힘(자리 $AT, \`tmux -V\`, 종료 0). 칠 명령: $FIX" ;;
   esac
 }
@@ -23,6 +23,19 @@ check_session() {
   if [ "$CODE" = 0 ]; then say "$list" 'tmux 세션을 만들고 끔 (`tmux new-session -d`, `tmux kill-session`, 종료 0)'; return; fi
   line=$(why)
   say no "tmux 세션 만들고 끄기: \`tmux new-session -d\` $(code)${line:+, 오류: $line}. 칠 명령: 없음(오류에 따라 다름)"
+}
+
+# check_open <새 셸이 찾은 자리>: 이 스크립트를 부른 환경의 PATH 로는 어느 tmux 가 잡히는지. 재지 않고 "열려 있던 터미널에서는 못 씀" 이라고 답한 일이 있음
+check_open() {
+  local here v who='PATH 가 이 세션과 같은, 이미 열려 있던 터미널'
+  [ "$MODE" = new ] || return 0
+  here=$(type -P tmux)
+  if [ -z "$here" ]; then say note "tmux 는 옛 PATH 로는 안 됨: 이 세션의 PATH 에서 찾지 못함. ${who}은 새로 열어야 tmux 를 씀"
+  elif [ "$here" -ef "$1" ]; then say note "tmux 는 옛 PATH 로도 됨: 이 세션의 PATH 에도 그 폴더(${here%/*})가 있음. ${who}에서는 새로 열지 않아도 같은 tmux 를 씀"
+  else
+    ns_run 30 now 'tmux -V'; v=$(pick '^tmux (next-)?[0-9]+\.[0-9]+[0-9a-z.]*')
+    say note "옛 PATH 로는 다른 자리의 tmux 가 잡힘: 이 세션의 PATH 에서는 $here(${v:-판을 읽지 못함})가 먼저임. ${who}은 새로 열어야 새 셸의 tmux($1)를 씀"
+  fi
 }
 
 # check_cli <omc|omx> <칠 명령>: 파일이 있는 것만으로 된다고 적지 않고 판을 물어봄

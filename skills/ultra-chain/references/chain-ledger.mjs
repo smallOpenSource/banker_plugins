@@ -34,7 +34,9 @@
 // from their sub-agents' own answers: critic-seats.mjs; a round whose seats it cannot tell apart is sent back four
 // times at most, with what to do next. An --auto run that stops a stage with nothing of it done is sent back twice
 // a step at most, each time with another way on (stepOf), and never once a stop has been offered; a stage that can still
-// go on to its end, or of which nothing at all was begun, is sent back until GO_BACKS (goesOn). A stage
+// go on to its end, or of which nothing at all was begun, or whose skill was called and started no sub-agent, is sent back
+// until GO_BACKS (goesOn). A stop asked for again with nothing done in between does not use up the two, IDLE_BACKS times a
+// stage. One whose sub-agent tool is not there is taken at once. A stage
 // skipped without the user's --skip is sent back twice at most; then the run ends as STOPPED, not as done).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -45,10 +47,9 @@ import { fileURLToPath } from "node:url";
 import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
 import { NOTHING, REPORT_FILE, countOf, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
-import { freeHand, interviewOpen, interviewWays, readHand, researchWays } from "./chain-resume.mjs";
-import { approved as approves, readReviews } from "./review-records.mjs";
+import { freeHand, interviewOpen, interviewWays, planLeft, readHand, researchWays, seatCalls, workMark } from "./chain-resume.mjs";
 import { modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
-import { finishRalph, openRalph } from "./chain-ralph.mjs";
+import { beginRalph, finishRalph, openRalph } from "./chain-ralph.mjs";
 import { buildFacts, settledWords } from "./chain-facts.mjs";
 import { saidSo, skipsIn, unsaid, userWords } from "./chain-said.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
@@ -611,6 +612,10 @@ const STEP_BACKS = 2;
 // A stage that can still go on to its end, or whose next skill or reviewer was never called (goesOn), is not let go by asking three times. GO_BACKS, or the
 // last turn chain-stop.mjs holds, only keeps a run that does nothing else from being asked for ever; the stop then taken is told to a person as such.
 const GO_BACKS = 8;
+// The same stop asked for again with nothing done since (workMark) is not counted, or three asks in a row were the way out: two that
+// count and two that do not make four, below the five turns of the Stop hook and the eight above, so a cause the record cannot
+// show (an approval, a secret) is still taken at the fifth.
+const IDLE_BACKS = 2;
 const backsOf = (since) => since.filter((e) => e.stopBack).length;
 const halts = (e) => e.status === "stopped" || e.status === "failed";
 const sinceHalt = (stage, events) => {
@@ -625,6 +630,17 @@ function openFacts(dir, event, meta) {
   const { open, uncalled } = waysOf(dir, event.stage, meta, events);
   return open ? { couldGo: { backs: backsOf(since), held: heldNow(dir, events), uncalled } } : {};
 }
+// A stop of a stage that works by sub-agents and started none says so, by the record: "could not carry the review through" was
+// read as tried and failed, and nothing had been tried. A skill never called is told as that already.
+const BY_AGENTS = ["plan", "build", "qa", "visual"];
+function spawnFacts(dir, event, meta, { couldGo } = {}) {
+  if (!meta?.gated || !halts(event) || !BY_AGENTS.includes(event.stage) || SKILL_NAMES.includes(couldGo?.uncalled[0])) return {};
+  const { events } = readEvents(dir), missing = lackingIn(dir, event, events);
+  if (stageSummary(STAGES[STAGE_IDS.indexOf(event.stage)], events).status !== "started" || !missing.length || missing.includes("05-baseline.md")) return {};
+  const hand = waysOf(dir, event.stage, meta, events).seen();
+  return hand?.whole && !hand.started.length ? { spawned: { count: 0, error: oneLine(hand.launchError, 200) } } : {};
+}
+const spawnedText = ({ count, error }) => `스크립트가 센 사실: 이 단계에서 띄운 하위 에이전트 ${count}(${error ? `띄우려다 받은 오류: ${error}` : "띄우려 한 기록도 없음"})`;
 // The names of `uncalled` in words: the skills, then what is no skill (a script, the reviewers, a file).
 function uncalledText(names = []) {
   const [skills, others] = [names.filter((n) => SKILL_NAMES.includes(n)), names.filter((n) => !SKILL_NAMES.includes(n))];
@@ -655,17 +671,28 @@ const lackingIn = (dir, event, events) => {
 };
 // What the stage lacks and which send-back this is, or null when the stop is taken. A loop already begun had its own
 // send-backs (checkRounds). `at`: the step, by the text of what to do.
-function givenUp(dir, event, events, meta, { mark: at, open, spent }) {
+function givenUp(dir, event, events, meta, { mark: at, open, spent }, idle) {
   const { stage } = event;
   const since = sinceHalt(stage, events);
   const missing = lackingIn(dir, event, events);
   if (!missing.length || loopEnded(dir, stage, [...since, event], meta)) return null;
   if (open) return backsOf(since) < GO_BACKS && !spent ? { missing, nth: backsOf(since) + 1, open } : null;
   const begun = roundsOf(dir, stage, [...since, event], meta).left !== null || (stage === "plan" && planFolders(dir).length > 0);
-  const backs = since.filter((e) => e.stopBack && (begun || e.at === at)).length;
+  const backs = since.filter((e) => e.stopBack && !e.idle && (begun || e.at === at)).length;
   const most = begun ? 1 : STEP_BACKS;
+  if (idle) return { missing, nth: idle, idle };
   return backs < most ? { missing, nth: backs + 1, most } : null;
 }
+
+// What stands on record of the work at this stop: { work: its mark, idle: which send-back this is with nothing done since the last }.
+// No mark when the record gives a cause to stop (freeHand, a skill of the chain the runtime does not list, the last thing done came back
+// as an error), nor for the research and the interview, which GO_ON sends on unless there is one.
+function workAt(dir, stage, meta, events, hand) {
+  if (GO_ON[stage] || !freeHand(hand) || hand.tripped || SKILL_NAMES.some((name) => unlisted(hand, name))) return {};
+  const since = sinceHalt(stage, events), work = workMark(dir, meta, hand), idle = since.filter((e) => e.idle).length;
+  return since.filter((e) => e.stopBack).at(-1)?.work === work && idle < IDLE_BACKS && backsOf(since) < GO_BACKS ? { work, idle: idle + 1 } : { work };
+}
+const IDLE_NOTE = (nth) => `앞에서 돌려보낸 뒤 한 일이 없어(하위 에이전트도 산출물도 늘지 않음) 정한 횟수에 넣지 않고 다시 돌려보냄(이렇게는 ${IDLE_BACKS}번까지, 지금 ${nth}번째)`;
 
 // Two seats that say the opposite of each other, or of the round before, leave the chain a choice to make, not a stop: one
 // --auto run gave up in round 2 of 5 for that, with the answer both seats would take already in its last words.
@@ -711,14 +738,14 @@ function checkRounds(dir, event, meta) {
   const { by, used, max, left } = roundsOf(dir, stage, mine, meta);
   const last = mine.filter((e) => e.verdict?.by === by).at(-1)?.verdict.result;
   if (!left || !["ITERATE", "REJECT", undefined].includes(last)) return;
-  const backs = mine.filter((e) => e.stopBack && e.rounds === used).length;
-  if (backs >= ROUND_BACKS) return;
-  sendBack(dir, stage, { rounds: used });
+  const backs = mine.filter((e) => e.stopBack && !e.idle && e.rounds === used).length, hand = waysOf(dir, stage, meta, events).seen(), at = workAt(dir, stage, meta, events, hand);
+  if (hand?.noAgents || (backs >= ROUND_BACKS && !at.idle)) return;
+  sendBack(dir, stage, { rounds: used, ...at });
   throw new UsageError(`${stage} 의 ${event.status} 를 기록하지 않았습니다. --auto 실행이고 ${by} 검토가 ${used}/${max}회차라 아직 끝나지 않았습니다. `
     + "검토자끼리 의견이 다르거나 앞 회차와 반대인 것, 사용자가 정해야 할 것처럼 보이는 것은 멈출 까닭이 아닙니다.\n"
     + `${DECIDE}\n[지금 할 일] ${stage === "plan" ? planRoundNow(dir, used, max) : `마지막 회차의 판정을 note 로 적지 않았으면 그것부터 적음. ${stageNow(dir, stage, meta, events)}`}\n`
     + "사용자가 멈추라고 했거나, 승인이나 권한이나 도구가 정말 없거나, 되돌릴 수 없는 동작을 정해야 할 때만 같은 명령을 다시 돌립니다"
-    + `(이 회차에서는 ${ROUND_BACKS}번까지 돌려보내고 그다음에 받음. 지금 ${backs + 1}번째)`);
+    + `(${at.idle ? IDLE_NOTE(at.idle) : `이 회차에서는 ${ROUND_BACKS}번까지 돌려보내고 그다음에 받음. 지금 ${backs + 1}번째`})`);
 }
 
 // The critic seats have no script that counts their rounds, so the ledger does: no round after the last one.
@@ -762,12 +789,13 @@ function checkGivenUp(dir, event, meta) {
   const { events } = readEvents(dir);
   const begun = stageSummary(STAGES[STAGE_IDS.indexOf(stage)], events).status === "started";
   const step = begun ? stageStep(dir, stage, meta, events, { refused: true }) : beginStep(dir, stage, meta, events, { refused: true });
-  const back = givenUp(dir, event, events, meta, step);
+  const hand = step.seen(), at = step.open ? {} : workAt(dir, stage, meta, events, hand);
+  const back = hand?.noAgents && BY_AGENTS.includes(stage) ? null : givenUp(dir, event, events, meta, step, at.idle);
   if (!back) return;
   if (begun && !back.open && onlyLfm(back.missing)) countBack(dir, events);
-  sendBack(dir, stage, { at: step.mark });
+  sendBack(dir, stage, { at: step.mark, ...at });
   throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${back.missing.join(", ")}). ${NO_REASON(stage)}.\n`
-    + `[지금 할 일] ${step.text}\n${back.open ? goOnText(stage, back.nth, step.uncalled) : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째). 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
+    + `[지금 할 일] ${step.text}\n${back.open ? goOnText(stage, back.nth, step.uncalled) : `${back.idle ? `${IDLE_NOTE(back.idle)}.` : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째).`} 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
 }
 
 // How a stage goes on when something in it failed, ahead of its own `now`, where the session's record cannot say whether
@@ -909,19 +937,21 @@ const interviewLeft = (c) => interviewWays(c.hand(), { interview: scriptOf("ultr
   spec: `\`${inRun(c, "02-spec.md")}\` 를 씀`, masters: hasFile(c.dir, "01-masters.md"),
   callLfm: (end) => `${bankerCall(c, "lfm")} 인자: 요청의 분야 --no-questions --next "ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고, 남은 항목의 1차 출처를 연 뒤 실행함: ${end}"` });
 
-// The plan's own reviewers as their answers have it: agreed on and not recorded yet, points to settle, or none so far.
+// The plan of a ralplan already called: the one call that comes next (chain-resume.mjs), or the record of what was agreed on.
+const rqFile = (name) => scriptOf("ralph-qa", name);
 function planWays(c) {
-  const last = readReviews({ codex: c.codex, since: c.since, env: ownEnv(c.meta.runtime), planned: false })?.after.at(-1);
-  const agreed = last?.line && /critic/i.test(last.label) && approves(last.line);
-  const left = agreed ? `Critic 이 승인했음(${last.label}). 같은 회차의 Architect 도 막지 않았으면 합의를 ${inRun(c, ".event.json")} 에 {"verdict": {"by": "${c.hand().called("codex-plan") ? "banker-plan" : "ralplan"}", "result": "APPROVE", "note": "<회차와 두 검토자의 판정 줄>"}} 로 쓰고 ${ledgerCommand(c.dir, c.id, "note")} --file "${inRun(c, ".event.json")}"\` 로 기록함`
-    : last?.line && !approves(last.line) ? `마지막 판정은 ${last.label} 의 "${oneLine(last.line, 120)}" 임. 지적대로 계획을 고쳐 Architect 와 Critic 에게 차례로 다시 보임` : "남은 차례(계획, Architect 의 검토, Critic 의 판정)를 이어 함";
+  const { agreed, text, judged } = planLeft(c, { env: ownEnv(c.meta.runtime), ref: rqFile, show: showCommand(c.dir), skillDoc: slashed(join(dirname(dirname(fileURLToPath(import.meta.url))), "SKILL.md")), clip: (line) => oneLine(line, 120) });
+  const left = agreed ? `Critic 이 승인했음(${agreed.label}). 같은 회차의 Architect 도 막지 않았으면 합의를 ${inRun(c, ".event.json")} 에 {"verdict": {"by": "${c.hand().called("codex-plan") ? "banker-plan" : "ralplan"}", "result": "APPROVE", "note": "<회차와 두 검토자의 판정 줄>"}} 로 쓰고 ${ledgerCommand(c.dir, c.id, "note")} --file "${inRun(c, ".event.json")}"\` 로 기록함` : text;
   const first = `계획 합의(ralplan 이나 codex-plan.md)는 이미 시작했으니 다시 부르지 않음. ${left}`;
-  return [first, `${first}. 의견이 갈려 멈췄으면 ${DECIDE}`];
+  return agreed || judged ? [first, `${first}. 의견이 갈려 멈췄으면 ${DECIDE}`] : [first];
 }
 // ralph-qa's own record goes on from the `next` its script gave last; once verdicts are recorded, as checkRounds says it.
 function judgeWays(c, again, typed) {
-  const { used, max, left } = roundsOf(c.dir, c.id, sinceHalt(c.id, c.events), c.meta), { next, reported } = c.hand(), script = `node "${scriptOf("ralph-qa", "seat-run.mjs")}"`;
+  const { used, max, left } = roundsOf(c.dir, c.id, sinceHalt(c.id, c.events), c.meta), { next, reported, seatStep } = c.hand(), script = `node "${scriptOf("ralph-qa", "seat-run.mjs")}"`;
   if (reported && c.meta.reports && !c.mine.some((e) => e.declared)) return `ralph-qa 는 보고까지 냈으니 다시 부르지 않음. \`<v>\` 를 지우기 전에 ${reportCommand(c.dir, c.id)} 로 보고 원문을 넣음. 판정은 장부가 보고에서 읽음`;
+  const calls = seatCalls(c);
+  if (calls) return `ralph-qa 는 이미 불렀으니 다시 부르지 않음. 좌석의 지시는 만들었고 좌석은 아직 띄우지 않았음. 지금 이대로 한 메시지에서 모두 부름: ${calls}. 답을 모두 받으면 바로 ${next.map((s) => `\`${s}\``).join(", ")} 를 돌림`;
+  if (!seatStep) return `ralph-qa 는 이미 불렀으니 다시 부르지 않음.${again} 그 스크립트를 아직 돌리지 않았음. 지금 \`${script} init\` 을 돌리고 그 출력의 next 를 차례로 함(prepare 가 좌석마다 부를 글을 냄)${typed}`;
   const go = c.id === "plan" && used && left ? planRoundNow(c.dir, used, max)
     : `ralph-qa 는 이미 불렀으니 다시 부르지 않고 그 기록을 이어 씀.${again} ${next.length ? `그 스크립트가 마지막에 준 차례에서 아직 돌리지 않은 것부터 돌림: ${next.map((s) => `\`${s}\``).join(", ")}` : `그 스크립트의 마지막 출력에 있는 next 를 이어 함. 그 출력이 보이지 않으면 \`${script} init\` 부터 이 회차를 돎`}${typed}`;
   return [go, `${go}. 의견이 갈려 멈췄으면 ${DECIDE}. 좌석을 정말 띄울 수 없으면 \`${script} report\` 에 --runtime 과 --no-gates "<까닭>" 을 주어 INCONCLUSIVE 보고를 내고 그 판정을 기록함`];
@@ -1018,7 +1048,8 @@ function ralphLeft({ dir, meta }) {
 function buildNow(c, own) {
   const step = ralphNow(c);
   if (step) return step;
-  if (c.hand()?.called("ralph")) return `ralph 는 이미 불렀으니 다시 부르지 않고 그 절차의 남은 일(계획의 이야기, 검토자의 판정)을 이어 함.${own.again} 검토자가 승인하면 그 판정을 ralph-reviewer 로 기록함(5단계)`;
+  const open = c.codex && c.hand()?.called("ralph") ? openRalph(c.meta) : null;
+  if (c.hand()?.called("ralph")) return `ralph 는 이미 불렀으니 다시 부르지 않음. ${open ? finishRalph(open) : c.codex ? beginRalph(c.meta, inRun(c, "03-plan.md")) : "그 절차의 남은 일(계획의 이야기, 검토자의 판정)을 이어 함"}.${own.again} 검토자가 승인하면 그 판정을 ralph-reviewer 로 기록함(5단계)`;
   return withArgs(c, c.codex ? `${bankerCall(c, "ralph")}${own.again}` : `\`Skill("oh-my-claudecode:ralph")\` 을 부름.${own.again}`, `${c.codex ? "" : "--critic=critic 과 "}5단계의 목록(03-plan.md, 목업, 02-spec.md 의 수용 기준${c.codex ? "" : ", run-cost.mjs 가 낸 비용 한도 줄"}).`)
     + (c.codex ? "" : ". 부른 뒤 코드를 고치기 전에 이 세션의 prd.json 을 계획의 이야기로 씀(5단계 2)");
 }
@@ -1130,23 +1161,33 @@ export function asksUser(dir) {
   return current === "mock" && events.some((e) => e.stage === "mock") && hasFile(dir, "mock/index.html");
 }
 
-// What the stages need, in order: [name, whether what it leaves is still not there, whether the session has called it]. Some need two or
+// What the stages need, in order: [name, whether what it leaves is still not there, whether the session has called it, whether it is the
+// sub-agents of the skill before it]. Some need two or
 // three: one run had its plan agreed on by ralplan, never called ralph-qa, asked twice to stop for the cost, and was let go, since
 // "something was called here" counted for the whole stage.
 const SKILL_NAMES = ["deep-research", "lfm", "ultra-interview", "ralplan", "ralph", "ralph-qa"];
 const skillNeed = (name, lacks, also = /(?!)/) => [name, lacks, (hand, c) => hand.called(name) || hand.ran(also) || modesOn(c.meta).some((m) => m.mode === name)];
 const gateNeed = (lacks) => ["게이트 실행(gate-evidence.mjs)", lacks, (hand) => hand.gates];
 const ranNeed = (name, lacks, re) => [name, lacks, (hand) => hand.ran(re)];
+// The sub-agents a skill works by: asked for once the skill has been called, and not when its call or its script came back as an error.
+// A reviewer outside the runtime (another CLI) is one too.
+const OTHER_CLI = /\b(?:codex\s+exec|omc\s+ask|opencode\s+run|gemini\s+-)/;
+function agentNeed(name, lacks, skill, c, also = /(?!)/) {
+  const hand = c.hand(), due = lacks && hand && (hand.called(skill) || (skill === "ralplan" && hand.called("codex-plan"))) && !hand.failed(skill) && !(skill === "ralph-qa" && hand.stuck);
+  return [name, Boolean(due), () => hand.startedAfter(skill) || hand.ran(OTHER_CLI) || hand.ran(also), true];
+}
+const SEATED = /seat-run\.mjs["']?\s+(?:send|verdicts|report)\b/;
 const verdictAt = (c, names) => Date.parse(c.mine.filter((e) => names.includes(e.verdict?.by)).at(-1)?.t ?? 0) || 0;
 const NEEDS = {
   research: (c) => [skillNeed("deep-research", c.lacks("01-research.md"), /research-report\.mjs/), skillNeed("lfm", c.missing.some((m) => m !== "01-research.md"), /lfm-report\.mjs/)],
   interview: (c) => [skillNeed("ultra-interview", c.lacks("02-spec.md"), /interview\.mjs/), skillNeed("lfm", c.lacks("02-spec.md") && !hasFile(c.dir, "01-masters.md"), /lfm-report\.mjs/)],
-  plan: (c) => [skillNeed("ralplan", Boolean(lackOf(c, GATES.plan.approvals[0])), /codex-plan\.md/), skillNeed("ralph-qa", c.missing.length > 0, /seat-run\.mjs/)],
+  plan: (c) => [skillNeed("ralplan", Boolean(lackOf(c, GATES.plan.approvals[0])), /codex-plan\.md/), agentNeed("계획 검토자(하위 에이전트)", Boolean(lackOf(c, GATES.plan.approvals[0])), "ralplan", c),
+    skillNeed("ralph-qa", c.missing.length > 0, /seat-run\.mjs/), agentNeed("ralph-qa 의 좌석(하위 에이전트)", c.missing.length > 0, "ralph-qa", c, SEATED)],
   mock: (c) => [ranNeed("목업 파일", c.lacks("mock/index.html"), /[\\/]mock[\\/]/)],
   // A ralph still on is ended first, and one that cannot be ended is a cause.
   build: (c) => [gateNeed(c.lacks("05-baseline.md")), skillNeed("ralph", Boolean(lackOf(c, GATES.build.approvals[0])), /ralph-state\.mjs/),
     ["critic 좌석", Boolean(lackOf(c, GATES.build.approvals[1])), (hand) => hand.agentSince(verdictAt(c, GATES.build.approvals[0])) || hand.ran(/critic[#_]\d/) || Boolean(ralphLeft(c))]],
-  qa: (c) => [gateNeed(c.missing.length > 0 && !gatesRan(c)), skillNeed("ralph-qa", c.missing.length > 0, /seat-run\.mjs/)],
+  qa: (c) => [gateNeed(c.missing.length > 0 && !gatesRan(c)), skillNeed("ralph-qa", c.missing.length > 0, /seat-run\.mjs/), agentNeed("ralph-qa 의 좌석(하위 에이전트)", c.missing.length > 0, "ralph-qa", c, SEATED)],
   visual: visualNeeds,
   trace: () => [ranNeed("과정 보고서(chain-report.mjs)", true, /chain-(?:report|final)\.mjs/)],
   share: () => [ranNeed("미리보기 서버(serve.mjs)", true, /serve\.mjs/)],
@@ -1160,11 +1201,16 @@ function visualNeeds(c) {
   return [ranNeed("기계 대조(compare)", c.lacks(COMPARE_LACK), /chain-ledger\.mjs["']?\s+compare\b/),
     ["캡처(capture.mjs)", !shot, (hand) => !framed || hand.ran(/capture\.mjs|chain-ledger\.mjs["']?\s+frame\b/)], ["판정자", c.missing.length > 0, (hand) => hand.agentSince(0)]];
 }
-const uncalledIn = (c) => (c.hand() ? NEEDS[c.id](c).filter(([, lacks, called]) => lacks && !called(c.hand(), c)).map(([name]) => name) : []);
+// The sub-agents of a skill already called stand alone: what comes after them is not due yet.
+const uncalledIn = (c) => {
+  const due = c.hand() ? NEEDS[c.id](c).filter(([, lacks, called]) => lacks && !called(c.hand(), c)) : [];
+  return (due[0]?.[3] ? due.slice(0, 1) : due).map(([name]) => name);
+};
 
 // Whether an --auto run has no cause to stop here, by its record: the research and the interview can always end with what was not
-// done put down as such; elsewhere what comes next, the first need still open, was never called, so nothing can have stopped it. Once it
-// or one after it was called, or for a skill the runtime does not list, the older rule holds (givenUp).
+// done put down as such; elsewhere what comes next, the first need still open, was never called, so nothing can have stopped it. The same
+// when a skill was called and none of the sub-agents it works by. Once it or one after it was called, for a skill the runtime does not
+// list, or where the tool that starts sub-agents is not there, the older rule holds (givenUp).
 const unlisted = ({ skills }, name) => SKILL_NAMES.includes(name) && skills !== null && !skills.some((s) => s.replace(/^.*:/, "") === name);
 const webShut = (dir, hand) => hand.cutOff && (hand.noWeb || ["01-research.md", "01-masters.md"].some((f) => hasFile(dir, f) && /웹 조사 불가: \S/.test(readFileSync(join(dir, f), "utf8"))));
 function goesOn(c) {
@@ -1172,8 +1218,10 @@ function goesOn(c) {
   if (!freeHand(hand)) return false;
   if (c.id === "interview") return interviewOpen(hand);
   if (c.id === "research") return !webShut(c.dir, hand);
-  const needs = NEEDS[c.id](c), left = needs.slice(needs.findIndex(([, lacks]) => lacks));
-  return needs.some(([, lacks]) => lacks) && !unlisted(hand, left[0][0]) && !left.some(([, , called]) => called(hand, c));
+  const needs = NEEDS[c.id](c), left = needs.slice(needs.findIndex(([, lacks]) => lacks)).filter(([, lacks, , agents]) => lacks || !agents);
+  if (hand.noAgents || !needs.some(([, lacks]) => lacks)) return false;
+  const last = left.map(([, , called]) => Boolean(called(hand, c))).lastIndexOf(true);
+  return last < 0 ? left[0][3] === true || !unlisted(hand, left[0][0]) : left[last + 1]?.[3] === true;
 }
 
 // What a stage does next: { ways: the first is what `now` says, the others for when the chain stood still there, lead: what
@@ -1187,7 +1235,7 @@ function waysOf(dir, id, meta, events, record) {
     lacks: (file) => missing.includes(file), hand: () => (hand === undefined ? (hand = readHand(since, { file: record, codex, env: ownEnv(meta.runtime) })) : hand) };
   const ways = [NOW[id](c)].flat(), open = goesOn(c), uncalled = open ? uncalledIn(c) : [];
   if (open && !GO_ON[id]) ways.push(`${uncalledText(uncalled)}. 작업이 작다는 것, 비용, 어려울 것이라는 짐작은 까닭이 아님. ${ways[0]}. 오류가 나면 받은 글을 그대로 까닭에 적음`);
-  return { ways, open, uncalled, lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id) };
+  return { ways, open, uncalled, seen: c.hand, lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id) };
 }
 
 // A run that stands still is not told the same again: five times the same words ended a chain without its headline. Counted are
@@ -1199,7 +1247,7 @@ export const turnKey = (events) => `${real(events).length} ${real(events).at(-1)
 const heldNow = (dir, events) => { const turn = readTurn(dir); return turn.key === turnKey(events) ? turn.count ?? 0 : 0; };
 function stoodStill(dir, meta, events, mark, open) {
   const turn = readTurn(dir), live = turn.key === turnKey(events), count = heldNow(dir, events);
-  const backs = events.slice(events.lastIndexOf(real(events).at(-1)) + 1).filter((e) => e.stopBack && e.at === mark).length;
+  const backs = events.slice(events.lastIndexOf(real(events).at(-1)) + 1).filter((e) => e.stopBack && !e.idle && e.at === mark).length;
   const here = backs + (live && turn.step === mark ? turn.here ?? 0 : 0);
   // A stage that can go on is offered its stop at the last held turn alone.
   if (open) return { nth: here, over: count >= STOP_LIMIT };
@@ -1213,13 +1261,13 @@ const stopText = (dir, id) => `여기서 멈춤을 기록함. ${stopCommand(dir,
   + `${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보냄`;
 // Past the last way, that one and the one before it take turns: the same words in a row were read as nothing new.
 const wayAt = (ways, nth) => (nth < 2 ? ways[0] : ways[nth - 1] ?? `${ways[ways.length - 1 - ((nth - ways.length + 1) % 2)] ?? ways[0]}. ${AGAIN}`);
-/** One step in words: { text, mark, open: the stage can go on to its end, uncalled: what it still needs and never called, spent: no turn is held after this one, offers: the stage whose stop the ledger takes now, or null }. `refused`: a stop is being sent back. */
-function stepOf(dir, id, meta, events, { ways, lead = () => "", flags = "", open = false, uncalled = [] }, refused = false, first = "지금") {
+/** One step in words: { text, mark, open: the stage can go on to its end, uncalled: what it still needs and never called, spent: no turn is held after this one, offers: the stage whose stop the ledger takes now, or null, seen: the session's record }. `refused`: a stop is being sent back. */
+function stepOf(dir, id, meta, events, { ways, lead = () => "", flags = "", open = false, uncalled = [], seen = () => null }, refused = false, first = "지금") {
   const mark = sha256(ways[0]).slice(0, 12), stood = stoodStill(dir, meta, events, mark, open), said = `${first} 할 일 하나: `;
-  if (stood.over && !refused) return { text: `${said}${stopText(dir, id)}`, mark, open, uncalled, offers: id, over: true };
+  if (stood.over && !refused) return { text: `${said}${stopText(dir, id)}`, mark, open, uncalled, offers: id, over: true, seen };
   const nth = refused ? nextOf(stood.nth, ways, open) : stood.nth, last = !open && nth === 3 && !ways[2];
   const way = last ? `${ways[1] ?? ways[0]}${flags}. 이 일을 정말 할 수 없으면 ${stopText(dir, id)}` : wayAt(ways, nth) + flags;
-  return { text: `${nth ? lead() : ""}${said}${way}`, mark, open, uncalled, spent: stood.over, offers: last ? id : null };
+  return { text: `${nth ? lead() : ""}${said}${way}`, mark, open, uncalled, spent: stood.over, offers: last ? id : null, seen };
 }
 const nextOf = (nth, ways, open) => (open ? nth + 1 : Math.min(nth + 1, ways.length > 2 ? 3 : 2));
 const stageStep = (dir, id, meta, events, { refused, record } = {}) => stepOf(dir, id, meta, events, waysOf(dir, id, meta, events, record), refused);
@@ -1257,7 +1305,7 @@ export function headline({ overall, current, stages }) {
   if (overall === "done" && unasked.length) return `STOPPED(${labels(unasked)} 건너뜀)`;
   if (overall === "done") return skipped.length ? `완료(건너뜀: ${labels(skipped)})` : "완료";
   const at = stages.find((s) => s.id === current);
-  if (overall !== "running") return `STOPPED(${at.label}: ${at.uncalled ? `${uncalledText(at.uncalled)}. 적은 까닭: ` : ""}${String(at.summary).replace(/\s+/g, " ").slice(0, 200)})`;
+  if (overall !== "running") return `STOPPED(${at.label}: ${[at.uncalled ? uncalledText(at.uncalled) : "", at.spawned].filter(Boolean).map((t) => `${t}. `).join("")}${at.uncalled || at.spawned ? "적은 까닭: " : ""}${String(at.summary).replace(/\s+/g, " ").slice(0, 200)})`;
   return `STOPPED(${labels(stages.filter((s) => !FINISHED.has(s.status)))} 건너뜀)`;
 }
 
@@ -1601,7 +1649,8 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
     mkdirSync(dirname(join(dir, event.declared.file)), { recursive: true });
     writeFileSync(join(dir, event.declared.file), taken.body);
   }
-  return appendLine(dir, Object.assign(event, given.from ? { from: given.from } : {}, endFacts(dir, event), skipFacts(dir, event, meta), openFacts(dir, event, meta), loopFacts(event, meta)));
+  const open = openFacts(dir, event, meta);
+  return appendLine(dir, Object.assign(event, spawnFacts(dir, event, meta, open), given.from ? { from: given.from } : {}, endFacts(dir, event), skipFacts(dir, event, meta), open, loopFacts(event, meta)));
 }
 
 function appendLine(dir, event) {
@@ -1661,7 +1710,7 @@ function stageSummary(stage, events) {
   const numbered = mine.filter((e) => e.round).map((e) => e.round);
   return { id: stage.id, label: stage.label, status: last ? last.status : "pending", ...stageTimes(mine, last),
     rounds: new Set(numbered).size, maxRound: numbered.length ? Math.max(...numbered) : 0, events: mine.length,
-    summary: settledWords(lastWords(mine), events), lastVerdict: lastVerdict(mine), ...(last?.unasked ? { unasked: last.reason } : {}), ...(last?.couldGo?.uncalled?.length ? { uncalled: last.couldGo.uncalled } : {}) };
+    summary: settledWords(lastWords(mine), events), lastVerdict: lastVerdict(mine), ...(last?.unasked ? { unasked: last.reason } : {}), ...(last?.couldGo?.uncalled?.length ? { uncalled: last.couldGo.uncalled } : {}), ...(last?.spawned ? { spawned: spawnedText(last.spawned) } : {}) };
 }
 
 const FINISHED = new Set(["done", "skipped"]);

@@ -265,6 +265,58 @@ test("OMC 의 훅: ralph 나 ralplan 이 켜져 있으면 그 지시가 먼저�
   assert.doesNotMatch(stop(built, "끝", { at: session({ state: { ralph: { active: false } } }) }), /켜져/);
 });
 
+// ---------- 마지막 답 ----------
+const DONE_RUN = [TYPED_ONE, omc, cost, ralplan, base, ralph, ralphQa, report("APPROVE")], COUNT = "시험: 고치기 전 1개, 지금 5개 \u2014 tests 게이트의 반복 0, 1 출력에서 읽음";
+const BLOCK = ["계획: C:/p/.omc/plans/x.md", "좌석(선언): 내부 3", "게이트(관측): 반복 1", "    tests = pass `npm test` 종료 0", COUNT, "판정: APPROVE \u2014 내부 3/3", "반복: 1/5", "알림: 시험 약점(참고): 시험 9개 통과 라고 적은 좌석이 있음"].join("\n");
+const answer = (below, first = "ALL-IN-ONE COMPLETE", block = BLOCK) => `${first}\n\n\`\`\`\n${block}\n\`\`\`\n\n## QA\n\n- ${below}\n- 커밋하지 않음`;
+const ended = (text, more) => stop(DONE_RUN, text, { name: "all-in-one", ...more });
+
+test("마지막 답: 보고 블록의 시험 수와 어긋난 문장을 그대로 보이며 돌려보냄", () => {
+  const said = "게이트 `tests`(`npm test`): 기준선\u00b7반복 1 모두 종료 0, 시험 5개 통과."; // 263m
+  const reason = ended(answer(`${said} 기준선 대비 새 실패는 없다.`));
+  assert.equal(todo(reason), "마지막 답");
+  assert.ok(reason.includes("(시험: 고치기 전 1개, 지금 5개)") && reason.includes(`\n  "- ${said}"`) && reason.includes("이 문장을 지우거나 블록의 수로 고칩니다"), reason);
+  assert.doesNotMatch(reason, /첫 줄이|새 실패는 없다|단계가 남았습니다/);
+  for (const off of ["고치기 전에도 시험은 5/5 통과했습니다.", "시험 5개 통과(기준선과 반복 1 모두).", "반복 0 과 1 모두 시험 **5/5 통과**.", "기준선: 시험 3개 통과.", "`npm test` 8/8 통과.", "테스트 6개가 모두 통과합니다.", "`npm test` 는 4개 모두 통과했다.", "`npm test` 7 pass, 0 fail."])
+    assert.ok(ended(answer(off)).includes(`  "- ${off}"`), off);
+  assert.ok(ended(answer("`npm test` 8/8 통과.").replace(/\n/g, "\r\n")), "CRLF");
+});
+
+test("마지막 답: 블록과 맞는 말, 일부나 도중의 수, 시험이 아닌 것의 수는 막지 않음", () => {
+  for (const right of ["`npm test` 5/5 통과.", "시험 4개를 더했다(한글, 혼합).", "시험 4개 추가(총 5개).", "더한 시험 4개 모두 통과.", "한글 시험 3개가 모두 통과.", "기준선은 시험 1개 통과.", "기준선 1개 통과에서 지금 5개 통과로 늘었다.",
+    "기준선 대비 새 실패 없이 `npm test` 5/5 통과.", "기준선은 통과했고, `npm test` 5개 통과.", "기준선 통과, 반복 1 에서 시험 5개 통과.", "기준선과 반복 1 모두 종료 0 이고 지금 시험은 5개 통과.", "고치기 전에는 시험 1개, 지금은 5/5 통과.",
+    "수정 전 기준: HEAD 의 소스에 새 시험을 돌리면 한글\u00b7혼합\u00b7악센트 3개가 실패하고 나머지 2개는 통과했다(pass 2, fail 3).", "수정 전에는 한글 시험 3개가 실패하는 것을 확인했다.", "ralph 직후에는 `npm test` 4/4 통과였다.",
+    "좌석 3/3 통과, `npm test` 5/5 통과.", "수용 기준 8/8 통과. 시험도 통과.", "단위 시험 파일 2개가 통과.", "기준선에서 실패한 항목은 없다."]) assert.equal(ended(answer(right)), "", right);
+  const counted = (line) => BLOCK.replace(COUNT, line), off = "기준선에서 시험 5개 통과.";
+  assert.equal(ended(answer("`npm test` 3/3 통과.", undefined, counted("시험: 고치기 전 0개, 지금 5개(요약 2개의 합: 2, 3)"))), "", "요약 하나의 수");
+  assert.equal(ended(answer(off, undefined, counted("시험: 고치기 전 읽지 못함(출력 파일 없음), 지금 5개"))), "", "견줄 기준선이 없음");
+  assert.equal(ended(answer(off, undefined, counted("시험: tests 게이트의 기록이 없어 수를 읽지 않음"))), "");
+});
+
+test("마지막 답: 첫 줄이 정해진 말이 아니면 막고, 시험 수와 함께 한 번에 알림", () => {
+  const wrong = "ALL-IN-ONE 파이프라인 통과 \u2014 한글 제목 slugify 수정과 시험 추가 완료."; // 263w
+  const both = ended(answer("`npm test` 8/8 통과.", wrong, `ALL-IN-ONE COMPLETE\n${BLOCK}`));
+  assert.ok(both.includes(`첫 줄이 정해진 말이 아닙니다: "${wrong}"`) && both.includes('  "- `npm test` 8/8 통과."'), both);
+  assert.match(both, /`ALL-IN-ONE COMPLETE` 나 `STOPPED\(<까닭>\)`[^\n]*Final report/);
+  assert.ok(ended(answer("끝.", "`ALL-IN-ONE COMPLETE` 조건을 확인했습니다.")), "241w");
+  for (const first of ["**ALL-IN-ONE COMPLETE**", "# ALL-IN-ONE COMPLETE  ", "ALL-IN-ONE COMPLETE.", "STOPPED(ralph-qa ITERATE, `--max` 소진)", "```\nALL-IN-ONE COMPLETE"]) assert.equal(ended(`${first}\n${BLOCK}`), "", first);
+  const init = [TYPED, ...DONE_RUN.slice(1)];
+  for (const first of ["완료", "`완료`", "완료. 할 일 목록 CLI 를 만들었습니다.", "## STOPPED(INCONCLUSIVE)"]) assert.equal(stop(init, `${first}\n${BLOCK}`), "", first);
+  assert.match(stop(init, `구현 완료\n${BLOCK}\n기준선도 시험 5/5 통과.`), /"구현 완료"[^\n]*`완료` 나[^\n]*Phase 4[^]*"기준선도 시험 5\/5 통과\."/);
+  assert.equal(todo(ended("구현을 마쳤습니다.", { at: session({ state: { ralph: {} } }) })), "마지막 답");
+  assert.match(ended("구현을 마쳤습니다.", { at: session({ state: { ralph: {} } }) }), /OMC 의 ralph 모드가 켜져/);
+});
+
+test("마지막 답: 한 턴에 세 번, 다른 단계와 모두 열 번까지. 뒤 턴의 답은 보지 않음", () => {
+  const reason = ended("구현을 마쳤습니다."), told = fed(reason), active = { name: "all-in-one", input: { stop_hook_active: true } };
+  assert.ok(stop([...DONE_RUN, told, told], "구현을 마쳤습니다.", active));
+  assert.equal(stop([...DONE_RUN, told, told, told], "구현을 마쳤습니다.", active), "");
+  const step = fed("Stop: all-in-one 의 단계가 남았습니다");
+  assert.ok(stop([...DONE_RUN, ...Array(8).fill(step), told], "구현을 마쳤습니다.", active));
+  assert.equal(stop([...DONE_RUN, ...Array(9).fill(step), told], "구현을 마쳤습니다.", active), "");
+  assert.equal(stop([...DONE_RUN, say("ALL-IN-ONE COMPLETE"), word("고마워. 시험은 몇 개야?")], "5개입니다.", { name: "all-in-one" }), "");
+});
+
 test("끄는 환경 변수, 모르는 스킬, 읽지 못하는 기록과 깨진 입력: 막지 않고 종료 0", () => {
   assert.equal(stop(SMALL_RUN, SKIP, { env: { BANKER_NO_STAGE_CONTINUE: "1" } }), "");
   assert.equal(stop(SMALL_RUN, SKIP, { name: "ultra-chain" }), "");

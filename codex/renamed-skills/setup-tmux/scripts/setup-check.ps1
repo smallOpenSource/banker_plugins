@@ -15,7 +15,21 @@ function Test-Tmux {
   $null = $v -match '^(?:next-)?(\d+)\.(\d+)'
   if ([int]$Matches[1] * 1000 + [int]$Matches[2] -lt 3002) { Say no "tmux ${v}: 3.2 미만이 먼저 잡힘(자리 $($script:At), ``tmux -V``, 종료 0). 칠 명령: $($script:Fix)"; return }
   Add-Works "tmux $v, 자리 $($script:At)" 'tmux -V'
+  $at = $script:At
   Test-Session
+  if ($script:Mode -eq 'new') { Test-Open $at }
+}
+
+# 이 스크립트를 부른 환경의 PATH 로는 어느 tmux 가 잡히는지. 재지 않고 "열려 있던 터미널에서는 못 씀" 이라고 답한 일이 있음
+function Test-Open([string]$At) {
+  $who = 'PATH 가 이 세션과 같은, 이미 열려 있던 터미널'
+  $here = Find-Tool 'tmux' $env:Path
+  if (-not $here) { Say note "tmux 는 옛 PATH 로는 안 됨: 이 세션의 PATH 에서 찾지 못함. ${who}은 새로 열어야 tmux 를 씀"; return }
+  if ($here -eq $At) { Say note "tmux 는 옛 PATH 로도 됨: 이 세션의 PATH 에도 그 폴더($([IO.Path]::GetDirectoryName($here)))가 있음. ${who}에서는 새로 열지 않아도 같은 tmux 를 씀"; return }
+  Invoke-New 30 'now' 'tmux -V'
+  $v = Get-Match '^tmux (?:next-)?\d+\.\d+[\da-z.]*'
+  if (-not $v) { $v = '판을 읽지 못함' }
+  Say note "옛 PATH 로는 다른 자리의 tmux 가 잡힘: 이 세션의 PATH 에서는 $here($v)가 먼저임. ${who}은 새로 열어야 새 셸의 tmux($At)를 씀"
 }
 
 # 판을 읽은 그 tmux 로 임시 세션을 만들고 끔. Mode 는 Test-Tmux 가 채운 것

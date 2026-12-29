@@ -277,7 +277,7 @@ try {
   // itself names the denied extensions. An allowance that matches nothing fails too, so the list stays true.
   const DRM_KEEP = [
     ['skills/audit-security/SKILL.md', 'requirements.txt', 'a name the Python tools fix; the skill only reads it'],
-    ['skills/audit-security/SKILL.md', '<requirements>.txt', 'the same name in a command template'],
+    ['skills/audit-security/SKILL.md', '$ROOT/<requirements>.txt', 'the same name in a command template'],
     ['skills/ultra-interview/references/interview.mjs', '.txt', 'requirements.txt in a file-name pattern, a name the Python tools fix; the script only looks for it'],
     ['skills/rfp-author/references/research-provenance.md', '/tmp/rfp_pdf.txt', 'a record of past research, not a step'],
     ['skills/rfp-author/references/research-provenance.md', '/tmp/nist6001.txt', 'a record of past research, not a step'],
@@ -1360,6 +1360,8 @@ try {
   const handRules = [`검토자에게(회차마다 Architect 와 Critic 의 지시 맨 앞에 글자 그대로 넣음): ${readRules}`,
     "그 줄 뒤에 넣을 것: 사용자의 요청 원문(줄이거나 바꿔 쓰지 않음), 계획과 함께 볼 자료의 경로, deliberate 인지, 2회차부터 앞 회차의 blocker 와 처리, Critic 이면 Architect 의 답. 넣지 않을 것: 기준을 줄여 옮긴 글, 새 blocker 를 찾으라는 말, 살펴볼 위험, 바라는 판정.",
     "계획을 쓰고 고치는 쪽: 쓰기 전과 고치기 전마다 <R> 의 `계획을 쓰고 고치는 쪽` 절을 읽고 그대로 지킨다."];
+  // OMC's ralplan keeps the Architect's answer from the Critic; ultra-chain says so for Claude Code.
+  const rulesFor = (n) => (n !== 'ultra-chain' ? handRules : handRules.map((s) => s.replace("Critic 이면 Architect 의 답. 넣지 않을 것: ", "Codex 의 Critic 이면 Architect 의 답. 넣지 않을 것: Claude Code 의 Critic 에게 Architect 의 답, ")));
   // The copy command is run as written, twice, from a project of ES modules.
   // front-qa's command writes the same rules with two sections of its own: the reviewers' at the end of theirs, the author's at the end.
   const copyLine = /^ *(node -e "[^"\n]+") "<(?:RQ|rq)>\/rules-for-review\.md" "<R>"$/m;
@@ -1394,7 +1396,7 @@ try {
   const verdictLine = "판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 \"고치면 재검토 없이 승인\" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).";
   // the skills asked for the Critic's word alone and codex-plan.md for both reviewers': the Architect's last ITERATE was passed over
   const consent = planSkills.filter(([, t]) => !/`codex-plan\.md`[^]{0,120}(?:both gave `VERDICT: APPROVE` in the same round|`VERDICT: APPROVE` from both in the same round|같은 회차의 [^\n]{2,30} 모두 `VERDICT: APPROVE`)|마지막 회차의 Architect 와 Critic 답이 둘 다 `VERDICT: APPROVE`/.test(t)).map(([n]) => `${n}: both reviewers of codex-plan.md`);
-  const blockBad = planSkills.flatMap(([n, t]) => [...handRules.filter((s) => !t.includes(s)).map((s) => `${n}: ${s.slice(0, 20)}`), !(n.includes('front-qa') ? writesRules(t, n.startsWith('codex') ? path.posix.dirname(n) : 'commands/front-qa') : copiesRules(t)) && `${n}: the copy command`])
+  const blockBad = planSkills.flatMap(([n, t]) => [...rulesFor(n).filter((s) => !t.includes(s)).map((s) => `${n}: ${s.slice(0, 20)}`), !(n.includes('front-qa') ? writesRules(t, n.startsWith('codex') ? path.posix.dirname(n) : 'commands/front-qa') : copiesRules(t)) && `${n}: the copy command`])
     .concat([...planSkills, ['codex-plan.md', planDoc]].map(([n, t]) => /blocker 는 다음 셋이다/.test(t) && `${n}: its own text of the rule`))
     .concat(!planDoc.includes(`\n${readRules}\n`) && "codex-plan.md: reviewers' rule", !/사본이 없으면 이 문서와 같은 폴더의 그 파일을 `\.omx\/plans\/` 에 복사한다\. 쓰기 전과 고치기 전마다 `<R>` 의 `계획을 쓰고 고치는 쪽` 절을 읽고/.test(planDoc) && "codex-plan.md: author's rule")
     .concat(planOnly.filter((s) => !planRules.includes(s)).map((s) => `rules-for-review.md: ${s.slice(0, 30)}`))
@@ -1938,7 +1940,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   ok(/\| npm audit \| 종료 코드 0 이나 1\. 본문이 JSON 이고 `error` 키가 없음\. `metadata\.dependencies\.total` 이 0 보다 큼 \| 실측 \|/.test(asSkill)
      && /\| osv-scanner \| 종료 코드 0 이나 1\. 본문이 JSON\. stderr 의 `Scanned <파일> file and found <N> package` 의 N 합이 0 보다 큼 \| 실측 \|/.test(asSkill)
      && /\| osv-scanner 오프라인 DB \| .*항목을 1개 이상 가짐 \| 실측 \|/.test(asSkill)
-     && ['trivy', 'grype', 'semgrep', 'pip-audit'].every((t) => new RegExp(`^\\| ${t} \\| 종료 코드 [^|]*본문이 JSON[^|]*\\| 미실측 \\|$`, 'm').test(asSkill))
+     && /\| pip-audit \| 종료 코드 0 이나 1\. 본문이 JSON 이고 `dependencies` 에 `skip_reason` 이 없는 항목이 1개 이상\.[^|]*\| 실측 \|/.test(asSkill)
+     && ['trivy', 'grype', 'semgrep'].every((t) => new RegExp(`^\\| ${t} \\| 종료 코드 [^|]*본문이 JSON[^|]*\\| 미실측 \\|$`, 'm').test(asSkill))
      && !/stderr 에 [^|]*(?:없음|없다) \| 미커버 \|/.test(asSkill)
      && /0건으로 세지 않는다\. 리포트 Unknown 에 "미커버\(네트워크 없음 또는 대상 없음\): <도구>, 종료 <코드>, <stderr 첫 줄>" 로 적는다/.test(asSkill)
      && /stderr 는 `\$OUT\/<도구>\.err` 로 따로 남기고 종료 코드를 적는다/.test(asSkill)
@@ -2334,7 +2337,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a later session looked only for the file (Get-Command) and still said omx works, so a script now runs it
     ...['skills/setup-tmux/SKILL.md', 'codex/renamed-skills/setup-tmux/SKILL.md'].map((f) => [f, /^## 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*^bash "<S>\/scripts\/setup-check\.sh"$[^]*-File "<S>\/scripts\/setup-check\.ps1"$[^]*글에 없는 것은 된다거나 안 된다고 적지 않는다/m]),
     // "only the ruff and bash servers" was read as "no bridge", and the report did not say Codex cannot use the servers yet
-    ['skills/setup-lsp/SKILL.md', /서버를 골라 말한 것[^\n]*언어를 고른 것이다[^\n]*§6, §7-Codex[^]*### 7-Codex[^]*등록하지 않았으면 마지막 보고에 반드시 적는다: "서버 바이너리만 깔았고 Codex 에서 아직 도구로 쓰지 못함\(lsp_bridge 미등록\)"[^]*4-field 보고:[^\n]*lsp_bridge 미등록[^\n]*지우지 못해 남은 임시 폴더의 경로/],
+    ['skills/setup-lsp/SKILL.md', /\| 서버 이름[^\n]*말한 그 서버만[^]*서버를 골라 말한 것[^\n]*§6, §7-Codex[^\n]*더 깔지 않는다[^]*### 7-Codex[^]*등록하지 않았으면 마지막 보고에 반드시 적는다: "서버 바이너리만 깔았고 Codex 에서 아직 도구로 쓰지 못함\(lsp_bridge 미등록\)"[^]*4-field 보고:[^\n]*lsp_bridge 미등록[^\n]*지우지 못해 남은 임시 폴더의 경로/],
     // Graphviz's Windows installer leaves PATH alone, and "works in a new terminal" was said of a dot only an env script could reach
     ['skills/docs-setup/SKILL.md', /^## 5\. 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*^bash "<S>\/scripts\/setup-check\.sh"$[^]*-File "<S>\/scripts\/setup-check\.ps1"$[^]*plantuml 은 종료 코드가 아니라 작은 컴포넌트 그림을 그려 보고 판정한다[^]*글에 없는 것을 된다고 적지 않는다/m, /plantuml -version/],
     // On Windows the model put its own winget flags in, left the failed commands and half of what it changed out of the
