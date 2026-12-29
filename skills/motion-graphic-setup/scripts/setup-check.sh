@@ -49,7 +49,7 @@ check_ff() {
   say no "$tool: 명령을 찾지 못함. 칠 명령: $(how ffmpeg)"
 }
 
-# 전역 명령이 있으면 그것을, 없으면 npx 가 이미 받아 둔 것을 씀. RUN 과 TOOL 을 채움(없으면 RUN 이 빔)
+# 전역 명령이 있으면 그것을, 없으면 npx 가 받아 둔 것을 씀. RUN 과 TOOL 을 채움(없으면 RUN 이 빔)
 check_hyperframes() {
   local v
   ask 30 npm 'npm prefix -g'
@@ -57,22 +57,46 @@ check_hyperframes() {
   TOOL=hyperframes RUN=hyperframes
   ask 40 hyperframes 'hyperframes --version'
   if [ "$MODE" = none ]; then
-    TOOL=npx RUN="npx --offline --no-install hyperframes"
-    ask 40 npx "$RUN --version"
-    if [ "$CODE" != 0 ] && [ "$MODE" != none ]; then
-      RUN="npx --no-install --fetch-retries=0 --fetch-timeout=10000 hyperframes"
-      ask 40 npx "$RUN --version"
-    fi
+    find_npx
   fi
   v=$(pick '^[0-9]+\.[0-9]+\.[0-9][0-9A-Za-z.-]*')
   if [ "$CODE" = 0 ] && [ -n "$v" ]; then
     works "hyperframes $v" "$RUN --version"
-    [ "$TOOL" = hyperframes ] || say note "전역 설치 없이 npx hyperframes 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: \`npm i -g hyperframes@$v\`"
+    [ "$TOOL" = hyperframes ] || npx_note "$v"
     return
   fi
-  if [ "$TOOL" = npx ]; then say no "hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음($(code)). 칠 명령(네트워크 필요): \`npm i -g hyperframes\`"
+  if [ "$TOOL" = npx ]; then npx_fails
   else fails hyperframes 'hyperframes --version' '`npm i -g hyperframes`'; fi
   RUN=""
+}
+
+# npx 가 이미 받아 둔 것을 찾음. npx 는 적은 글(hyperframes, hyperframes@latest)마다 자리를 따로 두어 하나만 되는 일이 있음
+# 받아 둔 것이 없다고 답한 글(MISSING)은 다시 재지 않음
+find_npx() {
+  local try end=$((SECONDS + 40))   # 이 뒤로는 새로 재지 않으므로 모두 80초 안에 끝남
+  TOOL=npx MISSING=" "
+  for try in "npx --offline --no-install hyperframes" "npx --no-install --fetch-retries=0 --fetch-timeout=10000 hyperframes" \
+    "npx --offline --no-install hyperframes@latest" "npx --no-install --fetch-retries=0 --fetch-timeout=10000 hyperframes@latest"; do
+    case "$MISSING" in *" ${try##* } "*) continue ;; esac
+    RUN=$try
+    ask 40 npx "$RUN --version"
+    case "$MODE $CODE" in none* | *" 0" | *" "*[!0-9]*) break ;; esac   # npx 가 없음, 됨, 멈춤
+    [ -z "$(pick 'npx canceled due to missing packages')" ] || MISSING="$MISSING${try##* } "
+    [ "$SECONDS" -lt "$end" ] || break
+  done
+}
+npx_note() {   # npx_note <판>
+  local how='npx hyperframes 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음'
+  case "$RUN $MISSING" in
+    *"@latest  hyperframes "*) how='npx hyperframes@latest 로는 됨. `npx hyperframes` 는 npx 가 자리를 따로 두어 처음 부를 때 다시 깖(네트워크 필요)' ;;
+    *@latest*) how='npx hyperframes@latest 로는 됨. `npx hyperframes` 로는 되지 않음' ;;
+  esac
+  say note "전역 설치 없이 $how. 전역 설치: \`npm i -g hyperframes@$1\`"
+}
+npx_fails() {
+  local rest='. `npx hyperframes@latest` 는 시간이 모자라 재지 못함'
+  case "$MODE $RUN" in none* | *@latest) rest="" ;; esac
+  say no "hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음($(code))$rest. 칠 명령(네트워크 필요): \`npm i -g hyperframes\`"
 }
 
 # note_docker <✗ 줄들>: 로컬 렌더에는 Docker 가 필요 없어, ✗ 여도 알아 둘 것에 한 줄로 적음

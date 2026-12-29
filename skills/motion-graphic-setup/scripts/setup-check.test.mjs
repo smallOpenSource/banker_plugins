@@ -50,18 +50,31 @@ for (const shell of RUNNERS) {
     assert.ok(kit.ran(dir).filter((c) => c.startsWith("npx")).every((c) => c.includes("--no-install")), "내려받을 수 있는 npx 를 부름");
   });
 
+  // `npx hyperframes@latest` 로 깔고 진단까지 통과한 Windows 세션의 답에 "npx 캐시로도 되지 않음" 이 함께 실렸다. 글은 npm 11.8.0 이 낸 것
+  test(`${shell}: npx hyperframes@latest 로만 되면 그 꼴로 재고, 판 없는 꼴은 다시 깐다고 적음`, () => {
+    const npx = "npx --offline --no-install hyperframes@latest", missing = { out: 'npm error npx canceled due to missing packages and no YES option: ["hyperframes@0.8.216"]\n', code: 1 };
+    const run = (plain) => { const dir = kit.bin(without("hyperframes"), { ...GOOD, [`${npx} --version`]: { out: "0.8.216\n" }, [`${npx} doctor`]: { out: DOCTOR }, [`${npx} skills check`]: {}, "npx *": plain }); return { ...kit.check(shell, { fresh: [dir] }), ran: kit.ran(dir).filter((c) => /^npx .*--version$/.test(c)) }; };
+    const out = run(missing);
+    for (const re of [/^hyperframes 0\.8\.216 \(`npx --offline --no-install hyperframes@latest --version`, 종료 0\)$/, /^hyperframes 진단 \(`npx --offline --no-install hyperframes@latest doctor`/, /스킬셋/]) has(out.ok, re);
+    assert.deepEqual(out.no, []);
+    has(out.note, /^전역 설치 없이 npx hyperframes@latest 로는 됨\. `npx hyperframes` 는 npx 가 자리를 따로 두어 처음 부를 때 다시 깖\(네트워크 필요\)\. 전역 설치: `npm(?:\.cmd)? i -g hyperframes@0\.8\.216`$/);
+    assert.deepEqual(out.ran, ["npx --offline --no-install hyperframes --version", `${npx} --version`], "받아 둔 것이 없다고 답한 꼴을 또 잼");
+    has(run({ out: "npm error code ENOTCACHED\n", code: 1 }).note, /로는 됨\. `npx hyperframes` 로는 되지 않음\. 전역 설치/);
+  });
+
   test(`${shell}: npx 로도 안 되면 진단까지 확인하지 못했다고 적음`, () => {
     const dir = kit.bin(without("hyperframes"), { ...GOOD, "npx *": { out: "npm error code ENOTCACHED\n", code: 1 } }), out = kit.check(shell, { fresh: [dir] });
     const tried = kit.ran(dir).filter((c) => c.startsWith("npx"));
-    assert.ok(tried.length === 2 && tried[0].startsWith("npx --offline --no-install ") && tried[1].startsWith("npx --no-install "), tried.join("\n"));
+    assert.deepEqual(tried.map((c) => [c.includes(" --offline "), c.includes(" --no-install "), c.split(" ").at(-2)]), [[true, true, "hyperframes"], [false, true, "hyperframes"], [true, true, "hyperframes@latest"], [false, true, "hyperframes@latest"]]);
     has(out.no, /^hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음\(종료 1\)\. 칠 명령/);
     has(out.no, /doctor\)과 스킬셋: hyperframes 가 없어 확인하지 못함/);
     hasNot(out.ok, /hyperframes/);
   });
 
   test(`${shell}: npx 가 멈추면 끊고, 없다고 하지 않고 멈췄다고 적음`, () => {
-    const out = kit.check(shell, { fresh: [kit.bin(without("hyperframes"), { ...GOOD, "npx *": { hang: true } })] });
-    has(out.no, /^hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음\(\d+초 안에 끝나지 않아 멈춤\)/);
+    const dir = kit.bin(without("hyperframes"), { ...GOOD, "npx *": { hang: true } }), out = kit.check(shell, { fresh: [dir] });
+    assert.equal(kit.ran(dir).filter((c) => c.startsWith("npx")).length, 1, "멈춘 npx 를 되풀이해 기다림");
+    has(out.no, /^hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음\(\d+초 안에 끝나지 않아 멈춤\)\. `npx hyperframes@latest` 는 시간이 모자라 재지 못함\. 칠 명령/);
     has(out.ok, /^git version/);
   });
 
