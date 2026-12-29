@@ -2,7 +2,7 @@
 // 실행: node --test skills/vertical-pptx-setup/scripts/setup-check.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -87,7 +87,7 @@ for (const shell of RUNNERS) {
     const one = run(GLOBAL).note.find((l) => l.startsWith("python-pptx 는")), none = run(EMPTY).no.find((l) => l.startsWith("덱을 만드는"));
     assert.ok(one?.startsWith(`python-pptx 는 쓸 수 없음. 까닭: ${why}. 빌더는 `), one);
     assert.ok(none?.includes(`. python-pptx: ${why}. 하나면 충분함. 칠 명령: `), none);
-    assert.ok(none.startsWith(`덱을 만드는 꾸러미: 되는 것을 찾지 못함. pptxgenjs: ${EMPTY} 에 없음, ${join(kit.root, "work", "node_modules")} 에 없음. `), none);
+    assert.ok(none.startsWith(`덱을 만드는 꾸러미: 되는 것을 찾지 못함. pptxgenjs: ${EMPTY} 에 없음, ${join(realpathSync(kit.root), "work", "node_modules")} 에 없음. `), none);
   });
 
   test(`${shell}: 3.9 이상이 있으면 낮은 판은 까닭으로 적지 않음`, () => {
