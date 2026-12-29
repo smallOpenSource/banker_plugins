@@ -74,7 +74,7 @@ function files() {
     'private/names.json': { schemaVersion: 1, people: [{ id: 'P01', names: ['김나래'] }, { id: 'P02', names: ['이다온'] }] },
     'assignments.json': { schemaVersion: 1, rows: [{ personaId: 'P01', screen: 'S01', task: '저장' }, { personaId: 'P02', screen: 'S01', task: '조회' }], uncoveredScreens: [] },
     'opinions.json': { schemaVersion: 1, frozenSha256: hashJson(opinions), opinions, discarded: [], userObservations: [] },
-    'items.json': { schemaVersion: 1, items: [one(1), one(2, 'visual', { dependsOn: [item(1)] }), one(3, 'wording'), one(4), one(5), one(6), one(7), one(8)], excluded: [{ sources: ['O02'], why: '저장은 S01-1 에서 고침' }] },
+    'items.json': { schemaVersion: 1, items: [one(1), one(2, 'visual', { dependsOn: [item(1)] }), one(3, 'wording'), one(4), one(5), one(6), one(7), one(8)], excluded: [{ sources: ['O02'], why: '저장은 S01-1 에서 고침', coveredBy: '' }] },
     'copy.json': { schemaVersion: 1, entries: [{ id: 'C01', item: item(3), option: 'A', text: '메모 저장' }] },
     'decisions-2.json': { schemaVersion: 1, checkpoint: 2, decisions: [
       decision(1, 'implement', [option('A', '파랑', ['V001']), option('B', '초록', ['V011']), option('C', '아이콘 추가')]), decision(2, 'implement', [option('A', '파랑', ['V002'])]), decision(3, 'implement', [option('A', '메모 저장'), option('B', '저장하기')]),
@@ -125,11 +125,11 @@ export function lookAll(dir) {
 }
 
 /** Fills the rows of the slides that `briefing shoot` left, or those of slides without pictures for a run without a browser. */
-export function lookAtSlides(dir, { shot = true, fix = () => '없음' } = {}) {
+export function lookAtSlides(dir, { shot = true, fix = () => '없음', fits = () => '맞음' } = {}) {
   for (const f of readdirSync(join(dir, 'briefing')).sort()) {
     const screen = f.slice(0, -5);
     if (!shot) noteSlides(dir, screen, readJson(join(dir, 'briefing', f)).slides.map(() => ({ cur: null, aft: null })));
-    change(dir, `agents/briefing-look-${screen}.json`, (v) => { v.pictures.forEach((p, i) => { Object.assign(p, { saw: `시험용 글 ${i + 1}`, fix: fix(p) }); }); });
+    change(dir, `agents/briefing-look-${screen}.json`, (v) => { v.pictures.forEach((p, i) => { Object.assign(p, { saw: `시험용 글 ${i + 1}`, fix: fix(p), ...(p.slide ? { fits: fits(p) } : {}) }); }); });
   }
 }
 

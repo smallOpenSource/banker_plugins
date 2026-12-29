@@ -18,7 +18,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { slidesBy } from './agent-files.mjs';
 import { missingSlides, slideFiles } from './briefing.mjs';
-import { keepSlides, slidesLeft } from './look.mjs';
+import { keepSlides, slidesLeft, slidesWrong } from './look.mjs';
 import { PfError, beginPhase, canSkip, filledIn, finishPhase, goOn, hashInputs, hashJson, hashPath, noteOutput, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { codexModel, codexRanOn } from './said-since.mjs';
 import { SLIDE_TEXTS, STYLE_PROPS, checkDocs, loadRun, slideTextProblem } from './schema.mjs';
@@ -158,9 +158,10 @@ const SEAT_MODELS = '좌석은 작은 모델로 띄움: Claude Code 는 sonnet �
 /** Stops before the seats when a slide was not looked at: a slide that is mended after they agreed needs them again. */
 function reviewSlides(runDir, why) {
   if (why !== undefined && !/[\p{L}\p{N}]/u.test(filledIn(why))) throw new PfError("--no-look 에는 이 실행이 그림을 열 수 없는 까닭을 적음. '없음' 은 까닭이 아님", 2);
-  const left = slidesLeft(runDir), by = slidesBy(runDir);
+  const wrong = slidesWrong(runDir), left = slidesLeft(runDir), by = slidesBy(runDir);
+  if (wrong) throw new PfError(lateTexts(runDir)[0] ?? [wrong, left].filter(Boolean).join('\n'));
   if (left && !why) throw new PfError(`${lateTexts(runDir)[0] ?? `${left}\n그 뒤 wording extract 를 다시 실행. 에이전트를 띄울 수 없으면 세션이 직접 열어 봄. 그림을 열 수 없는 실행이면 wording extract --no-look '<까닭>'. 그러면 최종 보고에 아무도 검토하지 않은 장이라고 나옴`}`);
-  recordMetrics(runDir, 'after-wording', { slidesByAgent: by === 'agent', slidesBySession: by === 'session' });
+  recordMetrics(runDir, 'after-wording', { slidesByAgent: by === 'agent', slidesBySession: by === 'session', slidesSkipped: Boolean(left) });
 }
 
 function extract(runDir, stdout, { 'no-look': noLook } = {}) {

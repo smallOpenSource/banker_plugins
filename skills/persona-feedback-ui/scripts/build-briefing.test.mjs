@@ -360,7 +360,7 @@ test('briefing shoot leaves a row to fill for every slide, with the boxes in pix
   const LOOK = 'agents/briefing-look-S01.json', dir = await briefed(t), shoot = async (...more) => (await ok(pf(dir, 'briefing', 'shoot', ...more))).out;
   updateRun(dir, (r) => { for (const [name, p] of Object.entries(r.phases)) p.status = ['after-wording', 'reports', 'mirror', 'briefing', 'reviews', 'finish'].includes(name) ? 'pending' : 'skipped'; Object.assign(r.phases.compare, { status: 'done', startedAt: '2026-01-02T03:04:05.000Z', elapsedMs: 1, totalElapsedMs: 1 }); });
   const first = await shoot();
-  assert.match(first, /찍은 그림 0개[^\n]*\n검토하지 않은 장: S01 1, 2, 3, 4, 5, 6번째, S02 1번째\n할 일: 장을 쓰지 않은 검토 에이전트[^\n]*\n그 뒤: 고칠 점이 있으면 장을 고치고 briefing shoot 를 다시 실행\. 없으면 wording extract\n/);
+  assert.match(first, /찍은 그림 0개[^\n]*\n검토하지 않은 장: S01 1, 2, 3, 4, 5, 6번째, S02 1번째\n할 일: 장을 쓰지 않은 검토 에이전트 2개에 아래 한 줄씩을 그대로 맡김[^\n]*\n {2}다음 파일을 읽고 적힌 대로 함: [^\n]*brief-slides-S01\.md\n[^\n]*brief-slides-S02\.md\n그 뒤: 고칠 점이 있으면 장을 고치고 briefing shoot 를 다시 실행\. 없으면 wording extract\n/);
   const { shots } = readJson(join(dir, INDEX)), cur = shots.find((s) => s.name === 'cur-S01-a'), rows = readJson(join(dir, LOOK)).pictures, { dpr } = readRun(dir).viewports[0];
   assert.deepEqual([rows.length, rows[1].id, rows[1].cur], [6, 'S01 2번째 장', { file: cur.file, sha256: cur.sha256, size: [1440 * dpr, 400 * dpr], boxes: { '#list': [120, 110, 100, 20].map((n) => n * dpr), '#save': [120, 60, 80, 30].map((n) => n * dpr) } }]);
   assert.deepEqual([dpr, rows[2].aft.boxes['#list'][1]], [2, (110 - shots.find((s) => s.name === 'aft-S01-a:review').top) * dpr], 'from the top of the picture');
@@ -369,6 +369,40 @@ test('briefing shoot leaves a row to fill for every slide, with the boxes in pix
   assert.match(await shoot(), /건너뛴 그림 \d+개[^\n]*\n다음 단계: 14 after-wording\. 그 단계의 명령: briefing shoot 와 장의 검토를 아직 하지 않았으면 [^\n]*wording extract\n/);
   change(dir, S1, (d) => { d.slides[1].head = '고친 제목'; });
   assert.match(await shoot(), /\n검토하지 않은 장: S01 2번째\n/, 'only what changed is looked at again');
+});
+test('a slide that says something else than its pictures stops the wording and the build, with the replaced values beside it', async (t) => {
+  const LOOK = 'agents/briefing-look-S01.json', dir = await briefed(t), rows = () => readJson(join(dir, LOOK)).pictures, shoot = async () => (await ok(pf(dir, 'briefing', 'shoot'))).out;
+  updateRun(dir, (r) => { Object.assign(r.phases.compare, { status: 'done', startedAt: '2026-01-02T03:04:05.000Z', elapsedMs: 1, totalElapsedMs: 1 }); });
+  await ok(build(dir)); // nobody was asked: a run of an older version has no such rows
+  await shoot();
+  assert.deepEqual(rows()[1].slide, { now: '', head: '저장 단추에 대상을 적음', body: '나머지는 그대로 둠', result: '일부 고침', changed: ['S01-3 글자 "저장" 대신 "메모 저장"'] });
+  assert.deepEqual(readJson(join(dir, 'agents/briefing-look-S02.json')).pictures[0].slide.changed, [], 'no item of this slide or its screen replaced a value');
+  const brief = readFileSync(join(dir, 'agents/brief-slides-S01.md'), 'utf8');
+  for (const part of ['`fits`: 장의 글과 결과 표시를', '### S01 2번째 장\n', join(dir, rows()[1].cur.file), '- 의견: "저장 단추가 무엇을 저장하는지 모르겠어요"\n- 장의 글: head "저장 단추에 대상을 적음", body "나머지는 그대로 둠"\n- 결과 표시: 일부 고침\n- 바뀐 값: S01-3 글자 "저장" 대신 "메모 저장"\n']) assert.ok(brief.includes(part), part);
+  await refused(dir, /검토하지 않은 장: S01 1, 2, 3, 4, 5, 6번째, S02 1번째/);
+
+  lookAtSlides(dir, { fits: (p) => (p.id === 'S01 2번째 장' ? '' : '맞음') });
+  await refused(dir, /^오류: 글이 그림과 맞는지 적지 않은 장[^\n]*: S01 2번째\n할 일: [^\n]*\n[^\n]*brief-slides-S01\.md\n장의 글을 고쳤으면/m);
+  assert.doesNotMatch(readFileSync(join(dir, 'agents/brief-slides-S01.md'), 'utf8'), /### S01 1번째/, 'only what is left');
+  lookAtSlides(dir, { fits: (p) => (p.id === 'S01 2번째 장' ? '다름: 글자가 메모 저장으로 바뀌었는데 그대로라고 함' : '맞음.') });
+  const wrong = /글이나 결과 표시가 그림과 다르다고 검토한 장 1개\n {2}S01 2번째 장\(briefing\/S01\.json 의 slides\[1\]\): 다름: 글자가 [^\n]*\n {4}장의 글: head [^\n]*\n {4}결과 표시: 일부 고침\n {4}바뀐 값: S01-3 [^\n]*\n할 일: [^\n]*items 에 더함[^\n]*\n[^\n]*\n {2}node "[^"\n]*pf\.mjs" briefing shoot --run "[^"\n]*"\n/;
+  await refused(dir, wrong);
+  updateRun(dir, (r) => { r.phases['after-wording'].metrics = { slidesSkipped: true }; });
+  await refused(dir, wrong); // no pictures is no reason once somebody saw that the words are wrong
+  assert.match(await shoot(), wrong, 'taking the pictures again takes no answer back');
+
+  change(dir, S1, (d) => { d.slides[1].items = [item(6)]; });
+  await refused(dir, /그림을 찍은 뒤 장이 바뀌었거나 찍지 않은 화면: S01\n할 일: briefing shoot/);
+  assert.match(await shoot(), /\n검토하지 않은 장: S01 2번째\n/);
+  await ok(build(dir)); // `wording extract --no-look` said that nobody can look
+  updateRun(dir, (r) => { r.phases['after-wording'].metrics = {}; });
+  await refused(dir, /검토하지 않은 장: S01 2번째\n/);
+  lookAtSlides(dir);
+  await ok(build(dir));
+  change(dir, LOOK, (v) => { v.pictures[1].slide.changed = []; });
+  await refused(dir, /briefing shoot 를 실행/); // looked at with other values than there are now
+  change(dir, LOOK, (v) => { for (const p of v.pictures) { delete p.slide; delete p.fits; } });
+  await ok(build(dir));
 });
 test('briefing build waits for the slides and the reports', async (t) => {
   const dir = await briefed(t);

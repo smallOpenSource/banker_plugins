@@ -3,11 +3,11 @@
 // picture is called by the hash of its input, so one that is there already is not taken again.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { readBriefing, shotOf, shotsOf } from './briefing.mjs';
+import { readBriefing, shotOf, shotsOf, slidesTold } from './briefing.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { MAX_SIDE, replay } from './capture.mjs';
 import { withoutSpelling } from './html-inject.mjs';
-import { noteSlides, slidesLeft } from './look.mjs';
+import { noteSlides, slidesLeft, slidesWrong } from './look.mjs';
 import { tellProblems } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, goOn, hashPath, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { validate } from './schema.mjs';
@@ -112,9 +112,9 @@ function pictureOf(data, slide, side, made) {
 }
 /** Makes the rows of the slides to look at, and says what comes next. */
 function tellLook(runDir, data, taken, stdout) {
-  const made = new Map(taken.map((s) => [s.name, s])), screens = [...new Set(data.slides.map((s) => s.screen))];
-  for (const screen of screens) noteSlides(runDir, screen, data.slides.filter((s) => s.screen === screen).map((s) => ({ cur: pictureOf(data, s, 'cur', made), aft: pictureOf(data, s, 'aft', made) })));
-  const left = slidesLeft(runDir, screens);
+  const made = new Map(taken.map((s) => [s.name, s])), told = slidesTold(data), screens = Object.keys(told);
+  for (const screen of screens) noteSlides(runDir, screen, data.slides.filter((s) => s.screen === screen).map((s, i) => ({ slide: told[screen][i], cur: pictureOf(data, s, 'cur', made), aft: pictureOf(data, s, 'aft', made) })));
+  const left = [slidesWrong(runDir, screens), slidesLeft(runDir, screens)].filter(Boolean).join('\n');
   stdout.write(left ? `${left}\n그 뒤: 고칠 점이 있으면 장을 고치고 briefing shoot 를 다시 실행. 없으면 wording extract\n${goOn(runDir).replace(/^.*\n/, '')}` : goOn(runDir));
 }
 

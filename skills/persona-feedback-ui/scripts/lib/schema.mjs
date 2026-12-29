@@ -293,8 +293,8 @@ const elements = doc({ source: obj({ set: oneOf('current', 'single', 'recommende
 // ---------- 7.4 items, decisions, previews ----------
 
 const display = nullable(oneOf('visual', 'wording'));
-// observed, excluded: a run of an older version has neither
-const items = doc({ excluded: opt(arr(obj({ sources: arr(text, 1), why: text }))), items: arr(obj({ id: itemId, screen: screenId, state: text, title: text, opinions: arr(text), userObservations: arr(text), observed: opt(arr(matching(/^S\d{2,}:observed[1-9]\d*$/, 'S01:observed1 형식의 번호여야 함'))),
+// observed, excluded, coveredBy: a run of an older version has none of them
+const items = doc({ excluded: opt(arr(obj({ sources: arr(text, 1), why: text, coveredBy: opt(str) }))), items: arr(obj({ id: itemId, screen: screenId, state: text, title: text, opinions: arr(text), userObservations: arr(text), observed: opt(arr(matching(/^S\d{2,}:observed[1-9]\d*$/, 'S01:observed1 형식의 번호여야 함'))),
   selectors: arr(text, 1), problem: arr(text, 1), fix: arr(text, 1), decisionId: text, irreversible: bool, dependsOn: arr(itemId),
   display: obj({ declared: oneOf('visual', 'wording'), final: display, reason: str, promoted: bool }, (v, problem) => {
     if (v.declared === 'visual' && v.final === 'wording') problem('visual 을 wording 으로 낮출 수 없음');

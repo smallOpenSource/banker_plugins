@@ -145,8 +145,9 @@ test('the numbers for the user are counted: one agent for 25 people, 14 opinions
   const lines = madeLines(dir);
   assert.equal(lines[0], '의견 25건, 의견 파일 5개, 쓴 하위 에이전트 1개. 한 에이전트가 25명의 의견을 씀(정한 것은 5명씩)');
   assert.deepEqual(lines.slice(1, 3), ['항목의 근거가 된 의견 14건, 지적했으나 항목으로 만들지 않은 의견 1건, 지적 없음 10건', '  항목으로 만들지 않음: O17(화면에서 확인한 의견), S01 화면 조사에서 본 것. 그림에는 2층으로 보임']);
-  assert.equal(lines[3], '합성 인물의 이름: 하위 에이전트 없이 세션이 찾음. 요약: 25명 가운데 25명의 글이 하위 에이전트가 쓴 파일에 없음. 세션이 만든 글임');
-  assert.equal(lines.length, 4);
+  assert.deepEqual(lines.slice(3, 5), ['승인하면 바뀌는 기존 값 1곳', '  S01-3 글자 "저장" 대신 "메모 저장"']);
+  assert.equal(lines[5], '합성 인물의 이름: 하위 에이전트 없이 세션이 찾음. 요약: 25명 가운데 25명의 글이 하위 에이전트가 쓴 파일에 없음. 세션이 만든 글임');
+  assert.equal(lines.length, 6);
 });
 
 test('without a record the number of files is not told as a number of agents', async (t) => {
@@ -156,7 +157,7 @@ test('without a record the number of files is not told as a number of agents', a
   writeJson(join(dir, 'agents/summary-01.json'), readJson(join(dir, 'panel.json')).personas.map(({ id, summary }) => ({ id, summary })));
   assert.equal((await freeze(dir)).code, 0);
   assert.deepEqual(madeLines(dir).filter((l) => !l.startsWith('항목') && !l.startsWith('  항목')), ['의견 2건, 의견 파일 2개, 에이전트가 몇이었는지는 기록에 없음', '다시 만든 의견 1건', '  O01 첫 의견을 버린 까닭: route-mismatch: 다른 상태에 있음',
-    '합성 인물의 이름: 누가 찾았는지 기록에 없음. 요약: 2명 모두 하위 에이전트가 쓴 글']);
+    '승인하면 바뀌는 기존 값 1곳', '  S01-3 글자 "저장" 대신 "메모 저장"', '합성 인물의 이름: 누가 찾았는지 기록에 없음. 요약: 2명 모두 하위 에이전트가 쓴 글']);
 });
 
 test('checkpoint 2 shows these lines before the questions', async (t) => {
@@ -197,7 +198,7 @@ test('the user is told who looked whether the problems are solved, once that was
 });
 
 test('the user is told who looked at the slides of the briefing, how many nobody saw and what was not mended', (t) => {
-  const dir = proposalRun(t), LOOK = 'briefing-look-S01.json', lines = () => madeLines(dir).filter((l) => /브리핑|^ {2}S01/.test(l)), slide = (state) => ({ state, head: state });
+  const dir = proposalRun(t), LOOK = 'briefing-look-S01.json', lines = () => madeLines(dir).filter((l) => /브리핑|^ {2}S01 /.test(l)), slide = (state) => ({ state, head: state });
   assert.deepEqual(lines(), []);
   writeJson(join(dir, 'briefing/S01.json'), { schemaVersion: 1, slides: [slide('a'), slide('b'), slide('c')] });
   assert.deepEqual(lines(), ['브리핑의 장 3개 가운데 3개는 아무도 검토하지 않음. 상자가 엉뚱한 곳을 가리킬 수 있음']);

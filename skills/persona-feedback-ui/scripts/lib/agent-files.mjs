@@ -12,6 +12,7 @@
 // then nothing is refused for that and the lines say so.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { changedHere } from './changed-values.mjs';
 import { fixesOf, slidesSeen } from './look.mjs';
 import { readJson, readRun, writeJson } from './run-state.mjs';
 import { claudeRecord } from './said-since.mjs';
@@ -180,6 +181,12 @@ function itemLines(opinions, { items, excluded = [] }) {
     ...reasons.filter((x) => x.ids.length).map((x) => `  항목으로 만들지 않음: ${[...new Set(x.ids.map(named))].join(', ')}. ${x.why}`)];
 }
 
+/** The values of the page that the changes replace, read from the change sets. An item may name none of them. */
+function changedLines(runDir) {
+  const changes = changedHere(runDir), what = existsSync(join(runDir, 'approval-2.json')) ? '구현한 변경이 바꾼 기존 값' : '승인하면 바뀌는 기존 값';
+  return changes.length ? [`${what} ${changes.length}곳`, ...changes.map((c) => `  ${c.items.join(', ')} ${c.line}${c.held ? '(보류한 항목. 따로 승인하면 바뀜)' : ''}`)] : [];
+}
+
 /** What the session did and did not do, from the files of the run. For checkpoint 2 and the last message, to be copied as they are. */
 export function madeLines(runDir) {
   const read = (f) => (existsSync(join(runDir, f)) ? readJson(join(runDir, f)) : null), { opinions, discarded } = read('opinions.json'), { personas } = read('panel.json'), writers = read(WRITERS);
@@ -188,6 +195,7 @@ export function madeLines(runDir) {
     writersLine(writers, opinions.length),
     ...(discarded.length ? [`다시 만든 의견 ${discarded.length}건`, ...discarded.map((d) => `  ${d.id} 첫 의견을 버린 까닭: ${d.reason}`)] : []),
     ...itemLines(opinions, read('items.json')),
+    ...changedLines(runDir),
     `합성 인물의 이름: ${NAMES[writers?.names] ?? '누가 찾았는지 기록에 없음'}. 요약: ${summed === personas.length ? `${summed}명 모두 하위 에이전트가 쓴 글` : `${personas.length}명 가운데 ${personas.length - summed}명의 글이 하위 에이전트가 쓴 파일에 없음. 세션이 만든 글임`}`,
     ...recheckLine(runDir),
     ...slideLines(runDir),
