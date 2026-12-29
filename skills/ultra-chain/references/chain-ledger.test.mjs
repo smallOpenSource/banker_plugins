@@ -1581,7 +1581,8 @@ test("the ledger compares by itself and takes no other record of it: a differenc
   const first = ran("compare", dir);
   assert.deepEqual(first.tests.map((t) => [t.where, t.status, t.pass, t.fail, t.log]), [["compare:a", "fail", 1, 1, "visual/compare-r2.md"], ["compare:web/home", "fail", 0, 1, "visual/compare-r2.md"]]);
   assert.equal(readFileSync(join(dir, "visual", "compare-r2.md"), "utf8"), `${first.lines.join("\n")}\n`);
-  assert.match(first.now, /대조에 DIFF 가 있음\(visual\/compare-r2\.md\)\. 결함이면 고친 뒤 `node "[^"]+" event "[^"]+" --stage qa --status started` [^\n]*capture\.mjs" --out /);
+  assert.match(first.now, /대조에 DIFF 가 있음\(visual\/compare-r2\.md\)\. 결함이면 고친 뒤 `node "[^"]+" event "[^"]+" --stage qa --status started` [^\n]*chain-ledger\.mjs" frame "/);
+  assert.match(ran("frame", dir).now, /대조에 DIFF 가 있음\(visual\/compare-r2\.md\)\. 결함이면 고친 뒤 `node "[^"]+" event "[^"]+" --stage qa --status started` [^\n]*capture\.mjs" --out /);
   mkdirSync(join(dir, "actual", "web"));
   writeFileSync(join(dir, "actual", "web", "home.json"), "{ }");
   writeFileSync(join(dir, "actual", "a.stdout"), "a\n");
