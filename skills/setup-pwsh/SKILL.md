@@ -58,7 +58,9 @@ winget install --id Microsoft.PowerShell -e
 winget install --id Microsoft.WindowsTerminal -e
 winget install --id Git.Git -e
 ```
-- PowerShell 설치가 `0x80073d19`(로그온 세션이 없어 MSIX 를 깔지 못함. SSH 에서 남)로 실패하면 `winget install --id Microsoft.PowerShell -e --installer-type wix` 로 MSI 를 깐다.
+- PowerShell 이 받기와 해시 확인은 되고 설치 단계에서 실패하면, 오류 번호와 상관없이 `winget install --id Microsoft.PowerShell -e --installer-type wix` 로 한 번 다시 한다. winget 은 7.6.0 부터 MSIX 를 깔고, 이 줄은 MSI 를 깐다. MSI 는 `Program Files` 에 깔려 관리자 권한이 필요하다. 7.7.0 부터는 MSI 가 없다.
+- MSI 도 실패하면 두 번의 오류와 종료 코드를 모두 보고한다. 권한 때문이면 칠 명령으로 MSI 줄을 "관리자 PowerShell 에서" 와 함께 적는다. 다른 까닭이면 칠 명령을 짓지 않는다. 처음 실패한 줄을 다시 치라고 하지 않는다.
+- winget 의 Windows Terminal 은 MSIX 뿐이라 바꿔 볼 형식이 없다. 실패하면 오류를 적고, 같은 명령을 그대로 다시 치라고 하지 않는다. `0x80073d19`(로그온 세션이 없음. SSH 에서 남)일 때만 Windows 화면에 로그인해 연 터미널에서 치라고 적는다. 확인하지 않은 다른 설치 길을 된다고 적지 않는다. 없어도 pwsh 는 기본 콘솔 창에서 돈다.
 - 실패한 시도는 다시 해서 성공해도 오류와 종료 코드를 보고에 적는다.
 
 방금 설치한 `pwsh`, `git` 은 지금 셸의 `PATH` 에 아직 없다. 새 터미널을 열고 나서 다음으로 간다.

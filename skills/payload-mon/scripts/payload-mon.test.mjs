@@ -249,7 +249,17 @@ test("on tells a v4 wrapper that the size shows in its PL segment, with no resta
 
 test("on ends with what the last answer must say, and points at the warning when there is one", () => {
   const last = (res) => res.message.split("\n").at(-1);
-  const TELL = '마지막 답에 적을 것: "켰습니다. Claude Code 를 다시 시작하지 않아도 됩니다."';
+  const tell = (shown) => `마지막 답에 적을 것: "켰습니다. 다음 statusline 갱신부터 ${shown} Claude Code 를 다시 시작하지 않아도 됩니다."`;
+  const V4 = "PL 칸에 요청 크기가 늘 표시됩니다.", OLD = "8MB 이상이면 ctx 옆에 payload가 표시됩니다.", TELL = tell(V4);
+  // an answer kept only the quoted words, which did not say from when the size shows, nor the old wrapper's condition
+  assert.equal(last(turnOn(setup())), `${tell(OLD)} 위의 "주의" 도 적습니다.`);
+  for (const [hud, shown] of [[HUD_V4, V4], [HUD, OLD]]) {
+    const on = setup(hud);
+    turnOn(on);
+    assert.ok(turnOn(on).message.startsWith(`이미 켜져 있습니다 (변경 없음). ${shown}`), "already on says where it shows");
+    writeFileSync(copyOf(on), "// old\n");
+    assert.ok(turnOn(on).message.startsWith(`모듈 사본을 이 버전으로 맞췄습니다. ${shown}`));
+  }
   const c = setup(HUD_V4);
   writeFileSync(c.settingsFile, JSON.stringify({ statusLine: { command: `node ${c.hudFile}` } }));
   assert.equal(last(turnOn(c)), TELL);
