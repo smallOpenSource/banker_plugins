@@ -220,6 +220,7 @@
 - `progress-mon`: 첫 보고가 갱신 규칙을 적은 파일을 폴더로만 말하던 것. 이제 `init` 뒤 첫 `start` 가 규칙 파일의 경로와 남은 FAIL, WARN 을 답에 옮길 줄로 낸다.
 - `setup-sandbox`: 다시 돌리면 앞서 이 스킬이 바꾼 설정을 "이미 있던 것" 으로 알리고 되돌리는 법도 내지 않던 것. 이제 커널 설정, AppArmor 프로필, git, Codex, Claude Code 단계가 바꾼 것을 `~/.config/banker/setup-sandbox.tsv` 에 적어 두고, 다시 돌리면 앞서 이 스킬이 바꾼 것, 앞의 값, 되돌리는 법을 낸다. 커널 설정을 되돌리는 명령은 그 파일에 뒤에 더해진 줄을 지우지 않는다.
 - `setup-python`, `setup-java`: Claude Code 가 Windows 의 Git Bash 로 감지하면 `py` 로만 부르는 Python 이나 사용자 환경 변수의 `JAVA_HOME` 을 없다고 판정하던 것. 이제 그 자리에서도 PowerShell 의 판정(`scripts/detect.ps1`)을 낸다. `docs-setup` 과 `vertical-pptx-setup` 의 감지도 Git Bash 에서 `py` 로 부르는 Python 을 본다.
+- `setup-node`: nvm-windows 만 있고 켜진 Node 가 없는 Windows 에서 `nvm=미설치` 로 찍거나 다음 할 일을 말하지 않아, 함께 깔지 말라는 winget 의 Node 를 깔 수 있던 것. 이제 판정 줄이 winget 대신 `nvm install lts`, `nvm use` 를 치라고 한다.
 - `setup-playwright`: 브라우저 폴더의 권한을 777 로 바꾼 것이 보고에서 빠지던 것. 이제 바꾼 폴더, 전의 권한, 되돌리는 명령을 찍는다.
 - `setup-playwright`: 늘 headless 로 뜨는 `playwright screenshot` 의 결과를 headed 확인으로 알리던 것. 이제 `scripts/headed-check.sh` 가 화면을 띄우는 Chromium 을 실제로 띄워 보고, 재지 못하면 `headed: 재지 않음` 을 낸다(Linux). 보고도 headless 와 headed 로 나눈다.
 - `setup-lsp`: Codex 에서 `ruff` 처럼 lsp-mcp 브리지에 연결되지 않는 서버까지 연결했다고 알리던 것. 이제 `scripts/bridge-check.py` 가 파일 종류마다 브리지로 답함, 답하지 않음, 확인 안 함, 연결되지 않음을 재어 보고할 줄로 낸다.
@@ -602,6 +603,7 @@
 - `deep-research`: 웹을 열 수 없을 때의 답에 확인하지 않은 구현 위치와 옵션 이름을 "다시 하려면" 뒤에 붙이던 것. 이제 `research-report.mjs offline` 이 해 본 것과 받은 오류만 받아 글을 완성하고, 다시 하는 방법은 고정된 말로 낸다. 보고서의 근거 대목은 표 밖의 목록으로 옮겨, 코드의 `|` 가 바뀌지 않고 글자 그대로 나온다.
 - `deep-research`: Codex 에서 받은 쪽을 저장하지 못한 것(`curl: (56) Failure writing output to destination`)을 "웹 조사 불가" 로 답하던 것. 이제 `offline` 이 저장 실패를 연결 실패로 받지 않고, 연결되지 않았다는 주소를 직접 열어 응답이 오면 조사를 이어 가게 한다. 셸로 쪽을 열 때는 저장할 자리를 스크립트가 정하는 `fetch` 를 쓰게 했다.
 - `deep-research`: 검색에 정반대의 보고가 있는데 열지 않고, 공식 문서 한 쪽만 읽고 답하던 것. 이제 주장이 모두 한 호스트에만 기대거나 "열지 않음" 이라고 적은 자료가 남으면 `check` 가 열어 보라고 돌려보낸다. 받지 못했으면 그 주소와 받은 오류를 적고 끝낸다. 3번 알려도 열지 않으면 보고서의 한계에 남은 건수를 적는다. 검증자가 열지 않은 자료를 단서로 달고 "유지" 라고 한 표는 받지 않는다. 검색 도구가 없는 Codex 세션과 검증자에게는 GitHub 이슈와 위키백과를 찾는 명령을 완성해 알린다.
+- `lfm`: 받은 쪽의 기능 목록에 "Instant rollback ..." 이 있는데 되돌리기를 "자료 못 찾음" 으로 적던 것과, 출처 없이 "이 제어는 gh-ost 류에만 있으므로" 를 적용 항목의 까닭으로 쓰던 것. 이제 못 찾았다는 방법의 이름이 받은 쪽의 절 제목이나 목록에 있으면 그 줄을 보이고, 다른 일이라면 까닭을 적어야 지나간다. 까닭은 구절과 함께 답에 나온다. 도구를 두고 "X 에만 있다", "X 만 지원한다", "X 에는 없다" 고 했는데 받쳐 주는 구절이 없으면 돌려보낸다. 저마다 두 번까지이고, 그 뒤에는 한계에 적는다.
 - `lfm`, `deep-research`: Windows 에서 받지 못한 까닭의 끝에 보이지 않는 줄 끝 글자(CR)가 남던 것.
 - `rfp-author`: 〈OPEN〉 이 48곳인데 표의 칸을 빼고 세어 22곳이라고 답하고, 검수 지적 17건 가운데 둘이 남았는데 모두 반영했다고 적던 것. 이제 `vendor-check.mjs` 가 〈OPEN〉 을 표의 칸까지 세고, `--findings` 로 지적마다의 처리(반영함, 반영 안 함과 까닭)를 원고와 견준다. 답에는 그 출력의 줄만 옮긴다.
 - `rfp-author`: 직발주(기본 모드)의 제안요청서가 공공 입찰의 틀을 따라가 기술 요구사항, 비기능 요구사항, 납품 범위 절 없이 나오던 것. 틀을 기본 모드의 10절로 바꾸고, 공공 입찰의 틀은 `rfp-skeleton-public.md` 로 나눠 배점표와 함께 고르게 했다. `vendor-check.mjs` 가 빠진 절의 이름을 알린다(공공 입찰은 `--public`).
@@ -799,6 +801,8 @@
 - `ultra-chain`: 5단계 critic 좌석에 줄 diff 를 `ralph-qa` 의 `prepare` 로 만든 뒤 그 출력을 따라 `ralph-qa` 의 `verdicts` 와 `report` 까지 부르다가 한 번 거절당하던 것. 이제 `prepare` 는 diff 를 만드는 데만 쓰고, 판정은 연쇄의 장부에만 적는다.
 - `front-qa`: 검토 뒤에 시험 파일이 바뀌어 밀린 줄 번호가 완료 보고의 근거로 그대로 나가던 것. 이제 `front-qa-report.mjs` 가 그 줄이 어느 시험의 것인지 읽어(`test-spans.mjs`), 시험의 일부만 가리키면 그 파일의 시험 목록과 함께 두 번까지 돌려보내고, 보고에는 줄 옆에 시험 이름을 적는다. Architect 가 `architectStatus: APPROVE` 로 답했는데 보고에 "판정 줄 없음" 으로 적히던 것도 고쳤다.
 - `ultra-chain`: 안쪽 스킬을 이미 불렀는데도 Stop 훅과 장부가 다섯 번 모두 같은 스킬을 다시 부르라고 해, 완료도 멈춤도 아닌 채 표제 없이 끝나던 것. 이제 세션 기록과 그 스킬의 작업 폴더를 읽어 이어 할 자리 하나를 실제 경로와 명령으로 낸다(`lfm` 의 검사가 남긴 것, 인터뷰의 항목 파일, `ralph-qa` 의 다음 명령). 새 기록 없이 되풀이해 멈추면 못 한 조사로 적고 넘어가는 길, 끝으로 멈춤을 기록하고 최종 보고를 내는 길로 바꾼다. 그때는 장부도 그 멈춤을 받는다. 훅, `now`, 거절 글은 한 곳에서 만든다.
+- `ralph-qa`: 보고의 `백본` 줄에 모델 이름이 하나뿐이라, 마지막 답이 검토자가 세션과 다른 모델로 돌았다고 잘못 풀어 쓰던 것. 이제 `세션 모델(<잰 이름>)과 같음` 으로 적고, 기록에서 재지 못한 이름은 재지 못했다고 적는다.
+- `ralph-qa`, `all-in-one`: 저자가 이번 세션에 쓴 메모를 `spec.md` 에 넣어 출처-독립 좌석이 읽었는데 보고가 "프레이밍 ✅" 로 적던 것. 이제 `prepare` 가 그런 글과 계획 파일을 처음 한 번 `author-text` 로 돌려보내고, 그래도 실리면 보고가 파일 이름과 함께 `⬜` 로 적는다. 사용자 요청에 이름이 나온 문서, 게이트 기록, diff 가 빈 문서 검토는 전과 같다.
 - `motion-graphic-setup`: `npx hyperframes@latest` 로 깔고 진단까지 통과했는데 설치 확인이 "npx 캐시로도 되지 않음" 이라고 적던 것. npx 는 `hyperframes` 와 `hyperframes@latest` 를 서로 다른 자리에 깐다. 이제 두 꼴을 차례로 재어 된 꼴을 그대로 적고, 재는 시간의 상한은 그대로 둔다. 스킬은 판을 붙이지 않은 `npx hyperframes` 로만 부르게 했다.
 
 ### 알려진 제한

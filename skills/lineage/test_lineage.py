@@ -922,7 +922,7 @@ class TestRangeFiltersE2E(unittest.TestCase):
         ]
         text = ""
         if htmls:
-            with open(os.path.join(d, htmls[0]), encoding="utf-8") as f:
+            with open(os.path.join(d, max(htmls)), encoding="utf-8") as f:
                 text = f.read()
         return rc, text
 
@@ -1037,7 +1037,7 @@ class _ReviewCase(unittest.TestCase):
         ]
         text = ""
         if htmls:
-            with open(os.path.join(self.d, htmls[0]), encoding="utf-8") as f:
+            with open(os.path.join(self.d, max(htmls)), encoding="utf-8") as f:
                 text = f.read()
         return rc, text
 
@@ -1964,8 +1964,8 @@ class TestLlmReviewHardening(_ReviewCase):
         names = [p for p in os.listdir(self.d) if p.endswith("reviewer-input.json")]
         if not names:
             return None, None
-        with open(os.path.join(self.d, names[0]), encoding="utf-8") as f:
-            return os.path.join(self.d, names[0]), json.load(f)
+        with open(os.path.join(self.d, max(names)), encoding="utf-8") as f:
+            return os.path.join(self.d, max(names)), json.load(f)
 
     def test_gate_samples_in_the_reviewed_flow_name_their_turn(self):
         long = "도입 문장입니다. " * 300 + "결론: 배포가 통과합니다."
@@ -3688,9 +3688,9 @@ class TestPageRedaction(_ReviewCase):
             ["--session", self.jf, "--output", out, "--skip-reviewer", "--rulebase"]
             + list(extra),
         )
-        name = [
+        name = max(
             p for p in os.listdir(self.d) if p.startswith("r_") and p.endswith(".html")
-        ][0]
+        )
         with open(os.path.join(self.d, name), encoding="utf-8") as f:
             return rc, f.read(), err
 
@@ -4000,11 +4000,11 @@ class TestPageRedaction(_ReviewCase):
             ],
         )
         self.assertEqual(rc, 0, err)
-        name = [
+        name = max(
             p
             for p in os.listdir(self.d)
             if p.startswith(".g_") and p.endswith("reviewer-input.json")
-        ][0]
+        )
         with open(os.path.join(self.d, name), encoding="utf-8") as f:
             raw = f.read()
         self.assertNotIn("Hunt", raw)
@@ -4592,11 +4592,11 @@ class TestBidiControlsOnThePage(_ReviewCase):
                 ]
             )
             self.assertEqual(rc, 0)
-            page = [
+            page = max(
                 p
                 for p in os.listdir(self.d)
                 if p.startswith("out") and p.endswith(".html")
-            ][0]
+            )
             with open(os.path.join(self.d, page), encoding="utf-8") as f:
                 self.assertEqual(self._controls_in(f.read()), [])
             os.unlink(os.path.join(self.d, page))
@@ -4654,9 +4654,9 @@ class TestBidiControlsOnThePage(_ReviewCase):
             ]
         )
         self.assertEqual(rc, 0)
-        page = [
+        page = max(
             p for p in os.listdir(self.d) if p.startswith("out") and p.endswith(".html")
-        ][0]
+        )
         with open(os.path.join(self.d, page), encoding="utf-8") as f:
             text = f.read()
         self.assertEqual(self._controls_in(text), [])
@@ -4678,9 +4678,9 @@ class TestBidiControlsOnThePage(_ReviewCase):
             ],
         )[0]
         self.assertEqual(rc, 0)
-        page = [
+        page = max(
             p for p in os.listdir(self.d) if p.startswith("out") and p.endswith(".html")
-        ][0]
+        )
         with open(os.path.join(self.d, page), encoding="utf-8") as f:
             text = f.read()
         self.assertEqual(self._controls_in(text), [])
@@ -4726,9 +4726,9 @@ class TestUnreadableJsonIsSkippedNotFatal(_ReviewCase):
         rc, err = self._run([good(1)] + bad + [good(2)])
         self.assertEqual(rc, 0)
         self.assertEqual(err.count("skipped"), len(bad))
-        page = [
+        page = max(
             p for p in os.listdir(self.d) if p.startswith("out") and p.endswith(".html")
-        ][0]
+        )
         with open(os.path.join(self.d, page), encoding="utf-8") as f:
             text = f.read()
         self.assertIn("안녕하세요 1", text)
@@ -4778,18 +4778,19 @@ class TestUnreadableJsonIsSkippedNotFatal(_ReviewCase):
         rc, err = self._run([good(1)] + odd + [good(2)])
         self.assertEqual(rc, 0)
         self.assertEqual(err.count("of an unknown shape skipped"), 3)
-        page = [
+        page = max(
             p for p in os.listdir(self.d) if p.startswith("out") and p.endswith(".html")
-        ][0]
+        )
         with open(os.path.join(self.d, page), encoding="utf-8") as f:
             text = f.read()
         self.assertIn("안녕하세요 1", text)
         self.assertIn("안녕하세요 2", text)
 
     def _page(self):
-        page = [
+        # the newest: a page name ends with its minute, and two runs in one test may fall in two minutes
+        page = max(
             p for p in os.listdir(self.d) if p.startswith("out") and p.endswith(".html")
-        ][0]
+        )
         with open(os.path.join(self.d, page), encoding="utf-8") as f:
             return f.read()
 
@@ -4907,9 +4908,9 @@ class TestLoneSurrogatesAndOddIds(_ReviewCase):
                 ]
             )
         self.assertEqual(rc, 0, err.getvalue())
-        page = [
+        page = max(
             p for p in os.listdir(self.d) if p.startswith("rb") and p.endswith(".html")
-        ][0]
+        )
         with open(os.path.join(self.d, page), encoding="utf-8") as f:
             self.assertIn("고친 결과 " + chr(0xFFFD) + " 통과합니다.", f.read())
 
@@ -5028,9 +5029,9 @@ class TestLoneSurrogatesAndOddIds(_ReviewCase):
             )
             emitted, _ = self._emit(["--title", title])
         self.assertEqual((rc, emitted), (0, 0))
-        page = [
+        page = max(
             p for p in os.listdir(self.d) if p.startswith("rb") and p.endswith(".html")
-        ][0]
+        )
         with open(os.path.join(self.d, page), encoding="utf-8") as f:
             self.assertIn("T" + chr(0xFFFD), f.read())
 
@@ -6055,7 +6056,7 @@ class TestMainPaths(_ReviewCase):
         ]
         if not pages:
             return ""
-        with open(os.path.join(self.d, pages[0]), encoding="utf-8") as f:
+        with open(os.path.join(self.d, max(pages)), encoding="utf-8") as f:
             return f.read()
 
     def _rulebase(self, *extra):

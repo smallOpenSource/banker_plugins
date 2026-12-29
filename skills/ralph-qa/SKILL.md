@@ -53,7 +53,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
                반복 1 = {backbone#1(plan) APPROVE, backbone#2(critic) ITERATE, backbone-si#3(critic) ITERATE}
                반복 2 = {backbone#1(plan) APPROVE, backbone#2(critic) APPROVE, backbone-si#3(critic) APPROVE}
    외부 전송(선언): 없음
-   백본(선언): type=<Claude Code 는 Plan, Codex 는 역할 없음(spawn_agent)> · model=<세션 모델>(상속) · strength=세션 상속(값을 알 수 없으면 "미상") · 세션 모델과 같음(정족수에 셈)
+   백본(선언): type=<Claude Code 는 Plan, Codex 는 역할 없음(spawn_agent)> · model=<세션 모델>(상속) · strength=세션 상속(값을 알 수 없으면 "미상") · 세션 모델(<잰 이름>)과 같음(정족수에 셈)
    독립성 축: 컨텍스트 ◐ / 프레이밍 ✅ / 모델 ⬜
    게이트: 선언 없음(<까닭>)
    저자 시험(신고, 게이트 증거 아님): <반복이 둘 이상일 때만 나오는 줄. 시험 명령과 종료 코드, 또는 돌리지 않은 까닭>
@@ -238,6 +238,7 @@ node '<R>/seat-run.mjs' cleanup --dir '<v>'
 | `range-link` | 관련 범위의 파일이 링크이거나 링크 폴더 아래에 있다 | 범위를 고친다 | 없음 |
 | `range-outside` | 관련 범위가 파일 밖이다(시작이 1 미만이거나 줄 수를 넘음, 끝이 시작 앞). 끝이 파일을 넘으면 있는 줄까지만 붙는다 | 범위를 고친다 | 없음 |
 | `file` | file, gate, review 줄의 파일이 일반 파일이 아니거나 읽을 수 없다(바이너리, 64 MiB 초과, 링크 폴더 아래) | 경로를 고친다 | 없음 |
+| `author-text` | `spec.md` 의 줄이 이번 실행에서 저자가 쓴 글(계획, 메모)을 싣는다(`detail` 에 이름). 폴더마다 한 번만 멈춘다 | 그 줄을 빼고 필요하면 `--author-file` 로 준다. 사용자가 준 문서거나 요청이 만들라고 한 문서면 그대로 `prepare` 를 다시 한다 | 없음 |
 | `markers` | 표지가 두 줄(여는 표지 하나와 닫는 표지)이 아니다. 검토 대상이나 앞 반복의 답에 같은 id 의 표지가 있을 때도 | `short.md` 에 표지를 썼으면 뺀다. 아니면 새 id 로 `prepare` 를 다시 한다 | 없음 |
 | `spec` | `spec.md` 의 그 줄이 틀렸다(모르는 낱말, 숫자, 절대 경로나 `..`, UTF-8 이 아님). id 가 영문자와 숫자 4~64자가 아니어도 이것이다 | 그 줄이나 id 를 고친다 | 없음 |
 | `not-a-repo` | git 저장소가 아니다. 또는 git 폴더가 이 저장소의 것이 아니다(`.git` 파일이나 링크, `commondir`, `core.worktree`, `refs` 나 `objects` 안의 링크, `objects/info/alternates` 가 다른 곳을 가리킴. `--separate-git-dir`, `clone --shared`, `--reference` 저장소도 여기에 듦) | 저장소 경로를 다시 본다. git 폴더가 저장소 밖이면 보내지 않는다고 사용자에게 알린다 | 다시 해도 같으면 `cli-call-failed` |
@@ -405,7 +406,7 @@ INCONCLUSIVE 소비 규칙 — 통과가 아니다
 
 **출처-독립 좌석은 저자가 쓴 요약을 받지 않는다.** 저자가 고른 수용 기준, 저자가 돌려 본 입력과 결과의 설명, 이미 찾은 반례와 고친 내용도 요약이다.
 `si-seat.md` 의 입력은 사용자 원 요청 문장 **그대로**, `raw.md`(새 파일을 포함한 diff 와 게이트 원문 출력), `unsent.md`, 저장소의 기준 파일이다. 지시는 스스로 수용 기준을 도출해 차이를 blocker 로 내는 것이다. 저자의 기준은 `raw.md` 의 글에 있을 때만 견준다. 외부 좌석이 없는 실행도 `init`, `prepare` 로 만들고, 판정을 받은 뒤 `cleanup` 으로 지운다.
-저자가 `short.md` 의 `수용 기준:` 아래에 쓴 글(`시험 근거:` 줄도)은 이 좌석에 주지 않는다. 저자의 글이 `raw.md` 로 이 좌석에 들어갔으면 `report` 에 `--framing-broken '<까닭>'` 을 준다. `.omc`, `.omx` 의 계획 파일이 실린 것은 `prepare` 가 알리고 `report` 가 스스로 `⬜` 로 적는다.
+저자가 `short.md` 의 `수용 기준:` 아래에 쓴 글(`시험 근거:` 줄도)은 이 좌석에 주지 않는다. 저자의 글이 `raw.md` 로 이 좌석에 들어갔으면 `report` 에 `--framing-broken '<까닭>'` 을 준다. `.omc`, `.omx` 의 계획 파일과 이번 세션에 쓴 메모가 실린 것은 `prepare` 가 알리고 `report` 가 스스로 `⬜` 로 적는다.
 저자가 기준에서 빠뜨린 요구가 곧 검증 공백이므로, 문장을 옮긴 차이를 조언으로 흘리지 않는다.
 
 ### 게이트 증거 (`--gates`)

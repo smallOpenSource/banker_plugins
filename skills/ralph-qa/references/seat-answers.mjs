@@ -122,15 +122,17 @@ function claudeAnswer(file, seat, used) {
     inherited: meta.modelNotNamed === true, given: prompts.length ? asGiven(prompts[0], seat) : null };
 }
 
-function firstRow(file) {
+function openingOf(file) {
   const fd = openSync(file, "r");
   try {
     const buf = Buffer.alloc(HEAD_BYTES);
-    return parsed(buf.slice(0, readSync(fd, buf, 0, HEAD_BYTES, 0)).toString("utf8").split("\n")[0]).payload || {};
+    return buf.slice(0, readSync(fd, buf, 0, HEAD_BYTES, 0)).toString("utf8");
   } finally {
     closeSync(fd);
   }
 }
+
+const firstRow = (file) => parsed(openingOf(file).split("\n")[0]).payload || {};
 
 const dated = (dir) => listDir(dir).filter((n) => /^\d+$/.test(n)).sort().reverse();
 
@@ -159,6 +161,16 @@ function codexSession(meta, env) {
   const parent = meta.parent_thread_id || meta.source?.subagent?.thread_spawn?.parent_thread_id;
   const file = parent && codexFile(parent, env);
   return file ? lastIn(file, (r) => r.type === "turn_context" && r.payload?.model) : null;
+}
+
+// When the session a command runs in began (ms): the first time in its own record, or null when that is not known. With
+// both runtimes' ids in the environment one of them started the other: the later one is the session that runs.
+export function sessionStart(env) {
+  const claude = env.CLAUDE_CODE_SESSION_ID && claudeFolders(env, env.CLAUDE_CODE_SESSION_ID).map((dir) => `${dirname(dir)}.jsonl`).find(isFile);
+  const codex = env.CODEX_THREAD_ID && codexFile(env.CODEX_THREAD_ID, env);
+  // a quote inside a row's text is escaped, so this matches a field alone
+  const at = [claude, codex].filter(Boolean).map((file) => Date.parse((/"timestamp":\s*"([^"\\]+)"/.exec(openingOf(file)) || [])[1])).filter(Number.isFinite);
+  return at.length ? Math.max(...at) : null;
 }
 
 // What the parent told a Codex seat is encrypted in the record, so `given` is not known there; the seat file it opened

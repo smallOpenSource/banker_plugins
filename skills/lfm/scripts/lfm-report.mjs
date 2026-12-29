@@ -9,6 +9,7 @@
 //                                                임시 폴더가 있으면 구절을 받은 원문과 대조하고, 앞뒤 문장을 보여 누가 무엇을 언제 하는지 적게 함(lfm-quotes.mjs)
 //                                                뜻을 가린 줄이 표에서 사라지면 되돌리게 하고, 두 번 뒤에는 스크립트가 되돌림
 //                                                공통 관행이 거의 없으면 다른 그룹의 관행끼리, 그다음 받은 원문의 구절을 짝으로 보이고 함께 덮는 이름이 있는지 적게 함(lfm-pairs.mjs)
+//                                                못 찾았다는 방법의 이름이 받은 쪽의 절 제목이나 목록에 있으면 왜 다른 일인지 적게 하고, 구절 없이 "X 에만 있다" 고 한 적용 항목(lfm-claims.mjs)을 돌려보냄. 저마다 두 번까지
 //                                                꼴과 구절과 짝마다 다섯 번까지 돌려보냄. 그 뒤에는 풀리지 않은 줄을 빼고, 뺀 것과 남은 것을 한계에 적은 답을 냄
 //   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
 //   node lfm-report.mjs fetch <임시 폴더> <주소>... [--find <말>]  쪽의 원문을 curl 로 임시 폴더에 받고, 찾은 말의 둘레를 보임
@@ -22,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LOST, allWords, authorsOf, bodiesIn, citedIn, fetched, fetchInto, lostNow, namesIn, noteCut, noteLimits, noNewPairs, noteUnmatched, outLines, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, takenOut, vanished } from './lfm-quotes.mjs';
+import { unbacked } from './lfm-claims.mjs';
 import { otherWords } from './lfm-pairs.mjs';
 import { toText } from './page-text.mjs';
 import { NO_RESULTS, addressKey, isUnsaved, lfmCaller, lossOf, lossSay, openedPages, resultOf, searchesIn, seenAddresses, unsavedIn, withoutResults } from './web-log.mjs';
@@ -57,6 +59,7 @@ const UNSEARCHED = '- 웹 검색: 하지 않음(이 대화의 기록에 검색�
 const NOT_SOUGHT = { unread: '찾지 않음(검색 결과를 파일로만 받고 읽지 않음)', blocked: '찾지 않음(검색이 봇 확인 쪽이나 오류를 내 결과를 읽지 못함)', first: '찾지 않음(첫 자료를 찾은 검색뿐이고 반대 근거는 검색하지 않음)', plain: '찾지 않음(적은 검색어는 자료를 찾은 것이고 실패나 문제를 찾은 것이 아님)', none: '찾지 않음(적은 검색어로 검색한 기록이 없음)' };
 const NO_ADDRESS = '주소 확인 못 함'; // 본 적 없는 주소를 끝내 고치지 않았을 때 그 자리에 적는 말
 const UNCHECKED = '확인하지 못함'; // 끝내 확인하지 못한 반대 근거의 칸. 뒤에 괄호로 까닭
+const SOLE_MAX = 2; // 받쳐 주는 구절 없이 "X 에만 있다" 고 단정한 적용 항목을 고치라고 청하는 횟수
 const UNJUDGED = '- 적용 판정이 없는 관행: '; // 한계의 줄. 스크립트가 되돌린 관행인데 적용 항목에 아직 없는 것
 const IDLE_MAX = 2, HELD_MAX = 4; // 직접 부른 실행의 clean 을 돌려보내는 횟수: check 를 다시 돌리기 전까지, 모두 합쳐
 const FETCH_MAX = 2; // 응답이 온 쪽이 있는데 fetch 로 받지 않고 그만둔 clean 을 돌려보내는 횟수
@@ -862,6 +865,17 @@ function withoutCounts(text, { words, blocked, unread }) {
   return text.split(/(?=^## )/m).map((part) => (inSection(part, '한계') ? part.replace(SEARCHED, fixed) : part)).join('');
 }
 
+// 적용 항목에서 도구나 제품을 두고 "X 에만 있다" 고 단정했으나 근거 표에도 받은 글에도 받쳐 주는 구절이 없는 것 [{ at, said }]
+function soleIn(tables, dirs) {
+  const quoted = (cell) => quotesIn(cell).filter((q) => dirs.some((d) => { const urls = fetched(d).map((f) => f.url); return urls.some((u) => { const c = citedIn(d, { urls: [u], quotes: [q] }); return !c.lost && !c.why; }); }));
+  return unbacked(tables['계획 적용 항목'].rows.map((r) => plain(Object.values(r).pop() ?? '')), [...bodiesIn(dirs), ...evidenceRows(tables).map((r) => r.quote)], quoted);
+}
+const askSole = (list, file, again) => `받쳐 주는 구절이 없는 단정이 적용 항목에 ${list.length}개 있음. 근거 표에도 받은 글에도 그렇게 한정하는 말이 없음. 답을 보낼 때가 아님
+${list.map((c) => `- M-${c.at}: "${c.said}"`).join('\n')}
+
+[다음 할 일] ${file} 의 그 칸에서 이 말을 뺌. 판정과 까닭은 근거 표의 구절과 전제만으로 적음(예: "이 제어가 있는지는 도구를 고른 뒤 확인"). 알고 있는 내용이라 남기려면 한계의 "모델 지식(미확인)" 으로 옮김. 받은 쪽에 그렇게 적혀 있으면 그 구절을 글자 그대로 따옴표로 칸에 옮김
+고친 뒤 실행함: ${again}`;
+
 // 검사를 끝낸 글과 그 표들. 결과 파일도 그렇게 고친다. 뜻을 가린 관행이 하나도 없으면 null 이고 파일을 그대로 둔다
 function settle({ file, full, raw, text: given, dirs, judge, log, found, unseen, made, hunt, unsearched, rows, goneFrom }, quotes) {
   const text = made && (made.length || hunt.blocked.length || hunt.unread.length) ? withoutCounts(saidNotSought(given, made, hunt), hunt) : given;
@@ -874,7 +888,7 @@ function settle({ file, full, raw, text: given, dirs, judge, log, found, unseen,
   noteCut(dirs, quotes.out.filter((o) => o.row.lost === undefined).map((o) => o.row));
   const now = judge(cut);
   const wiped = unseen(whole).length, unsought = now.tables[SHARED].rows.filter((r) => Object.values(NOT_SOUGHT).includes(plain(r['반대 근거']))).length;
-  const left = [...(wiped ? [{ line: `이번 조사에서 본 적 없는 주소 ${wiped}개를 지우고 "${NO_ADDRESS}" 으로 적음` }] : []), ...(unsought ? [{ line: `공통 관행 ${unsought}줄의 반대 근거: "찾지 못함" 이라 적었으나 결과를 본 반대 근거 검색이 없어 "찾지 않음" 으로 고침` }] : []), ...now.doubts.map((name) => ({ name })), ...[...now.problems, ...sameNamedProblems(dirs, evidenceRows(now.tables))].map((p) => ({ line: why(p) })), ...quotes.left, ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
+  const left = [...(wiped ? [{ line: `이번 조사에서 본 적 없는 주소 ${wiped}개를 지우고 "${NO_ADDRESS}" 으로 적음` }] : []), ...(unsought ? [{ line: `공통 관행 ${unsought}줄의 반대 근거: "찾지 못함" 이라 적었으나 결과를 본 반대 근거 검색이 없어 "찾지 않음" 으로 고침` }] : []), ...now.doubts.map((name) => ({ name })), ...[...now.problems, ...sameNamedProblems(dirs, evidenceRows(now.tables))].map((p) => ({ line: why(p) })), ...quotes.left, ...soleIn(now.tables, dirs).map((c) => ({ line: `계획 적용 항목 M-${c.at}: "${c.said}" 는 받쳐 주는 구절을 찾지 못한 말임. 모델 지식(미확인)으로 봄` })), ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
   const filled = withoutUnseen(withLeft(noteUnmatched(fill(cut, now.table), quotes.unmatched), left), unseen);
   if (filled !== raw) fs.writeFileSync(file, filled);
   return { tables: now.tables, body: full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...now, ...review(filled, undefined, undefined, found(filled)) }) };
@@ -916,6 +930,8 @@ function check(file, dir, full) {
   const quotes = seen.quotes(false);
   if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], again, quotes.todo, quotes.brief);
   if (result.overlap && sendBack(dirs, 'form')) return askForm([result.overlap]);
+  const sole = home ? soleIn(result.tables, dirs) : [];
+  if (sole.length && sendBack(dirs, 'sole', SOLE_MAX)) return heldBack(home, `받쳐 주는 구절이 없는 단정 ${sole.length}개`, again, askSole(sole, file, again));
   const done = settle(seen, quotes);
   if (!done) {
     note(home, { why: '뜻을 가린 관행이 하나도 없음' });

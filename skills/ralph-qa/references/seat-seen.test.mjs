@@ -1,12 +1,13 @@
 // Tests for seat-seen.mjs: what a round's seats were shown, held to what is there now.
 // Run from the repo root: node --test skills/ralph-qa/references/seat-seen.test.mjs
 import { strict as assert } from "node:assert";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
+import { sessionStart } from "./seat-answers.mjs";
 import { topLevel } from "./seat-payload.mjs";
-import { authorIn, changedSince, treeOf, withoutNotes } from "./seat-seen.mjs";
+import { authorIn, authorParts, changedSince, treeOf, withoutNotes } from "./seat-seen.mjs";
 
 const WIN = process.platform === "win32";
 
@@ -73,5 +74,57 @@ test("only whole records of the author's word are left out, every other byte sta
   assert.deepEqual(withoutNotes(Buffer.concat([Buffer.from(`\ufeff${note}\r\n`), kept, Buffer.from(`${note}\n`)])), { body: kept, notes: 2 });
   assert.deepEqual(withoutNotes(kept), { body: kept, notes: 0 });
   assert.deepEqual(authorIn([], ["src/a.mjs"], Buffer.from(`+${note}\n`)), ["게이트 기록의 reported 줄"]);
-  assert.deepEqual(authorIn([{ kind: "file", path: "C:\\p\\.omc\\plans\\a.md" }], ["src/a.mjs"], Buffer.from("")), ["C:/p/.omc/plans/a.md"]);
+  assert.deepEqual(authorParts([{ kind: "file", path: "C:\\p\\.omc\\plans\\a.md" }], ["src/a.mjs"]), ["C:/p/.omc/plans/a.md"]);
+});
+
+test("a document written since the session began is the author's; the user's, a record, a changed file and a sole subject are not", (t) => {
+  const w = world(t);
+  const env = { CLAUDE_CODE_SESSION_ID: "s1" };
+  w.session("claude-haiku-5-5", new Date(Date.now() - 3600000).toISOString());
+  const put = (file, ago = 0) => {
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, "글\n");
+    utimesSync(file, (Date.now() - ago) / 1000, (Date.now() - ago) / 1000);
+    return file;
+  };
+  const listed = (line, short) => {
+    const { json } = w.prepare([], { spec: `${line}\n`, env, ...(short ? { short } : {}) });
+    assert.equal(json.ok, !json.stop, json.message);
+    return json.stop === "author-text" ? json.detail : [];
+  };
+  const out = (name, ago) => put(join(w.dir, "밖", name), ago);
+  assert.deepEqual(listed(`review ${out("메모.md")}`), ["메모.md"]);
+  assert.deepEqual(listed(`file ${out("note.txt")}`), ["note.txt"], "a `file` line reaches the seat too");
+  put(join(w.repo, ".omc", "notes", "b.md"));
+  assert.deepEqual(listed("review .omc/notes/b.md"), [".omc/notes/b.md"]);
+  assert.deepEqual(listed(`review ${out("old.md", 7200000)}`), [], "there before the session");
+  assert.deepEqual(listed(`review ${out("Guide.md")}`, "사용자 요청: guide.md 대로 고쳐 줘.\n수용 기준:\n1. x\n"), [], "the request names it");
+  for (const name of ["author-tests.md", "evidence.md", "gate-block.md", "gate-tests-2-3.md", "list.stdout"]) assert.deepEqual(listed(`review ${out(name)}`), [], name);
+  const chain = (name) => (put(join(w.repo, ".omx", "ultra-chain", "261229-0814-f4e1", name)), `.omx/ultra-chain/261229-0814-f4e1/${name}`);
+  for (const name of ["task.md", "rules-for-review.md", "qa/local-r1.md", "mock/a.md"]) assert.deepEqual(listed(`review ${chain(name)}`), [], name);
+  const input = chain("build-critic-input-r1.md");
+  assert.deepEqual(listed(`file ${input}`), [input]);
+  put(join(w.repo, "README.md"));
+  assert.deepEqual(listed("file README.md"), [], "a file of the repo");
+  writeFileSync(join(w.repo, "a.txt"), "one\n");
+  writeFileSync(join(w.repo, "README.md"), "rules\n");
+  assert.deepEqual(listed(`review ${out("계획.md")}`), [], "with no diff it is what is judged");
+});
+
+test("the session's beginning comes from its own record in either runtime, the inner one's of two", (t) => {
+  const w = world(t);
+  const env = { HOME: w.home, CLAUDE_CONFIG_DIR: join(w.home, ".claude"), CODEX_HOME: join(w.home, ".codex") };
+  const [early, late] = ["2026-12-27T01:00:00.000Z", "2026-12-27T02:00:00.000Z"];
+  assert.equal(sessionStart({ ...env, CLAUDE_CODE_SESSION_ID: "s1" }), null, "no record");
+  w.session("claude-haiku-5-5");
+  assert.equal(sessionStart({ ...env, CLAUDE_CODE_SESSION_ID: "s1" }), null, "a record with no time");
+  w.session("claude-haiku-5-5", early);
+  assert.equal(sessionStart({ ...env, CLAUDE_CODE_SESSION_ID: "s1" }), Date.parse(early));
+  const id = "01a2b773-1ad5-70c1-b03c-3e90d548c02c";
+  const folder = join(w.home, ".codex", "sessions", "2026", "12", "27");
+  mkdirSync(folder, { recursive: true });
+  const quoted = JSON.stringify({ type: "session_meta", payload: { id, text: '{"timestamp":"2020-01-01T00:00:00.000Z"}' }, timestamp: late });
+  writeFileSync(join(folder, `rollout-2026-12-27T11-00-00-${id}.jsonl`), `${quoted}\n`);
+  assert.equal(sessionStart({ ...env, CODEX_THREAD_ID: id }), Date.parse(late));
+  assert.equal(sessionStart({ ...env, CODEX_THREAD_ID: id, CLAUDE_CODE_SESSION_ID: "s1" }), Date.parse(late));
 });
