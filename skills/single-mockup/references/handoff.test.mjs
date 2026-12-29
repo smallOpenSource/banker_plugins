@@ -229,6 +229,18 @@ test('세지 않는 답: 장부를 연 좌석, 다른 글이 섞인 지시, 판�
   assert.deepStrictEqual(jobs(wait.text), {});
 });
 
+test('굵은 글씨로 감싼 판정 줄을 읽음. 그 줄뿐인 답은 근거가 없어 세지 않음', (t) => {
+  const s = setup(t);
+  const due = jobs(run(s).text);
+  const bold = (seat) => says(s, seat, 'APPROVE').replace(/VERDICT: APPROVE$/, '**$&**');
+  seatSays(s, 'review-1', due['review-1'], bold('review-1'));
+  seatSays(s, 'review-2', due['review-2'], bold('review-2'));
+  seatSays(s, 'review-3', due['review-3'], '대상: ' + revOf(s, 'review-3') + '\n**VERDICT: APPROVE**');
+  const r = run(s);
+  assert.doesNotMatch(r.text, /독립 검토 [12](?: 의 앞 답은 세지 않음|\. 이어 보냄)/);
+  assert.match(r.text, /독립 검토 3\. 이어 보냄/);
+});
+
 test('장부를 여는 명령만 연 것으로 셈. 지시대로 빼고 찾는 명령은 세지 않음', (t) => {
   const skips = ['find mockup -type f ! -name ledger.jsonl ! -name RESUME.md', 'find . -not -path "*/ledger.jsonl"', 'grep -r x --exclude=ledger.jsonl .', "rg x -g '!ledger.jsonl'",
     "python3 -c \"print([p for p in d if p.name != 'ledger.jsonl'])\""];

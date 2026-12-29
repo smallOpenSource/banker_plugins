@@ -22,6 +22,16 @@ const VERDICT_LINE = /^VERDICT: (APPROVE|ITERATE|REJECT|ERROR)\s*$/;
 const DAYS = 3;
 const HEAD_BYTES = 1024 * 1024;
 
+// A seat may set the whole line in bold, in italics or as code (`**VERDICT: APPROVE**`): the same line. What stands
+// outside the marks, or a mark around a part of it (`**VERDICT:** APPROVE`), leaves it no line of its own.
+const WRAPPED = /^(\*{1,3}|_{1,3}|`)([^]+)\1$/;
+function verdictOn(line) {
+  let text = line.trimEnd();
+  if (text.length > 40) return null;
+  for (let m = WRAPPED.exec(text); m; m = WRAPPED.exec(text)) text = m[2];
+  return VERDICT_LINE.exec(text)?.[1] ?? null;
+}
+
 // The standalone verdict lines of an answer. A line inside a code fence (``` or ~~~) is quoted text, not the seat's verdict.
 export function verdictLines(out) {
   let fence = null;
@@ -29,8 +39,8 @@ export function verdictLines(out) {
   for (const line of out.split(/\r?\n/)) {
     const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
     if (mark && (!fence || (mark[1][0] === fence[0] && mark[1].length >= fence.length))) { fence = fence ? null : mark[1]; continue; }
-    const m = !fence && VERDICT_LINE.exec(line);
-    if (m) found.push(m[1]);
+    const verdict = !fence && verdictOn(line);
+    if (verdict) found.push(verdict);
   }
   return found;
 }
@@ -48,7 +58,7 @@ export const rows = (file) => readFileSync(file, "utf8").split("\n").filter(Bool
 // ITERATE at both ends once said APPROVE, and only that counted. Two different ones stay two.
 const saidIn = (text) => [...new Set(verdictLines(text))];
 
-export const bare = (text) => text.split(/\r?\n/).every((l) => !l.trim() || VERDICT_LINE.test(l));
+export const bare = (text) => text.split(/\r?\n/).every((l) => !l.trim() || verdictOn(l));
 
 // The seat's answer of this iteration among its finals ({ key, text }, oldest first): those after the last one another
 // iteration or seat has used. With several, the first that does not approve, else the first: an author who argued with
@@ -268,6 +278,15 @@ export function finalsOf(ref, env) {
 
 // Whether `ref` names no record: a saved file, or nothing.
 export const unrecorded = (ref, env) => !ref || !(claudeFile(ref, env) || codexFile(ref, env));
+
+/** The call that asks the agent `ref` once more for its verdict line alone, or "" for an answer that is a file. */
+export function askAgain(ref, env, values = ["APPROVE", "ITERATE"]) {
+  const claude = claudeFile(ref, env);
+  if (!claude && !codexFile(ref, env)) return "";
+  const message = `앞에서 낸 판정을 바꾸지 말고 판정 줄 하나만 다시 적는다. 답은 그 한 줄뿐이고 굵은 글씨, 인용, 코드펜스, 조건을 붙이지 않는다: ${values.map((v) => `VERDICT: ${v}`).join(" 또는 ")}`;
+  return claude ? `\`SendMessage\` 를 ${JSON.stringify({ to: ref, summary: "판정 줄만 다시 받음", message })} 로 부름(목록에 없으면 먼저 \`ToolSearch("select:SendMessage")\`)`
+    : `\`followup_task\` 를 ${JSON.stringify({ target: ref, message })} 로 부르고 \`wait_agent\` 로 답을 기다림`;
+}
 
 // The answer `ref` names: { text, verdicts, key, seen, passed, other, type, model, sessionModel, strength, inherited, given },
 // { unfinished: true } while the seat still works, or null when nothing has that name. `used` holds the keys of the

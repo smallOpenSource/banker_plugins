@@ -32,8 +32,8 @@ const codex = {
   ralph: (s) => [{ timestamp: when(s), type: "response_item", payload: { type: "function_call", name: "shell", call_id: "r", arguments: JSON.stringify({ command: 'node "/x/banker-ralph/scripts/ralph-state.mjs" start --dir "/g"' }) } }],
 };
 
-/** A build that has all it needs to end. `rows(kind, file)`: the session's record, null for none; `gate`: when the gates of iteration 0 ended. */
-function build({ runtime = "claude", rows = () => [], whole = true, gate = -5, changed = 10, checklist, summary = "구현함" } = {}) {
+/** A build that has all it needs to end. `rows(kind, file)`: the session's record, null for none; `gate`: when the gates of iteration 0 ended, `cwd(root)`: where they ran. */
+function build({ runtime = "claude", rows = () => [], whole = true, gate = -5, cwd, changed = 10, checklist, summary = "구현함" } = {}) {
   const root = join(tmp, `c${++seq}`), [repo, home, gates] = ["repo", "home", "gates"].map((d) => join(root, d));
   for (const d of [repo, home, gates]) mkdirSync(d, { recursive: true });
   const env = { ...CLEAN, HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: "1", ...(runtime === "codex" ? { CODEX_THREAD_ID: ME, CODEX_HOME: join(root, "codex") } : { CLAUDE_CODE_SESSION_ID: ME, CLAUDE_CONFIG_DIR: join(root, "claude") }) };
@@ -59,7 +59,7 @@ function build({ runtime = "claude", rows = () => [], whole = true, gate = -5, c
     writeFileSync(join(folder, runtime === "codex" ? `rollout-1-${ME}.jsonl` : `${ME}.jsonl`), [...first, ...said].map((r) => `${JSON.stringify(r)}\n`).join(""));
   }
   writeFileSync(join(dir, "05-baseline.md"), `${gates}\n`);
-  if (gate !== null) writeFileSync(join(gates, "evidence.md"), `${JSON.stringify({ kind: "observed", id: "tests", iter: 0, verdict: "pass", cmd: "npm test", endedAt: when(gate) })}\n`);
+  if (gate !== null) writeFileSync(join(gates, "evidence.md"), `${JSON.stringify({ kind: "observed", id: "tests", iter: 0, verdict: "pass", cmd: "npm test", ...(cwd ? { cwd: cwd(root) } : {}), endedAt: when(gate) })}\n`);
   const events = [...["preflight", "research", "interview", "plan", "mock"].flatMap((stage) => [{ t: when(-60), stage, status: "started" }, { t: when(-50), stage, status: "done", summary: "x" }]),
     { t: when(0), stage: "build", status: "started" },
     { t: when(20), stage: "build", status: "note", round: 1, verdict: { by: "critic", result: "APPROVE", seats: SEATS }, ...(checklist ? { checklist } : {}) },
@@ -125,6 +125,15 @@ test("gates that ran after the first change are no baseline: the words stand, an
   const none = build({ gate: null, rows: (k, file) => [...k.ralph(5), ...k.edit(10, file)], summary: NO_BASE });
   assert.match(none.text, /비교는 하지 못함\./);
   assert.doesNotMatch(none.text, /\n- 기준선:/);
+});
+
+// One run took its baseline after the change, from the commit before it in a worktree: that is one, and no time shows it.
+test("gates that ran after the first change in another folder: the line says where, and claims neither", () => {
+  const rows = (k, file) => [...k.ralph(5), ...k.edit(10, file)], line = (c) => /\n(- 기준선:.*)/.exec(c.text)[1];
+  const apart = build({ gate: 15, cwd: (root) => join(root, "base-tree"), rows });
+  assert.deepEqual([apart.built.baseline.apart, apart.built.baseline.early], [true, null]);
+  assert.match(line(apart), /첫 변경 뒤에 저장소가 아닌 다른 폴더에서 돌림\(그 폴더가 구현 전 상태였는지는 확인하지 못함\)\. tests 통과/);
+  assert.match(line(build({ gate: 15, cwd: (root) => join(root, "repo"), rows })), /구현 전 상태가 아님/);
 });
 
 test("an edit that was turned down is not a change made then", () => {

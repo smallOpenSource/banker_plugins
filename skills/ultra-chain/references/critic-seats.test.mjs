@@ -342,6 +342,28 @@ test("a seat still at work or without one verdict is refused; a verdict line sai
   assert.equal(c.record(["APPROVE", "APPROVE", "APPROVE"], { round: 2 }).json.verdict.result, "ITERATE");
 });
 
+// The session of 2026-12-28 on Claude Code: the seats' only line stood in bold and none of the three was read.
+test("a verdict line in bold is read; a seat without one comes back with the call that asks it again, and its answer is taken", (t) => {
+  for (const runtime of ["claude", "codex"]) {
+    const c = chain(t, runtime), onCodex = runtime === "codex", ids = onCodex ? [1, 2, 3].map((i) => thread(i)) : ["bold0001", "bold0002", "bold0003"];
+    const seat = (i, texts) => (onCodex ? c.codex(ids[i], PARENT, `/root/critic_${i + 1}`, texts) : c.claude(ids[i], "보십시오", texts, { description: `critic#${i + 1} 1회차` }));
+    const agents = { 1: ids[0], 2: ids[1], 3: ids[2] }, part = "기준마다 시험이 있다\n\n**VERDICT:** APPROVE";
+    seat(0, ["기준마다 시험이 있다\n\n**VERDICT: APPROVE**"]);
+    seat(1, ["1. 빈 입력에서 멈춤\n\n**VERDICT: ITERATE**"]);
+    seat(2, [part]);
+    const { code, stderr } = c.record(["APPROVE", "ITERATE", "APPROVE"], { agents });
+    assert.equal(code, 2, stderr);
+    assert.match(stderr, /critic#3: [^\n]*\n\[지금 할 일\] [^\n]*stopped 로 적지 않/);
+    const call = JSON.parse((onCodex ? /`followup_task` 를 (\{.*?\}) 로/ : /`SendMessage` 를 (\{.*?\}) 로/).exec(stderr)[1]);
+    assert.equal(call.to ?? call.target, ids[2]);
+    assert.match(call.message, /VERDICT: APPROVE 또는 VERDICT: ITERATE$/);
+    seat(2, [part, "VERDICT: APPROVE"]);
+    const r = c.record(["APPROVE", "ITERATE", "APPROVE"], { agents });
+    assert.deepEqual([r.code, r.json?.verdict.result, ...(r.json ? verdictsOf(r.json) : [])], [0, "ITERATE", "APPROVE", "ITERATE", "APPROVE"], r.stderr);
+    assert.deepEqual(r.json.verdict.blockers, ["critic#2: 1. 빈 입력에서 멈춤"], "the reason without the marks of the line");
+  }
+});
+
 test("answers from before this pass of the stage, or from a loop given up, are not this loop's", (t) => {
   const c = chain(t, "claude");
   c.claude("aaaa0001", "critic#1 1회차", [NO]);

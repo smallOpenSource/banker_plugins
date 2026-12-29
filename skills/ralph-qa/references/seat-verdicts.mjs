@@ -21,7 +21,7 @@ import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Stop, bases, isFile, listDir, lstatOr, makeRunFolder, norm, realOr, runFolder } from "./run-folder.mjs";
-import { agentsOf, bare, findAnswer, keepsRecords, showsNone, unrecorded } from "./seat-answers.mjs";
+import { agentsOf, askAgain, bare, findAnswer, keepsRecords, showsNone, unrecorded } from "./seat-answers.mjs";
 import { fileOf, isSeatFile, rawOf } from "./seat-files.mjs";
 import { readRun, sessionOf, sha256 } from "./seat-payload.mjs";
 import { SEEN, seenFile } from "./seat-seen.mjs";
@@ -179,7 +179,8 @@ function answerOf(arg, iter, kept, env) {
   const { verdicts: said, text, other, ...rest } = found;
   const facts = { ...rest, sha: sha256(Buffer.from(text.trim())) };
   savedOnce(facts, text, seat, others);
-  if (said.length !== 1) throw bad(`${seat} 의 마지막 답에 단독 판정 줄이 ${said.length}개다. 그 좌석에 판정 줄만 한 번 다시 묻고 같은 명령을 다시 부른다. 그래도 하나가 아니면 --seat '${seat}=ERROR' 로 적는다`);
+  const ask = said.length === 1 ? "" : askAgain(ref, env, VERDICTS.slice(0, 3));
+  if (said.length !== 1) throw bad(`${seat} 의 마지막 답에 단독 판정 줄이 ${said.length}개다. 그 좌석에 판정 줄만 한 번 다시 묻고${ask && `(${ask})`} 같은 명령을 다시 부른다. 그래도 하나가 아니면 --seat '${seat}=ERROR' 로 적는다`);
   return { iter, seat, verdict: said[0], text, facts };
 }
 

@@ -27,8 +27,10 @@ function chain(stage, { codex = false, auto = true, tracked = false } = {}) {
   if (tracked) for (const args of [["add", "."], ["commit", "-q", "--allow-empty", "-m", "first"]]) spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@localhost", ...args]);
   const record = codex ? join(root, "codex", "sessions", "2026", "12", "29", `rollout-2026-12-29T06-08-39-${ME}.jsonl`) : join(root, "claude", "projects", "-p", `${ME}.jsonl`);
   mkdirSync(join(record, ".."), { recursive: true });
-  const asked = { timestamp: new Date().toISOString(), ...(codex ? { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "마감일 더하기" }] } } : { type: "user", message: { role: "user", content: "마감일 더하기" } }) };
-  writeFileSync(record, `${JSON.stringify(asked)}\n`);
+  const timestamp = new Date().toISOString(), args = `${auto ? "--auto " : ""}마감일 더하기`, typed = `$banker-ultra-chain ${args}`;
+  const asked = codex ? [{ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: typed }] } }, { type: "event_msg", payload: { type: "item_completed", item: { type: "UserMessage", content: [{ type: "text", text: typed }] } } }]
+    : [{ type: "user", message: { role: "user", content: `<command-name>/banker:ultra-chain</command-name>\n<command-args>${args}</command-args>` } }];
+  writeFileSync(record, asked.map((r) => `${JSON.stringify({ timestamp, ...r })}\n`).join(""));
   const env = { ...CLEAN, TMPDIR: temp, TEMP: temp, TMP: temp, ...(codex ? { CODEX_THREAD_ID: ME, CODEX_HOME: join(root, "codex") } : { CLAUDE_CODE_SESSION_ID: ME, CLAUDE_CONFIG_DIR: join(root, "claude") }) };
   const node = (file, args, input = "") => spawnSync(process.execPath, [file, ...args], { cwd: repo, encoding: "utf8", env, input });
   const c = { repo, record, env, codex, node, temp };

@@ -6,7 +6,8 @@
 //   node chain-ledger.mjs init --base <folder> [--runtime claude|codex] [--agents N] [--auto] [--skip <stage,...>] [--exclude]
 //                               [--boxes all|none|<name,...>] [--max N] [--codex|--gemini|--opencode[=<model>]]
 //                               (from the root of a repository; records the preflight's start too. Takes every flag of
-//                               the skill as the user gave it; what init has no use for comes back in the later stages)
+//                               the skill as the user gave it; what init has no use for comes back in the later stages.
+//                               A flag that is not in the user's own words is sent back: chain-said.mjs, --said "<quote>")
 //   node chain-ledger.mjs event <run> --stage <id> --status <status> [--file <event.json>] [--round <n>]
 //                               [--summary <text>] [--reason <text>] [--report <v>/report.md | --no-report <why>]
 //                               (ralph-qa's report, copied to 03-ralph-qa.md or qa/ralph-qa-r<k>.md: chain-declare.mjs)
@@ -48,6 +49,7 @@ import { approved as approves, readReviews } from "./review-records.mjs";
 import { modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
 import { finishRalph, openRalph } from "./chain-ralph.mjs";
 import { buildFacts, settledWords } from "./chain-facts.mjs";
+import { saidSo, skipsIn, unsaid, userWords } from "./chain-said.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
 import { compareExpected, isOutput } from "./chain-compare.mjs";
 import { framesOf, viewsOf, writeFrames } from "./chain-frame.mjs";
@@ -487,14 +489,26 @@ const SKIP_BACKS = 2;
 const NO_WEB = /웹 조사 불가: (?!<오류>)\S|웹 도구가 꺼짐/;
 const USER_SAID = /사용자 말: ["“'](?!<)[^"”']*[^\s"”'][^"”']*["”']/;
 // The user's --skip: as init got it, and as it stands in the first line of task.md (the arguments as given), since some
-// runs left it out of init.
+// runs left it out of init. The model writes that file: a stage there that the user's words do not name is not theirs.
 function skipsOf(dir, meta) {
   const [args] = hasFile(dir, "task.md") ? decodeText(readFileSync(join(dir, "task.md"))).split(/\r?\n/) : [""];
-  return [...new Set([...(meta.skip ?? []), ...[...args.matchAll(/--skip[= ]([a-z]+(?: ?, ?[a-z]+)*)/g)].flatMap((m) => m[1].split(/ ?, ?/)).filter((s) => CAN_SKIP.includes(s))])];
+  const words = wordsOf(meta);
+  return [...new Set([...(meta.skip ?? []), ...skipsIn(args).filter((s) => CAN_SKIP.includes(s) && (!words || skipsIn(words.call).includes(s)))])];
+}
+// The user's words of the call that began this run, or null when they cannot be told: no record, another skill's call, or a
+// session that goes on with a run of an earlier one.
+function wordsOf(meta) {
+  const words = userWords(isCodex(meta?.runtime), ownEnv(meta?.runtime));
+  return words?.call && !/--run\b/.test(words.call) ? words : null;
+}
+const isCodex = (runtime) => (runtime ? runtime === "codex" : !process.env.CLAUDE_CODE_SESSION_ID);
+function userSaid(said, meta) {
+  const [quote] = USER_SAID.exec(said) ?? [], words = quote && wordsOf(meta);
+  return Boolean(quote) && (!words || saidSo(words, quote.replace(/^[^"“']*["“']|["”']$/g, "")));
 }
 function maySkip(dir, { stage, reason = "", summary = "" }, meta) {
   const said = `${reason}\n${summary}`;
-  if (skipsOf(dir, meta).includes(stage) || (meta.auto !== true && USER_SAID.test(said))) return true;
+  if (skipsOf(dir, meta).includes(stage) || (meta.auto !== true && userSaid(said, meta))) return true;
   return stage === "research" && NO_WEB.test(`${said}\n${hasFile(dir, "01-research.md") ? readFileSync(join(dir, "01-research.md"), "utf8") : ""}`);
 }
 const skipBacks = (events, stage) => events.filter((e) => e.stage === stage && e.skipBack).length;
@@ -522,6 +536,18 @@ function checkSkip(dir, event, meta) {
 const skipFacts = (dir, event, meta) => (meta?.gated && event.status === "skipped" && !maySkip(dir, event, meta) ? { unasked: true } : {});
 const skipChecklist = (events) => summarize(events).stages.filter((s) => s.unasked)
   .map((s) => ({ item: `사용자가 빼라고 하지 않은 단계를 건너뜀: ${s.label}`, why: `${skipBacks(events, s.id)}번 돌려보냈으나 하지 않음. 적은 까닭: ${oneLine(s.unasked, 300)}` }));
+
+// What is told of the flags that init could not find in the user's words (checkSaid), and of those it could not look for.
+const UNREAD = "세션 기록에서 이 스킬을 부른 사용자의 말을 찾지 못함(기록이 없거나, 다른 스킬이 불렀거나, 다른 세션에서 이어 함)";
+function flagChecklist(dir, events) {
+  const meta = hasFile(dir, "run.json") ? readRun(dir) : {}, { loose = [], unread = "" } = meta.asked ?? {};
+  const skipped = summarize(events).stages.filter((s) => s.status === "skipped").map((s) => s.id);
+  const later = meta.asked && !wordsOf(meta) ? skipsOf(dir, meta).filter((s) => skipped.includes(s) && !meta.skip.includes(s)) : [];
+  const blind = [unread, later.length ? `--skip=${later}` : ""].filter(Boolean).join(" ");
+  return [...loose.map(({ flag, said, given }) => (said ? { item: `플래그가 아니라 말로 청한 것으로 보고 진행함: ${flag}`, ref: "run.json", why: `사용자의 말: "${said}"` }
+    : { item: `사용자의 말에서 찾지 못한 플래그로 진행함: ${flag}`, ref: "run.json", why: `사용자의 말이라며 준 "${given}" 이 세션 기록의 사용자 말에 그대로 있지 않음` })),
+  ...(blind ? [{ item: `플래그가 사용자의 것인지 대조하지 못함: ${blind}`, ref: "run.json", why: UNREAD }] : [])];
+}
 
 // The interview's end waits for a spec of the form (chain-spec.mjs), SPEC_BACKS times at most. Then it is taken as it is,
 // and what is missing or stands elsewhere goes before a person.
@@ -1318,7 +1344,7 @@ function outsideChecklist(events) {
 }
 
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...skipChecklist(events), ...openChecklist(events), ...readChecklist(dir), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...flagChecklist(dir, events), ...skipChecklist(events), ...openChecklist(events), ...readChecklist(dir), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 
@@ -1407,7 +1433,7 @@ export function initRun(opts) {
   const dir = join(baseDir, id);
   if (existsSync(dir)) throw new Error(`이미 있는 실행 폴더입니다: ${dir}`);
   mkdirSync(dir, { recursive: true });
-  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, reports: true, specForm: true, compares: true, fillsGates: true, auto: Boolean(o.auto), skip, flags: o.flags ?? {}, ...agents, ...info, tree };
+  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, reports: true, specForm: true, compares: true, fillsGates: true, auto: Boolean(o.auto), skip, flags: o.flags ?? {}, ...(o.asked ? { asked: o.asked } : {}), ...agents, ...info, tree };
   writeFileSync(join(dir, "run.json"), `${JSON.stringify(meta, null, 1)}\n`);
   writeFileSync(join(dir, "events.jsonl"), "");
   for (const f of RUN_FOLDERS) mkdirSync(join(dir, f), { recursive: true });
@@ -1799,7 +1825,7 @@ export function parseArgs(argv) {
 // init's own words and every flag of the skill (its argument-hint), as `--key=value` or `--key value`. A seat's model may
 // be left out, so the word after `--codex` is one only when it looks like a model (a digit or a slash in it): the task
 // may stand there. Words that are no option are the task's and are left alone.
-const INIT_VALUES = ["base", "runtime", "agents", "skip", "run", "from", "boxes", "max"];
+const INIT_VALUES = ["base", "runtime", "agents", "skip", "run", "from", "boxes", "max", "said"];
 export const SKILL_FLAGS = ["agents", "skip", "run", "from", "auto", ...Object.keys(KEPT)].map((k) => `--${k}`);
 const MODEL_LIKE = /^(?=.*[\d/])[A-Za-z][\w./:-]*$/;
 
@@ -1842,10 +1868,45 @@ function checkInit(o) {
   if (o.run !== undefined || o.from !== undefined) resumeInstead(o);
   if (!o.base) redo("--base 가 필요합니다", '"시작" 절의 명령대로 --base 와 --runtime 을 넣어 다시 부름(Claude Code 는 --base .omc/ultra-chain --runtime claude, Codex 는 --base .omx/ultra-chain --runtime codex)');
   if (!o.unknown.length) return;
-  const own = ["runtime", "agents", "skip"].filter((k) => o[k] !== undefined).map((k) => word(k, o[k]));
-  const args = [`--base "${o.base}"`, ...own, ...["exclude", "auto"].filter((k) => o[k]).map((k) => `--${k}`), ...Object.entries(o.flags).map(([k, v]) => word(k, v))];
   redo(`모르는 옵션 ${o.unknown.join(" ")}. 이 스킬이 받는 플래그: ${SKILL_FLAGS.join(", ")}`,
-    `멈추지 않고 그 옵션만 빼고 다시 부름(이 스킬의 플래그를 잘못 적은 것이면 빼지 않고 고침). 뺀 것은 사용자에게 알림: \`${thisScript()} init ${args.join(" ")}\``);
+    `멈추지 않고 그 옵션만 빼고 다시 부름(이 스킬의 플래그를 잘못 적은 것이면 빼지 않고 고침). 뺀 것은 사용자에게 알림: ${initCommand(o)}`);
+}
+function initCommand(o) {
+  const own = ["runtime", "agents", "skip"].filter((k) => o[k] !== undefined && o[k] !== "").map((k) => word(k, o[k]));
+  const args = [`--base "${o.base}"`, ...own, ...["exclude", "auto"].filter((k) => o[k]).map((k) => `--${k}`), ...Object.entries(o.flags).map(([k, v]) => word(k, v))];
+  return `\`${thisScript()} init ${args.join(" ")}\``;
+}
+
+// The flags held against the user's own words (chain-said.mjs): { loose, unread } for run.json. One that is not there is sent
+// back with the call as they gave it. The same call with --said, their words for it, is taken, and the report shows them. A
+// quote that is not theirs is told as that, but never lets `--auto` in: with it nobody approves anything.
+const BY_DEFAULT = { agents: AGENTS_DEFAULT, max: 5, boxes: "all" };
+function checkSaid(o) {
+  const read = (key, v) => (key === "agents" ? Number(v) : KEPT[key]?.read(v));
+  const given = { skip: skipOf(o.skip), auto: o.auto, agents: o.agents === undefined ? undefined : Number(o.agents), ...o.flags };
+  const words = wordsOf(o), flagOf = ({ key, value }) => word(key, value);
+  if (!words) {
+    const all = unsaid({ call: "" }, given, read).map(flagOf).join(" ");
+    return all ? { unread: all } : {};
+  }
+  const loose = unsaid(words, given, read).filter((f) => f.own !== undefined || BY_DEFAULT[f.key] !== f.value);
+  if (!loose.length) return {};
+  const quoted = o.said && saidSo(words, o.said), said = oneLine(o.said ?? "", 300);
+  if (!said || (!quoted && loose.some((f) => f.key === "auto"))) sendFlagsBack(o, loose, { words, said });
+  return { loose: loose.map((f) => ({ flag: flagOf(f), ...(quoted ? { said } : { given: said }) })) };
+}
+function sendFlagsBack(o, loose, { words, said }) {
+  const theirs = { ...o, flags: { ...o.flags } };
+  for (const { key, own, value } of loose) {
+    if (key === "skip") theirs.skip = skipOf(o.skip).filter((s) => !value.split(",").includes(s)).join(",");
+    else if (SEAT_FLAGS.includes(key)) theirs.flags[key] = own === undefined || MODEL_LIKE.test(own) ? own : true;
+    else (KEPT[key] ? theirs.flags : theirs)[key] = own === true ? undefined : own;
+  }
+  theirs.flags = Object.fromEntries(Object.entries(theirs.flags).filter(([, v]) => v !== undefined));
+  const names = loose.map(({ key, value }) => word(key, value)).join(" ");
+  redo(`사용자의 말에 없는 플래그입니다: ${names}${said ? `. --said 의 "${said}" 도 사용자의 말에 그대로 있지 않습니다` : ""}. 이 스킬을 부른 사용자의 말: "${oneLine(words.call, 300)}"`,
+    `사용자가 준 플래그로 다시 부름: ${initCommand(theirs)}. task.md 의 첫 줄도 사용자가 준 그대로 씀. 작업이 작거나 CLI 라는 것은 단계를 뺄 까닭이 아님. `
+    + `사용자가 플래그가 아니라 말로 ${names} 을 청했을 때만, 처음 명령에 --said "<그 말을 글자 그대로>" 를 더함(보고에 그 말이 실림)`);
 }
 
 // --run and --from belong to a resume, which begins with `show`: a second run is not made.
@@ -1963,7 +2024,8 @@ const COMMANDS = {
     needRepoRoot(process.cwd());
     const o = parseInit(argv);
     checkInit(o);
-    const made = initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, auto: o.auto, skip: o.skip, flags: o.flags, exclude: Boolean(o.exclude) });
+    const asked = checkSaid(o);
+    const made = initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, auto: o.auto, skip: o.skip, flags: o.flags, asked, exclude: Boolean(o.exclude) });
     appendEvent(made.dir, { stage: "preflight", status: "started" });
     bindSession(made.dir);
     const { id: run, ...rest } = made;

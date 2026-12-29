@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, write
 import { join } from "node:path";
 import { test } from "node:test";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
-import { verdictLines } from "./seat-answers.mjs";
+import { bare, verdictLines } from "./seat-answers.mjs";
 
 const DESIGN = "backbone#1(plan)";
 const add = (w, iter, ref, { dir, seat = DESIGN, env } = {}) => w.run(["verdicts", ...(dir ? ["--dir", dir] : []), "--iter", String(iter), "--answer", `${seat}=${ref}`], env);
@@ -155,6 +155,33 @@ test("one saved answer file stands for one seat in one iteration; the same words
 
 test("a verdict line inside a code fence is quoted text", () => {
   assert.deepEqual(verdictLines("~~~\nVERDICT: APPROVE\n~~~\nVERDICT: REJECT\n"), ["REJECT"]);
+});
+
+test("a whole line set in bold, in italics or as code is the same line; a part of one, a quote, a sentence or a condition is not", () => {
+  for (const line of ["**VERDICT: APPROVE**", "*VERDICT: APPROVE*", "***VERDICT: APPROVE***", "__VERDICT: APPROVE__", "_VERDICT: APPROVE_", "`VERDICT: APPROVE`", "**`VERDICT: APPROVE`**  "]) {
+    assert.deepEqual([verdictLines(`지적 없음\n\n${line}\n`), bare(line)], [["APPROVE"], true], line);
+  }
+  for (const line of ["**VERDICT:** APPROVE", "**VERDICT: APPROVE", "VERDICT: APPROVE**", "**VERDICT: APPROVE*", "> **VERDICT: APPROVE**", "- **VERDICT: APPROVE**", "판정은 **VERDICT: APPROVE** 다", "**VERDICT: APPROVE** (지적 1을 고치면)",
+    "**VERDICT: APPROVE, 지적 1을 고치면**", "**VERDICT: APPROVE** **VERDICT: ITERATE**", "**VERDICT: PASS**", `${"*".repeat(200000)}VERDICT: APPROVE${"*".repeat(200000)}`]) {
+    assert.deepEqual([verdictLines(line), bare(line)], [[], false], line.slice(0, 60));
+  }
+  assert.deepEqual(verdictLines("```\n**VERDICT: APPROVE**\n```\n"), []);
+  assert.deepEqual(verdictLines("**VERDICT: ITERATE**\nVERDICT: APPROVE"), ["ITERATE", "APPROVE"], "two values stay two");
+});
+
+test("a refused answer comes with the call that asks its seat again, in the runtime's own tool; a saved file has none", (t) => {
+  const w = world(t), said = (r) => r.json.message;
+  w.claude("bold0001", "p", ["좋다\n\n**VERDICT: APPROVE**"]);
+  assert.match(add(w, 1, "bold0001").json.seatLines[0], /APPROVE\}$/);
+  w.claude("part0001", "p", ["좋다\n\n**VERDICT:** APPROVE"]);
+  const call = JSON.parse(/`SendMessage` 를 (\{.*?\}) 로 부름/.exec(said(add(w, 1, "part0001")))[1]);
+  assert.equal(call.to, "part0001");
+  assert.match(call.message, /VERDICT: APPROVE 또는 VERDICT: ITERATE 또는 VERDICT: REJECT$/);
+  const [parent, mine] = ["01a2b773-2ad5-70c1-b03c-3e90d548c02c", "01a2b773-b1ef-7543-809a-075ba9361898"];
+  w.codex(mine, parent, "/root/plan", ["좋다"]);
+  assert.match(said(add(w, 1, "/root/plan", { env: { CODEX_THREAD_ID: parent } })), /`followup_task` 를 \{"target":"\/root\/plan",[^}]*\} 로 부르고 `wait_agent`/);
+  writeFileSync(join(w.dir, "none.md"), "좋다\n");
+  assert.doesNotMatch(said(add(w, 1, join(w.dir, "none.md"))), /SendMessage|followup_task/);
 });
 
 // A session whose sub-agents are on record: an id in the environment, as both runtimes give their shell.

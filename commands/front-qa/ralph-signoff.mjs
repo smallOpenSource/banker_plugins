@@ -137,6 +137,21 @@ function startOf(dir) {
   return ["ralph-state.json", "ralph.json"].map((n) => Date.parse(readJson(join(dir, n))?.started_at) || 0).find(Boolean) || 0;
 }
 
+/**
+ * How the review of the code stands for this sign-off: { since, started, reviews, last, seat, problem }. `since` (ms): only
+ * the reviews after it count, 0 when nothing tells when ralph began. `problem`: what is wrong with the last one, or "". A
+ * chain that asks before it sends its author here gets the same answer: one counted the reviews from before ralph too, and
+ * sent its author back to a refusal three times.
+ */
+export function reviewStanding(repo, env) {
+  // Without ralph's own start, a front-qa run began when it copied its review rules, and its plan was reviewed after that.
+  const started = startOf(sessionDir(repo, env)), since = started || changedAt(join(repo, ".omc", "plans", RULES));
+  if (!since) return { since, started, reviews: null, last: undefined, seat: undefined, problem: lastProblem() };
+  const reviews = readReviews({ codex: false, since, env, planned: !started }), last = reviews?.after.at(-1);
+  const seat = last && { by: last.label, verdict: last.line, held: last.line ? "" : "판정 줄 없음", at: last.at };
+  return { since, started, reviews, last, seat, problem: lastProblem(seat, lastChange(repo, baseOf(repo, "", since), true)) };
+}
+
 // Where OMC looks for the PRD, in its order.
 function prdOf(repo, dir) {
   const file = [join(dir, "prd.json"), join(repo, "prd.json"), join(repo, ".omc", "prd.json")].find((f) => existsSync(f)), prd = file && readJson(file);
@@ -276,15 +291,12 @@ export function main(argv, env) {
   if (argv.length !== 1 || !dir) return ["사용법: Claude Code 안에서 node ralph-signoff.mjs <저장소>", 2];
   const found = prdOf(repo, dir);
   if (!found) return [refused(noPrd(repo, dir), repo, id), 1];
-  // Without ralph's own start, a front-qa run began when it copied its review rules, and its plan was reviewed after that.
-  const started = startOf(dir), since = started || changedAt(join(repo, ".omc", "plans", RULES));
+  const { since, reviews, last, seat, problem: review } = reviewStanding(repo, env);
   if (!since) return [refused({ why: "이 세션에서 ralph 를 시작한 기록(ralph-state.json)이 없음. cancel 을 먼저 불렀으면 남지 않음" }, repo, id), 1];
   const { problem: lost, note = "" } = lostCodes(found, dir, id);
   if (lost) return [refused(lost, repo, id), 1];
-  const reviews = readReviews({ codex: false, since, env, planned: !started }), last = reviews?.after.pop();
   if (found.prd.userStories.every((s) => s.architectVerified === true && reviews?.stories.includes(s.id))) return [`검토 승인이 이미 적혀 있음(OMC 의 Stop 훅이 이야기마다 받음)\n${note}${next(id, repo)}`, 0];
-  const seat = last && { by: last.label, verdict: last.line, held: last.line ? "" : "판정 줄 없음", at: last.at };
-  const review = lastProblem(seat, lastChange(repo, baseOf(repo, "", since), true)), problem = openStories(found, review, seat) || (review && { why: review });
+  const problem = openStories(found, review, seat) || (review && { why: review });
   if (problem) return [refused(problem, repo, id), 1];
   sign(found);
   return [`검토 승인을 적음: ${found.prd.userStories.map((s) => s.id).join(", ")}. 근거: ${last.label} 의 판정 줄 "${last.line}"\n${watched(last, repo)}${note}${next(id, repo)}`, 0];
