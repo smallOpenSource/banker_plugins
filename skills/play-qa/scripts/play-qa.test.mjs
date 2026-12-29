@@ -639,6 +639,38 @@ test("게임 화면 밖에서 끌어 페이지만 밀린 줄은 다른 자리를
   assert.equal(pull(90, false)(), "");
 });
 
+// 2026-12-28 Windows 세션: 멀쩡한 게임(캔버스 y 320 에서 960)에서 탭 (360, 640) 은 시작됐는데 밖을 짚은 more 의 탭 (360, 1100) 때문에 "탭: 해도 시작되지 않음" 을 결함으로 냄
+const phoneTap = (at, more, runs, extra) => made({ ...base, device: "phone", kind: "start", do: { tap: at }, more: more.map((tap) => ({ tap })), expect: "게임 화면이 나옴", before: "", after: "게임 화면. 타이틀 사라짐", verdict: "결함", because: "빈 아래쪽 탭 (360, 1100) 은 두 번 다 시작되지 않음", ...extra }, runs);
+const twice = (on, outside = false) => [{ ...shot(on), outside }, { ...shot(on), outside }], told = ({ out, p, state }) => reportText([out], p, state, "dir").join("\n");
+test("more 가 게임 화면 밖을 짚어 그대로인 것은 결함의 근거가 아님. 안을 짚어 그대로인 자리가 있으면 결함으로 받음", () => {
+  const off = [twice(lit), twice(quiet, true)], got = phoneTap([360, 640], [[360, 1100]], off);
+  assert.match(verdictProblem(got.out), /^more 의 탭 \(360, 1100\) 0\.25초 는 게임 화면 밖이라[^]*verdict 는 됨/);
+  assert.match(measuredWords(got.out), /탭 \(360, 1100\) 0\.25초: 2번 다 조작 앞뒤가 그대로\. 게임 화면 밖을 짚었음/);
+  assert.equal(verdictProblem(phoneTap([360, 640], [[360, 1100]], off, { verdict: "됨", because: undefined }).out), "", "됨 은 돌려보내지 않음");
+  assert.equal(verdictProblem(phoneTap([360, 640], [[360, 1100]], [twice(quiet), twice(quiet, true)]).out), "", "안에서도 그대로면 결함");
+  assert.equal(verdictProblem(phoneTap([360, 640], [[360, 1100], [360, 900]], [twice(lit), twice(quiet, true), twice(quiet)], { code: "100, 101" }).out), "");
+  const heard = phoneTap([360, 640], [[360, 1100], [360, 200]], [twice(lit), twice(quiet, true), twice(lit, true)], { code: "100, 101" });
+  assert.equal(verdictProblem(heard.out), "", "밖도 듣는 게임이면 밖의 한 자리가 안 되는 것도 결함");
+  assert.match(told(heard), /휴대폰: 탭 \(360, 1100\) 0\.25초: 해도 시작되지 않음\. 탭 \(360, 640\) 0\.25초, 탭 \(360, 200\) 0\.25초 때는 바뀜/);
+  assert.match(verdictProblem(phoneTap([360, 1100], [[360, 640]], [twice(quiet, true), twice(lit)]).out), /do 의 시작 자리가 게임 화면 밖[^]*탭 \(360, 640\)/, "do 가 밖이면 more 에서 된 자리로 고치게 함");
+});
+test("자리마다 갈린 결함은 안 된 자리와 된 자리를 제목에 말하고, 순서와 앞뒤 그림도 안 된 자리의 것", () => {
+  const part = told(phoneTap([360, 640], [[360, 900]], [twice(lit), twice(quiet)]));
+  assert.match(part, /\*\*휴대폰: 탭 \(360, 900\) 0\.25초: 해도 시작되지 않음\. 탭 \(360, 640\) 0\.25초 때는 바뀜\*\*/);
+  assert.match(part, /2\) 휴대폰 탭 \(360, 900\) 0\.25초\n[^]*뒤 그림: 처음 화면 그대로/);
+  assert.match(part, /\| 1 \| 휴대폰 \| 탭 \(360, 900\) 0\.25초 \| [^|]+\| 처음 화면 \| 처음 화면 그대로 \|/);
+  assert.match(told(phoneTap([360, 640], [[360, 900]], [twice(quiet), twice(quiet)])), /\*\*휴대폰: 탭: 해도 시작되지 않음\*\*/, "모두 안 되면 제목은 전과 같음");
+  const probed = phoneTap([360, 900], [], [twice(quiet)]);
+  probed.state.probes[waysOf(probed.out.row, probed.p, probed.state)[0].id] = { ok: true, tried: [{ name: "탭 (360, 640) 0.25초", changed: true }] };
+  probed.out = outcome(probed.out.row, probed.p, probed.state);
+  assert.match(told(probed), /탭 \(360, 900\) 0\.25초: 해도 시작되지 않음\. 탭 \(360, 640\) 0\.25초 때는 바뀜/, "스크립트가 해 본 다른 자리");
+  const good = { ...probed.out.row, n: 2, do: { tap: [360, 500] }, more: [], verdict: "됨" }, lone = phoneTap([360, 900], [], [twice(quiet)]);
+  lone.p.rows.push(good);
+  assert.match(told(lone), /탭 \(360, 900\) 0\.25초: 해도 시작되지 않음\. 탭 \(360, 500\) 0\.25초 때는 바뀜/, "다른 줄에서 된 자리");
+  const key = made({ ...base, more: [{ key: "KeyZ", ms: 2000 }], verdict: "결함", because: "짧게 누르면 안 됨" }, [twice(quiet), twice(lit)]);
+  assert.match(told(key), /PC: KeyZ 키 0\.8초 누름: 안내대로 되지 않음\. KeyZ 키 2\.0초 누름 때는 바뀜/);
+});
+
 test("다른 안내의 결함은 따로 셈. 같은 안내와 조작은 기기가 달라도 하나", () => {
   const tap = (n, device, guide, at) => made({ ...base, n, device, guide, do: { tap: at }, expect: `안내 ${guide}`, verdict: "결함" }, [[shot(quiet), shot(quiet)]]).out, { p, state } = made(base, [[shot(quiet)]]);
   const text = (...outs) => reportText(outs, p, state, "dir").join("\n");
