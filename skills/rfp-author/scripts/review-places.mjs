@@ -82,10 +82,11 @@ function idsIn(text) {
   const plain = text.replace(/([A-Z]{2,4})-(\d{1,3})\s*[~∼-]\s*(?:\1-)?(\d{1,3})/g, (all, name, a, b) => (b - a > 0 && b - a < 40 ? Array.from({ length: b - a + 1 }, (_, i) => `${name}-${String(Number(a) + i).padStart(a.length, "0")}`).join(", ") : all));
   return [...new Set(plain.match(/\b[A-Z]{2,4}-\d{1,3}\b/g) ?? [])];
 }
-/** 글이 적은 줄 번호의 묶음 [처음, 끝](0부터). */
+const ROWS = String.raw`\d+(?:\s*[-~]\s*L?\d+)?`;
+const ROW_LISTS = new RegExp(String.raw`\blines\s*(${ROWS}(?:,\s+${ROWS})*)|(?:\bline\s*|\bL)(${ROWS})|(?<![-\d.§]|표\s*)(${ROWS}(?:,\s+${ROWS})*)\s*행`, "gi");
+/** 글이 적은 줄 번호의 묶음 [처음, 끝](0부터). "90, 153~158행" 은 둘이다. */
 function rowsIn(text) {
-  const found = [...text.matchAll(/(?:\blines?\s*|\bL)(\d+)(?:\s*[-~]\s*L?(\d+))?|(?<![-\d]|표\s*)(\d+)(?:\s*[-~]\s*(\d+))?\s*행/gi)];
-  return found.map((m) => [Number(m[1] ?? m[3]) - 1, Number(m[2] ?? m[4] ?? m[1] ?? m[3]) - 1]);
+  return [...text.matchAll(ROW_LISTS)].flatMap((m) => (m[1] ?? m[2] ?? m[3]).split(",")).map((part) => { const [a, b = a] = part.match(/\d+/g).map(Number); return [a - 1, b - 1]; });
 }
 const quotesIn = (text) => [...text.matchAll(/"([^"\n]{4,})"|“([^”\n]{4,})”|「([^」\n]{2,})」|`([^`\n]{4,})`/g)].map((m) => flat(m.slice(1).find(Boolean)));
 const sectionsIn = (text) => [...text.matchAll(/§\s*(\d+(?:\.\d+)*)|(?<![\d.])(\d+(?:\.\d+)*)\s*[절장](?!\s*(?:구성|구조|모두|이\s*모두))|(?<=[,/]\s*)(\d+\.\d+)(?=\s)/g)].map((m) => m[1] ?? m[2] ?? m[3]);

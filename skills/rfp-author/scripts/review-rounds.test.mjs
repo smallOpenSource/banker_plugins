@@ -34,6 +34,7 @@ test("지적의 원문에서 자리를 절, 요구사항 번호, 줄, 인용한 
     "4. 위치(2.9 요구사항, SFR-001~003) - 확인 방법이 없음", '5. Item 3 (leak), line 11: "감사와 ... 위해". Not in the memo', "6. 4절 「접속 기록」 전체에 근거가 없다", "지적 6건",
   ].join("\n");
   assert.deepEqual(named(loose, DOC), [["ECR-001", "§2.6 데이터"], ['"기대 답과 비교"'], ["42행"], ["SFR-001"], ["11행"], ['"접속 기록"']]);
+  assert.deepEqual(named("1. 검토 사정이 드러남(4, 10~11행)\n2. lines 22, 26-27: vague\n3. §9, 42행: 기준이 없다\n4. 표 1행의 기준이 없다(25행)\n지적 4건", DOC), [["4행", "10~11행"], ["22행", "26~27행"], ["42행"], ["25행"]], "줄 번호를 여럿 적으면 모두 자리다");
   assert.deepEqual([findingsIn("지적 0건"), findingsIn("1. 가\n2. 나").total], [{ total: 0, items: [] }, 2]);
   assert.deepEqual([findingsIn("1. 가\n지적 3건").total, findingsIn("1. 가\n지적 3건").items.length], [3, 1], "답이 적은 수를 줄이지 않는다");
 });
@@ -61,7 +62,8 @@ function session(runtime, body) {
     // Codex 는 부모가 준 지시를 암호화해 남기므로, 하위가 연 파일로 안다
     codex: (told, answer, n) => lines(join(dir, ".codex", "sessions", "2026", "12", "29", `rollout-2026-12-29T00-00-0${n}-aaaaaaaa-bbbb-4ccc-8ddd-00000000000${n}.jsonl`), [
       { type: "session_meta", payload: { parent_thread_id: sid, agent_path: `/root/r${n}` } }, { type: "event_msg", payload: { type: "task_started" } },
-      { type: "response_item", payload: { type: "custom_tool_call", input: `cat '${told.replace(/ 를 끝까지.*/, "")}'` } }, { type: "event_msg", payload: { type: "task_complete", turn_id: `t${n}`, last_agent_message: answer } }]),
+      { type: "response_item", payload: { type: "agent_message", content: [{ type: "input_text", text: `Message Type: NEW_TASK\nTask name: /root/r${n}` }, { type: "encrypted_content", encrypted_content: "gAAAAA" }] } },
+      { type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: `const r = await tools.exec_command({cmd:${JSON.stringify(`cat '${told.replace(/ 를 끝까지.*/, "")}'`)},max_output_tokens:12000}); text(r.output)` } }, { type: "event_msg", payload: { type: "task_complete", turn_id: `t${n}`, last_agent_message: answer } }]),
   };
   const agent = (told, answer, n = 1) => { const f = agents[runtime](told, answer, n), at = new Date(2026, 11, 29, 0, n); utimesSync(f, at, at); };
   const review = () => { const r = run("review", doc, memo); assert.equal(r.status, 0, r.out); return /^.*request-\w+\.md 를 끝까지 읽고 그대로 하라\.$/m.exec(r.out)[0]; };
