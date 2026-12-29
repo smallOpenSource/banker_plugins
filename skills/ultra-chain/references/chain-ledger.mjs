@@ -865,7 +865,7 @@ const reportCommand = (dir, id, round) => `${ledgerCommand(dir, id, "note")}${id
 
 // Three sessions of six read the rules, saw that the task was small and went on to edit the code: a list of stages is
 // easy to pass over. So every output begins with `now`: one action, with its command or skill call filled in. It was the last key until a run
-// cut the output short and never saw it.
+// cut the output with head and never saw it; others cut it with tail, so it ends with the same thing in short (nowAgain).
 const ledgerCommand = (dir, id, status) => `\`node "${slashed(fileURLToPath(import.meta.url))}" event "${slashed(resolve(dir))}" --stage ${id} --status ${status}`;
 export const stopCommand = (dir, id) => `${ledgerCommand(dir, id, "stopped")} --reason "<까닭>"\``;
 export const waitCommand = (dir) => `\`node "${slashed(fileURLToPath(import.meta.url))}" wait "${slashed(resolve(dir))}" --ask "<물은 것>"\``;
@@ -2285,12 +2285,28 @@ const COMMANDS = {
   },
 };
 
+// `now` in short for the end of the output: its own words from the thing to do on, whole sentences up to AGAIN_MAX characters and
+// at least up to its first command. A sentence ends outside backquotes, quotes and braces, so no command or JSON is cut.
+const AGAIN_MAX = 400;
+export function nowAgain(now) {
+  const text = now.slice(Math.max(0, now.search(/(?:지금|먼저) 할 일 하나: /)));
+  const ends = [...text.matchAll(/\.(?= )/g)].map((m) => m.index + 1).filter((i) => {
+    const before = text.slice(0, i), count = (ch) => before.split(ch).length - 1;
+    return count("`") % 2 === 0 && count('"') % 2 === 0 && count("{") === count("}");
+  });
+  const command = text.includes("`") ? ends.findIndex((i) => text.slice(0, i).includes("`")) : 0;
+  if (text.length <= AGAIN_MAX || command < 0 || !ends.length) return text;
+  const end = Math.max(ends[command], ...ends.filter((i) => i <= AGAIN_MAX));
+  return `${text.slice(0, end)} (줄인 글. 전문은 맨 앞의 now)`;
+}
+
 export function main(argv, out = process.stdout, err = process.stderr) {
   try {
     const o = argv[0] === "init" ? { _: ["init"], argv: argv.slice(1) } : parseArgs(argv);
     const run = COMMANDS[o._[0]];
     if (!run) throw new UsageError("명령은 init, event, boxes, gates, compare, frame, wait, show 중 하나입니다");
-    out.write(`${JSON.stringify(run(o), null, 1)}\n`);
+    const said = run(o);
+    out.write(`${JSON.stringify({ ...said, nowAgain: nowAgain(said.now) }, null, 1)}\n`);
     return 0;
   } catch (e) {
     err.write(`chain-ledger: ${e.message}\n`);
