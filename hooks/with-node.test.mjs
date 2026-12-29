@@ -8,6 +8,7 @@ import { delimiter, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { pwshEnv } from "../scripts/test-fixtures/pwsh-env.mjs";
+import { lacks } from "../scripts/test-fixtures/setup-check-kit.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url)), WIN = process.platform === "win32";
 const COMMAND = /\n {10}command: '([^'\n]+)'\n/.exec(readFileSync(join(HERE, "../skills/setup-node/SKILL.md"), "utf8").replace(/\r\n/g, "\n"))[1];
@@ -17,8 +18,8 @@ after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 const onPath = (name) => (process.env.PATH ?? "").split(delimiter).map((d) => join(d, name)).find(existsSync);
 const PS = WIN ? join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe") : onPath("pwsh");
 const GIT_BASH = WIN && [process.env.ProgramFiles, process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Programs")].filter(Boolean).map((d) => join(d, "Git/bin/bash.exe")).find(existsSync);
-/** 훅의 한 줄을 돌리는 셸: Claude Code 는 sh 나 Git Bash. 다른 sh 도 있으면 봄 */
-const SH = WIN ? [GIT_BASH].filter(Boolean) : ["/bin/sh", "/bin/bash", "/bin/dash", "/bin/zsh"].filter(existsSync);
+/** 훅의 한 줄을 돌리는 셸: Claude Code 는 sh 나 Git Bash. 다른 sh 도 봄 */
+const SH = ["/bin/sh", "/bin/bash", "/bin/dash", "/bin/zsh"];
 
 const PLUGIN = join(root, "plug in");
 mkdirSync(join(PLUGIN, "hooks"), { recursive: true });
@@ -43,7 +44,7 @@ function hook(sh, env, plugin = PLUGIN) {
   return [r.status, r.stderr, r.stdout];
 }
 const ranBy = (v) => [0, "", `${JSON.stringify([v, ["setup-check."], '{"a":"글"}'])}\n`];
-const noSh = !SH.length && "Git Bash 가 없음";
+const noSh = !GIT_BASH && "Git Bash 가 없음";
 const posix = WIN && "가짜 node 는 sh 파일";
 /** Windows 의 process.env 는 펼치면 이름이 Path 라, PATH 를 더하면 둘이 남아 어느 것이 쓰일지 모름. 하나로 합침 */
 const winEnv = (path) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^path$/i.test(k))), PATH: path });
@@ -52,13 +53,13 @@ const CLEAN = readFileSync(join(HERE, "with-node.sh"), "utf8").replace(/^for n i
 assert.match(CLEAN, /T_BREW/);
 writeFileSync(join(PLUGIN, "hooks/with-node.sh"), CLEAN);
 
-test("node 가 PATH 에 있으면 그것으로 돌고, 인자와 입력을 그대로 넘김", { skip: noSh || posix }, () => {
+test("node 가 PATH 에 있으면 그것으로 돌고, 인자와 입력을 그대로 넘김", { skip: posix }, async (t) => {
   const bin = fakeNode(join(root, "bin24"), "v24.1.0");
-  for (const sh of SH) assert.deepEqual(hook(sh, { HOME: newHome(), PATH: `${bin}:${CORE}` }), ranBy("v24.1.0"), sh);
+  for (const sh of SH) await t.test(`${t.name}(${sh})`, lacks(sh), () => assert.deepEqual(hook(sh, { HOME: newHome(), PATH: `${bin}:${CORE}` }), ranBy("v24.1.0")));
 });
 
-test("방금 깐 node: nvm 의 가장 새 판, NVM_DIR 이 가리키는 자리, brew 의 자리", { skip: noSh || posix }, () => {
-  for (const sh of SH) {
+test("방금 깐 node: nvm 의 가장 새 판, NVM_DIR 이 가리키는 자리, brew 의 자리", { skip: posix }, async (t) => {
+  for (const sh of SH) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     const home = newHome(), brew = join(root, `brew${made}`);
     fakeNode(brew, "v25.0.0");
     assert.deepEqual(hook(sh, { HOME: home, T_BREW: brew }), ranBy("v25.0.0"), sh);
@@ -66,35 +67,38 @@ test("방금 깐 node: nvm 의 가장 새 판, NVM_DIR 이 가리키는 자리, 
     assert.deepEqual(hook(sh, { HOME: home, T_BREW: brew }), ranBy("v22.20.0"), sh);
     fakeNode(join(home, "other/versions/node/v26.0.0/bin"), "v26.0.0");
     assert.deepEqual(hook(sh, { HOME: home, NVM_DIR: join(home, "other") }), ranBy("v26.0.0"), sh);
-  }
+  });
 });
 
-test("PATH 의 node 가 16 미만이거나 뜨지 않으면 다음 것을 씀", { skip: noSh || posix }, () => {
+test("PATH 의 node 가 16 미만이거나 뜨지 않으면 다음 것을 씀", { skip: posix }, async (t) => {
   const old = fakeNode(join(root, "bin10"), "v10.24.0"), dead = join(root, "dead");
   mkdirSync(dead);
   writeFileSync(join(dead, "node"), "#!/bin/sh\necho 'libatomic.so.1: cannot open shared object file' >&2\nexit 127\n", { mode: 0o755 });
-  for (const sh of SH) for (const bin of [old, dead]) {
-    const home = newHome();
-    assert.deepEqual(hook(sh, { HOME: home, PATH: `${bin}:${CORE}` }), [0, "", ""], `${sh} ${bin}`);
-    fakeNode(join(home, ".nvm/versions/node/v24.2.0/bin"), "v24.2.0");
-    assert.deepEqual(hook(sh, { HOME: home, PATH: `${bin}:${CORE}` }), ranBy("v24.2.0"), `${sh} ${bin}`);
-  }
+  for (const sh of SH) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
+    for (const bin of [old, dead]) {
+      const home = newHome();
+      assert.deepEqual(hook(sh, { HOME: home, PATH: `${bin}:${CORE}` }), [0, "", ""], `${sh} ${bin}`);
+      fakeNode(join(home, ".nvm/versions/node/v24.2.0/bin"), "v24.2.0");
+      assert.deepEqual(hook(sh, { HOME: home, PATH: `${bin}:${CORE}` }), ranBy("v24.2.0"), `${sh} ${bin}`);
+    }
+  });
 });
 
-test("node 가 끝내 없으면 아무 말 없이 종료 0", { skip: noSh || posix }, () => {
-  for (const sh of SH) assert.deepEqual(hook(sh, { HOME: newHome() }), [0, "", ""], sh);
+test("node 가 끝내 없으면 아무 말 없이 종료 0", { skip: posix }, async (t) => {
+  for (const sh of SH) await t.test(`${t.name}(${sh})`, lacks(sh), () => assert.deepEqual(hook(sh, { HOME: newHome() }), [0, "", ""]));
 });
 
-test("줄 끝이 CRLF 로 바뀐 with-node.sh 도 같이 돎", { skip: noSh || posix }, () => {
-  const plugin = join(root, "crlf"), home = newHome();
+test("줄 끝이 CRLF 로 바뀐 with-node.sh 도 같이 돎", { skip: posix }, async (t) => {
+  const plugin = join(root, "crlf");
   mkdirSync(join(plugin, "hooks"), { recursive: true });
   for (const f of ["run.cjs", "reply-check.mjs"]) copyFileSync(join(PLUGIN, "hooks", f), join(plugin, "hooks", f));
   writeFileSync(join(plugin, "hooks/with-node.sh"), CLEAN.replace(/\n/g, "\r\n"));
-  for (const sh of SH) {
-    assert.deepEqual(hook(sh, { HOME: newHome() }, plugin), [0, "", ""], sh);
+  for (const sh of SH) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
+    const home = newHome();
+    assert.deepEqual(hook(sh, { HOME: home }, plugin), [0, "", ""], sh);
     fakeNode(join(home, ".nvm/versions/node/v24.2.0/bin"), "v24.2.0");
     assert.deepEqual(hook(sh, { HOME: home }, plugin), ranBy("v24.2.0"), sh);
-  }
+  });
 });
 
 test("Windows 의 Git Bash 에서도 한 줄이 훅을 부름", { skip: !WIN ? "Windows 의 셸" : noSh }, () => {

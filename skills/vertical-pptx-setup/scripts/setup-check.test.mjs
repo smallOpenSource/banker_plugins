@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findPython } from "../../../scripts/test-fixtures/find-python.mjs";
-import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { has, hasNot, Kit, lacks, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
 import { pwshEnv } from "../../../scripts/test-fixtures/pwsh-env.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -40,7 +40,7 @@ function office(shell, answers) {
 }
 
 for (const shell of RUNNERS) {
-  test(`${shell}: 표본 덱을 만들고 PDF 로 바꿔 봤을 때만 된다고 적음`, () => {
+  test(`${shell}: 표본 덱을 만들고 PDF 로 바꿔 봤을 때만 된다고 적음`, lacks(shell), () => {
     const dir = kit.bin(["node", "npm", ...PY, "soffice"], tools(GLOBAL)), out = kit.check(shell, { fresh: [dir] });
     // Windows 밖의 pwsh 는 / 로 시작하는 경로를 주소로 바꾸지 못해 뺌. 제품은 거기서 .sh 를 씀
     if (WIN || shell !== "powershell") has(kit.ran(dir), /^soffice -env:UserInstallation=file:\/\/\/\S+ --headless --convert-to pdf /);
@@ -56,7 +56,7 @@ for (const shell of RUNNERS) {
     assert.doesNotMatch(out.text, RETRY);
   });
 
-  test(`${shell}: 판만 답하고 PDF 를 내지 않는 soffice 는 된다고 적지 않음`, () => {
+  test(`${shell}: 판만 답하고 PDF 를 내지 않는 soffice 는 된다고 적지 않음`, lacks(shell), () => {
     const dir = kit.bin(["node", "npm", "soffice"], { ...tools(GLOBAL), "soffice -env*": { out: "Error: source file could not be loaded\n", code: 1 } }), out = kit.check(shell, { fresh: [dir] });
     has(out.no, /^LibreOffice 26\.2\.1\.2 .*판만 확인, PDF 변환 미확인\. PDF 가 나오지 않음\(종료 1, 오류: Error: source file could not be loaded\)\. 새 격리 프로필로 바꿔 본 결과임\. 직접 볼 명령: /);
     hasNot(out.ok, /LibreOffice/);
@@ -67,7 +67,7 @@ for (const shell of RUNNERS) {
     assert.match(out.note.at(-1), GONE);
   });
 
-  test(`${shell}: 빌더가 없으면 칠 명령을, 하나만 있으면 충분하다고 적고 LibreOffice 는 선택이라고 적음`, () => {
+  test(`${shell}: 빌더가 없으면 칠 명령을, 하나만 있으면 충분하다고 적고 LibreOffice 는 선택이라고 적음`, lacks(shell), () => {
     // 이 PC 에 진짜 LibreOffice 가 있어도(여기서는 ProgramFiles 의 덫) 시험이 그것을 보지 않음
     const trap = join(kit.root, "trap"), at = join(trap, "LibreOffice", "program", "soffice.com");
     mkdirSync(dirname(at), { recursive: true });
@@ -93,7 +93,7 @@ for (const shell of RUNNERS) {
     ["명령은 있으나 돌지 않음", { out: "xcode-select: error: no developer tools\n", code: 1 }, `${py} 이름의 명령은 있으나 Python 이 돌지 않아 판을 모름(종료 1, 오류: xcode-select: error: no developer tools)`],
     ["끝나지 않아 재지 못함", { hang: true }, shell === "powershell" ? "python 이름의 Python 은 재지 못함(60초 안에 끝나지 않아 멈춤)" : "python3 부터는 재지 못함(8초 안에 끝나지 않아 멈춤)"],
   ];
-  for (const [name, answer, why] of WHY) test(`${shell}: python-pptx 를 못 쓰는 까닭을 잰 대로 적음: ${name}`, () => {
+  for (const [name, answer, why] of WHY) test(`${shell}: python-pptx 를 못 쓰는 까닭을 잰 대로 적음: ${name}`, lacks(shell), () => {
     const run = (root) => kit.check(shell, { fresh: [kit.bin(["node", "npm", ...(answer ? [py] : [])], { ...tools(root), [`${py} *`]: answer })] });
     const one = run(GLOBAL).note.find((l) => l.startsWith("python-pptx 는")), none = run(EMPTY).no.find((l) => l.startsWith("덱을 만드는"));
     assert.ok(one?.startsWith(`python-pptx 는 쓸 수 없음. 까닭: ${why}. 빌더는 `), one);
@@ -101,19 +101,19 @@ for (const shell of RUNNERS) {
     assert.ok(none.startsWith(`덱을 만드는 꾸러미: 되는 것을 찾지 못함. pptxgenjs: ${EMPTY} 에 없음, ${join(realpathSync(kit.root), "work", "node_modules")} 에 없음. `), none);
   });
 
-  test(`${shell}: 3.9 이상이 있으면 낮은 판은 까닭으로 적지 않음`, () => {
+  test(`${shell}: 3.9 이상이 있으면 낮은 판은 까닭으로 적지 않음`, lacks(shell), () => {
     const [low, high] = shell === "powershell" ? ["python", "python3"] : ["python3", "python3.12"];
     const out = kit.check(shell, { fresh: [kit.bin(["node", "npm", low, high], { ...tools(GLOBAL), [`${low} *`]: { out: "@py low 3.6.8\n", code: 3 }, [`${high} *`]: { out: "@py none 3.12.1 ModuleNotFoundError: No module named 'pptx'\n", code: 3 } })] });
     has(out.note, new RegExp(`^python-pptx 는 쓸 수 없음\\. 까닭: ${high}\\(Python 3\\.12\\.1\\)에 pptx 모듈이 없음\\. 빌더는`));
   });
 
-  if (shell === "powershell") test("powershell: Microsoft Store 의 스텁은 Python 이 있다고 적지 않음", () => {
+  if (shell === "powershell") test("powershell: Microsoft Store 의 스텁은 Python 이 있다고 적지 않음", lacks(shell), () => {
     const at = join(kit.root, "WindowsApps");
     cpSync(kit.bin(["python"], { "python *": { out: "Python was not found; run without arguments to install from the Microsoft Store\n", code: 49 } }), at, { recursive: true });
     has(kit.check(shell, { fresh: [kit.bin(["node", "npm"], tools(GLOBAL)), at] }).note, /^python-pptx 는 쓸 수 없음\. 까닭: python 이름은 Microsoft Store 의 스텁뿐임\([^)]*WindowsApps[^)]*\)\. 빌더는/);
   });
 
-  test(`${shell}: 죽은 확인을 통과로 적지 않고 나머지를 끝까지 잼`, () => {
+  test(`${shell}: 죽은 확인을 통과로 적지 않고 나머지를 끝까지 잼`, lacks(shell), () => {
     const out = kit.check(shell, { fresh: [kit.bin(["node", "npm", ...PY, "soffice"], { ...tools(GLOBAL), "npm root -g": { out: "FATAL ERROR: JavaScript heap out of memory\n", die: true }, "soffice -env*": { hang: true } })] });
     has(out.no, /^전역 폴더 확인: `npm root -g` 종료 \d+, 오류: FATAL ERROR: JavaScript heap out of memory\. 전역의 pptxgenjs 는 확인하지 못함/);
     has(out.no, /판만 확인, PDF 변환 미확인\. PDF 가 나오지 않음\(\d+초 안에 끝나지 않아 멈춤/);
@@ -121,7 +121,7 @@ for (const shell of RUNNERS) {
     hasNot(out.ok, /pptxgenjs|LibreOffice/);
   });
 
-  test(`${shell}: 이 폴더에만 깔린 pptxgenjs 는 그 폴더에서만 된다고 적음`, () => {
+  test(`${shell}: 이 폴더에만 깔린 pptxgenjs 는 그 폴더에서만 된다고 적음`, lacks(shell), () => {
     const at = modules(join(kit.root, "work", "node_modules"));
     try { has(kit.check(shell, { fresh: [kit.bin(["node", "npm"], tools(EMPTY))] }).ok, /^pptxgenjs 4\.0\.1, .*work 에만 깔려 그 폴더에서 만들 때만 씀/); }
     finally { rmSync(at, { recursive: true, force: true }); }
@@ -129,7 +129,7 @@ for (const shell of RUNNERS) {
 
   // 가짜 도구는 .com 이 될 수 없어, Windows 에서는 판만 답하는 진짜 실행 파일로 봄
   for (const answers of shell !== "powershell" ? [OFFICE] : WIN ? [null] : [OFFICE, null]) {
-    test(`${shell}: PATH 밖의 soffice${answers ? "" : "(판만 답함)"} 를 찾아 전체 경로를 적고 PATH 를 고치라고 하지 않음`, () => {
+    test(`${shell}: PATH 밖의 soffice${answers ? "" : "(판만 답함)"} 를 찾아 전체 경로를 적고 PATH 를 고치라고 하지 않음`, lacks(shell), () => {
       const made = office(shell, answers);
       try {
         const out = kit.check(shell, { fresh: [kit.bin(["node", "npm"], tools(GLOBAL))] });
@@ -143,7 +143,7 @@ for (const shell of RUNNERS) {
 }
 
 // node 를 setup-node 로 깔았어도 brew 로 깔지 않은 까닭이 마지막 답에 남아야 함
-for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: node 를 brew 로 깔지 않은 까닭을 알아 둘 것에 적음`, () => {
+for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: node 를 brew 로 깔지 않은 까닭을 알아 둘 것에 적음`, lacks(shell), () => {
   const fresh = [kit.bin(["node", "npm"], tools(GLOBAL))], cache = kit.noBottle("node");
   const out = kit.check(shell, { fresh, env: { XDG_CACHE_HOME: cache } });
   has(out.ok, /^node v24\.13\.1 /);
