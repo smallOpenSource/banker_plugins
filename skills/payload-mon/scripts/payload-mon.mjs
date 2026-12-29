@@ -341,10 +341,13 @@ const notShownNote = (o) =>
     : `\n주의: statusLine 명령에 ${basename(o.hudFile)}가 보이지 않습니다. ` +
       "다른 래퍼(smart-compact 등)가 HUD를 감싸 호출하면 정상 표시되고, 아니면 화면에 나타나지 않습니다.";
 
-// The last line of `on`: an agent that shortens the output drops the restart line, or the warning.
-const lastAnswer = (note) => `\n마지막 답에 적을 것: "켰습니다. Claude Code 를 다시 시작하지 않아도 됩니다."${note && ' 위의 "주의" 도 적습니다.'}`;
+// The last line of `on`: an agent that shortens the output keeps only the words quoted here, so they are all of `done`.
+const lastAnswer = (done, note) => `\n마지막 답에 적을 것: "${done}"${note && ' 위의 "주의" 도 적습니다.'}`;
 
 const showsPL = (src) => src !== null && PL_SEGMENT.test(src);
+
+// Where this wrapper shows the size, and when.
+const shownWhere = (src) => (showsPL(src) ? "PL 칸에 요청 크기가 늘 표시됩니다." : `${SHOW_FROM_BYTES / MB}MB 이상이면 ctx 옆에 payload가 표시됩니다.`);
 
 // The segment as the screen has it for this size, told only while it shows: the block in place and a module
 // copy to import. "" otherwise, so status never promises a segment. The limit is not in the PL segment: an
@@ -363,19 +366,17 @@ export function turnOn(opts = {}) {
   if (blockEol(src, moduleUrl(o.hudFile)) === eolOf(src)) {
     try {
       const refreshed = syncModule(o);
-      return { ok: true, message: (refreshed ? "모듈 사본을 이 버전으로 맞췄습니다." : "이미 켜져 있습니다 (변경 없음).") + notShownNote(o) };
+      return { ok: true, message: (refreshed ? "모듈 사본을 이 버전으로 맞췄습니다." : "이미 켜져 있습니다 (변경 없음).") + ` ${shownWhere(src)}` + notShownNote(o) };
     } catch (e) {
       return { ok: false, message: `모듈 사본을 쓰지 못했습니다(${e.code || e.message}): ${moduleCopy(o.hudFile)}` };
     }
   }
   const why = misfit(src);
   if (why) return refusal(why, o.hudFile);
-  const done = showsPL(src)
-    ? "켰습니다. 다음 statusline 갱신부터 PL 칸에 요청 크기가 늘 표시됩니다. Claude Code 를 다시 시작하지 않아도 됩니다."
-    : "켰습니다. 다음 statusline 갱신부터 8MB 이상이면 ctx 옆에 payload가 표시됩니다. Claude Code 를 다시 시작하지 않아도 됩니다.";
+  const done = `켰습니다. 다음 statusline 갱신부터 ${shownWhere(src)} Claude Code 를 다시 시작하지 않아도 됩니다.`;
   const note = notShownNote(o);
   const after = insertBlock(withoutBlocks(src), moduleUrl(o.hudFile));
-  return commit(o.hudFile, src, after, done + note + lastAnswer(note), () => syncModule(o));
+  return commit(o.hudFile, src, after, done + note + lastAnswer(done, note), () => syncModule(o));
 }
 
 function removeBlocks(o, src) {
