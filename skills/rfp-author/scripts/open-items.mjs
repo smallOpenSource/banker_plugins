@@ -30,7 +30,7 @@ const SETTLED = /\d\s?(?:%|시간|개월|초|건|개|명|회|점|일|년|원|분
 /** 쉼표로 이은 말에서 이미 정한 말까지를 뺀 것. 값뿐이면 빈 글. 이름만 이은 것은 함께 비어 있으므로 둔다("형식, 분량, 기한"). */
 function undecided(text) {
   const words = text.split(/,\s+/), last = VALUE.test(words.at(-1)) ? "" : words.pop();
-  return [...words.slice(words.findLastIndex((w) => SETTLED.test(w)) + 1), last].filter((w) => w && !VALUE.test(w)).join(", ");
+  return [...words.slice(words.map((w) => SETTLED.test(w)).lastIndexOf(true) + 1), last].filter((w) => w && !VALUE.test(w)).join(", ");
 }
 /** 이어진 말의 마지막 것. "현재는" 처럼 짧으면 앞의 말까지 두고, 끝의 조사는 뗀다. */
 function lastOf(text) {
