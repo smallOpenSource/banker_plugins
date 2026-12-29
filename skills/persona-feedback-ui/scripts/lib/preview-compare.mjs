@@ -6,12 +6,14 @@
 //   interactions, sideEffects     what a set of changes did to an item, or to elements that no item names
 //   residualPixels                changed pixels that no recorded difference explains
 //   refusal, judge, entryVerdict  whether a difference is `expected`, and the verdict of an item
+//   rowsIn, rowsByQuestion, tellRows   the answers that a reviewer wrote into a list of differences, each with the one it is about
 //   removable, afterRemoval       which records a mismatch takes out, and which page is kept after the regression test
 //
 // Pairs: `preview-approved` (what the user saw and the approved set) forgives small sizes and does not judge positions;
 // `approved-final` (the approved set and the final page) forgives half a pixel only.
 // Elements that are hidden in both pages are compared by existence, text and graphic, not by looks.
 import { decodePng } from '../png.mjs';
+import { PfError } from './run-state.mjs';
 import { APPROVAL_REASONS, LAYOUT_PROPS, STYLE_PROPS, groupBy } from './schema.mjs';
 
 const EXACT = 0.5, SIZE_PX = 4, SIZE_SHARE = 0.05; // CSS pixels and share; assumptions of the plan
@@ -19,6 +21,43 @@ const NOISE = 8; // a channel difference up to this is not a change
 
 export const placeOf = (e) => `${e.screen}:${e.state}${e.probe ? `#${e.probe}` : ''}`;
 const plain = (property) => property.replace(/^::(before|after)\./, '');
+
+// ---------- the answers of a reviewer ----------
+
+/** The rows of a file that a reviewer filled in. One without a list is not written over: it may hold the answers. */
+export function rowsIn(doc, file) {
+  if (!Array.isArray(doc?.candidates)) throw new PfError(`${file} 에 candidates 목록이 없음. { "schemaVersion": 1, "candidates": [...] } 꼴로 고치고 다시 실행`);
+  return doc.candidates.filter((r) => r && typeof r === 'object');
+}
+const GONE = '지금 목록에 없는 차이의 것(값이나 원인이 바뀌었거나 차이가 없어짐)';
+/**
+ * Which question each row answers now. Whoever fills in the file may write it again and lose or spoil `key`. Then the row
+ * still counts when what was judged, `idOf(row)`, is that of one question and no other; a question with `keyOnly` holds
+ * more than its row shows. Nothing is guessed: a key and a text that name two questions, or two answers to one, are no
+ * answer. `said(row)` is the answer as text, '' without one. Returns { of: Map of key to row, gone: rows of no question,
+ * lost: [{ row, why }] with the answers that count for nothing }.
+ */
+export function rowsByQuestion(rows, questions, { idOf, said }) {
+  const byKey = new Map(questions.map((q) => [q.key, q])), byId = groupBy(questions, idOf), claims = new Map(), of = new Map(), gone = [], lost = [];
+  for (const row of rows) {
+    const named = byKey.get(row.key), fit = byId.get(idOf(row)) ?? [], sure = named ? !fit.length || fit.includes(named) : fit.length === 1 && !fit[0].keyOnly;
+    if (sure) { const { key } = named ?? fit[0]; claims.set(key, [...(claims.get(key) ?? []), row]); }
+    else if (!fit.length) gone.push(row);
+    else lost.push({ row, why: named ? 'key 와 나머지 칸이 서로 다른 차이를 가리킴' : 'key 가 맞지 않고, 나머지 칸으로는 어느 차이인지 하나로 정해지지 않음' });
+  }
+  for (const [key, own] of claims) {
+    const answers = own.filter(said);
+    if (new Set(answers.map(said)).size > 1) lost.push(...answers.map((row) => ({ row, why: '한 차이에 서로 다른 답이 있음' })));
+    else of.set(key, answers[0] ?? own[0]);
+  }
+  return { of, gone, lost: lost.filter((x) => said(x.row)) };
+}
+export const goneRows = (rows) => rows.map((row) => ({ row, why: GONE }));
+/** One line for each reason why answers were taken out of `file`, or ''. The file has no such row afterwards, so it is said once. */
+export function tellRows(file, lost, nameOf) {
+  const lines = [...groupBy(lost, (x) => x.why)].map(([why, list]) => `${file} 에서 비운 답 ${list.length}건: ${list.slice(0, 3).map((x) => nameOf(x.row)).join(' / ')}${list.length > 3 ? ` 외 ${list.length - 3}건` : ''}. 까닭: ${why}`);
+  return lines.length ? `${lines.join('\n')}\n이 프로그램이 한 일이라 사용자에게 묻지 않고 이어 감. 다시 답할 차이가 있으면 이 명령이 알림\n` : '';
+}
 
 // ---------- reading a document ----------
 

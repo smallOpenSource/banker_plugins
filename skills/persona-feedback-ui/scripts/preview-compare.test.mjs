@@ -2,7 +2,14 @@
 // what changed and what may be called a cause.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
+import { reviews } from './lib/compare.mjs';
+import { review } from './lib/preview.mjs';
+import { readJson, writeJson } from './lib/run-state.mjs';
+import { removeTree } from './remove-tree.mjs';
 import { afterRemoval, compareElements, entryVerdict, interactions, itemElements, judge, pairNodes, readPages, refusal, removable, residualPixels, sideEffects } from './lib/preview-compare.mjs';
 import { DRAW_PROPS, LAYOUT_PROPS, STYLE_PROPS, validate } from './lib/schema.mjs';
 
@@ -334,4 +341,109 @@ test('only quality records are taken out, and a page that then fails goes back t
   assert.deepEqual(removable([d(4)], records), { seqs: [], kept: true });
   assert.deepEqual(removable([d(null, 'mismatch', 'unknown')], records, () => [1, 2, 3]), { seqs: [2, 3], kept: false });
   assert.deepEqual([afterRemoval([]).use, afterRemoval(['S01:b 에 들어가지 못함']).use], ['without-records', 'with-records']);
+});
+
+// ---------- the answers of a reviewer, in a file that was written again ----------
+
+const temp = (t) => { const dir = mkdtempSync(join(tmpdir(), 'pf-answers-')); t.after(() => removeTree(dir)); return dir; };
+const HEX = (n) => String(n).repeat(64), CLEARED = /이 프로그램이 한 일이라 사용자에게 묻지 않고 이어 감/;
+/** modify/compare-review.json: ask() puts the questions, fill() answers every row and then spoils the file. */
+function comparing(t, questions) {
+  const m = { runDir: temp(t), modifySha256: HEX(9) }, file = join(m.runDir, 'modify/compare-review.json');
+  mkdirSync(join(m.runDir, 'modify'));
+  const ask = (list = questions) => reviews(m, list), fill = (spoil) => { const doc = readJson(file); doc.candidates.forEach((c, i) => Object.assign(c, { accepted: true, evidence: `근거 ${i + 1}`, reviewer: '검토자' })); spoil(doc.candidates, doc); writeJson(file, doc); };
+  ask();
+  return { ask, fill, rows: () => readJson(file).candidates };
+}
+const QUESTION = (n, more = {}) => ({ key: HEX(n), item: 'S01-1', seq: n, author: 'writer', why: '진하게 함', selector: `#e${n}`, property: 'color', before: 'red', after: 'blue', place: 'S01:a', ...more });
+
+test('an answer without its key stays when the rest of the row names one difference and no other', (t) => {
+  const list = [QUESTION(1), QUESTION(1, { place: 'S01:b' }), QUESTION(2), QUESTION(3, { property: 'probe', before: null, after: '[]' })];
+  for (const spoil of [(rows) => { for (const r of rows) delete r.key; }, (rows) => { for (const r of rows) r.key = HEX(7); }, (rows) => { for (const r of rows) for (const k of ['key', 'why', 'author', 'places']) delete r[k]; }, (rows) => { for (const r of rows) for (const k of ['selector', 'before', 'after']) delete r[k]; }]) {
+    const { ask, fill, rows } = comparing(t, list);
+    fill(spoil);
+    const r = ask();
+    assert.deepEqual([r.open, r.cleared, [...r.answers].map(([k, a]) => [k, a.evidence])], [[], '', [[HEX(1), '근거 1'], [HEX(2), '근거 2'], [HEX(3), '근거 3']]]);
+    assert.deepEqual(rows().map((c) => [c.key, c.places, c.author]), [[HEX(1), ['S01:a', 'S01:b'], 'writer'], [HEX(2), ['S01:a'], 'writer'], [HEX(3), ['S01:a'], 'writer']]);
+  }
+});
+
+test('an answer is not carried to a difference that changed or cannot be told, and the reason is said once', (t) => {
+  const two = [QUESTION(1), QUESTION(2)], twins = [QUESTION(1), QUESTION(2, { seq: 1, selector: '#e1' })], drop = (rows) => { for (const r of rows) delete r.key; };
+  const cases = [
+    [two, drop, [QUESTION(1, { key: HEX(4), after: 'green' }), QUESTION(2)], [2], /비운 답 1건: S01-1 #e1 의 color\. 까닭: 지금 목록에 없는 차이의 것/],
+    [two, () => {}, [QUESTION(1, { key: HEX(4), after: 'green' }), QUESTION(2)], [2], /비운 답 1건: S01-1 #e1 의 color\. 까닭: 지금 목록에 없는 차이의 것/],
+    [two, (rows) => { delete rows[0].key; delete rows[0].after; }, two, [2], /비운 답 1건[^\n]*지금 목록에 없는/],
+    [two, (rows) => { rows[0].key = HEX(2); }, two, [2], /비운 답 1건: S01-1 #e1 의 color\. 까닭: key 와 나머지 칸이 서로 다른 차이를 가리킴/],
+    [twins, drop, twins, [], /비운 답 2건: S01-1 #e1 의 color \/ S01-1 #e1 의 color\. 까닭: key 가 맞지 않고, 나머지 칸으로는/],
+    [two, (rows) => { rows.push({ ...rows[0], accepted: false }); }, two, [2], /비운 답 2건[^\n]*한 차이에 서로 다른 답이 있음/],
+    [[QUESTION(1, { keyOnly: true }), QUESTION(2)], drop, [QUESTION(1, { keyOnly: true }), QUESTION(2)], [2], /비운 답 1건: S01-1 #e1 의 color\. 까닭: key 가 맞지 않고/],
+  ];
+  for (const [before, spoil, now, kept, why] of cases) {
+    const { ask, fill, rows } = comparing(t, before);
+    fill(spoil);
+    const r = ask(now), again = ask(now);
+    assert.deepEqual([...r.answers.keys()], kept.map(HEX), String(why));
+    assert.equal(r.open.length, now.length - kept.length);
+    for (const what of [why, CLEARED]) assert.match(r.cleared, what);
+    assert.deepEqual([again.cleared, again.open], ['', r.open], 'said once, and still asked');
+    assert.ok(rows().every((c) => !('keyOnly' in c)));
+  }
+  const { ask, fill } = comparing(t, two);
+  fill((_, doc) => { delete doc.candidates; });
+  assert.throws(() => ask(), /compare-review\.json 에 candidates 목록이 없음/);
+});
+
+/** previews/review.json of two differences, each in two places. */
+const FOUND = [1, 2].map((n) => ({ key: HEX(n), like: HEX(n + 3), items: ['S01-1'], kind: 'side-effect', foundIn: { set: 'recommended', screen: 'S01', state: 'a', probe: null }, evidence: `#e${n} 의 color: red 에서 blue. 같은 차이가 다른 1곳에도 있음`, spots: ['S01:a current', 'S02:a current'], unsure: false }));
+function combining(t, verdict = { verdict: 'conflict', resolution: 'remaining' }) {
+  const runDir = temp(t), name = 'previews/review.json', file = join(runDir, name);
+  mkdirSync(join(runDir, 'previews'));
+  const look = (list = FOUND, { checked = () => true, complete = true } = {}) => review({ runDir }, name, list, { checked, complete, held: (o) => !o.items.every((id) => id === 'S01-1'), solved: 'combo-change' });
+  const fill = (spoil) => { const doc = readJson(file); doc.candidates.forEach((c, i) => Object.assign(c, { ...verdict, why: `까닭 ${i + 1}` })); spoil(doc.candidates); writeJson(file, doc); };
+  look();
+  return { look, fill, rows: () => readJson(file).candidates };
+}
+const without = (...keys) => (rows) => { for (const r of rows) for (const k of keys) delete r[k]; };
+
+test('a verdict without its key stays, and a conflict that is still there is not called solved', (t) => {
+  for (const spoil of [without('key'), without('spots'), without('key', 'like', 'spots', 'gone'), (rows) => { for (const r of rows) Object.assign(r, { key: 'x', spots: [], evidence: r.evidence.replace(/\. 같은.*/, '') }); }]) {
+    const { look, fill, rows } = combining(t);
+    fill(spoil);
+    const r = look();
+    assert.deepEqual([r.open, r.cleared, r.conflicts.map((c) => [c.why, c.resolution])], [[], '', [['까닭 1', 'remaining'], ['까닭 2', 'remaining']]]);
+    assert.deepEqual(rows().map((c) => [c.key, c.spots, c.gone]), FOUND.map((c) => [c.key, c.spots, false]));
+  }
+});
+
+test('a conflict without key and spots that is not found again is solved only when nothing was skipped', (t) => {
+  for (const [how, resolutions] of [[{ complete: true }, ['combo-change', 'combo-change']], [{ complete: false }, ['remaining', 'remaining']]]) {
+    const { look, fill } = combining(t);
+    fill(without('key', 'like', 'spots'));
+    for (let i = 0; i < 2; i++) assert.deepEqual(look([], how).conflicts.map((c) => c.resolution), resolutions);
+  }
+  // two rows that nobody judged, without key and like: a verdict on one is not one on the other
+  const { look, fill, rows } = combining(t, {});
+  fill((list) => { without('key', 'like', 'spots')(list); Object.assign(list[0], { verdict: 'intended' }); list[1].why = ''; });
+  const r = look([], { complete: false });
+  assert.equal(r.open.length, 1);
+  assert.match(r.open[0], /판정할 차이: side-effect S01-1 S01:a #e2 /);
+  assert.deepEqual(rows().map((c) => c.verdict), ['intended', '']);
+});
+
+test('a verdict on a difference that changed, or on nothing that can be told, is taken out with the reason', (t) => {
+  const changed = [{ ...FOUND[0], key: HEX(8), evidence: '#e1 의 color: red 에서 green' }, FOUND[1]];
+  const cases = [[without('key'), changed, /비운 답 1건: S01-1 S01:a #e1 의 color: red 에서 blue[^\n]*까닭: 지금 목록에 없는 차이의 것/], [(rows) => { delete rows[0].key; delete rows[0].items; }, FOUND, /비운 답 1건: #e1 의[^\n]*까닭: 항목, 자리, 근거 칸이 빠져/],
+    [(rows) => { delete rows[0].key; delete rows[0].foundIn; }, FOUND, /항목, 자리, 근거 칸이 빠져/], [(rows) => { rows[0].key = HEX(2); }, FOUND, /key 와 나머지 칸이 서로 다른 차이를 가리킴/]];
+  for (const [spoil, now, why] of cases) {
+    const { look, fill, rows } = combining(t, { verdict: 'intended', resolution: '' });
+    fill(spoil);
+    const r = look(now);
+    assert.deepEqual([r.open.length, rows().map((c) => c.why)], [1, ['', '까닭 2']], String(why));
+    for (const what of [why, CLEARED]) assert.match(r.cleared, what);
+    assert.equal(look(now).cleared, '', 'said once');
+  }
+  const { look, fill } = combining(t);
+  fill((rows) => { Object.assign(rows[0], { verdict: null, why: 3, resolution: null }); });
+  assert.equal(look().open.length, 1, 'a value of another kind is no verdict and no crash');
 });

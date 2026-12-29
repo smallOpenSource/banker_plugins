@@ -21,7 +21,7 @@ import { captureState, commands as captureCommands, elementsDoc } from './captur
 import { composeSets, documentText, mergeStateSteps, removeRecords } from './change-set.mjs';
 import { wordedOption } from './checkpoint.mjs';
 import { approvedMaterial, approvedPage, isApproval, modifyProblems, probesOf, writePage } from './modify.mjs';
-import { afterRemoval, belongs, compareElements, declares, entryVerdict, interactions, judge, pairNodes, placeOf, readPages, refusal, removable, residualPixels, sideEffects } from './preview-compare.mjs';
+import { afterRemoval, belongs, compareElements, declares, entryVerdict, goneRows, interactions, judge, pairNodes, placeOf, readPages, refusal, removable, residualPixels, rowsByQuestion, rowsIn, sideEffects, tellRows } from './preview-compare.mjs';
 import { NO_REASON, PfError, beginPhase, filledIn, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, recordMetrics, resolveRun, sha256, writeJson } from './run-state.mjs';
 import { checkRun, layoutProps, validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
@@ -199,14 +199,15 @@ function firstPair(m, item) {
 
 // ---------- the reviewer ----------
 
-/** Puts the questions before the reviewer and reads the answers back: Map of key to { accepted, evidence, reviewer }, and what is open. */
-function reviews(m, questions) {
-  const file = join(m.runDir, REVIEW), old = existsSync(file) ? readJson(file).candidates : [], byKey = new Map(), answers = new Map(), open = [];
-  for (const { place, ...q } of questions) {
-    if (byKey.has(q.key)) { byKey.get(q.key).places.push(place); continue; }
-    const was = old.find((o) => o.key === q.key);
-    byKey.set(q.key, { ...q, places: [place], accepted: was?.accepted ?? null, evidence: was?.evidence ?? '', reviewer: was?.reviewer ?? '' });
-  }
+const str = (v) => (typeof v === 'string' ? v : '');
+/** What a reader of modify/compare-review.json sees of the parts of `key`, and the answer in a row. */
+const ANSWERS = { idOf: ({ item, seq, selector, property, before, after }) => JSON.stringify([item, seq, selector, property, before, after].map((v) => (v === undefined ? [] : v))), said: (r) => (typeof r.accepted === 'boolean' || str(r.evidence).trim() ? JSON.stringify([r.accepted, r.evidence, r.reviewer]) : '') };
+/** Puts the questions before the reviewer and reads the answers back: Map of key to { accepted, evidence, reviewer }, what is open, and why answers were taken out. */
+export function reviews(m, questions) {
+  const file = join(m.runDir, REVIEW), old = existsSync(file) ? rowsIn(readJson(file), REVIEW) : [], byKey = new Map(), answers = new Map(), open = [];
+  for (const { place, ...q } of questions) if (byKey.has(q.key)) byKey.get(q.key).places.push(place); else byKey.set(q.key, { ...q, places: [place] });
+  const { of, gone, lost } = rowsByQuestion(old, [...byKey.values()], ANSWERS);
+  for (const [key, { keyOnly, ...q }] of byKey) { const was = of.get(key); byKey.set(key, { ...q, accepted: was?.accepted ?? null, evidence: str(was?.evidence), reviewer: str(was?.reviewer) }); }
   if (questions.length || old.length) writeJson(file, { schemaVersion: 1, modifySha256: m.modifySha256, candidates: [...byKey.values()] });
   for (const c of byKey.values()) {
     const what = `${c.item ?? '대상 밖'} ${c.places.join(', ')} ${c.property === 'probe' ? `확인 조작 ${c.selector} 의 기대 변경` : evidenceOf(c)}`;
@@ -215,7 +216,7 @@ function reviews(m, questions) {
     else if (insideWords(c.evidence).length) open.push(`근거에 내부 말이 있음(${insideWords(c.evidence).join(', ')}): ${what}. 보고서에 그대로 나오므로 evidence 를 화면의 말로 고침`);
     else answers.set(c.key, { accepted: c.accepted, evidence: c.evidence, reviewer: c.reviewer });
   }
-  return { answers, open };
+  return { answers, open, cleared: tellRows(REVIEW, [...goneRows(gone.filter(ANSWERS.said)), ...lost], (r) => `${str(r.item) || '대상 밖'} ${str(r.selector) || '요소 이름 없음'} 의 ${str(r.property) || '속성 이름 없음'}`) };
 }
 
 // ---------- everything together ----------
@@ -255,24 +256,24 @@ function reportText(m, differences, probes, why) {
 
 /**
  * What the reviewer decides: differences for which everything else is in order, and changed expectations of probes.
- * Returns { facts, changes, answers, open, count }: what is known about each difference, the changed expectations, the
- * answers by key, the questions without an answer as lines, and how many were asked.
+ * Returns { facts, changes, answers, open, cleared, count }: what is known about each difference, the changed expectations,
+ * the answers by key, the questions without an answer as lines, why answers were taken out, and how many were asked.
  */
 function askReviewer(m, { units, roots, causes, ownersOf, firsts, beside }) {
   const facts = new Map(), questions = [], keyOf = (d, cause) => hashJson([cause.code, cause.seq, cause.item, elementOf(d), d.property, d.before, d.after]);
   const ask = (d, f, owner) => {
     facts.set(d, f);
     if (f.judged || f.cause.code === 'unstable' || refusal(d, { ...f, review: SURE })) return;
-    questions.push({ key: keyOf(d, f.cause), item: owner ?? null, seq: f.cause.seq, author: f.record?.author ?? '', why: f.record?.why ?? '', selector: d.selector, property: d.property, before: d.before, after: d.after, place: placeOf(d) });
+    questions.push({ key: keyOf(d, f.cause), item: owner ?? null, seq: f.cause.seq, author: f.record?.author ?? '', why: f.record?.why ?? '', selector: d.selector, property: d.property, before: d.before, after: d.after, place: placeOf(d), ...(elementOf(d) === d.selector ? {} : { keyOnly: true }) }); // a new element: its text is in the key alone
   };
   for (const [id, { differences, facts: given }] of firsts) for (const d of differences) ask(d, given.get(d), id);
   for (const [d, f] of beside.facts) ask(d, f);
   for (const d of roots) ask(d, factOf(m, d, causes.get(d)), ownersOf(d, units.get(placeOf(d)))[0]);
   const changes = m.quality.flatMap((r) => r.probeChanges.map((p) => ({ ...p, record: r, key: hashJson(['probe', r.seq, p.id, p.expect]) })));
   for (const p of changes) questions.push({ key: p.key, item: p.record.item, seq: p.record.seq, author: p.record.author, why: p.why, selector: p.id, property: 'probe', before: null, after: JSON.stringify(p.expect), place: `확인 조작 ${p.id}` });
-  const { answers, open } = reviews(m, questions);
+  const { answers, open, cleared } = reviews(m, questions);
   for (const [d, f] of facts) f.review = f.judged ?? answers.get(keyOf(d, f.cause)) ?? null;
-  return { facts, changes, answers, open, count: questions.length };
+  return { facts, changes, answers, open, cleared, count: questions.length };
 }
 const rectOf = (unit) => (unit?.b ?? unit?.a)?.e.rect ?? null;
 /** What is known about a difference between the approved set and the final page. `found` is its cause. */
@@ -334,7 +335,7 @@ async function analyse(m) {
   const doc = { schemaVersion: 1, modifySha256: m.modifySha256, approvedSetSha256: m.page.setSha256, entries, sideEffects: [...judgedBy(beside.differences, 'preview-approved'), ...outside], derivedShifts: c.derivedShifts, pixelChecks: c.pixelChecks,
     removedRecords, skipped: notCompared(m, c) };
   const wrong = [...finals, ...judged.flatMap((x) => x.wrong ?? [])].filter((d) => d.verdict === 'mismatch');
-  return { doc, open: asked.open, ...repairsFor(m, entries, wrong, told), questions: asked.count };
+  return { doc, open: asked.open, cleared: asked.cleared, ...repairsFor(m, entries, wrong, told), questions: asked.count };
 }
 
 /** What became of the one repair and of the removal, on the entries of the items. */
@@ -521,6 +522,7 @@ async function compare({ runDir, stdout, stderr }) {
     const m = Object.assign(material(runDir), { work, save, left: () => end - performance.now() });
     m.save();
     const a = await analyse(m), doc = withRepairs(m, a.doc), agreed = agreedTexts(runDir, RESULT);
+    stdout.write(a.cleared);
     for (const e of doc.entries) e.reportText = agreed.of(e.reportText);
     const problems = validate('preview-compare', doc);
     if (problems.length) throw new PfError(`비교 결과가 계약에 맞지 않음. ${problems.slice(0, 5).join(', ')}`);

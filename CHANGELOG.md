@@ -880,6 +880,7 @@
 - `persona-feedback-ui`: 브리핑의 "그대로 둠" 장인데 두 화면의 상자 안 글자가 다른 것. 이제 `briefing shoot` 가 상자 안 글자를 기록하고, 다른데 장의 글에 새 글자가 없으면 `briefing build` 까지 멈추고 두 글자를 보인다.
 - `persona-feedback-ui`: 다른 항목이 함께 고친 의견이 보고서와 브리핑에 "고치지 않음" 으로 나오던 것. 이제 `items.json` 의 `excluded` 에 함께 고치는 항목의 번호(`coveredBy`)를 적게 하고, 번호가 있으면 `items check` 가 그 항목에 의견을 넣으라고 돌려보낸다.
 - `persona-feedback-ui`: 에이전트가 `shots/look.json` 을 통째로 다시 쓰며 `sha256` 을 빠뜨리면 다음 명령이 적어 둔 설명을 말없이 지워, 누가 지웠는지 물으며 멈추던 것. 이제 그림이 그대로면 설명을 되살린다. 그림이 바뀌었으면 비우고, 어느 그림이 왜 비었는지 그 줄과 다음 명령들의 출력에 나온다. `previews/look.json` 과 브리핑의 검토 기록도 같다. 같은 화면을 다시 찍어 파일만 조금 달라진 때도 설명이 남는다.
+- `persona-feedback-ui`: 검토자가 `review.json` 이나 `compare-review.json` 을 통째로 다시 쓰며 `key` 를 빠뜨리면 판정을 말없이 비우고, 남아 있는 충돌을 고친 것으로 적고, `spots` 가 빠지면 오류로 죽던 것. 이제 나머지 칸이 한 차이와만 맞으면 판정을 살리고, 아니면 비운 답과 까닭을 한 번 알린다. 값이 바뀐 차이의 답은 이어받지 않는다.
 - `setup-lsp`: Git Bash 없이 PowerShell 만 쓰는 Windows 의 Claude Code 에서, 깐 언어 서버가 답하는지 잴 명령이 없던 것. 이제 `scripts/server-check.sh`, `server-check.ps1` 이 깔린 서버를 하나씩 띄워 재고 까닭을 낸다. 답하지 않는 서버는 제한 시간에 끝내고 프로세스를 남기지 않는다.
 
 ### 알려진 제한

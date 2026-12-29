@@ -22,7 +22,7 @@ import { classify, noVisibleChangeProblems } from './classify.mjs';
 import { changedValues, droppedIn, droppedLine } from './changed-values.mjs';
 import { PREVIEWS, lookAt, toLook } from './look.mjs';
 import { addsUnmarked, checkOverlay, lostIds, markKinds, unsureLine } from './no-overlay.mjs';
-import { interactions, itemElements, pairNodes, placeOf, readPages, sideEffects } from './preview-compare.mjs';
+import { goneRows, interactions, itemElements, pairNodes, placeOf, readPages, rowsByQuestion, rowsIn, sideEffects, tellRows } from './preview-compare.mjs';
 import { NO_REASON, PfError, assertInputUnchanged, beginPhase, failPhase, filledIn, finishPhase, hashInputs, hashJson, hashPath, phaseElapsed, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { APPROVAL_REASONS, DOC_ITEM, checkDocs, loadRun, validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
@@ -948,21 +948,35 @@ async function findCandidates(ctx, pages, { name, sets, records, options, seen, 
   return { checked, list: [...found.values()].map((c) => ({ ...c, evidence: c.spots.length > 1 ? `${c.evidence}. 같은 차이가 다른 ${c.spots.length - 1}곳에도 있음` : c.evidence })) };
 }
 
+const isText = (v) => typeof v === 'string' && v !== '', textOf = (v) => (typeof v === 'string' ? v : '');
+const spotted = (o) => Array.isArray(o.spots) && o.spots.length > 0 && o.spots.every(isText);
+/** Whether a row says what it is about, so that it can stand without a candidate of now. */
+const isWhole = (o) => Array.isArray(o.items) && o.items.length > 0 && [...o.items, o.kind, o.evidence, o.foundIn?.set, o.foundIn?.screen, o.foundIn?.state].every(isText);
+/** What a reader of review.json sees of the parts of `key`, and the verdict in a row. */
+const VERDICTS = { idOf: (c) => (isWhole(c) ? hashJson([c.kind, c.items, c.foundIn.set, placeOf(c.foundIn), c.evidence.replace(/\. 같은 차이가 다른 \d+곳에도 있음$/, '')]) : ''), said: (c) => (textOf(c.verdict) || textOf(c.why).trim() ? hashJson([c.verdict ?? '', c.why ?? '', c.resolution ?? '']) : '') };
+/** The rows of the reviewer: { of, rest, lost }, those of the candidates in `list`, whole ones of no candidate, and the verdicts that count for nothing. */
+function verdictsIn(path, file, list) {
+  const old = existsSync(path) ? rowsIn(readJson(path), file) : [], { of, gone, lost } = rowsByQuestion(old, list, VERDICTS);
+  const rest = gone.filter(isWhole).map((o) => ({ ...o, ...Object.fromEntries(['verdict', 'why', 'resolution'].map((k) => [k, textOf(o[k])])), foundIn: { ...o.foundIn, probe: o.foundIn.probe ?? null } }));
+  return { of, rest, lost: [...lost, ...gone.filter((o) => !isWhole(o) && VERDICTS.said(o)).map((row) => ({ row, why: '항목, 자리, 근거 칸이 빠져 무엇의 판정인지 알 수 없음' }))] };
+}
+
 /**
- * Puts candidates before the reviewer in <file> and reads the verdicts back. Returns { conflicts, open }: the judged
- * ones as conflicts of the contract, and what still has to be done. A candidate of an earlier run that is not in `list`
- * is solved when an item of it left the set (`held`) or when all its spots were looked at again (`checked(spot)`).
+ * Puts candidates before the reviewer in <file> and reads the verdicts back. Returns { conflicts, open, cleared }: the
+ * judged ones as conflicts of the contract, what still has to be done, and why verdicts were taken out. A candidate of an
+ * earlier run that is not in `list` is solved when an item of it left the set (`held`) or when all its spots were looked
+ * at again (`checked(spot)`); one that lost its spots, only when this run skipped nothing (`complete`).
  * Otherwise nobody knows, so it stays: without a verdict it is still open, and a conflict is reported as remaining.
  * An `unsure` candidate keeps the items that an earlier run named for it. Every element stays in the file, but the same
  * difference in elements that look alike (`like`) is told once, and one verdict on any of them holds for all of them.
  */
-function review(ctx, file, list, { checked, held = () => false, solved }) {
-  const path = join(ctx.runDir, file), old = existsSync(path) ? readJson(path).candidates : [], open = [], unseen = (o) => o.spots.filter((s) => !checked(s));
-  const merged = list.map(({ unsure, ...c }) => { const was = old.find((o) => o.key === c.key); return { ...c, items: unsure && was && !held(was) ? was.items : c.items, spots: [...new Set([...c.spots, ...(was ? unseen(was) : [])])], verdict: was?.verdict ?? '', why: was?.why ?? '', resolution: was?.resolution ?? '', gone: false }; });
-  const rest = old.filter((o) => !list.some((c) => c.key === o.key)), stays = rest.filter((o) => (!o.gone || o.resolution === 'held') && !held(o) && unseen(o).length);
+export function review(ctx, file, list, { checked, held = () => false, solved, complete }) {
+  const path = join(ctx.runDir, file), { of, rest, lost } = verdictsIn(path, file, list), open = [], unseen = (o) => (spotted(o) ? o.spots.filter((s) => !checked(s)) : []);
+  const merged = list.map(({ unsure, ...c }) => { const was = of.get(c.key) ?? {}; return { ...c, items: unsure && isWhole(was) && !held(was) ? was.items : c.items, spots: [...new Set([...c.spots, ...unseen(was)])], verdict: textOf(was.verdict), why: textOf(was.why), resolution: textOf(was.resolution), gone: false }; });
+  const stays = rest.filter((o) => (!o.gone || o.resolution === 'held') && !held(o) && (spotted(o) ? unseen(o).length > 0 : !complete));
   const gone = rest.filter((o) => o.verdict === 'conflict' && !stays.includes(o)).map((o) => ({ ...o, gone: true, resolution: !['', 'remaining', 'held'].includes(o.resolution) ? o.resolution : held(o) ? 'held' : solved }));
   const groups = new Map(), judged = (c) => ['intended', 'conflict'].includes(c.verdict) && filledIn(c.why) !== '';
-  for (const c of [...merged, ...stays]) { const k = hashJson([c.like ?? c.key, c.items, c.foundIn.set]); groups.set(k, [...(groups.get(k) ?? []), c]); }
+  for (const c of [...merged, ...stays]) { const k = hashJson([c.like ?? c.key ?? VERDICTS.idOf(c), c.items, c.foundIn.set]); groups.set(k, [...(groups.get(k) ?? []), c]); }
   for (const list of groups.values()) {
     const given = new Map(list.filter(judged).map(({ verdict, why, resolution }) => [`${verdict} ${resolution}`, { verdict, why, resolution }]));
     if (given.size === 1) for (const c of list) if (!c.verdict && !c.why.trim()) Object.assign(c, [...given.values()][0]);
@@ -974,7 +988,8 @@ function review(ctx, file, list, { checked, held = () => false, solved }) {
     tell(list.filter((c) => judged(c) && c.verdict === 'conflict' && c.resolution !== 'remaining' && merged.includes(c)), (c) => `충돌이 남음: ${c.items.join(', ')} ${placeOf(c.foundIn)} ${c.evidence}`);
   }
   const record = ({ items, kind, foundIn, evidence, verdict, why, resolution }) => ({ items, kind, foundIn, evidence, verdict, why, resolution: verdict === 'conflict' ? resolution : '' });
-  return { conflicts: open.length ? [] : [...merged, ...stays.map((c) => ({ ...c, resolution: 'remaining' })), ...gone].map(record), open };
+  return { conflicts: open.length ? [] : [...merged, ...stays.map((c) => ({ ...c, resolution: 'remaining' })), ...gone].map(record), open,
+    cleared: tellRows(file, [...goneRows(rest.filter((o) => !stays.includes(o) && o.verdict !== 'conflict' && VERDICTS.said(o))), ...lost], (o) => `${isWhole(o) ? `${o.items.join(', ')} ${placeOf(o.foundIn)} ` : ''}${textOf(o.evidence) || textOf(o.why) || '내용 없음'}`) };
 }
 
 /**
@@ -1068,6 +1083,7 @@ async function combineSet(ctx, { name, dir, html, sets, records = [], options, s
       probesChecked: seen.places.filter((p) => p.probe).length, probesSkipped, rounds: 1, combinedOmitted: [] } };
   });
 }
+const skippedNothing = ({ combination: c }) => !c.statesSkipped.length && !c.probesSkipped.length;
 const elementsOfSet = (set, html, seen) => elementsDoc(set, sha256(html), [...seen.captures.values()], seen.unstable);
 
 // ---------- preview combine --set recommended ----------
@@ -1100,7 +1116,8 @@ async function combineRecommended({ runDir, stdout, stderr }) {
     const r = await combineSet(ctx, { name: 'recommended', dir: 'previews/combination', html, sets, options, stateSteps, left, stdout });
     if (options.size && !r.replayed.length) return stop(['권고 조합을 어느 상태에서도 재생하지 못함. 모음 시안이 지금의 권고와 다름. 다시 실행하면 새 시간으로 이어감'], '조합 점검의 시간 상한 또는 재생 실패');
     const other = await alternativeCandidates(ctx, { options, left }), list = [...r.list, ...other.list];
-    const { conflicts, open } = review(ctx, 'previews/review.json', list, { checked: (spot) => r.checked.has(spot) || (spot.startsWith('alternative ') && !other.skipped.has(spot)), held: (c) => c.foundIn.set === 'recommended' && !c.items.every((id) => options.has(id)), solved: 'combo-change' });
+    const { conflicts, open, cleared } = review(ctx, 'previews/review.json', list, { complete: skippedNothing(r) && !other.skipped.size, checked: (spot) => r.checked.has(spot) || (spot.startsWith('alternative ') && !other.skipped.has(spot)), held: (c) => c.foundIn.set === 'recommended' && !c.items.every((id) => options.has(id)), solved: 'combo-change' });
+    stdout.write(cleared);
     recordMetrics(runDir, 'proposal', { candidates: list.length, statesSkipped: r.combination.statesSkipped.length, probesSkipped: r.combination.probesSkipped.length });
     if (open.length) return stop([...open, 'previews/review.json 에 verdict, why, resolution 을 적고 다시 실행. 모양이 같은 요소는 하나만 적으면 됨. 충돌은 조합 묶음을 쓰거나 결정의 targets 를 hold(conflict) 로 바꾼 뒤 다시 실행하고, 더 고치지 못하면 resolution 을 remaining 으로 적음']);
     // The draft shows these reasons, and step 11 carries them into the reports.
@@ -1246,7 +1263,8 @@ async function combineApproved({ runDir, stdout, stderr }) {
     const names = unjudged(ctx, sets, records, 'modify');
     if (names.length) { stderr.write(`${askFor(names, 'modify').join('\n')}\n`); return 1; }
     const running = run.phases.modify.status === 'running', end = performance.now() + run.previewLimits.finalMinutes * 60000 - (running ? phaseElapsed(runDir, 'modify') : 0);
-    const r = await combineSet(ctx, { name: 'approved', dir: SHOTS, html: page.text, sets, records, options, stateSteps: page.stateSteps, left: () => end - performance.now(), stdout }), { conflicts, open } = review(ctx, 'modify/review.json', r.list, { checked: (spot) => r.checked.has(spot), held: (c) => !c.items.every((id) => options.has(id)), solved: 'supplement' });
+    const r = await combineSet(ctx, { name: 'approved', dir: SHOTS, html: page.text, sets, records, options, stateSteps: page.stateSteps, left: () => end - performance.now(), stdout }), { conflicts, open, cleared } = review(ctx, 'modify/review.json', r.list, { complete: skippedNothing(r), checked: (spot) => r.checked.has(spot), held: (c) => !c.items.every((id) => options.has(id)), solved: 'supplement' });
+    stdout.write(cleared);
     if (open.length) { stderr.write(`${open.join('\n')}\nmodify/review.json 에 verdict, why, resolution 을 적고 다시 실행. 모양이 같은 요소는 하나만 적으면 됨. 충돌은 보완 기록 conflict 로 한 번 고치고, 더 고치지 못하면 resolution 을 remaining 으로 적음\n`); return 1; }
     if (!r.replayed.length) { stderr.write('승인 조합을 어느 상태에서도 재생하지 못함. 시간 상한 또는 재생 실패. 다시 실행하면 새 시간으로 이어감\n'); return 1; }
     return finish(conflicts, { ...r.combination, setSha256: page.setSha256 }, elementsOfSet('approved', page.text, r.seen));
