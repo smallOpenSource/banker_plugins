@@ -439,14 +439,14 @@ function checkServers(t, name, kind, modes, names = []) {
   writeFileSync(log, "");
   writeFileSync(join(dir, "server.cjs"), SERVER);
   for (const [s, mode] of Object.entries(modes)) {
-    const call = `"${process.execPath}" "${join(dir, "server.cjs")}" "${log}" ${mode}`;
-    if (WIN) { writeFileSync(join(bin, `${s}.${s === "jdtls" ? "bat" : "cmd"}`), `@${call} %*\r\n`); writeFileSync(join(bin, s), "#!/bin/sh\nexit 9\n"); }   // npm 은 sh 파일도 함께 둠
-    else writeFileSync(join(bin, s), `#!/bin/sh\n${call} "$@"\n`, { mode: 0o755 });
+    // 진짜 npm 의 .cmd 처럼 자기 폴더(%~dp0)를 기준으로 부름. 한국어 Windows 의 cmd 는 파일에 UTF-8 로 적은 한글 경로를 CP949 로 읽어 깨뜨림
+    if (WIN) { writeFileSync(join(bin, `${s}.${s === "jdtls" ? "bat" : "cmd"}`), `@"%FAKE_NODE%" "%~dp0..\\server.cjs" "%~dp0..\\pids" ${mode} %*\r\n`); writeFileSync(join(bin, s), "#!/bin/sh\nexit 9\n"); }   // npm 은 sh 파일도 함께 둠
+    else writeFileSync(join(bin, s), `#!/bin/sh\n"${process.execPath}" "${join(dir, "server.cjs")}" "${log}" ${mode} "$@"\n`, { mode: 0o755 });
   }
   const [sh, ps1] = SERVER_CHECK, start = Date.now();
   const sys = WIN ? [join(process.env.SystemRoot, "System32"), join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0"), join(process.env.SystemRoot)] : ["/usr/bin", "/bin"];
   const [cmd, args] = kind === "ps1" ? [PWSH, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", ps1]] : [BASH, [...(WIN ? [] : ["--noprofile", "--norc"]), sh.replaceAll("\\", "/")]];
-  const r = spawnSync(cmd, [...args, ...names], { cwd: dir, encoding: "utf8", timeout: 120_000, env: { ...ps.env, PATH: [bin, ...sys].join(delimiter), TMPDIR: tmp, TEMP: tmp, TMP: tmp, LSP_CHECK_LIMIT: "6" } });
+  const r = spawnSync(cmd, [...args, ...names], { cwd: dir, encoding: "utf8", timeout: 120_000, env: { ...ps.env, PATH: [bin, ...sys].join(delimiter), TMPDIR: tmp, TEMP: tmp, TMP: tmp, LSP_CHECK_LIMIT: "6", FAKE_NODE: process.execPath } });
   assert.equal(r.error, undefined, "끝나지 않음");
   const pids = readFileSync(log, "utf8").split("\n").filter(Boolean).map(Number);
   for (let n = 0; n < 30 && pids.some(alive); n += 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);   // 끝낸 직후 OS 가 거두는 동안
