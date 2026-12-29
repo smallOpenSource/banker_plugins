@@ -27,11 +27,26 @@ function numberedRuns(answer) {
   return runs.map((run) => run.map((text, i) => ({ no: i + 1, ...splitFinding(text.replace(NUMBERED, "").trim(), /\|\s*$/.test(NUMBERED.exec(text)[0])) })));
 }
 
+const UNFOUNDED = /^[\s*#>_]*자료에\s*없는\s*요건[\s*_]*(?:[::](.*))?$/, ITEM = /^\s*(?:[-*+•]|\d+[.)])\s+(?=\S)/, NONE = /^없(?:음|습니다)\.?$/;
+/** 목록이 끝난 줄. 지적이나 제목이 시작되거나, 목록에 적은 것이 있는데 번호가 1 로 돌아온 줄. */
+const endsList = (line, some) => /^[\s*#>_]*(?:총\s*)?지적\s*(?:사항\s*)?[::]?\s*(?:\d|없)/.test(line) || /^\s*#/.test(line) || (some && /^\s*\**(?:no\.?\s*)?1\**\s*[.):|]/i.test(line));
+/** 검수 답을 { list, rest } 로 가른다. list 는 "자료에 없는 요건" 에 적은 것(없다고 했으면 빈 배열, 적지 않았으면 null), rest 는 그 목록을 뺀 답. */
+export function unfoundedIn(answer) {
+  const lines = answer.split(/\r?\n/), at = lines.findIndex((l) => UNFOUNDED.test(l)), said = [];
+  if (at < 0) return { list: null, rest: answer };
+  const add = (line) => { const text = flat(line.replace(ITEM, "").replace(/\*\*|^\s*```\w*\s*$/g, "")); if (text) said.push(text); };
+  let end = at + 1;
+  add(UNFOUNDED.exec(lines[at])[1] ?? "");
+  for (; end < lines.length && !endsList(lines[end], said.length > 0); end += 1) add(lines[end]);
+  return { list: said.length ? said.filter((t) => !NONE.test(t)) : null, rest: [...lines.slice(0, at), ...lines.slice(end)].join("\n") };
+}
+
 /**
  * 검수 답의 지적: { total, items: [{ no, where, rest }] }. total 은 답이 적은 수이고, 적지 않았으면 가른 수. 세지 못했으면 null.
  * "전달했습니다" 라고만 쓴 답과 번호 없는 목록을 0건으로 세어, 검수에서 나온 것이 없다고 알린 세션이 있다. 0 은 답이 그렇게 말한 때만이다.
  */
-export function findingsIn(answer) {
+export function findingsIn(text) {
+  const answer = unfoundedIn(text).rest;
   const runs = numberedRuns(answer), told = totalIn(answer);
   if (told === 0) return { total: 0, items: [] };
   const items = runs.find((r) => r.length === told) ?? runs.sort((a, b) => b.length - a.length)[0] ?? [];

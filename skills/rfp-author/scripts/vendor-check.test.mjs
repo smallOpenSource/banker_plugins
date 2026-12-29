@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { figureLines, unseenFigures } from "./input-figures.mjs";
 import { decisionLines, openItems } from "./open-items.mjs";
+import { scaleCells, scaleReport } from "./scale-table.mjs";
 import { budgetLine, judge, privacyLine, problemsOf, skippedReport } from "./vendor-check.mjs";
 
 // 이 시험을 돌리는 세션의 기록을 원고를 쓴 세션의 것으로 보지 않게 함
@@ -226,6 +227,44 @@ test("입력 자료에 없는 수치를 자리와 함께 뽑고, 자료의 수�
   assert.deepEqual(unseen("## 7. 일정 및 예산", "| M1 | 설계서 | 30% |", "- 하자보수는 1년", "- 가용률 99.9% 이상, 서버 3대", "- 예산은 2억 원"), ["30%: 7. 일정 및 예산", "1년: 7. 일정 및 예산", "99.9%: 7. 일정 및 예산", "3대: 7. 일정 및 예산", "2억 원: 7. 일정 및 예산"]);
   assert.deepEqual(unseen("## 2. 요구 기능", "### 2.3 주요 기능", "### 9.5 개인정보", "직원 300 명이 하루 2천 건, 동시 40명. 결함 0건, 표시율 100%, 질문 1건마다 근거를 표시", "제3자 라이선스와 제26조, 2020년 제정, 1. 원고", "시험은 〈OPEN: 예시 24시간〉, 목표는 95%(〈OPEN: 발주자 확인〉)",
     "| M1 | 3~4개월 차 |", "## 7. 일정", "| M2 | 5개월 | 시험 |", "| M1 일정 | PER-001 건 |", "## 8. 제안 평가 기준", "- 기술 40, 보안 30, 일정 20. 보통이면 50%"), []);
+});
+
+const MEMO = "- 직원 300명이 인사 규정과 휴가, 경비 처리를 묻는 챗봇\n- 문서 1,200건. 하루 질문은 2,000건쯤. 답은 5초 안에\n- 기간은 6개월\n- 앞단 보안 제품: SentryWall 7\n| 동시 사용자 | 40 |\n";
+const scaleTable = (...rows) => ["## 2. 요구 기능 (Scope)", "", "### 2.2 구축 규모 (물량)", "", "| 항목 | 규모 | 비고 |", "|---|---:|---|", ...rows, "", "### 2.3 핵심 영역"].join("\n");
+
+test("규모 표의 수는 값이 1 이어도, 단위가 무엇이어도 자료에 없으면 바꿀 줄과 함께 낸다", () => {
+  const rows = (...lines) => scaleCells(scaleTable(...lines), MEMO).map((c) => [c.line, c.name, c.row]);
+  // 2026-12-29 의 두 세션이 확정으로 적고 알리지 않은 칸
+  assert.deepEqual(rows("| 사용자 | 약 300명 | 직원 |", "| 대화 화면 수 | 1개 | 사용자용 대화 화면 |", "| 외부 연계 | 2종 | 사내 문서 서버, 인사 정보 원천 |"), [
+    [8, "대화 화면 수", "| 대화 화면 수 | 〈OPEN: 발주자 확인〉 | 사용자용 대화 화면 |"], [9, "외부 연계", "| 외부 연계 | 〈OPEN: 발주자 확인〉 | 사내 문서 서버, 인사 정보 원천 |"]]);
+  assert.deepEqual(scaleCells(scaleTable("| 화면 | 2종 | |", "| 연계 | 두 곳 | |", "| 질문 | 3개 | |"), "화면은 두 가지, 질문은 세 갈래").map((c) => c.name), ["질문"], "말로 적은 수도 읽음");
+  const changed = (cell) => rows(`| 것 | ${cell} | |`).map((r) => r[2].split("|")[2].trim())[0], open = "〈OPEN: 발주자 확인〉";
+  for (const [cell, now] of [["1식", open], ["약 3종", open], ["**4**", `**${open}**`], ["7개", open], ["6개", open], ["한 곳", open], ["3~5개", open], ["300명, 관리자 3명", `300명, 관리자 ${open}`], ["문서 저장소 1종, 계정 체계 1종", `문서 저장소 ${open}, 계정 체계 ${open}`], ["24시간 운영", `${open} 운영`]]) assert.equal(changed(cell), now, cell);
+  for (const cell of ["300명", "직원 300 명", "2천 건/일", "2,000건/일", "5초 이내", "6개월", "40명", "1,200", "〈OPEN: 1개인지 확인〉", "3종(〈OPEN: 발주자 확인〉)", "질의 1건당 5초 이내", "인사 규정, 휴가", "문서 저장소. 5절 참조, PER-001"]) assert.deepEqual(rows(`| 것 | ${cell} | 1개 |`), [], cell);
+});
+
+test("규모 표는 제목의 단계와 상관없이 바로 위 제목이나 머리 칸으로 알고, 다른 표는 보지 않는다", () => {
+  const found = (...lines) => scaleCells(lines.join("\r\n"), MEMO).map((c) => c.row);
+  assert.deepEqual(found("## 물량", "| 구분 | 기준 |", "|---|---|", "| 화면 | 9개 |"), ["| 화면 | 〈OPEN: 발주자 확인〉 |"]);
+  assert.deepEqual(found("### 2.1 개요", "| 번호 | 항목 | 기준 규모 | 산정 |", "|---|---|---|---|", "| 1 | 화면 | 9개 | 8개 |"), ["| 1 | 화면 | 〈OPEN: 발주자 확인〉 | 8개 |"]);
+  assert.deepEqual(found("### 2.2 구축 규모", "", "### 2.3 지표", "| 항목 | 값 |", "|---|---|", "| 화면 | 9개 |", "## 8. 평가 기준", "| 항목 | 사업 규모 | 배점 |", "|---|---|---|", "| 실적 | 3건 | 10 |"), []);
+});
+
+test("규모 칸을 두려면 근거를 받고, 자료의 글인지 저자의 말인지 가려 보낼 글에 적는다", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rfp 규모-")), memo = join(dir, "메모.md"), docx = join(dir, "자료.docx"), doc = scaleTable("| 주제 영역 | 3개 | |", "| 화면 | 1개 | |");
+  try {
+    writeFileSync(memo, MEMO);
+    writeFileSync(docx, Buffer.from([0x50, 0x4b, 3, 4, 0, 0, 0xff, 0xfe]));
+    const none = scaleReport(doc, [memo], ["화면: <근거가 되는 자료의 글 그대로. 자료에 없으면 넣은 까닭>"]);
+    assert.equal(none.bad.length, 2);
+    assert.match(none.bad[1], /^8행: [^\n]*"화면: 1개"[^\n]*\n {2}\| 화면 \| 〈OPEN: 발주자 확인〉 \| \|\n[^\n]*--scale "화면: </);
+    assert.match(none.lines.join("\n"), /\n- 화면: 1개 \(8행\. 근거를 적지 않음\)$/);
+    assert.deepEqual(figureLines(none.rest, [memo]), [], "같은 수를 두 번 알리지 않음");
+    const both = scaleReport(doc, [memo], ["주제영역: 인사 규정과 휴가, 경비 처리를 묻는 챗봇", "화면 : 대화에서 정하심"]);
+    assert.deepEqual([both.bad, both.lines.slice(1)], [[], ["- 주제 영역: 3개 (7행. 저자가 근거로 든 자료의 글 인사 규정과 휴가, 경비 처리를 묻는 챗봇)", "- 화면: 1개 (8행. 자료에서 확인하지 못한 저자의 말: 대화에서 정하심)"]]);
+    const lost = scaleReport(doc, [memo, docx], []);
+    assert.deepEqual([lost.bad, lost.lines.length, scaleReport(doc, [docx], []).lines, scaleReport(doc, [], []).lines], [[], 3, [], []], "읽지 못한 자료가 있으면 알리기만 함");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("견주지 못한 자료는 그렇게 말하고, 받은 자료가 없거나 수치가 다 있으면 말하지 않는다", () => {

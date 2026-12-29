@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decide, replyIn } from "../../../hooks/reply-check.mjs";
-import { findingsIn, isSame, placesOf } from "./review-places.mjs";
+import { findingsIn, isSame, placesOf, unfoundedIn } from "./review-places.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./vendor-check.mjs", import.meta.url));
 // 2026-12-28 세션의 원고와 검수 답을 줄인 것. 지적 1 의 자리가 셋인데 하나만 고치고 "고쳤다" 고 답한 세션이다
@@ -51,6 +51,18 @@ test("세지 못한 답은 0건이 아니다. 0건은 답이 정한 꼴로 그�
   const total = (answer) => findingsIn(answer).total;
   for (const answer of [...UNREAD, "", "지적 4건을 전달했습니다.", "- §7 근거 없음\n- §9 합격 조건 없음\n\n지적 2건", "기밀 지적 0건이고 나머지 지적은 전달했습니다.", "## 보안\n지적 없음\n## 일정\n- §7 근거 없음", "- 보안: 지적 없음"]) assert.equal(total(answer), null, answer);
   for (const answer of ["지적 0건", "검수를 마쳤습니다.\n\n**지적 0건**", "총 지적 사항: 0건", "지적 0건입니다.", "지적 없음", "원고를 끝까지 읽었습니다.\n지적 사항 없습니다."]) assert.equal(total(answer), 0, answer);
+});
+
+test("자료에 없는 요건의 목록을 지적과 가르고, 적지 않은 것을 없다고 하지 않는다", () => {
+  const list = (head, ...items) => unfoundedIn([head, ...items, "", ANSWER].join("\n")).list, two = ["SFR-006 개인 휴가 조회: 바란다는 말이 없음", "§2.6 인사 정보"];
+  for (const items of [["자료에 없는 요건", `- ${two[0]}`, `- ${two[1]}`], ["**자료에 없는 요건:**", "", `1. ${two[0]}`, `2. **${two[1]}**`], ["```text", "자료에 없는 요건", ...two, "```"]]) {
+    const answer = [...items, "", ANSWER].join("\n");
+    assert.deepEqual(unfoundedIn(answer).list, two, answer);
+    assert.deepEqual(named(answer, DOC), named(ANSWER, DOC), "지적의 자리는 그대로임");
+  }
+  assert.deepEqual([list("자료에 없는 요건: 없음"), list("자료에 없는 요건", "- 없음"), list("자료에 없는 요건"), unfoundedIn(ANSWER).list], [[], [], null, null]);
+  assert.deepEqual(findingsIn("자료에 없는 요건\n- SFR-006 조회\n\n지적 0건"), { total: 0, items: [] });
+  assert.equal(findingsIn("자료에 없는 요건\n- SFR-006 조회\n\n1. §9 기준 없음\n2. §3 근거 없음").total, 2);
 });
 
 test("자리의 글이 바뀌었는지 잰다. 다른 자리의 고침이나 제목만 바꾼 것은 바뀐 것이 아니다", () => {
@@ -123,6 +135,35 @@ for (const runtime of ["claude", "codex"]) {
     // 둘째 턴에 원고를 되돌리면 글도 바뀐다
     writeFileSync(doc, DOC);
     assert.match(replyIn(run("final", doc).out), /지적 2 「[^」]+」: 그대로인 자리 SFR-001/);
+  }));
+}
+
+for (const runtime of ["claude", "codex"]) {
+  test(`${runtime}: 자료에 없는 규모는 검수 전에 돌려보내고, 검수자가 찾은 자료에 없는 요건을 보낼 글에 적는다`, () => session(runtime, ({ doc, memo, run, agent, review, round, fill }) => {
+    const row = "| 대화 화면 수 | 1개 | 사용자용 |", table = `### 2.2 구축 규모 (물량)\n| 항목 | 규모 | 비고 |\n|---|---|---|\n${row}\n\n`, put = (text) => writeFileSync(doc, text.replace("### 2.3", `${table}### 2.3`));
+    put(DOC);
+    const held = run("review", doc, memo);
+    assert.equal(held.status, 1, held.out);
+    assert.match(held.out, /^10행: [^\n]*"대화 화면 수: 1개"[^\n]*\n {2}\| 대화 화면 수 \| 〈OPEN: 발주자 확인〉 \| 사용자용 \|\n[^]*아직 검수를 맡기지 않았음/m);
+    assert.ok(!readdirSync(dirname(doc)).includes("references") || !readdirSync(join(dirname(doc), "references")).some((n) => n.startsWith("review-")));
+    // 근거를 대면 맡기고, 검수자에게도 알린다
+    assert.equal(run("review", doc, memo, "--scale", "대화 화면 수: 화면을 하나로 봄").status, 0);
+    const told = `${join(round(), readdirSync(round()).find((n) => n.startsWith("request-")))} 를 끝까지 읽고 그대로 하라.`;
+    assert.match(readFileSync(told.replace(" 를 끝까지 읽고 그대로 하라.", ""), "utf8"), /10행: 입력 자료에서 찾지 못한 규모 "대화 화면 수: 1개"\. 자료에서 확인하지 못한 저자의 말: 화면을 하나로 봄/);
+    agent(told, `자료에 없는 요건\n- SFR-001 질의응답: 근거가 없음\n- INR-009 인사 연계: 근거가 없음\n- §2.6 사용 기록\n\n${ANSWER}`);
+    assert.match(run("findings", doc).out, /^지적 3건\./m);
+    put(FIXED);
+    fill((i) => { i.done = true; for (const name of Object.keys(i.kept)) i.kept[name] = "메모에 있는 말"; });
+    const end = run("final", doc), sent = replyIn(end.out);
+    assert.equal(end.status, 0, end.out);
+    assert.match(sent, /\n- 대화 화면 수: 1개 \(10행\. 자료에서 확인하지 못한 저자의 말: 화면을 하나로 봄\)\r?\n/);
+    assert.match(sent, /입력 자료에 없는데 원고에 넣은 요건\([^\n]*\):\r?\n- SFR-001 질의응답: 근거가 없음\r?\n- §2\.6 사용 기록/, "원고에서 뺀 INR-009 는 적지 않음");
+    // 근거를 지우면 다시 걸리고, 점검도 알린다. 〈OPEN〉 으로 바꾸면 말하지 않는다
+    const bare = run("final", doc, "--scale", "없음");
+    assert.deepEqual([bare.status, /근거를 적지 않음/.test(replyIn(bare.out)), run(doc).status], [1, true, 1]);
+    writeFileSync(doc, readFileSync(doc, "utf8").replace("1개", "〈OPEN: 발주자 확인〉"));
+    const open = run("final", doc);
+    assert.deepEqual([open.status, /대화 화면 수: 1개/.test(open.out)], [0, false], open.out);
   }));
 }
 
