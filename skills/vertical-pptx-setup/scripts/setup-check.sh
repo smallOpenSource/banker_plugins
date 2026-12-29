@@ -101,14 +101,29 @@ check_office() {
   if [ ! -s "$DECK" ]; then say no "$say_v: 판만 확인, PDF 변환 미확인. 바꿔 볼 표본 덱을 만들지 못함. 위의 꾸러미를 깐 뒤 이 확인을 다시 돌림"; return; fi
   ns_run 120 new "$LIB'$OFFICE' '-env:UserInstallation=file://$NS_DIR/profile' --headless --convert-to pdf --outdir '$NS_DIR' '$DECK'"
   if [ "$(head -c 4 "$NS_DIR/a.pdf" 2> /dev/null)" = %PDF ]; then say ok "$say_v. 표본 덱을 PDF 로 바꿈(pdf-ok)"
-  else say no "$say_v: 판만 확인, PDF 변환 미확인. PDF 가 나오지 않음($(code), 오류: $(why)). 직접 볼 명령: \`$LIB$OFFICE --headless --convert-to pdf <덱.pptx>\`"; fi
+  else say no "$say_v: 판만 확인, PDF 변환 미확인. PDF 가 나오지 않음($(code), 오류: $(why)). 새 격리 프로필로 바꿔 본 결과임. 직접 볼 명령: \`$LIB$OFFICE --headless --convert-to pdf <덱.pptx>\`"; TRIED=1; fi
 }
 
-BUILDER="" NODE_WHY="" PY_WHY="" OFFICE="" LIB=""
+# 글을 받아 두고 임시 폴더를 지운 뒤, 지워졌는지 본 대로 "알아 둘 것" 의 끝에 넣음. 지우지 않은 폴더를 지웠다고 답한 일이 있음
+send_result() {
+  local all line gone="지움(지운 뒤 없는 것을 봄)"
+  all=$(finish)
+  for line in 1 2 3 4 5; do rm -rf "$NS_DIR" 2> /dev/null; [ -e "$NS_DIR" ] || break; sleep 0.2; done   # 막 끈 프로세스가 아직 쓰고 있을 수 있음
+  [ ! -e "$NS_DIR" ] || gone="지우지 못함. 남은 경로: $NS_DIR. 칠 명령: \`rm -rf \"$NS_DIR\"\`"
+  printf '%s\n' "$all" | while IFS= read -r line; do
+    [ "$line" != "[보낼 글 끝]" ] || echo "- 이 확인이 쓴 임시 폴더(표본 덱, 격리 프로필): $gone"
+    printf '%s\n' "$line"
+  done
+}
+
+BUILDER="" NODE_WHY="" PY_WHY="" OFFICE="" LIB="" TRIED=""
 check_node
 check_pptxgenjs
 check_python
 check_office
 say note "LibreOffice 는 선택이다. 없어도 덱을 만들고 verify_a4p.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다."
 while IFS= read -r line; do say note "$line"; done < <(bash "$(dirname "$0")/brew-bottle.sh" --why node)   # setup-node 로 깔았어도 까닭을 남김
-finish
+send_result
+# 이 스킬만의 마지막 줄. 변환이 안 되자 명령을 짜서 두 번 더 해 보고, 그때 만든 폴더를 지우지 않고 지웠다고 적은 일이 있어, 지시를 출력의 맨 끝에 둠
+[ -z "$TRIED" ] || echo "[적을 때] PDF 변환은 위에 적은 대로 이미 새 격리 프로필로 해 봤음. 덱을 만들거나 변환 명령을 짜서 다시 해 보지 않고 위의 글로 보고함"
+echo "[적을 때] 지웠다는 말은 그 경로를 지운 명령이 종료 0 인 것만 적고, 따로 만든 임시 폴더가 남았으면 그 경로를 적음"
