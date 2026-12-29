@@ -5,11 +5,13 @@
  *   Claude Code  <config>/projects/<project>/<session>/subagents/agent-<id>.jsonl and its .meta.json (CLAUDE_CODE_SESSION_ID)
  *   Codex        $CODEX_HOME/sessions/<y>/<m>/<d>/rollout-*.jsonl whose parent thread is CODEX_THREAD_ID
  *
- *   readReviews({ codex, since, env, planned })  { rounds, architect, critic, own, unseen, after, lines, stories }, or null when nothing can be read:
+ *   readReviews({ codex, since, env, planned, built })  { rounds, architect, critic, own, unseen, after, lines, stories, work, mute }, or null when nothing can be read:
  *     the plan's last verdict line of each reviewer, the rounds that ended with a Critic's verdict, and the verdicts
- *     after the plan as { label, line, silent, at, watch, lost }. A reviewer of the code that never gave a verdict line is there too, with
+ *     after the plan as { label, line, silent, at, watch, lost, role, start, file }. A reviewer of the code that never gave a verdict line is there too, with
  *     line null, and silent when it left no answer at all. `watch`: what its answer lets pass but wants looked after. `lost`: the record of an answer whose `남길 것` cannot be read. `since` (ms) leaves out an earlier run of the same session.
  *     With `planned: false` nobody since then reviewed a plan (OMC's ralph starts after it), so everyone is in `after`.
+ *     With `built: false` nothing has been built yet, so every Architect and Critic reviewed the plan. `work`: when the first executor started, or null.
+ *     `mute`: the reviewers named by Codex's plan procedure that left no verdict line, in the form of `after`.
  *     `own`: the plan was reviewed by Codex's own procedure (ralph-qa's codex-plan.md, which names its seats), whose consent is both
  *     reviewers'. `unseen`: there, no round has the approval of both, so what the Critic approved the Architect did not.
  *     `critics`: how many Critics approved the code, each a sub-agent of its own.
@@ -22,8 +24,8 @@ import { join } from "node:path";
 
 const VERDICT = /^[\s>*_#`[-]*(?:[A-Z]+\s+)?VERDICT\b[\s*_`]*:/;
 // How OMC's Architect ends a review since 5.30: CLEAR, WATCH or BLOCK. A run asked it for APPROVE, BLOCK or ITERATE there, and
-// the report said of its APPROVE that it had given no verdict. A line that names several is its instructions, not an answer.
-const STATUS = /^[\s>*_#`[-]*architectStatus[\s*_`]*:[\s*_`]*(?:CLEAR|WATCH|BLOCK|APPROVED?|ITERATE|REJECT(?:ED)?|REVISE)\b(?![\s`]*\|)/;
+// the report said of its APPROVE that it had given no verdict. Another answered OK, and its plan was held to the round before. A line that names several is its instructions, not an answer.
+const STATUS = /^[\s>*_#`[-]*architectStatus[\s*_`]*:[\s*_`]*(?:CLEAR|OK(?:AY)?|WATCH|BLOCK|APPROVED?|ITERATE|REJECT(?:ED)?|REVISE)\b(?![\s`]*\|)/;
 const HELD_BACK = /architectStatus[\s*_`]*:[\s*_`]*(?:ITERATE|REJECT|REVISE)/;
 const BARE = /^[\s>#-]*[*_`[]*(?:APPROVED?|OKAY|ITERATE|REJECT(?:ED)?|REVISE|BLOCK)\b[\]*_`]*\s*(?:$|[-:.])/;
 // An approval on a line of its own. As an item of a list it may be of one criterion.
@@ -48,7 +50,7 @@ const HEAD_BYTES = 1024 * 1024;
 const word = (line) => String(line ?? "").replace(/^.*?(?:VERDICT|architectStatus)[\s*_`]*:/, "");
 // OMC's Architect: WATCH is "proceed, but the listed concerns must be tracked", BLOCK stops. By itself WATCH approves nothing;
 // beside an approval it takes nothing from it, and its concerns go into the report (watchOf).
-export const approved = (line) => KO_GRANT.test(line ?? "") || /^[\s*_`[]*(?:APPROVED?|OKAY|CLEAR)\b/.test(word(line));
+export const approved = (line) => KO_GRANT.test(line ?? "") || /^[\s*_`[]*(?:APPROVED?|OK(?:AY)?|CLEAR)\b/.test(word(line));
 export const blocked = (line) => /^[\s*_`[]*BLOCK\b/.test(word(line)) || (KO_DENY.test(line ?? "") && /:[\s*_`]*BLOCK/.test(line));
 
 // A line inside a code fence is quoted text.
@@ -113,7 +115,7 @@ const time = (row) => Date.parse(row?.timestamp) || 0;
 function answersOf({ file, ...seat }, start, finals) {
   let from = start;
   return finals.map(({ at, text }) => {
-    const one = { ...seat, start: from, at, line: verdictOf(text), watch: watchOf(text), lost: laterOf(text).lost ? file : null };
+    const one = { ...seat, file, start: from, at, line: verdictOf(text), watch: watchOf(text), lost: laterOf(text).lost ? file : null };
     from = at;
     return one;
   }).filter((x) => x.line);
@@ -124,7 +126,6 @@ function seatOf(seat, all, finals) {
   const start = time(all[0]), answers = answersOf(seat, start, finals), last = finals[finals.length - 1];
   const at = last ? last.at : all.reduce((max, r) => Math.max(max, time(r)), start);
   const stories = finals.flatMap(({ text }) => [...text.matchAll(STORY_TAG)].map((m) => m[1]));
-  delete seat.file;
   return { ...seat, start, answers, stories, held: answers.length || stories.length ? null : { ...seat, start, at, line: null, silent: !last } };
 }
 
@@ -186,6 +187,7 @@ function codexSeats(env) {
   });
 }
 
+// Infinity without one.
 const workStart = (seats) => Math.min(...seats.filter((s) => s.role === "executor").map((s) => s.start));
 
 // When the plan's last Critic answered. Codex's own plan procedure names its reviewers. Else the work starts with the first
@@ -197,8 +199,10 @@ function planEnd(seats, answers) {
   const work = workStart(seats);
   const before = of("critic", work).pop();
   if (Number.isFinite(work) && before) return before.at;
-  const architect = of("architect").pop();
-  return architect ? of("critic").find((a) => a.at >= architect.start)?.at ?? null : null;
+  // The last one asked may have left no verdict line that can be read; its round is the last all the same.
+  const asked = seats.filter((s) => s.role === "architect").sort((a, b) => a.start - b.start).pop(), said = of("architect").pop();
+  const after = (architect) => architect && of("critic").find((a) => a.at >= architect.start)?.at;
+  return after(asked) ?? after(said) ?? null;
 }
 
 function roundsOf(plan) {
@@ -216,21 +220,22 @@ function heldOf(seats, answers, end) {
   return seats.filter((s) => s.held && s.round === null && s.start >= from && reviews(s)).map((s) => s.held);
 }
 
-export function readReviews({ codex, since = 0, env, planned = true }) {
+export function readReviews({ codex, since = 0, env, planned = true, built = true }) {
   const seats = (codex ? codexSeats(env) : claudeSeats(env)).filter((s) => s.start >= since);
   const answers = seats.flatMap((s) => s.answers).sort((a, b) => a.at - b.at);
-  const end = planned ? planEnd(seats, answers) : since - 1;
+  const end = !planned ? since - 1 : built ? planEnd(seats, answers) : Infinity;
   if (end === null) return null;
   // Architect and Critic may be asked at once, so the Architect of the last round can answer after the Critic.
   const inPlan = (a) => planned && (a.round !== null || (a.role === "architect" && a.start <= end) || (a.role === "critic" && a.at <= end));
   const plan = answers.filter(inPlan);
   const last = (role, seats = plan) => seats.filter((a) => a.role === role).pop()?.line ?? null, own = plan.filter((a) => a.round !== null);
+  const told = ({ label, line, at, silent = false, watch = [], lost = null, role, start, file }) => ({ label, line, at, silent, watch, lost, role, start, file });
   const both = (n) => ["architect", "critic"].every((role) => approved(last(role, own.filter((a) => a.round === n))));
   return { rounds: roundsOf(plan), architect: last("architect"), critic: last("critic"), own: own.length > 0, unseen: own.length > 0 && !own.some((a) => both(a.round)),
-    after: answers.filter((a) => !plan.includes(a) && a.role !== "executor").concat(heldOf(seats, answers, planned ? end : null)).sort((a, b) => a.at - b.at)
-      .map(({ label, line, at, silent = false, watch = [], lost = null }) => ({ label, line, at, silent, watch, lost })),
+    after: answers.filter((a) => !plan.includes(a) && a.role !== "executor").concat(heldOf(seats, answers, planned ? end : null)).sort((a, b) => a.at - b.at).map(told),
+    mute: seats.filter((s) => s.held && s.round !== null).map((s) => told(s.held)),
     critics: seats.filter((s) => s.role === "critic" && approved(s.answers.filter((a) => !plan.includes(a)).pop()?.line)).length,
-    lines: answers.map(({ role, line }) => ({ role, line })), stories: seats.flatMap((s) => s.stories) };
+    lines: answers.map(({ role, line }) => ({ role, line })), work: Number.isFinite(workStart(seats)) ? workStart(seats) : null, stories: seats.flatMap((s) => s.stories) };
 }
 
 const callsRalph = (c) => c.type === "tool_use" && c.name === "Skill" && /^(?:[\w-]+:)?ralph$/.test(c.input?.skill ?? "");
