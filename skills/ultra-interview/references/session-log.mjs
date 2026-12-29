@@ -6,8 +6,8 @@ import path from 'node:path';
 
 const DAYS = 3;
 const ADDRESS = /https?:\/\/[^\s"'`\\<>(){}[\]|]+/g;
-// 연결이나 전송이 안 된 curl. 23 은 head 가 먼저 닫은 것이라 해당하지 않음
-const CURL_ERROR = /^curl: \((?!23\))\d+\)/m;
+// 연결이나 전송이 안 된 curl. 23 은 head 가 먼저 닫은 것이라 해당하지 않고, 받은 것을 저장하지 못한 것도 연결은 된 것임
+const CURL_ERROR = /^curl: \((?!23\))\d+\)(?! Fail(?:ure|ed) writing)/m;
 // lfm 의 fetch 도 같은 줄을 냄
 const FAILED = /\[받지 못함\] (https?:\/\/[^\s"\\]+?): /g;
 // 런타임이 사용자 자리에 넣는 글: 환경 설명, 스킬 글, 저장소 지침, 뒤에서 돈 일의 알림

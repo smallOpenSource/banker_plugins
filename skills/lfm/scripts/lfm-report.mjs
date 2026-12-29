@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { LOST, allWords, authorsOf, bodiesIn, citedIn, fetched, fetchInto, lostNow, namesIn, noteCut, noteLimits, noNewPairs, noteUnmatched, outLines, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, takenOut, vanished } from './lfm-quotes.mjs';
 import { otherWords } from './lfm-pairs.mjs';
 import { toText } from './page-text.mjs';
-import { NO_RESULTS, addressKey, lfmCaller, openedPages, searchesIn, seenAddresses, withoutResults } from './web-log.mjs';
+import { NO_RESULTS, UNSAVED, addressKey, lfmCaller, openedPages, resultOf, searchesIn, seenAddresses, unsavedIn, withoutResults } from './web-log.mjs';
 
 const VIEWS = ['작업 순서', '역할과 결정', '품질 기준', '검토와 검증', '도구와 형식', '실패와 대응'];
 const VERDICTS = ['적용', '조정', '제외'];
@@ -46,7 +46,7 @@ const OTHERS = 3; // 못 찾았다고 하기 전에 찾을 다른 말의 수
 const LACKING = `자료 못 찾음(찾은 말: <영어 이름과 그 일을 부르는 다른 영어 말. 모두 ${OTHERS}개 이상>)`;
 const REASON = /까닭\s*(?:\(\s*전제((?:[^()]|\([^()]*\))*)\))?\s*[:：]\s*(.+)$/; // 1 은 고른 전제의 번호나 그 글, 2 는 까닭
 const BROKEN = /오류|에러|봇|로봇|차단|막[힘혀혔]|거[절부]|한도|시간 ?초과|캡차|captcha|error|block|denied|limit|timeout|\b[45]\d\d\b/i; // 검색해도 결과를 읽지 못한 까닭
-const START = '.start.json'; // new 가 { cwd, names, methods, next, out } 를 적고 check 가 file 과 결과(sent 나 why)를 더하고, clean 이 돌려보낸 횟수(held, idle)를 더한다. clean 은 이것이 있는 폴더만 지운다
+const START = '.start.json'; // new 가 { cwd, names, methods, next, out } 를 적고 check 가 file 과 결과(sent 나 why)를 더하고, clean 이 돌려보낸 횟수(held, idle, unfetched)를 더한다. clean 은 이것이 있는 폴더만 지운다
 const LEFT = '- 검사에서 걸린 채 남은 것: ', UNSURE = ' (확인 못 함)'; // 앞은 한계의 줄, 뒤는 적용 항목의 표시
 const OUT = '- 확인하지 못해 뺀 것: '; // 한계의 줄. 표에 더는 없는 것이라 다시 검사해도 지우지 않는다
 const GONE_MAX = 2; // 사라진 줄은 이만큼 청한 뒤 스크립트가 되돌린다
@@ -59,6 +59,7 @@ const NO_ADDRESS = '주소 확인 못 함'; // 본 적 없는 주소를 끝내 �
 const UNCHECKED = '확인하지 못함'; // 끝내 확인하지 못한 반대 근거의 칸. 뒤에 괄호로 까닭
 const UNJUDGED = '- 적용 판정이 없는 관행: '; // 한계의 줄. 스크립트가 되돌린 관행인데 적용 항목에 아직 없는 것
 const IDLE_MAX = 2, HELD_MAX = 4; // 직접 부른 실행의 clean 을 돌려보내는 횟수: check 를 다시 돌리기 전까지, 모두 합쳐
+const FETCH_MAX = 2; // 응답이 온 쪽이 있는데 fetch 로 받지 않고 그만둔 clean 을 돌려보내는 횟수
 const KEEP_MS = 24 * 60 * 60 * 1000; // 이보다 오래된 폴더는 끝내지 못한 옛 조사로 본다
 
 const plain = (s = '') => s.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
@@ -976,7 +977,8 @@ function start(args) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
   fs.writeFileSync(path.join(dir, START), JSON.stringify({ cwd: process.cwd(), names: shown(process.cwd()), methods, next: then, out }));
   console.log(dir);
-  // 첫 출력은 경로뿐이어야 하므로 받은 인자는 표준 오류로 다시 보인다
+  // 첫 출력은 경로뿐이어야 하므로 할 일과 받은 인자는 표준 오류로 보인다
+  console.error(`셸로 쪽을 열 때는 curl 을 직접 쓰지 않고 이것으로 받음(여러 주소를 한 번에 줄 수 있고, 저장할 자리는 스크립트가 정함): ${command('fetch', dir)} "<주소>" --find "<찾을 말>"`);
   if (out) console.error(`--out 을 받음: 결과를 ${out} 에 쓰고 그 파일로 check 를 실행함`);
   if (given['no-questions']) console.error('--no-questions 를 받음: 사용자에게 묻지 않고, 분야를 좁힌 까닭은 "분야" 줄에, 전제는 "(가정)" 으로 적음');
   return 0;
@@ -995,7 +997,7 @@ function removeTree(dir) {
 // 연 주소와 결과. 세션 기록과 fetch 의 기록을 합친다
 function pagesOf(dir) {
   const pages = new Map((openedPages(process.env, path.basename(dir)) ?? []).map((p) => [p.url, p]));
-  for (const p of fetched(dir)) pages.set(p.url.replace(/[?#].*$/, '').replace(/\/\/[^/@]*@/, '//'), { result: p.result, ok: p.result === '본문을 받음' });
+  for (const p of fetched(dir)) pages.set(p.url.replace(/[?#].*$/, '').replace(/\/\/[^/@]*@/, '//'), { result: resultOf(p.result), ok: p.result === '본문을 받음' });
   return pages;
 }
 
@@ -1014,10 +1016,41 @@ function tooEarly(dir) {
   return true;
 }
 
+const gotReply = (dir) => fetched(dir).some((p) => /^(?:HTTP |본문을 받음)/.test(p.result)); // fetch 가 응답을 받은 적이 있음
+// 쪽이나 검색에서 응답이 왔는가. { lost: 저장하지 못한 까닭, urls: 응답이 온 주소 }. 하나도 없으면 null
+function answeredIn(dir) {
+  const mark = path.basename(dir), urls = (openedPages(process.env, mark) ?? []).filter((p) => p.answered).map((p) => p.raw), lost = unsavedIn(process.env, mark).why;
+  return urls.length || lost ? { lost, urls } : null;
+}
+
+// 받은 쪽을 /tmp 에 저장하지 못하자, fetch 로 받아 보지 않고 "조사 못 함" 으로 끝낸 세션이 있었다. 두 번까지 돌려보낸다. 응답이 하나도 없었으면(망이 끊김) 바로 끝낸다
+function neverFetched(dir) {
+  const { sent, unfetched = 0 } = readStart(dir);
+  if (sent || unfetched >= FETCH_MAX || gotReply(dir) || [...pagesOf(dir).values()].some((p) => p.ok)) return false;
+  const got = answeredIn(dir);
+  if (!got) return false;
+  note(dir, { unfetched: unfetched + 1 });
+  console.log(toFetch(dir, got));
+  return true;
+}
+const heldOpen = (dir) => tooEarly(dir) || neverFetched(dir);
+const wasHeld = (dir) => { const own = readStart(dir); return Boolean(own?.held || own?.unfetched); };
+
+function toFetch(dir, got) {
+  const { next, file, out } = readStart(dir), urls = got.urls.filter((u) => !/["'`$]/.test(u)).slice(0, 10);
+  return `폴더를 아직 지우지 않음. ${got.lost ? `연결 실패가 아니라 ${got.lost}. 데이터는 왔으므로 웹은 열림` : '응답이 온 주소가 있어 웹은 열림'}. fetch 로는 아직 받지 못했음
+
+[${next ? '다음' : '지금'} 할 일] 쪽을 이 명령으로 받아 조사를 이어 감(저장할 자리는 스크립트가 정함. 샌드박스가 막으면 승인을 한 번 청함): ${command('fetch', dir)} ${(urls.length ? urls : ['<공식 문서나 원본 저장소의 주소>']).map((u) => `"${u}"`).join(' ')}
+읽은 것으로 결과 파일을 쓰고 실행함: ${command('check', file ?? out ?? '<결과 파일>')} "${dir}"
+승인이 거절됐거나 이 명령으로도 받지 못할 때만 clean 을 다시 실행함`;
+}
+
 // 검사를 지난 적이 없을 때 글 대신 내는 것. 폴더를 지우기 전에 읽는다
 function notDone(dir) {
-  const pages = pagesOf(dir), why = readStart(dir).why, read = [...pages.values()].some((p) => p.ok);
-  const reason = why ? `검사를 마치지 못함(${why})` : pages.size && !read ? '연 쪽에서 본문을 받지 못함' : '결과를 검사한 기록이 없음';
+  const pages = pagesOf(dir), why = readStart(dir).why, results = [...pages.values()], read = results.some((p) => p.ok);
+  const unread = !read && pages.size ? '연 쪽에서 본문을 받지 못함' : '결과를 검사한 기록이 없음';
+  const lost = !read && !gotReply(dir) && (!pages.size || results.some((p) => p.result.includes(UNSAVED))) && unsavedIn(process.env, path.basename(dir)).why;
+  const reason = why ? `검사를 마치지 못함(${why})` : lost || unread;
   return [`전문가 작업 방식 조사 못 함: ${reason}`,
     ...(pages.size ? [...pages].map(([url, p]) => `- ${url}: ${p.result}`) : ['- 연 주소의 기록을 보지 못함. 이번에 실제로 연 주소와 받은 결과만 적음'])].join('\n');
 }
@@ -1035,7 +1068,7 @@ function salvaged(dir) {
 // clean 뒤에 낼 말. 나온 적이 없는 [보낼 글] 을 보내라고 하지 않는다
 function afterClean(dir, result) {
   const { sent, next, why } = readStart(dir), kept = salvaged(dir);
-  const web = why ? '' : '웹 관문에서 끝냈으면 첫 줄을 "웹 조사 불가: <도구가 낸 오류 그대로>" 로 바꿈. ';
+  const web = why || answeredIn(dir) ? '' : '웹 관문에서 끝냈으면 첫 줄을 "웹 조사 불가: <도구가 낸 오류 그대로>" 로 바꿈. ';
   if (next) return sent ? '' : `[넘길 글]\n${kept ?? notDone(dir)}\n[넘길 글 끝]${web && `\n${web.trim()}`}`;
   if (!result) return '';
   if (kept) return `[보낼 글]\n${kept}\n[보낼 글 끝]\n[지금 할 일] ${SEND}`;
@@ -1053,7 +1086,7 @@ function clean(dir, result) {
   // 결과 파일은 알리지 않는다. 링크를 거친 경로로 받아도 알아보게 이름으로도 본다
   const own = result ? [path.relative(cwd, real(result)).split(path.sep)[0], path.basename(result)] : [];
   const added = fs.existsSync(cwd) ? shown(cwd).filter((n) => !names.includes(n) && !own.includes(n)) : [];
-  if (tooEarly(dir)) return 1;
+  if (heldOpen(dir)) return 1;
   const after = afterClean(dir, result);
   let left = '';
   try { removeTree(dir); } catch (e) { left = `임시 폴더를 지우지 못함(${e.message}). 답 끝에 이 한 줄을 적음: 지우지 못한 것: ${dir}`; }
@@ -1086,7 +1119,7 @@ function main([name, ...rest]) {
     console.error(`lfm-report: ${e.message}`);
   }
   const next = name === 'new' ? '' : before || nextIn(dir);
-  if (next) console.log(lastLine(name === 'clean' && readStart(dir)?.held ? 'check' : name, code === 0, next, dir));
+  if (next) console.log(lastLine(name === 'clean' && wasHeld(dir) ? 'check' : name, code === 0, next, dir));
   return code ?? 2;
 }
 

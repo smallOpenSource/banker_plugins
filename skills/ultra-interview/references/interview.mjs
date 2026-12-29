@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compare as savedPage, fetchPages } from './page-text.mjs';
 import { droppedLfm, failedFetches, userWords } from './session-log.mjs';
-import { bodilessPages, lfmPages, openedPages, searchesIn } from './web-log.mjs';
+import { NOT_SAVED, bodilessPages, lfmPages, openedPages, searchesIn, unsavedIn } from './web-log.mjs';
 
 const USAGE = [
   '쓰기: node interview.mjs <명령>',
@@ -377,6 +377,11 @@ function checkClaims(d) {
 // 받지 않은 --no-research 를 받았다고 적은 초안. 웹을 열지 않고 그렇게 지나간 연쇄 세션이 넷 있음(둘은 --skip=research 를 옮겨 적음)
 const sayUnasked = (o) => 'noWeb: 조사하지 않았다고 적었으나 그러라는 지시를 받지 않았음. 그 말은 --no-research 를 받은 때만 적음. 웹을 열어 research 에 적고 noWeb 을 지움. 열지 못했으면 noWeb 에 "웹 조사 불가: <오류 그대로>". ultra-chain 의 --skip=research 는 앞 단계만 건너뛰라는 말이라 이 인터뷰의 조사는 그대로 함. '
   + '사용자의 글에 웹 조사를 하지 말라는 말이 있을 때만 이렇게 실행함: ' + again(o.final ? 'final' : 'ask', o.files.concat(flagWords(Object.assign({}, o.given, { 'no-research': true }))));
+// "웹 조사 불가" 의 까닭이 받은 것을 저장하지 못한 것이면 그 글. fetch 로도 열어 본 뒤면 그 오류를 받음
+function unsavedWhy(d) {
+  const { why, fetched } = unsavedIn(process.env, d.mark);
+  return fetched ? '' : NOT_SAVED.test(d.noWeb) ? d.noWeb.replace(/^웹 조사 불가:\s*/, '') : why;
+}
 function checkNoWeb(d, o) {
   if (d.unasked) return [sayUnasked(o)];
   if (!d.noWeb) {
@@ -385,6 +390,8 @@ function checkNoWeb(d, o) {
     return ['조사에 연 웹 주소가 하나도 없음. 웹을 열고 research 에 적음. 열지 못했으면 noWeb 에 "웹 조사 불가: <오류 그대로>"'];
   }
   if (/검색\s*(?:도구|수단)\S*\s*없/.test(d.noWeb)) return ['noWeb: "검색 도구가 없음" 은 오류가 아님. 셸의 curl 로 열어 봄'];
+  const lost = /^웹 조사 불가/.test(d.noWeb) ? unsavedWhy(d) : '';
+  if (lost) return ['noWeb: 연결 실패가 아니라 저장 실패임("' + lost + '"). 데이터는 왔으므로 웹은 열림. 쪽을 이 명령으로 받아(저장할 자리는 스크립트가 정함) research 에 적고 noWeb 을 지움: ' + again('fetch', [d.file]) + ' "<주소>" --find "<찾을 말>"'];
   if (/^(?:웹 조사 불가: \S|웹 도구가 꺼짐|조사 안 함\(`?--no-research`?\))/.test(d.noWeb)) return [];
   return ['noWeb 은 "웹 조사 불가: <오류 그대로>", "웹 도구가 꺼짐"' + (o['no-research'] ? ', "' + NO_RESEARCH + '"' : '') + ' 가운데 하나여야 함'];
 }
