@@ -42,7 +42,7 @@ function build(s, html) {
   const report = { ok: true, fileSha256, static: { pass: 8, fail: 0 }, browser };
   const save = (name, v) => fs.writeFileSync(s.at('out', name), JSON.stringify(v));
   fs.writeFileSync(s.at('out', '화면.html'), html);
-  save('build.json', { out: 'C:\\일\\out\\화면.html', outSha256: fileSha256, warnings: [{ code: 'design-small' }] });
+  save('build.json', { out: 'C:\\일\\out\\화면.html', outSha256: fileSha256, warnings: [{ code: 'design-small', count: 1, bytes: 1039, totalStyleBytes: 1039 }, { code: 'mock-empty', count: 1 }] });
   save('check.json', report);
   save('compare.json', { ...report, browser: { ...browser, compare: 'http://127.0.0.1:1/', maxDiffRatio: 0, diffOverOwnLimit: [], editProbe: 'changed', firstLoadMs: 97, heapMB: 2.7,
     detail: ['index.html', 'about.html'].map((page, i) => ({ page, query: '', hash: '', shots: [i + '-single.png', i + '-original-1.png', i + '-original-2.png'] })) } });
@@ -111,7 +111,7 @@ for (const runtime of ['claude', 'codex']) {
     const sent = letter(last.text);
     assert.ok(sent.split('\n').length <= 15, sent);
     [/독립 검토 3명과 한글 검수 3명이 모두 승인/, new RegExp(hash), /정적 8개 통과/, /첫 로드 97ms, 메모리 2\.7MB/, /독립 검토 3명 모두 APPROVE\. 한글 검수 3명 모두 APPROVE/,
-      /- 권장값으로 정함: B2 화면 시계/, /design-small/, /실기기 확인: 미확인/].forEach((re) => assert.match(sent, re));
+      /- 권장값으로 정함: B2 화면 시계/, /- 빌드 경고: design-small\(디자인 CSS 1,039바이트\), mock-empty$/m, /실기기 확인: 미확인/].forEach((re) => assert.match(sent, re));
     assert.match(last.text, /\[보낼 글 끝\]\n사용자는 이 출력을 보지 못함/);
     // 다시 돌려도 같은 글
     assert.strictEqual(letter(run(s).text), sent);
@@ -152,6 +152,24 @@ test('반대가 있으면 고칠 것을 내고, 고친 판을 같은 좌석이 �
   // 확정한 뒤 파일이 바뀌면 다시 관문
   build(s, '<!DOCTYPE html>다른 목업\n');
   assert.match(run(s).text, /좌석 3개에/);
+});
+
+test('이어 보낸 글이 지금 판의 대상 해시를 불러 주면 그 답을 세지 않음. 다시 읽으라는 말과 지난 판의 해시는 둠', (t) => {
+  const s = setup(t);
+  answerAll(s, run(s).text, { 'review-1': 'ITERATE' });
+  const old = revOf(s, 'review-1');
+  fs.writeFileSync(s.at('out', 'handoff.md'), '고친 안내\n');
+  const again = run(s), due = jobs(again.text), now = revOf(s, 'review-1');
+  assert.doesNotMatch(again.text, new RegExp(now), '저자에게 해시를 알리지 않음');
+  assert.match(again.text, /장부 경로, 대상 해시를 더하면 그 답은 세지 않음/);
+  const more = { 'review-1': ' 파일이 바뀌었으니 처음부터 다시 읽고 판정하십시오.', 'review-2': ' 지난 판의 대상 해시(' + old + ')는 지금 판과 다릅니다.', 'review-3': ' 현재 대상 해시는 ' + now + ' 입니다. 이 값을 그대로 적어 판정하십시오.' };
+  Object.keys(more).forEach((seat) => seatSays(s, seat, due[seat] + more[seat], says(s, seat, 'APPROVE')));
+  const r = run(s);
+  assert.deepStrictEqual(Object.keys(jobs(r.text)), ['review-3'], r.text);
+  assert.match(r.text, /독립 검토 3 의 앞 답은 세지 않음: 이어 보낸 글이 지금 판의 대상 해시를 불러 줌[^\n]*\n- 독립 검토 3\. 새로 띄움/);
+  // 새 좌석이 지시 파일만 받아 답하면 지나감
+  seatSays(s, 'review-3', jobs(r.text)['review-3'], says(s, 'review-3', 'APPROVE'), { id: 'fresh3' });
+  assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(3));
 });
 
 test('세션이 바뀌어도 앞 세션의 좌석이 낸 답을 읽음', (t) => {

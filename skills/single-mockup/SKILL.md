@@ -1,6 +1,12 @@
 ---
 name: single-mockup
 description: "기존 웹 서비스를 오프라인에서 원본과 같게 동작하는 HTML 파일 하나로 만듦. 원래 앱 JS 를 그대로 돌리고 녹화(HAR)한 API 응답을 파일 안에 넣어 서버 없이 file:// 로 열림. 받는 팀은 그 안의 디자인 블록(`<style data-src>`)만 고쳐 튜닝함. 'single-mockup'/'단일 HTML 목업'/'한 파일 목업'/'오프라인 목업'/'CSS 만 고쳐 튜닝'/'화면을 목업으로' 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "${CLAUDE_PLUGIN_ROOT}/hooks/reply-check.mjs" handoff.mjs'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -339,7 +345,7 @@ node "<R>/handoff.mjs" "<작업 폴더>" --site "<사이트>"
 ```
 
 - 명령이 차례로 하는 일: 1묶음 답과 검사 보고 확인, 안내 초안, 독립 검토자 3명, 한글 검수자 3명, `handoff.sha256` 쓰기, 최종 보고 글
-- 좌석의 지시는 명령이 만든 줄 하나만 그대로 줌. 저자의 결론, 앞 판정, 장부 경로를 더하면 그 답은 세지 않음
+- 좌석의 지시는 명령이 만든 줄 하나만 그대로 줌. 저자의 결론, 앞 판정, 장부 경로, 대상 해시를 더하면 그 답은 세지 않음
 - 판정은 명령이 하위 에이전트의 기록에서 읽음. 좌석의 답을 대신 쓰거나 `handoff.sha256` 을 손으로 만들지 않음
 - 좌석의 답을 받으면 파일을 고치기 전에 명령을 먼저 돌림. 반대가 나온 회차는 묶음마다 5회까지. 닿으면 명령이 남은 반대를 적은 `[보낼 글]` 로 끝냄. 더 돌리거나 글을 손으로 쓰지 않음
 - 고친 뒤에는 명령이 같은 좌석에 이어 보낼 줄을 냄. `<단일>` 과 보고 JSON(`build.json`, `check.json`, `compare.json`)은 손으로 고치지 않고 입력이나 옵션을 고쳐 3단계부터 다시 함

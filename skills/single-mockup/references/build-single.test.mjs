@@ -356,7 +356,8 @@ test("doctype 이 다르면 경고 doctype-mismatch", (t) => {
 
 test("디자인 블록이 작으면 경고 design-small", (t) => {
   const small = mkSite(t, { "index.html": PAGE("<link rel=\"stylesheet\" href=\"a.css\">"), "a.css": ".a{color:red}" });
-  assert.ok(run(small).report.warnings.some((w) => w.code === "design-small"));
+  const { bytes } = run(small).report.warnings.find((w) => w.code === "design-small");
+  assert.ok(bytes > 0 && cli(small, []).stderr.includes("경고 design-small 1건 " + bytes + "바이트\n"));
   const inline = mkSite(t, { "index.html": PAGE("<link rel=\"stylesheet\" href=\"a.css\"><style>" + BIG_CSS.repeat(12) + "</style>"), "a.css": BIG_CSS });
   assert.ok(run(inline).report.warnings.some((w) => w.code === "design-small"));
   const big = mkSite(t, { "index.html": PAGE("<link rel=\"stylesheet\" href=\"a.css\">"), "a.css": BIG_CSS });

@@ -14,7 +14,7 @@ const ID = /^[A-Z]{2,4}-\d+$/, LONG = 60;
 
 const TAIL = /[\s,.-]*(?:(?:발주[자사]|법무(?:팀)?)(?:가|의)?\s*)?(?:확인|확정|결정|검토)?(?:\s*(?:필요|예정|후|및))?$/; // 〈OPEN〉 안의 뻔한 말
 const noteOf = (inner) => flat(inner).replace(TAIL, "").replace(TAIL, "");
-const LINK = /(?:이고|이며|하고|하며|지만|[을를]\s+\S+고),?\s+/;
+const LINK = /(?:이고|이며|하고|하며|하되|있고|지만|[을를]\s+\S+고),?\s+/;
 
 /** 괄호 안에서 끝나는 글이면 [괄호 앞, 괄호 안], 아니면 ["", 글]. 닫힌 괄호는 글의 일부로 둔다. */
 function intoParen(text) {
@@ -26,8 +26,12 @@ function intoParen(text) {
   return ["", text];
 }
 
-/** 쉼표로 이은 말에서 앞의 정한 값을 뺀 것. 값뿐이면 빈 글. */
-const undecided = (text) => { const words = text.split(/,\s+/), at = words.findIndex((w) => !VALUE.test(w)); return at < 0 ? "" : words.slice(at).join(", "); };
+const SETTLED = /\d\s?(?:%|시간|개월|초|건|개|명|회|점|일|년|원|분|종)(?=\s|$)|완료$/; // "표시율 100%", "2,000건 처리" 처럼 정한 값이 든 말
+/** 쉼표로 이은 말에서 이미 정한 말까지를 뺀 것. 값뿐이면 빈 글. 이름만 이은 것은 함께 비어 있으므로 둔다("형식, 분량, 기한"). */
+function undecided(text) {
+  const words = text.split(/,\s+/), last = VALUE.test(words.at(-1)) ? "" : words.pop();
+  return [...words.slice(words.findLastIndex((w) => SETTLED.test(w)) + 1), last].filter((w) => w && !VALUE.test(w)).join(", ");
+}
 /** 이어진 말의 마지막 것. "현재는" 처럼 짧으면 앞의 말까지 두고, 끝의 조사는 뗀다. */
 function lastOf(text) {
   const parts = text.split(LINK), last = parts.pop();
@@ -39,7 +43,7 @@ function lastOf(text) {
  * "사업 기간: 6개월(착수일: " 이면 "착수일". 머리말의 값이 이미 정해졌으면 name 은 비고 label 에 머리말이 남는다.
  */
 function nearest(before) {
-  const text = flat(before).replace(/^(?:이다|이고|이며|으로|로|%|초|건)?\s*(?:이상이?|이하)?[\s,]+|^\)(?:[^,]*,|\S*)\s*/, "").replace(/[\s〈(:：]+$/, "");
+  const text = flat(before).replace(/^(?:이다|이고|이며|으로|로|%|초|건)?\s*(?:이상이?|이하)?[\s,]+|^(?:%|초|건|개|명|회|점|시간|개월|일|년)?\s*(?:이상|이하|이내|미만)?\)(?:[^,]*,|\S*)\s*/, "").replace(/[\s〈(:：]+$/, "");
   const [outer, inner] = intoParen(text), at = inner.split(/[:：](?!\d)\s*(?![^(]*\))/), label = at.length > 1 ? at[at.length - 2].trim() : "";
   const word = lastOf(undecided(at[at.length - 1])), full = word && word.length < 3 && outer ? `${lastOf(outer).split(/,\s+/).pop()} ${word}` : word; // "답 샘플(수는" 은 "답 샘플 수"
   return { label, name: full.length > LONG ? `...${full.slice(-LONG).replace(/^\S*\s/, "")}` : full };
