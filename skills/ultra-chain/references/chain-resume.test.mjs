@@ -366,6 +366,41 @@ test("the first calls run as they are written: the copy of the rules, the folder
   build.node(script, ["cleanup", "--dir", JSON.parse(made.stdout).dir]);
 });
 
+test("codex-plan.md read and nothing else: the plan is gone on with, not begun again", () => {
+  const c = chain("plan", { codex: true, tracked: true });
+  assert.match(c.now(), /codex-plan\.md 로 계획함/);
+  told(c, "", { command: "cat /x/skills/banker-ralph-qa/references/codex-plan.md" }, "# x");
+  assert.match(c.now(), /계획 합의\(ralplan 이나 codex-plan\.md\)는 이미 시작했으니 다시 부르지 않음/);
+});
+
+test("no call is lost before the checks see it, whatever its name: every kind of row of both runtimes", () => {
+  const texts = ["cat /x/references/codex-plan.md", 'node "/x/interview.mjs" new', 'node "/x/lfm-report.mjs" new', 'node "/x/research-report.mjs" new', 'node "/x/seat-run.mjs" init', 'node "/x/gate-evidence.mjs" run', 'node "/x/ralph-state.mjs" on',
+    'node "/x/chain-ledger.mjs" compare "/r"', 'node "/x/chain-report.mjs" "/r"', 'node "/x/chain-final.mjs" "/r"', 'node "/x/capture.mjs" --out', 'node "/x/serve.mjs" "/r"', "/r/mock/index.html", "critic#1", "a-name-no-check-has-yet"];
+  const row = (more) => `${JSON.stringify({ timestamp: new Date().toISOString(), ...more })}\n`;
+  const claude = (name, input) => row({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "t", name, input }] } });
+  const codex = (payload) => row({ type: "response_item", payload: { call_id: "t", ...payload } });
+  const kinds = {
+    "Claude, a shell": [false, (t) => claude("Bash", { command: t })],
+    "Claude, a file": [false, (t) => claude("Write", { file_path: t, content: "x" })],
+    "Claude, a sub-agent": [false, (t) => claude("Agent", { description: t, prompt: "x" })],
+    "Codex, a function": [true, (t) => codex({ type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd: t }) })],
+    "Codex, a custom tool": [true, (t) => codex({ type: "custom_tool_call", name: "exec", input: t })],
+  };
+  const file = join(tmp, "kinds.jsonl");
+  for (const [kind, [isCodex, make]] of Object.entries(kinds)) for (const text of texts) {
+    writeFileSync(file, make(text));
+    const hand = readHand(0, { file, codex: isCodex });
+    assert.ok(hand.ran(new RegExp(text.replace(/[^\w ]/g, "\\$&"))), `${kind}: ${text}`);
+    assert.equal(hand.called("codex-plan"), /codex-plan/.test(text), kind);
+  }
+  writeFileSync(file, claude("Skill", { skill: "banker:no-check-has-yet" }));
+  assert.ok(readHand(0, { file }).called("no-check-has-yet"));
+  writeFileSync(file, codex({ type: "web_search_call", status: "completed" }));
+  assert.equal(readHand(0, { file, codex: true }).search, true);
+  writeFileSync(file, row({ type: "attachment", attachment: { type: "deferred_tools_delta", addedNames: ["WebSearch"] } }));
+  assert.equal(readHand(0, { file }).search, true);
+});
+
 test("the plan, the build, the qa with their next skill called, or a cause on record: the older rule, two and then taken", () => {
   const cases = {
     "a skill called": ["plan", (c) => told(c, "Skill", { skill: "oh-my-claudecode:ralplan" }, "<tool_use_error>Unknown skill</tool_use_error>")],

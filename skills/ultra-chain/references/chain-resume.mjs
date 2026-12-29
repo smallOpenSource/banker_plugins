@@ -9,7 +9,9 @@ import { basename, dirname, join } from "node:path";
 
 const DAYS = 3;
 const ID = /^[\w-]{4,100}$/;
-const TOLD = /"Skill"|SKILL\.md|codex-plan\.md|interview\.mjs|lfm-report\.mjs|seat-run\.mjs|banker-(?:interview|lfm)-|WebSearch|web_search|tool_result|_output"|"type":"user"|"role":"user"|queued_command|skill_listing|"Agent"|"Task"|spawn_agent|(?:research-report|gate-evidence|ralph-state|chain-ledger|chain-report|chain-final|capture|serve)\.mjs|[\\/]mock[\\/]/;
+// The rows worth reading, by their kind: every call and what came back, the user's words, what the runtime listed. Never by a
+// name a check below looks for: codex-plan.md was missing from such a list, and a plan under way was begun again.
+const TOLD = /"tool_use"|"tool_result"|_call"|_output"|"type":"user"|"role":"user"|queued_command|skill_listing|deferred_tools_delta/;
 // The script that begins each skill, and the path it prints on a line of its own.
 const BEGINS = { "codex-plan": /codex-plan\.md/, "ultra-interview": /interview\.mjs["']?\s+new\b/, lfm: /lfm-report\.mjs["']?\s+new\b/, "ralph-qa": /seat-run\.mjs["']?\s+init\b/ };
 const SEATS = /seat-run\.mjs["']?\s+(?:init|prepare|verdicts|report)\b/;
