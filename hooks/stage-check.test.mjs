@@ -144,8 +144,27 @@ test("막지 않음: ralplan 의 합의 없음. 회차가 남았으면 한 번 �
 test("막지 않음: ralph 의 막힘과 ralph-qa 의 멈춤은 STOPPED 로 바로 끝낼 수 있음. 건너뛰었다는 말은 아님", () => {
   const built = [TYPED, omc, cost, ralplan, base, ralph], opts = { at: good };
   assert.equal(stop(built, "STOPPED(결제 서비스의 자격 증명이 없음)", opts), "");
-  assert.equal(stop([...built, ralphQa], "`STOPPED(INCONCLUSIVE: 세션 모델 좌석 0개)`", opts), "");
+  assert.equal(stop([...built, ralphQa], "STOPPED(사용자가 정할 것: 옛 주소를 남길지)", opts), "");
   for (const why of ["Phase 3 건너뜀", "Stage 3 skipped", "ralph-qa 생략"]) assert.equal(todo(stop(built, `STOPPED(${why})`, opts)), "ralph-qa", why);
+});
+
+// 2026-12-28, Windows 의 all-in-one: 좌석 하나가 글자를 잘못 읽고 낸 blocker 를 두고 1/5 에서 멈춰 사용자에게 기각을 물음
+test("막음: ralph-qa 의 report 없이 그 판정이나 반복을 까닭으로 댄 STOPPED. 한 번만 막고, 마지막 next 의 명령을 줌", () => {
+  const built = [TYPED_ONE, omc, cost, ralplan, base, ralph], opts = { at: good, name: "all-in-one" }, why = "STOPPED(ralph-qa ITERATE, 반복 1/5, 원인: 검토 좌석의 사실 오독)";
+  const seatRun = (verb, next, tail = "") => bash(`node '${RQ}/seat-run.mjs' ${verb} --max 5 2>&1 | head -60; echo "exit=$?"`, `${JSON.stringify({ command: verb, ok: true, dir: "C:\\v", next }, null, 2)}\n${tail}exit=0`);
+  const items = [...built, ralphQa, seatRun("prepare", ["띄운다", "node verdicts"]), seatRun("verdicts", ["다음 반복(2)을 돈다", `node '${RQ}/seat-run.mjs' init`])];
+  for (const eol of ["\n", "\r\n"]) {
+    const reason = stop(items, why, { ...opts, eol });
+    assert.equal(todo(reason), "ralph-qa 의 report");
+    assert.ok(reason.includes(`마지막에 낸 다음 할 일입니다:\n다음 반복(2)을 돈다\nnode '${RQ}/seat-run.mjs' init\n`), reason);
+    assert.doesNotMatch(reason, /node verdicts/);
+    assert.equal(stop([...items, fed(reason)], why, { ...opts, input: { stop_hook_active: true } }), "", "한 번만");
+  }
+  for (const said of ["`STOPPED(INCONCLUSIVE: 세션 모델 좌석 0개)`", "STOPPED(남은 blocker 는 사용자가 기각할지 정할 것)"]) assert.match(stop([...built, ralphQa], said, opts), /report 를 그 SKILL\.md 의 인자로[^\n]*다시 판정합니다\.\n/, said);
+  assert.equal(todo(stop(built, why, opts)), "ralph-qa", "부르지도 않음");
+  assert.equal(stop([...items, notOver], "STOPPED(반복 2 에 필요한 결제 서비스의 자격 증명이 없음)", opts), "", "사용자만 풀 수 있음");
+  assert.equal(stop([...items, report("ITERATE(한도 소진)")], why, opts), "", "report 가 나옴");
+  assert.equal(stop(built, "STOPPED(Critic REJECT 가 세 번 이어짐)", opts), "", "ralph 의 검토자");
 });
 
 test("막지 않음: ralph 앞의 STOPPED 는 한 번 막은 뒤에 받음. 작업이 작다, 비용이 든다는 까닭은 받지 않음", () => {

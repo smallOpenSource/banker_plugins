@@ -422,11 +422,13 @@ const RETEST = "코드나 시험을 고쳤으면 prepare 앞에 저장소의 문
 const TESTED = "report 에 --author-tests '<마지막으로 돌린 시험 명령과 종료 코드, 또는 돌리지 않은 까닭>' 을 더한다. ";
 
 const SCOPE = "요청 범위를 넘었다는 blocker 는 변경을 요청대로 좁혀 푼다. 저자가 쓴 계획의 문장은 요청이 아니므로 좁혀도 계획 위반이 아니다. 계획과 달라진 점은 보고에 적는다";
+// A run stopped at 1/5 and asked the user to turn away a blocker whose fact was not what the file held.
+const MISREAD = "blocker 가 든 사실이 파일의 글자와 다르면 제품을 고치지 않는다. 기각하거나 사용자에게 묻지도 않고 그대로 다음 반복을 돈다. prepare 가 그 좌석이 인용한 줄의 지금 글자를 그 좌석의 지시에 넣고, 그 좌석이 다시 판정한다. 명령의 결과가 다르면 gate-evidence.mjs run 으로 돌린 기록(evidence.md)과 출력 파일을 spec.md 에 gate <경로> 줄로 넣는다";
 
 // The next round: a text, then the commands in their order.
 function goOn(o, ctx, dir, t, { run, flags, say, outside = "" }) {
   const call = (command, list) => commandLine(command, list, ctx.platform);
-  return [`${outside}blocker 만 고치고 다음 반복(${t.iters + 1})을 돈다. ${SCOPE}. ${RETEST}. 차례로 부른다. 새 <d> 에 short.md 와 spec.md 를 쓴 뒤 prepare 를 부르고, 앞에서 준 --agents, --lens, --author-file, --adversarial 을 같게 준다${say}`,
+  return [`${outside}blocker 만 고치고 다음 반복(${t.iters + 1})을 돈다. ${SCOPE}. ${MISREAD}. ${RETEST}. 차례로 부른다. 새 <d> 에 short.md 와 spec.md 를 쓴 뒤 prepare 를 부르고, 앞에서 준 --agents, --lens, --author-file, --adversarial 을 같게 준다${say}`,
     call("cleanup", [["dir", o.from || "<d>"]]), call("init", []), call("prepare", [["dir", "<새 d>"], ["repo", run.repo || "<저장소>"], ["base", run.base || "<기준>"], ["id", "<새 id>"], ["verdicts", dir], ...flags])];
 }
 
