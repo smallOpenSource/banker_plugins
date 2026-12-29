@@ -60,7 +60,7 @@ test('report writes both pages from the answers, the pictures and the comparison
   }
 
   const one = cardOf(pages[F01], 1);
-  for (const text of ['문제 1', '제안 1', '승인한 안 A: 파랑', '메모 화면: 단추의 색', 'S01-1 의 문제가 보이지 않음', 'href="mirror.html#memo"']) assert.ok(one.includes(text), text);
+  for (const text of ['문제 1', '제안 1', '승인한 안 A: 파랑', '메모 화면: 단추의 색', 'S01-1 의 문제가 보이지 않음', '화면 열기: <a href="mirror.html#memo">대조</a> <a href="modify.html#memo">개선제안본</a> <a href="mock.html#memo">원본</a></p>']) assert.ok(one.includes(text), text);
   assert.match(one, /class="syn" href="02-persona-feedback\.html#syn-O01">합성 01<\/a><span class="pq">저장 단추가/);
   assert.deepEqual([...new Set([...one.matchAll(/data-box="([^"]+)"/g)].map((m) => m[1]))], ['cur-1', 'aft-1']);
   assert.match(cardOf(pages[F01], 3), /<td>저장<\/td><td>메모 저장<\/td>/);

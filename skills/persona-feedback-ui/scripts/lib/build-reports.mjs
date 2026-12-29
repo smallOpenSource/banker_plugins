@@ -21,6 +21,14 @@ import { cappedLine, openWording } from './wording.mjs';
 
 export const FILES = { proposals: '01-uiux-improvement.html', feedback: '02-persona-feedback.html' };
 const { proposals: F01, feedback: F02 } = FILES;
+/** The documents of out/ in the order of the menu of reviews.html. The reports call them by these names, not by their files. */
+export const DOCUMENTS = [
+  { id: 'mirror', name: '대조', file: 'mirror.html' },
+  { id: 'persona', name: '페르소나 피드백', file: F02 },
+  { id: 'proposal', name: '개선제안', file: F01 },
+  { id: 'modify', name: '개선제안본', file: 'modify.html' },
+  { id: 'mock', name: '원본', file: 'mock.html' },
+];
 const TITLES = [['현재 화면'], ['개선 화면']];
 const EVIDENCE = '가상 시나리오. 실제 발언, 관찰, 표본 아님';
 const COLUMNS = ['번호', '페르소나와 가상 설정', '화면과 경로', '대상 객체', '의견', '관련 캡처', '근거'];
@@ -436,11 +444,11 @@ const boxesFor = (m, own, o) => {
 
 // ---------- pieces of both pages ----------
 
-const nav = (here) => `<nav aria-label="문서 목록">${['mock.html', 'modify.html', 'mirror.html', F01, F02].map((f) => (f === here ? `<b>${f}</b>` : `<a href="${f}">${f}</a>`)).join('')}</nav>`;
+const nav = (here) => `<nav aria-label="문서 목록">${DOCUMENTS.map(({ name, file }) => (file === here ? `<b>${name}</b>` : `<a href="${file}">${name}</a>`)).join('')}</nav>`;
 const contents = (sections) => `<nav aria-label="목차">${sections.filter(([, , html]) => html).map(([id, title]) => `<a href="#${id}">${title}</a>`).join('')}</nav>`;
 const put = (sections) => sections.filter(([, , html]) => html).map(([id, title, html]) => `<h2 id="${id}">${title}</h2>${html}`).join('');
 const itemLink = (x, page = '') => `<a class="idb" href="${page}#item-${x.id}">${x.id}</a>`;
-const openLinks = (s) => (/^#[^\s"<>]+$/.test(s.route) ? `<p class="note">화면 열기: ${['mock', 'modify', 'mirror'].map((f) => `<a href="${f}.html${esc(s.route)}">${f}.html${esc(s.route)}</a>`).join(' ')}</p>` : '');
+const openLinks = (s) => (/^#[^\s"<>]+$/.test(s.route) ? `<p class="note">화면 열기: ${DOCUMENTS.filter((d) => ['mirror', 'modify', 'mock'].includes(d.id)).map(({ name, file }) => `<a href="${file}${esc(s.route)}">${name}</a>`).join(' ')}</p>` : '');
 const testMark = (m) => (m.test ? `<p class="warn"><b>${TEST_ANSWER}</b></p>` : '');
 const about = (s, state) => `${s.id} ${state.caption}`;
 const whoOf = (p) => `${p.facts.age}세, ${esc(occupationName(p.facts.occupation))}`;
@@ -593,7 +601,7 @@ function limitsOf(m) {
   const outsideLines = (list) => [...groupBy(list, (d) => hashJson([d.pair, d.selector, d.property, d.before, d.after, d.verdict, d.review.evidence])).values()].map((same) => `${outsideLine(same[0])}${same.length > 1 ? `. 같은 차이가 다른 ${same.length - 1}곳에도 있음` : ''}`);
   const say = (title, lines) => { if (lines.length) out.push(`${title}${list(lines)}`); };
   out.push('근거는 화면 캡처와 요소 측정. 실제 사용자 시험은 하지 않음', '측정값은 측정값일 뿐이며 접근성 적합 여부를 뜻하지 않음',
-    `현재 화면 그림 ${current.length}장은 새 브라우저에서 두 번씩 찍어 비교. 두 번이 같은 그림 ${current.filter((s) => !shaky.has(s.at)).length}장`, `개선 화면 그림 ${shots.length - current.length}장은 완성한 modify.html 에서 새로 찍음`,
+    `현재 화면 그림 ${current.length}장은 새 브라우저에서 두 번씩 찍어 비교. 두 번이 같은 그림 ${current.filter((s) => !shaky.has(s.at)).length}장`, `개선 화면 그림 ${shots.length - current.length}장은 완성한 개선제안본에서 새로 찍음`,
     `확인한 화면 폭: ${m.run.viewports.map((v) => `${v.w}px`).join(', ')}. 다른 폭의 모습은 비교하지 않음`);
   const probes = new Map(c.entries.flatMap((e) => e.probes.map((p) => [p.id, p.passed])));
   if (probes.size) out.push(`확인 조작 ${probes.size}개 가운데 ${[...probes.values()].filter(Boolean).length}개가 기대와 같음`);
@@ -646,7 +654,7 @@ function proposals(m) {
     ['document', '문서 전체에 적용한 변경', documentTable(m)],
     ['limits', '한계', limitsOf(m)],
   ];
-  const lead = `<div class="lead"><b>${counts.lead}</b><br>항목마다 문제, 페르소나 의견, 개선 내용, 두 화면의 비교를 보임. 개선 화면은 완성한 <a href="modify.html">modify.html</a> 을 찍은 그림</div>`;
+  const lead = `<div class="lead"><b>${counts.lead}</b><br>항목마다 문제, 페르소나 의견, 개선 내용, 두 화면의 비교를 보임. 개선 화면은 완성한 <a href="modify.html">개선제안본</a>을 찍은 그림</div>`;
   return frame(page, { title: '01 UI/UX 개선 제안', icon: 'proposal', body: nav(F01) + contents(sections) + testMark(m) + lead + legendOf('개선 화면') + put(sections) });
 }
 

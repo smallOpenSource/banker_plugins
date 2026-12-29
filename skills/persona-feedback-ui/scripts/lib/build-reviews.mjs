@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { dataOf, mirrorProblems, viewerHash, viewerPage } from './build-mirror.mjs';
-import { FILES } from './build-reports.mjs';
+import { DOCUMENTS } from './build-reports.mjs';
 import { documentText } from './change-set.mjs';
 import { injectShim, stripShim } from './html-inject.mjs';
 import { attributesOf } from './inline-assets.mjs';
@@ -19,13 +19,7 @@ import { scanHtml } from './no-overlay.mjs';
 import { partsOf, tellProblems } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, finishPhase, hashInputs, hashPath, readJson, readRun, resolveRun, sha256, writeFileAtomic } from './run-state.mjs';
 
-export const DOCUMENTS = [
-  { id: 'mirror', name: '대조', file: 'mirror.html' },
-  { id: 'persona', name: '페르소나 피드백', file: FILES.feedback },
-  { id: 'proposal', name: '개선제안', file: FILES.proposals },
-  { id: 'modify', name: '개선제안본', file: 'modify.html' },
-  { id: 'mock', name: '원본', file: 'mock.html' },
-];
+export { DOCUMENTS };
 const OUT = 'out/reviews.html', SCREENS = ['modify', 'mock'];
 const noticeOf = (d) => `주소의 경로로 화면을 옮기는 문서라 여기서는 눌러도 다른 화면으로 가지 않을 수 있습니다. ${d.file} 을 웹 서버에 올려 여십시오. 파일로 바로 열어도 옮겨지지 않습니다.`;
 

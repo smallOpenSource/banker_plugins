@@ -147,7 +147,7 @@ node "<S>/scripts/pf.mjs" reviews --run "<실행 폴더>"
 | `out/01-uiux-improvement.html` | 항목마다 문제, 제안, 결정, 전후 그림, 시안과 다른 점 |
 | `out/02-persona-feedback.html` | 화면마다 합성 의견과 자리, 실제 사용자 관찰은 따로 |
 | `out/mirror.html` | 현재 화면과 개선 화면을 나란히 놓고 함께 조작 |
-| `out/reviews.html` | 위 문서를 한 파일에 담은 최종본 |
+| `out/reviews.html` | 위 문서와 원본, 개선본을 한 파일에 담은 최종본. 옆에 다른 파일이 없어도 되고 이름을 바꿔도 됨 |
 
 작성에 참여하지 않은 검토 에이전트가 아래를 본다.
 

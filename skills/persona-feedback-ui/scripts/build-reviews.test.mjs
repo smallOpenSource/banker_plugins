@@ -141,6 +141,7 @@ describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () 
     const opens = (hash, name, id) => reviews(async (r) => { await r.ready(name); assert.deepEqual(await r.shown(), [name, name, `#${id}`, `검토 모음 - ${name}`]); clean(r); }, { hash });
     await opens('', '대조', 'mirror');
     await opens('#nothing', '대조', 'mirror');
+    await opens('#nothing:/files', '대조', 'mirror');
     await opens('#proposal', '개선제안', 'proposal');
   });
 
@@ -199,21 +200,50 @@ describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () 
   test('links lead to the other documents and to a place in the same one', () => reviews(async (r) => {
     await r.ready('대조');
     await r.click('대조', '#guide-close');
-    await r.click('대조', '#bar a[href^="01-"]');
+    await r.click('대조', '#bar a[href$="#proposal"]');
     await r.ready('개선제안');
     assert.equal((await r.shown())[0], '개선제안');
-    const other = await r.inside('개선제안', '[...document.querySelectorAll("a")].map((a) => a.getAttribute("href")).find((h) => /^02-.*#./.test(h))');
+    const other = await r.inside('개선제안', '[...document.querySelectorAll("a")].map((a) => a.getAttribute("href")).find((h) => /#persona:./.test(h))');
     await r.click('개선제안', `a[href="${other}"]`);
     await r.ready('페르소나 피드백');
-    await r.until(() => r.inside('페르소나 피드백', `location.hash === "${other.slice(other.indexOf('#'))}"`), 'the link reaches its place');
-    const own = await r.inside('페르소나 피드백', '[...document.querySelectorAll("nav a, li a")].map((a) => a.getAttribute("href")).filter((h) => /^#./.test(h)).at(-1)');
+    await r.until(() => r.inside('페르소나 피드백', `location.hash === "#${other.split('#persona:')[1]}"`), 'the link reaches its place');
+    const own = await r.inside('페르소나 피드백', '[...document.querySelectorAll("nav a, li a")].map((a) => a.getAttribute("href")).filter((h) => /#persona:./.test(h)).at(-1)');
     for (const again of [false, true]) {
       if (again) await r.inside('페르소나 피드백', 'scrollTo(0, 0)');
       await r.click('페르소나 피드백', `a[href="${own}"]`);
-      await r.until(() => r.inside('페르소나 피드백', `location.hash === "${own}" && scrollY > 0`), `${own} ${again}`);
+      await r.until(() => r.inside('페르소나 피드백', `location.hash === "#${own.split('#persona:')[1]}" && scrollY > 0`), `${own} ${again}`);
     }
     assert.equal((await r.shown())[2], '#persona');
     clean(r);
+  }));
+
+  test('a link opened in a new tab, or its copied address, leads to the same place of this file', () => reviews(async (r) => {
+    await r.choose('개선제안');
+    const [other, own, screen] = await r.inside('개선제안', `["#persona:", "#proposal:", "#mock"].map((s) => [...document.querySelectorAll("a")].map((a) => a.href).find((h) => h.includes(s)))`);
+    assert.deepEqual(await r.inside('개선제안', '[...document.querySelectorAll("a[href]")].map((a) => a.href).filter((h) => !h.startsWith(parent.location.href.split("#")[0] + "#"))'), []);
+    assert.equal(screen, `${r.address}#mock`);
+    for (const [address, name] of [[other, '페르소나 피드백'], [own, '개선제안']]) {
+      const page = await browser.newPage({ url: r.address, viewport: { w: 1600, h: 900, dpr: 1, mobile: false, touch: false } });
+      try {
+        await page.goto(address);
+        const place = address.split(/#\w+:/)[1], at = () => page.run((n) => { const f = document.querySelector('#stage iframe:not(.away)'); return f?.title === n ? f.contentWindow.location.hash : ''; }, name);
+        await r.until(async () => await at() === `#${place}`, `${name} opens at ${place}`);
+      } finally { await page.close(); }
+    }
+    // the address changes after the page is open
+    await r.page.run((h) => { location.hash = h; }, other.slice(other.indexOf('#')));
+    await r.ready('페르소나 피드백');
+    await r.until(() => r.inside('페르소나 피드백', `location.hash === "#${other.split('#persona:')[1]}"`), 'the changed address reaches its place');
+    clean(r);
+  }));
+
+  test('the reports call the documents by the names of the menu', () => reviews(async (r) => {
+    for (const name of ['개선제안', '페르소나 피드백']) {
+      await r.choose(name);
+      assert.deepEqual(await r.inside(name, '[...document.querySelectorAll("nav")[0].children].map((a) => a.textContent)'), NAMES);
+      assert.equal(await r.inside(name, 'document.querySelector("nav b").textContent'), name);
+      assert.deepEqual(await r.inside(name, '[...document.querySelectorAll("a")].map((a) => a.textContent).filter((s) => /\\.html/.test(s))'), []);
+    }
   }));
 
   test('the comparison works inside, also when its address is changed twice to the same screen', () => reviews(async (r) => {
@@ -278,23 +308,27 @@ describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () 
     }, { page: showing(readFileSync(writePagedMock(folder), 'utf8')) });
   });
 
-  test('a page of a single-mockup file that opens in a window or a frame of its own says where to open it, and is not the final file again', () => reviews(async (r) => {
+  test('a page of a single-mockup file that opens in a window or a frame of its own says that it cannot be seen here, and is not the final file again', () => reviews(async (r) => {
     await r.page.goto(`${r.address}?id=1&__mp=detail.html`);
-    assert.match(await r.page.run(() => document.body.innerText), /볼 수 없습니다\. 원본\(mock\.html\)이나 개선제안본\(modify\.html\)을 직접 열어 보십시오\.$/);
+    const text = await r.page.run(() => document.body.innerText);
+    assert.match(text, /이 파일에서 볼 수 없습니다\. 새 창으로 열렸으면 창을 닫고/);
+    assert.doesNotMatch(text, /\.html/);
     assert.deepEqual([r.page.errors, await r.page.run(() => document.querySelectorAll('iframe').length)], [[], 0]);
   }));
 
-  test('a screen that ends on something the page cannot read says which browsers and which file to use, and opens again from the start', async () => {
+  test('a screen that ends on something the page cannot read says which browsers to use, names no other file, and opens again from the start', async () => {
     // as in the comparison, see build-mirror.test.mjs: Firefox gives an error page and no load event for it. Here a document of
     // another origin has the same effect, once with the event and once without
     const page = showing('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>화면</title></head><body><h1>처음 화면</h1><button id="away" onclick="location.href = \'data:text/html,<p>x\'">이동</button></body></html>');
-    for (const [name, file, quiet] of [['원본', 'mock.html', false], ['개선제안본', 'modify.html', true]]) await reviews(async (r) => {
-      const note = () => r.page.run(() => { const n = document.getElementById('note'); return n.hidden ? '' : `${n.textContent} ${n.querySelector('a')?.getAttribute('href')}`; });
+    for (const [name, quiet] of [['원본', false], ['개선제안본', true]]) await reviews(async (r) => {
+      const note = () => r.page.run(() => { const n = document.getElementById('note'); return n.hidden ? '' : n.textContent; });
       const pick = async (other) => { await r.page.click('#menu'); await r.page.click(`#list li:nth-child(${NAMES.indexOf(other) + 1}) button`); };
       const leave = async () => {
         await r.click(name, '#away');
         await r.until(() => r.page.run((n) => document.querySelector(`#stage iframe[title="${n}"]`).contentDocument === null, name), 'the frame is away');
-        await r.until(async () => { const text = await note(); return /Chrome, Edge, Safari 로 여십시오/.test(text) && text.endsWith(` ${file}`); }, 'the note');
+        await r.until(async () => { const text = await note(); return /Chrome, Edge, Safari 로 여십시오/.test(text); }, 'the note');
+        assert.doesNotMatch(await note(), /\.html|같은 폴더/);
+        assert.equal(await r.page.run(() => document.querySelector('#note a')), null);
       };
       await r.choose(name);
       await r.inside(name, 'localStorage.setItem("kept", "1")');
@@ -328,10 +362,11 @@ describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () 
     await reviews(async (r) => { await r.ready('대조'); for (const name of NAMES.slice(1)) await r.choose(name); clean(r); }, { url: pathToFileURL(join(alone, '옮긴 파일.html')).href });
   });
 
-  test('a damaged document says so and names the file; the others still open', () => reviews(async (r) => {
+  test('a damaged document says so and sends the reader to no other file; the others still open', () => reviews(async (r) => {
     await r.page.click('#menu');
     await r.page.click('#list li:nth-child(5) button');
-    await r.until(() => r.page.run(() => /열지 못했습니다.*mock\.html/.test(document.getElementById('note').textContent)), 'the message');
+    await r.until(() => r.page.run(() => /열지 못했습니다.*다시 받거나/.test(document.getElementById('note').textContent)), 'the message');
+    assert.equal(await r.page.run(() => document.querySelector('#note a')), null);
     await r.choose('개선제안본');
     assert.equal(await r.inside('개선제안본', 'state.tasks.length'), 4);
     assert.ok(r.page.errors.length > 0);

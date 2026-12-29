@@ -40,7 +40,7 @@
 | canvas, 안쪽 iframe, 닫힌 shadow DOM | 그림 캡처 | 안쪽을 바꾸는 시안과 대조 |
 | `single-mockup` 파일에서 새 창으로 여는 쪽 | 캡처와 시안. 결과 파일을 바로 열면 새 창도 됨 | 대조 화면에서 누르면 새 창에 볼 수 없다는 안내만 나옴 |
 | `single-mockup` 으로 묶은 여러 쪽 파일의 `mirror.html` 을 Firefox 로 엶. `reviews.html` 의 `대조` 도 같음 | 첫 화면의 대조. 처음으로 단추로 첫 화면에 돌아옴 | 쪽을 옮기면 틀에 브라우저의 주소 오류가 나오고, 대조할 수 없다는 안내가 뜸. Chrome, Edge, Safari 로 열게 안내함. `preflight` 의 판정과 `limits` 에는 나오지 않음 |
-| 같은 파일의 `reviews.html` 을 Firefox 로 열고 `개선제안본`, `원본` 을 봄 | 첫 화면. `처음부터 다시 열기` 단추로 첫 화면에 돌아옴. `mock.html`, `modify.html` 을 직접 열면 쪽도 옮길 수 있음 | 쪽을 옮기면 같은 주소 오류가 나오고, 쓸 브라우저와 직접 열 파일을 알리는 안내가 뜸. `preflight` 의 판정과 `limits` 에는 나오지 않음 |
+| 같은 파일의 `reviews.html` 을 Firefox 로 열고 `개선제안본`, `원본` 을 봄 | 첫 화면. `처음부터 다시 열기` 단추로 첫 화면에 돌아옴. `out/` 의 `mock.html`, `modify.html` 을 받은 사람은 그 파일을 직접 열어 쪽도 옮길 수 있음 | 쪽을 옮기면 같은 주소 오류가 나오고, 쓸 브라우저를 알리는 안내가 뜸. `preflight` 의 판정과 `limits` 에는 나오지 않음 |
 | `cookie`, `IndexedDB` | 캡처와 시안 | 대조 화면의 좌우가 저장소를 함께 씀 |
 | `new URL(x, location.href)` | 그 밖의 화면 | 오류가 난 자리 |
 
