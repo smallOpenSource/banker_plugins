@@ -141,6 +141,15 @@ test("막지 않음: ralplan 의 합의 없음. 회차가 남았으면 한 번 �
   assert.equal(stop([...items, fed(reason)], "STOPPED(사용자가 정할 것: 번호를 다시 쓸지)", { at: two, input: { stop_hook_active: true } }), "");
 });
 
+test("합의한 계획: 뒤 회차의 Architect 가 architectStatus: OK 로 답하거나 판정 줄이 없어도, 마지막 Critic 의 판정으로 봄", () => {
+  const first = [["architect", "architectStatus: BLOCK"], ["critic", "VERDICT: ITERATE"]], items = [TYPED, omc, cost, ralplan];
+  for (const line of ["architectStatus: OK", "남은 지적은 없습니다."]) {
+    const next = (critic) => todo(stop(items, "계획을 마쳤습니다.", { at: session({ verdicts: [...first, ["architect", "architectStatus: CLEAR"], ["critic", "VERDICT: ITERATE"], ["architect", line], ["critic", critic]] }) }));
+    assert.notEqual(next("VERDICT: APPROVE"), "계획의 검토", line);
+    assert.equal(next("VERDICT: ITERATE"), "계획의 검토", line);
+  }
+});
+
 test("막지 않음: ralph 의 막힘과 ralph-qa 의 멈춤은 STOPPED 로 바로 끝낼 수 있음. 건너뛰었다는 말은 아님", () => {
   const built = [TYPED, omc, cost, ralplan, base, ralph], opts = { at: good };
   assert.equal(stop(built, "STOPPED(결제 서비스의 자격 증명이 없음)", opts), "");

@@ -192,7 +192,7 @@ node "<R>/har-to-mock.mjs" "<작업 폴더>/rec.har" --out "<작업 폴더>/mock
 | `bodyDropped.count` | 0. 아니면 본문이 없어 뺀 응답이 있음. `paths` 에 `(첫 답)` 이 붙은 것은 첫 화면이 뒤의 상태로 보일 수 있어 다시 녹화 |
 | `eventStreams.count` | 0. 아니면 `paths` 의 실시간 연결(SSE)은 재생하지 못함. 다시 녹화하지 않음. 1단계에서 받은 답대로 장부에 적음. 개발자 도구는 아직 열려 있는 연결을 저장하지 않으므로, 0 이어도 1단계에서 찾은 실시간 연결은 그대로 적음 |
 | `recording.gaps` | 빈 목록. 아니면 녹화가 모자란 것. 종류마다 할 일은 [report.md](references/report.md) 8절 |
-| `recording.documents` | 녹화 때 연 문서와 문서마다의 API 요청 수. 녹화한 순서와 페이지 수가 실제 조작과 맞는지 봄. `recording` 이 `null` 이면 도구가 문서를 가릴 수 없는 HAR 이라 직접 대조하고 장부에 `녹화 틈` 으로 한 줄 |
+| `recording.documents` | 녹화 때 연 문서와 문서마다의 API 요청 수. 녹화한 순서와 페이지 수가 실제 조작과 맞는지 봄. `recording` 이 `null` 이면 도구가 문서를 가릴 수 없는 HAR 이라 `mock.json` 의 `source.requests` 와 견줌([report.md](references/report.md) 8절) |
 | `skipped.otherOrigin` | 크면 `--origin` 으로 API origin 을 더 줌 |
 | `recordedAt.local` | 녹화 시각(이 PC 의 현지 시각). 받는 팀 안내의 `{화면 시계}` 와 같음 |
 

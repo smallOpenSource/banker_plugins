@@ -19,6 +19,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { decide, replyIn } from "../hooks/reply-check.mjs";
+import { findPython } from "./test-fixtures/find-python.mjs";
 import { pwshEnv } from "./test-fixtures/pwsh-env.mjs";
 import { PS } from "./test-fixtures/setup-check-kit.mjs";
 
@@ -1170,4 +1171,127 @@ test("audit-security 가 소스를 직접 읽을 때 쓰는 명령이 줄 번호
   seen(true);
   assert.match(run(lines[1], true), /^src\/list\.js:1:[\s\S]*^src\/list\.js:6:/m);
   assert.match(section(AUDIT, "## 불변 원칙"), /`LINE` 은 도구의 JSON 이나 `-n` 출력에 찍힌 번호를 옮긴다/);
+});
+
+// Rocky 8 의 python3(3.6)에서 pymupdf 는 소스 빌드로 실패하고, pymupdf4llm 은 빈 2.0 이 종료 0 으로 깔렸다(2026-12-30 실측).
+const PDF = "skills/pdf-vision-extract/SKILL.md", PDF_PY = join(ROOT, "skills/pdf-vision-extract/scripts/pdf_pages.py");
+const { bin: ANY_PYTHON, skip: NO_PYTHON } = findPython("import sys; sys.exit(sys.version_info < (3, 6))", "3.6 이상", ["py"]);
+
+test("pdf-vision-extract 의 글이 pip 이나 python -c 를 따로 부르지 않고, 못 하면 4절로 보냄", () => {
+  const text = read(PDF), calls = [...text.matchAll(/^python3 .*$/gm)].map((m) => m[0]);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every((c) => c.startsWith('python3 "<S>/scripts/pdf_pages.py" "<pdf-path>"')), calls.join("\n"));
+  assert.doesNotMatch(text, /pip install|python3? -c|import fitz/);
+  assert.match(text, /`NOT RENDERED: <reason>` \(exit 3\)[^\n]*section 4[^\n]*setup-python/);
+  assert.match(text, /On Windows write `py` or `python` for `python3`/);
+  assert.match(text, /^\| ImageMagick \| `magick -density [^|]*\| [^|]*without `magick`[^|]*`convert`\. Not on Windows/m);
+});
+
+// 가짜 기기: 이름마다 판과 되는 일을 정하고, 부른 명령을 적음. 진짜 pip 은 부르지 않음
+const PDF_FAKE = `
+import json, runpy, sys
+m = runpy.run_path(sys.argv[1]); g = m["find_python"].__globals__; out = []
+def machine(have, wheel=True, empty=False, text=False, may=True, own=None):
+    state = {"own": own}; log = []
+    own_path = g["venv_python"](g["OWN"]); docs = g["venv_python"](g["DOCS"])
+    def run(cmd, timeout=0):
+        exe, rest = cmd[0], " ".join(cmd[1:])
+        if exe == own_path:
+            if state["own"] is None: return 1, "no such file"
+            if "pip install" in rest:
+                log.append(rest)
+                if rest.endswith(" pip"): return 0, ""
+                if not wheel: return 1, "Looking\\nERROR: No matching distribution found for pymupdf\\nhint"
+                state["own"] = "" if empty else ("render text" if "pymupdf4llm" in rest else "render"); return 0, ""
+            can = state["own"]
+        elif exe in have: can = have[exe][1]
+        else: return 1, "no such file"
+        if "-m venv" in rest: log.append(exe + " venv"); state["own"] = ""; return 0, ""
+        if "version_info" in rest: return (0 if have[exe][0] >= 9 else 1), ""
+        need = "text" if "pymupdf4llm" in rest else "render"
+        return (0, "") if need in can.split() else (1, "Traceback\\nModuleNotFoundError: No module named " + need)
+    if "docs" in have: have[docs] = have.pop("docs")
+    g["run"] = run; g["shutil"] = type("S", (), {"which": staticmethod(lambda n: n if n in have else None)})
+    g["sys"] = type("Y", (), {"executable": "python3"})
+    check, pk = (g["TEXT"], g["TEXT_PKGS"]) if text else (g["RENDER"], g["RENDER_PKGS"])
+    py, why = m["find_python"](check, pk, may)
+    out.append({"py": {own_path: "OWN", docs: "DOCS"}.get(py, py), "why": why, "log": log})
+machine({"python3": (6, ""), "python3.12": (12, "render")})
+machine({"python3": (6, ""), "docs": (12, "render")})
+machine({"python3": (6, ""), "python3.9": (9, "")})
+machine({"python3": (6, "")})
+machine({"python3": (12, "")}, wheel=False)
+machine({"python3": (12, "")}, text=True, empty=True)
+machine({"python3": (12, "render")}, text=True)
+machine({"python3": (12, "")}, may=False)
+machine({"python3": (12, "")}, text=True, own="render")
+machine({"py": (12, ""), "python": (8, "")})
+print(json.dumps(out))
+`;
+test("pdf_pages.py 가 실제로 그려지는 Python 을 고르고, 깔 때는 wheel 만 받아 다시 확인하며, 못 하면 까닭을 냄", () => {
+  assert.ok(ANY_PYTHON, NO_PYTHON);
+  const r = spawnSync(ANY_PYTHON, ["-B", "-c", PDF_FAKE, PDF_PY], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const [other, docs, old39, only36, noWheel, empty, text, offline, keep, windows] = JSON.parse(r.stdout);
+  const pip = "-m pip install -q --timeout 15 --retries 1 --only-binary :all:", up = `${pip} -U pip`, pkg = "pymupdf>=1.24.3,<2";
+  assert.deepEqual(other, { py: "python3.12", why: null, log: [] });
+  assert.deepEqual(docs, { py: "DOCS", why: null, log: [] });
+  assert.deepEqual(old39, { py: "OWN", why: null, log: ["python3.9 venv", up, `${pip} ${pkg}`] });
+  assert.deepEqual([only36.py, only36.log], [null, []]);
+  assert.match(only36.why, /^no Python 3\.9 or later .*setup-python/);
+  assert.equal(noWheel.py, null);
+  assert.match(noWheel.why, /ended with 1: ERROR: No matching distribution found for pymupdf$/);
+  assert.equal(empty.py, null);
+  assert.match(empty.why, /^pip ended with 0, but the import still fails: ModuleNotFoundError/);
+  assert.deepEqual(text, { py: "OWN", why: null, log: ["python3 venv", up, `${pip} ${pkg} pymupdf4llm<2`] });
+  assert.deepEqual([offline.py, offline.log, offline.why], [null, [], "no Python here has a working pymupdf, and --no-install was given"]);
+  assert.deepEqual(keep.log, [up, `${pip} ${pkg} pymupdf4llm<2`], "그려지는 환경은 지우지 않음");
+  assert.deepEqual([windows.py, windows.log[0]], ["OWN", "py venv"]);
+});
+
+test("pdf_pages.py 가 쪽마다 한도에 맞는 PNG 를 내고 쪽수를 찍으며, 못 하면 종료 3", (t) => {
+  assert.ok(ANY_PYTHON, NO_PYTHON);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "banker-pdf-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const kit = join(root, "kit"), pdf = join(root, "한글 표본.pdf");
+  mkdirSync(kit);
+  writeFileSync(pdf, "");
+  // PyMuPDF 대신 쓰는 모듈: A4 와 16:9 두 쪽. 크기는 진짜처럼 올림
+  writeFileSync(join(kit, "pymupdf.py"), `import builtins, math
+class Matrix:
+    def __init__(self, x, y): self.x = x
+class Pix:
+    def __init__(self, w, h): self.width, self.height = w, h
+    def save(self, path): builtins.open(path, "w").close()
+class Page:
+    def __init__(self, w, h): self.rect = type("R", (), {"width": w, "height": h})
+    def get_pixmap(self, matrix=Matrix(1, 1), alpha=False): return Pix(math.ceil(self.rect.width * matrix.x), math.ceil(self.rect.height * matrix.x))
+class Doc(list):
+    page_count = property(len)
+    def new_page(self): return Page(595, 842)
+def open(path=None): return Doc([Page(595, 842), Page(960, 540)])
+`);
+  writeFileSync(join(kit, "pymupdf4llm.py"), "def to_markdown(path): return '# 제목'\n");
+  const run = (args, env) => spawnSync(ANY_PYTHON, ["-B", PDF_PY, ...args], { encoding: "utf8", cwd: root, env: { ...process.env, HOME: root, USERPROFILE: root, PYTHONPATH: kit, PIP_NO_INDEX: "1", PYTHONDONTWRITEBYTECODE: "1", ...env } });
+  const lines = (r) => r.stdout.trim().split(/\r?\n/);
+  const r = run([pdf, "출력", "--markdown", "글.md"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(lines(r), ["[1/2] page-001.png 1622x2295", "[2/2] page-002.png 2575x1449", "markdown: 글.md", "pages: 2"]);
+  assert.deepEqual(readdirSync(join(root, "출력")).toSorted(), ["page-001.png", "page-002.png"]);
+  assert.equal(readFileSync(join(root, "글.md"), "utf8"), "# 제목");
+  assert.deepEqual(lines(run([pdf])), ["pages: 2"]);
+  const sizes = lines(run([pdf, "old", "--older-models"])).slice(0, 2).map((l) => l.split(" ").at(-1).split("x").map(Number));
+  assert.ok(sizes.every(([w, h]) => Math.max(w, h) <= 1568 && Math.ceil(w / 28) * Math.ceil(h / 28) <= 1568), JSON.stringify(sizes));
+  writeFileSync(join(kit, "pymupdf.py"), "raise ImportError('broken')\n");
+  const none = run([pdf, "none", "--no-install"]);
+  assert.equal(none.status, 3, none.stderr);
+  assert.match(none.stdout, /^NOT RENDERED: no Python here has a working pymupdf, and --no-install was given\r?\n$/);
+  assert.ok(!existsSync(join(root, "none")));
+});
+
+// 스킬 이름만 치자 한국어 물음에도 영어로 답했다(2026-12-30). 언어를 정하는 줄은 첫 절보다 앞에 있어야 함
+test("audit-security, pdf-vision-extract 는 첫 절 앞에서 답의 언어를 정하고, PDF 의 글은 원래 언어로 둠", () => {
+  const head = (file) => read(file).split("\n## ")[0];
+  assert.match(head(AUDIT), /^답변과 리포트는 한글/m);
+  assert.match(head(PDF), /^\*\*Answer language:\*\* write every message to the user in Korean [^\n]*Text taken from the PDF keeps its own language/m);
 });

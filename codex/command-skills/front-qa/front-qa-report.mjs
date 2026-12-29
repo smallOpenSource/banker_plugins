@@ -280,11 +280,11 @@ function readPlan(data, book, reviews, files, codex) {
     if (said && !reviews.lines.some((x) => x.role === role && x.line === said)) book.wrong.push(`plan.${role}: 기록에 없는 판정 줄. 기록의 것은 "${reviews[role] ?? "판정 줄 없음"}"`);
     return (!reviews.own && said) || reviews[role] || "판정 줄 없음";
   };
-  const plan = { rounds: reviews ? roundsText(reviews) : book.need(told.rounds, "plan.rounds"), architect: line("architect"), critic: line("critic"), agreed, files, late: reviews?.late ?? [], began: reviews?.began?.why };
+  const plan = { rounds: reviews ? roundsText(reviews) : book.need(told.rounds, "plan.rounds"), architect: line("architect"), critic: line("critic"), agreed, files, late: reviews?.late ?? [], began: reviews?.began?.why, draft: reviews?.draft, unread: reviews?.check.unread };
   const back = (otherwise) => (reviews?.building ? tooLate(reviews.began) : otherwise);
   if (!files.length && !(agreed && reviews?.building)) book.wrong.push(`계획 파일이 없음${back(". 2단계로 돌아감")}`);
-  const { own, unseen } = reviews ?? { own: codex && /VERDICT/.test(plan.architect), unseen: false }, problem = planProblem({ ...plan, critic: reviews ? reviews.critic : plan.critic, own, unseen });
-  if (problem && !agreed) book.wrong.push(`${problem}${back(". 2단계로 돌아가 다시 판정받음. 그대로 가자고 사용자가 답했으면 plan.agreed 에 그 답의 원문")}`);
+  const { own, unseen } = reviews ?? { own: codex && /VERDICT/.test(plan.architect), unseen: false }, problem = planProblem({ ...plan, critic: reviews ? reviews.critic : plan.critic, own, unseen, unread: reviews?.unread });
+  if (problem && !agreed && !plan.unread) book.wrong.push(`${problem}${back(". 2단계로 돌아가 다시 판정받음. 그대로 가자고 사용자가 답했으면 plan.agreed 에 그 답의 원문")}`);
   return plan;
 }
 
@@ -310,7 +310,7 @@ function readAfter(data, book, reviews, codex) {
   const seats = found || told, problem = lastProblem(seats[seats.length - 1], codex ? null : lastChange(book.repo, book.base)) || (reviews && !codex ? wholeProblem(reviews) : "");
   if (problem) book.wrong.push(`reviews: ${problem}`);
   if (ralph && !ralph.startsWith("RALPH COMPLETE")) book.wrong.push("ralph: `RALPH COMPLETE` 로 시작하는 줄이 아님");
-  return { seats: seats.length ? seats : null, ralph, late: reviews?.late.length ?? 0, closeout: codex ? null : readCloseout(data, book), watch: watchLines(reviews?.after[reviews.after.length - 1]) };
+  return { seats: seats.length ? seats : null, ralph, late: reviews?.late.length ?? 0, draft: reviews?.draft, closeout: codex ? null : readCloseout(data, book), watch: watchLines(reviews?.after[reviews.after.length - 1]) };
 }
 
 function readRest(data, book) {
@@ -376,15 +376,16 @@ function referenceLines(rows, base) {
 }
 
 // Reviewers of the plan that were started when there was code already: they are no round of it, and may have read the code.
-function lateLines({ late, began }) {
+function lateLines({ late, began, draft, unread }) {
+  const notes = [draft && `- 알림: 계획에 합의하기 전에 계획이 적은 파일이 이미 바뀌어 있었음(${draft})`, unread && `- 알림: 계획의 합의를 기록에서 확인하지 못하고 구현함: ${unread}`].filter(Boolean);
   const rows = late.map((x) => `- ${x.built ? "구현 뒤에 받은 계획 검토" : "계획 검토가 끝난 뒤에 따로 받은 계획 검토"}: ${x.label}, ${x.line ? `판정 줄 ${code(x.line)}` : "판정 줄 없음"}`);
-  return rows.length ? [...rows, `- 위의 따로 적은 검토는 회차 수와 마지막 판정에 넣지 않음${late.some((x) => x.built) ? `(구현이 시작된 때로 본 것: ${began})` : ""}`] : [];
+  return rows.length ? [...notes, ...rows, `- 위의 따로 적은 검토는 회차 수와 마지막 판정에 넣지 않음${late.some((x) => x.built) ? `(구현이 시작된 때로 본 것: ${began})` : ""}`] : notes;
 }
 
 /** Who read the code that was built. The plan's Architect and Critic did not, and are not named here. */
 const CLOSEOUT_LINE = "위 판정은 그것과 따로 검토자의 기록에서 읽음";
-function reviewLines({ seats, ralph, closeout, called, late }) {
-  return [late ? "- 구현을 검토시킨 검토자는 아래가 전부임. 위에 따로 적은 계획 검토는 구현의 승인으로 세지 않음" : "- 계획 검토의 Architect 와 Critic 은 계획만 봄. 구현을 본 검토자는 아래가 전부임", ...points(seats && seats.map((x) => x.by && (x.held ? `${x.by}: ${x.held}` : `${x.by} 의 판정 줄: ${code(x.verdict || UNTOLD)}`))), ...(ralph ? [`- ralph 의 끝 줄: ${code(ralph)}`] : []),
+function reviewLines({ seats, ralph, closeout, called, late, draft }) {
+  return [draft && !late ? "- 구현을 검토시킨 검토자는 아래가 전부임" : late ? "- 구현을 검토시킨 검토자는 아래가 전부임. 위에 따로 적은 계획 검토는 구현의 승인으로 세지 않음" : "- 계획 검토의 Architect 와 Critic 은 계획만 봄. 구현을 본 검토자는 아래가 전부임", ...points(seats && seats.map((x) => x.by && (x.held ? `${x.by}: ${x.held}` : `${x.by} 의 판정 줄: ${code(x.verdict || UNTOLD)}`))), ...(ralph ? [`- ralph 의 끝 줄: ${code(ralph)}`] : []),
     ...(called === false ? ["- 알림: 3단계의 `ralph` 를 부른 기록이 없음. 구현은 `ralph` 의 반복과 끝맺음 없이 이 세션이 진행함"] : []),
     ...(closeout?.line ? [`- 알림: OMC ralph 의 끝맺음 기록(closeout)은 ${closeout.result}(${closeout.result === REFUSED ? code(closeout.line) : closeout.line}). ${CLOSEOUT_LINE}`] : [])];
 }

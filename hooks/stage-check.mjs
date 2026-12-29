@@ -135,9 +135,9 @@ export function runOf(jsonl, skill) {
   return run;
 }
 
-/** 계획의 검토: { rounds, architect, critic, ok }. */
+/** 계획의 검토: { rounds, architect, critic, ok }. ralph 를 부르기 전에만 물으므로 Architect 와 Critic 은 모두 계획을 본 것. */
 function reviewsOf(run, session, env) {
-  const r = readReviews({ codex: false, since: run.since, env: { ...env, CLAUDE_CODE_SESSION_ID: session } }) ?? { rounds: 0, architect: null, critic: null };
+  const r = readReviews({ codex: false, built: false, since: run.since, env: { ...env, CLAUDE_CODE_SESSION_ID: session } }) ?? { rounds: 0, architect: null, critic: null };
   return { ...r, ok: approved(r.critic) && !blocked(r.architect) };
 }
 
