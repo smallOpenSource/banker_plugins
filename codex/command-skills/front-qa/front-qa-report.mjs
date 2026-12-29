@@ -7,7 +7,8 @@
  * No such file, or one an earlier run left: writes the form to fill in. Else each evidence must name a real line of a
  * real file, no field may be left as the form has it, and the reviewers' verdicts are read from the runtime's records
  * (review-records.mjs) or, when there are none, from the file. Nothing wrong: the report between [보낼 글] and
- * [보낼 글 끝]. A run that cannot be finished says why in `stopped` and gets a report that lists what is missing.
+ * [보낼 글 끝]. A run that cannot be finished says why in `stopped`, is sent back once all the same, and then gets a
+ * report that lists what is missing.
  * A finished run that has not committed its own files gets the commands for that first (run-branch.mjs).
  * Exit: 0 a report, 1 something to fill in or fix, 2 a wrong call.
  */
@@ -31,6 +32,12 @@ const SPEC_ASKS = 2;
 // How often a finished run is given the commit it still has to make. A hook of the repo may refuse it, or the user may
 // have said not to commit; after that the report says at its head what is not committed.
 const COMMIT_ASKS = 2;
+// How often a run that gives a reason to stop is sent back. A finished run wrote "없음" there: the check of every field was
+// left out, and what it would have mended in a minute went to the user as missing.
+const STOP_ASKS = 1;
+// A field that is filled in to say there is nothing to put there, and words in `stopped` for a run that did not stop.
+const NOTHING = /^(?:(?:(?:해당|(?:사용자의? ?)?답)[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+const NOT_STOPPED = /^(?:(?:멈춤|중단|멈춘 (?:단계|까닭|곳|것|단계와 까닭))[이은]? ?없(?:음|습니다)|(?:멈추|중단하)지 않(?:음|았음|았습니다)|(?:끝까지 )?(?:마침|완료(?:함|했음)?)|끝까지 (?:함|했음))$/;
 const DONE = "됨", REFUSED = "거부됨", NOT_RUN = "실행하지 않음";
 const STATUSES = [MET, "미충족", "범위 한정", "후속 분리"];
 // What a screen and its reference differ in without the spec saying so. A report that was asked only for "differences"
@@ -45,7 +52,7 @@ const FORM = {
   unverified: [{ item: `<items 의 item 을 그대로. 어느 항목도 아니면 ${NONE}. 자동 시험으로 못 본 것이 없으면 이 목록을 []>`, what: "<무엇>", why: "<못 한 까닭>", evidence: ["<대신 본 근거 파일:줄>"], check: "<사용자가 확인할 방법 한 문장>" }],
   tests: { gates: [{ command: "<직접 돌린 게이트 명령>", result: "<결과>" }] },
   left: ["<남은 것, 사용자가 정할 것, 더 알릴 것. 없으면 이 목록을 []>"],
-  stopped: "<끝까지 하지 못했을 때만 멈춘 단계와 까닭>",
+  stopped: "<끝까지 하지 못했을 때만 멈춘 단계와 까닭. 끝까지 했으면 빈 글 \"\">",
 };
 const PLAN_FORM = { rounds: "<Critic 의 판정까지 받은 회차 수>", architect: "<Architect 의 마지막 판정 줄 그대로. 없으면 판정 줄 없음>", critic: "<Critic 의 마지막 판정 줄 그대로>" };
 const REVIEW_FORM = [{ by: "<구현을 검토시킨 하위 에이전트의 이름>", verdict: "<그 답의 판정 줄 그대로>" }];
@@ -61,6 +68,9 @@ function text(v) {
   const s = (typeof v === "string" ? v : v === undefined || v === null ? "" : JSON.stringify(v)).replace(/\s*\r?\n\s*/g, " ").trim();
   return /^<[^>]*>$/.test(s) ? "" : s;
 }
+// The same of a field that is there only for an exception: "없음" in it is no exception.
+const filledIn = (v) => { const s = text(v); return NOTHING.test(s.replace(/[\s.!]+$/, "")) ? "" : s; };
+const stoppedOf = (v) => { const s = filledIn(v); return NOT_STOPPED.test(s.replace(/[\s.!]+$/, "")) ? "" : s; };
 const given = (v) => (Array.isArray(v) ? v : null);
 const list = (v) => given(v) ?? (v === undefined || v === null || v === "" ? [] : [v]);
 const record = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
@@ -79,17 +89,46 @@ function nowText(file) {
   try { return statSync(file).isFile() ? readFileSync(file, "utf8") : null; } catch { return null; }
 }
 
-// `value` ("파일:줄") in the work tree, or in the commit `base`: { at, said } or { problem }.
-function linesAt(repo, value, base) {
-  const m = /^(.+?):(\d+)(?:-(\d+))?$/.exec(value);
-  if (!m) return { problem: "`파일:줄` 이나 `파일:줄-줄` 꼴이 아님" };
-  const [, name, from, to = from] = m, file = resolve(repo, name), whole = base ? oldText(repo, base, name) : nowText(file);
-  if (whole === null) return { problem: `${base ? `고치기 전 커밋(${base})에 ` : ""}없는 파일이거나 폴더임. 저장소 루트(${repo})부터 적음` };
-  const all = whole.replace(/\r?\n$/, "").split(/\r?\n/);
-  if (Number(from) < 1 || Number(to) < Number(from) || Number(to) > all.length) return { problem: `없는 줄. 그 파일은 ${all.length}줄` };
-  const said = all.slice(Number(from) - 1, Number(to)).find((l) => l.trim());
-  if (said === undefined) return { problem: "빈 줄" };
-  return { at: `${base ? relative(repo, file).replace(/\\/g, "/") : pathOf(repo, file)}:${from}${to === from ? "" : `-${to}`}`, said: said.trim().slice(0, 100) };
+// What stands for a place: `파일:줄`, several lines of a file (`a.ts:8,12-14`), several files after one another, and a note
+// in parentheses behind the lines. A run gave the places of its proof like that, each was refused, and the report said
+// that there was no proof.
+const SPAN = "\\d+(?:\\s*[-~–]\\s*\\d+)?", JOIN = "\\s*(?:[,;&]|와|과|및|and)\\s*", NOTE = "\\s*\\((?:[^()]|\\([^()]*\\))*\\)";
+const LINES = `(${SPAN}(?:${JOIN}${SPAN})*)(?:${NOTE})?(?:${JOIN}(?=\\S)|$)`;
+const PLACE = new RegExp(`^(.+?):${LINES}`), MORE = new RegExp(`^${LINES}`);
+
+/** The places in `value` as [{ name, spans: [[from, to]] }], or null when it cannot be read as places. */
+function placesIn(value) {
+  const found = [];
+  for (let rest = value.replace(/`/g, "").trim(); rest;) {
+    const more = found.length && MORE.exec(rest), m = more || PLACE.exec(rest);
+    if (!m) return null;
+    const spans = m[more ? 1 : 2].match(new RegExp(SPAN, "g")).map((s) => s.match(/\d+/g).map(Number)).map(([from, to = from]) => [from, to]);
+    found.push({ name: more ? found[found.length - 1].name : m[1], spans });
+    rest = rest.slice(m[0].length);
+  }
+  return found.length ? found : null;
+}
+
+// One place in the work tree, or in the commit `base`: { at, lines: [[place, what stands there]] }, or { problem, hint }.
+function linesAt(repo, { name, spans }, base) {
+  const file = resolve(repo, name), whole = base ? oldText(repo, base, name) : nowText(file);
+  if (whole === null) return { problem: `${base ? `고치기 전 커밋(${base})에 ` : ""}없는 파일이거나 폴더임`, hint: `저장소 루트(${repo})부터 적음` };
+  const all = whole.replace(/\r?\n$/, "").split(/\r?\n/), path = base ? relative(repo, file).replace(/\\/g, "/") : pathOf(repo, file), lines = [];
+  for (const [from, to] of spans) {
+    const span = `${from}${to === from ? "" : `-${to}`}`, which = spans.length > 1 ? `(${span})` : "";
+    if (from < 1 || to < from || to > all.length) return { problem: `없는 줄${which}. 그 파일은 ${all.length}줄` };
+    const said = all.slice(from - 1, to).find((l) => l.trim());
+    if (said === undefined) return { problem: `빈 줄${which}` };
+    lines.push([`${path}:${span}`, said.trim().slice(0, 100)]);
+  }
+  return { at: `${path}:${lines.map(([l]) => l.slice(path.length + 1)).join(",")}`, lines };
+}
+
+// Every place of one field. What cannot be read stays in it as { raw, problem }: a report is not to say there was none.
+function readPlaces(repo, value, base) {
+  const places = placesIn(value);
+  if (!places) return [{ raw: value, problem: "`파일:줄` 이나 `파일:줄-줄` 꼴이 아님", hint: "줄이 여럿이면 쉼표로 잇고, 설명은 줄 번호 뒤의 괄호 안에만 적음" }];
+  return places.map((x) => { const r = linesAt(repo, x, base); return r.problem ? { raw: value, ...r } : r; });
 }
 
 // The spec's files that `v` names, one or several and maybe among other words: { names, bare }, or null when none of them
@@ -123,25 +162,24 @@ function notebook(repo, base, patient, spec) {
     if (!given(data[key])) wrong.push(`${key}: 목록이 없음. 적을 것이 없으면 []`);
     return given(data[key])?.map((x, i) => make(x, `${key}[${i}]`)) ?? null;
   };
+  const reason = (v, where) => { const s = need(v, where), none = NOTHING.test(s) && s; if (none) wrong.push(`${where}: "${none}" 은 까닭이 아님`); return s; };
+  const places = (value, where, at) => readPlaces(repo, value, at).map((r) => {
+    if (r.problem) wrong.push(`${where} ${value}: ${r.problem}${r.hint ? `. ${r.hint}` : ""}`);
+    else for (const [place, said] of r.lines) seen.set(at ? oldKey(place, at) : place, said);
+    return r;
+  });
+  const told = (v) => list(v).map((x) => text(x).replace(/^`+|`+$/g, "")).filter(Boolean);
   const evidence = (v, where, must = true) => {
-    const all = list(v).map((x) => text(x).replace(/^`+|`+$/g, "")).filter(Boolean);
+    const all = told(v);
     if (must && !all.length) wrong.push(`${where}: 근거가 없음`);
-    return all.map((g, i) => {
-      const r = linesAt(repo, g);
-      if (r.problem) wrong.push(`${where}[${i}] ${g}: ${r.problem}`);
-      else seen.set(r.at, r.said);
-      return r.at;
-    }).filter(Boolean);
+    return all.flatMap((g, i) => places(g, `${where}[${i}]`));
   };
-  // One line of the code as it was before the run.
+  // The code as it was before the run.
   const before = (v, where) => {
-    const value = need(v, where).replace(/^`+|`+$/g, "");
-    if (!value) return "";
-    if (!base) { wrong.push(`${where}: 고치기 전 커밋을 찾지 못함. base 에 그 커밋을 적음`); return ""; }
-    const r = linesAt(repo, value, base);
-    if (r.problem) wrong.push(`${where} ${value}: ${r.problem}`);
-    else seen.set(oldKey(r.at, base), r.said);
-    return r.at || "";
+    if (!need(v, where)) return [];
+    if (base) return told(v).flatMap((g) => places(g, where, base));
+    wrong.push(`${where}: 고치기 전 커밋을 찾지 못함. base 에 그 커밋을 적음`);
+    return told(v).map((raw) => ({ raw, problem: "고치기 전 커밋을 찾지 못함" }));
   };
   // SAME in the place of what the old code did.
   const isLazy = (value, where) => {
@@ -159,14 +197,14 @@ function notebook(repo, base, patient, spec) {
     if (patient.spec) wrong.push(`${where}: 스펙 파일(${spec.names})에 없는 글: ${gone.map((g) => `"${g}"`).join(", ")}. 그 파일을 다시 열어 이것을 정한 문장을 글자 그대로 옮김(여럿이면 " / " 로 이음). 요약, 항목 번호만, 설명은 적지 않음. 스펙이 정하지 않으면 ${NONE}`);
     return `스펙 파일(${spec.names})에 그대로 있지 않음`;
   };
-  return { repo, base, specNames: spec?.names ?? "", wrong, seen, lazy, unquoted, isLazy, quote, need, rows, evidence, before };
+  return { repo, base, specNames: spec?.names ?? "", wrong, seen, lazy, unquoted, isLazy, quote, need, reason, rows, evidence, before };
 }
 
 function readItems(data, book) {
   const rows = list(data.items).map(record).map((x, i) => {
     const at = `items[${i}]`, status = text(x.status) === PARTLY ? MET : text(x.status), met = status === MET;
     if (!STATUSES.includes(status)) book.wrong.push(`${at}.status: ${STATUSES.join(", ")} 가운데 하나`);
-    return { item: book.need(x.item, `${at}.item`), status, evidence: book.evidence(x.evidence, `${at}.evidence`, met), why: met ? "" : book.need(x.why, `${at}.why`), partly: text(x.status) === PARTLY };
+    return { item: book.need(x.item, `${at}.item`), status, evidence: book.evidence(x.evidence, `${at}.evidence`, met), why: met ? "" : book.reason(x.why, `${at}.why`), partly: text(x.status) === PARTLY };
   });
   if (!rows.length) book.wrong.push("items: 스펙 항목이 하나도 없음");
   return rows;
@@ -188,10 +226,10 @@ function readReference(data, book) {
 // Where each side of a comparison is: a claim without the line it rests on once said the old screen had not escaped
 // its text, and it had. "없음" for the old side only when the file the code is in now was not there.
 function placesOf(x, at, book, told) {
-  const [referenceAt] = book.evidence(x.referenceAt, `${at}.referenceAt`), [nowAt] = book.evidence(x.nowAt, `${at}.nowAt`, told);
-  const isNew = text(x.beforeAt) === NONE && nowAt && book.base && oldText(book.repo, book.base, nowAt.replace(/:[\d-]+$/, "")) === null;
-  const beforeAt = isNew ? "" : book.before(x.beforeAt, `${at}.beforeAt`);
-  return { referenceAt, nowAt, beforeAt, isNew, beforeSaid: book.seen.get(oldKey(beforeAt, book.base)) };
+  const referenceAt = book.evidence(x.referenceAt, `${at}.referenceAt`), nowAt = book.evidence(x.nowAt, `${at}.nowAt`, told), files = nowAt.filter((y) => y.at);
+  const isNew = text(x.beforeAt) === NONE && files.length > 0 && book.base && files.every((y) => oldText(book.repo, book.base, y.at.replace(/:[\d,-]+$/, "")) === null);
+  const beforeAt = isNew ? [] : book.before(x.beforeAt, `${at}.beforeAt`);
+  return { referenceAt, nowAt, beforeAt, isNew, beforeSaid: beforeAt.find((y) => y.at)?.lines[0][1] };
 }
 
 function readUnverified(data, book, items) {
@@ -223,7 +261,7 @@ function planProblem({ architect, critic, own, unseen }) {
 
 /** The plan's review: from the records when they can be read, and what the file says only when it is in them. */
 function readPlan(data, book, reviews, files, codex) {
-  const told = record(data.plan), agreed = text(told.agreed);
+  const told = record(data.plan), agreed = filledIn(told.agreed);
   const line = (role) => {
     const said = text(told[role]);
     if (!reviews) return book.need(told[role], `plan.${role}`);
@@ -274,7 +312,7 @@ function readRest(data, book) {
 
 // A list the model gave as empty is "none"; one it did not give, or left as the form has it, is not.
 const points = (rows) => { const told = rows?.filter(Boolean); return (told?.length ? told : [rows && !rows.length ? NONE : UNTOLD]).map((r) => `- ${r}`); };
-const at = (evidence) => evidence.map(code).join(", ");
+const at = (evidence) => evidence.map((x) => (x.problem ? `${code(x.raw)}(적었으나 확인하지 못함: ${x.problem})` : code(x.at))).join(", ");
 
 function gitLine(repo, left) {
   const ask = (...args) => (git(repo, ...args) || "").trim();
@@ -304,7 +342,7 @@ function restLine({ what, reference, untold, beforeSaid }) {
 // words. A run gave "없음. 나머지는 레퍼런스와 같게 하라는 말뿐" for the order of the rows, and the report said there was no
 // difference. Whether a sentence that is in the spec settles this very thing is not judged here: it may be the general one.
 function differenceLine(x, base) {
-  const seat = (v, none = UNTOLD) => (v ? code(v) : none);
+  const seat = (v, none = UNTOLD) => at(v ?? []) || none;
   const basis = x.spec === NONE ? "스펙에 없어 레퍼런스를 기준으로 봄" : x.doubt ? `스펙이 정했다고 보지 않음. 스펙의 말로 적은 글: "${x.spec}"(${x.doubt})` : x.spec ? `근거로 든 스펙의 문장: "${x.spec}"` : `스펙이 정했는지 ${UNTOLD}`;
   return `${x.quoted ? "스펙의 문장을 근거로 든 차이, " : ""}${x.what}: 고치기 전 ${x.before || UNTOLD} (${base ? `커밋 ${code(base)} 의 ` : ""}${seat(x.beforeAt, x.isNew ? "그때는 없던 파일" : UNTOLD)}), 레퍼런스 ${x.reference || UNTOLD} (${seat(x.referenceAt)}). ${basis}. ${x.now || UNTOLD} (${seat(x.nowAt)})`;
 }
@@ -340,7 +378,7 @@ function missing(wrong) {
 
 function render(run) {
   const { items, reference, rest, unverified, plan, tests, after, wrong, stopped, repo, base, dir } = run;
-  const open = unverified?.map((x) => x.what && `${x.what}: ${x.why}. 대신 본 근거 ${at(x.evidence) || NONE}. 확인할 방법: ${x.check}`);
+  const open = unverified?.map((x) => x.what && `${x.what}: ${x.why}. 대신 본 근거 ${at(x.evidence) || UNTOLD}. 확인할 방법: ${x.check}`);
   return [...headLines(run), "", "## 스펙 항목", "", ...itemLines(items),
     "", `## 계획 검토(실제로 돌린 회차 ${plan.rounds || UNTOLD})`, `- Architect 의 마지막 판정 줄: ${plan.architect ? code(plan.architect) : UNTOLD}`, `- Critic 의 마지막 판정 줄: ${plan.critic ? code(plan.critic) : UNTOLD}`,
     ...(plan.agreed ? [`- 합의하지 못한 계획으로 가기로 한 사용자의 답: ${plan.agreed}`] : []), `- 계획 파일: ${plan.files.map(code).join(", ") || NONE}`,
@@ -359,13 +397,13 @@ function planFiles(dir, repo, since) {
   return (mine.length ? mine : all.slice(0, 1)).map((x) => relative(repo, join(dir, x.n)).replace(/\\/g, "/")).sort();
 }
 
-// How often this run was sent back for SAME ("same"), for a sentence the spec does not have ("spec") or to commit ("commit"), each in a file of its own beside the data.
+// How often this run was sent back for SAME ("same"), for a sentence the spec does not have ("spec") to commit ("commit") or for a reason to stop ("stop"), each in a file of its own beside the data.
 const asksFile = (file, kind) => file.replace(/\.json$/, `.${kind}-asks`);
 const asksOf = (file, kind) => Number(nowText(asksFile(file, kind))) || 0;
 
 function writeForm(file, reviews, codex) {
   const old = existsSync(file);
-  for (const asks of ["same", "spec", "commit", "cancel"].map((kind) => asksFile(file, kind)).filter((f) => existsSync(f))) unlinkSync(asks);
+  for (const asks of ["same", "spec", "commit", "stop", "cancel"].map((kind) => asksFile(file, kind)).filter((f) => existsSync(f))) unlinkSync(asks);
   if (old) renameSync(file, file.replace(/\.json$/, ".old.json"));
   const form = { ...FORM, ...(reviews ? {} : { reviews: REVIEW_FORM }), ...(codex ? { ralph: RALPH_FORM } : { closeout: CLOSEOUT_FORM }), plan: { ...(reviews ? {} : PLAN_FORM), agreed: AGREED_FORM } };
   writeFileSync(file, `${JSON.stringify(form, null, 2)}\n`);
@@ -383,11 +421,11 @@ function readData(file) {
 }
 
 function build({ data, repo, dir, since, reviews, codex, patient, called }) {
-  const base = baseOf(repo, text(data.base), since), book = notebook(repo, base, patient, specOf(repo, data.spec)), items = readItems(data, book), stopped = text(data.stopped);
-  const run = { repo, dir, base, items, stopped, cost: codex ? "" : costLine(repo, process.env), reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
+  const base = baseOf(repo, text(data.base), since), book = notebook(repo, base, patient, specOf(repo, data.spec)), items = readItems(data, book), stopped = stoppedOf(data.stopped), held = Boolean(stopped) && patient.stop;
+  const run = { repo, dir, base, items, stopped, held, cost: codex ? "" : costLine(repo, process.env), reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
   const plan = readPlan(data, book, reviews, planFiles(dir, repo, since), codex), after = readAfter(data, book, reviews, codex), change = lastChange(repo, base), low = floorProblem(repo, dir, change);
   run.tests.counted = countLine(dir, change);
-  const off = stopped ? "" : sendBack(dir);
+  const off = stopped && !held ? "" : sendBack(dir);
   if (low) book.wrong.push(low);
   if (off) book.wrong.push(off);
   const left = stopped ? null : leftOver(dir, [...plan.files.map((f) => nowText(join(repo, f))), JSON.stringify(data)].join("\n"));
@@ -397,12 +435,19 @@ function build({ data, repo, dir, since, reviews, codex, patient, called }) {
 }
 
 const again = (file) => `node "${fileURLToPath(import.meta.url)}" "${file}"`;
+// A run that gives a reason to stop: what a tool or the user holds up stays, the rest is done first.
+const heldBack = ({ wrong, stopped }, file) => [wrong.length ? `고칠 것 ${wrong.length}개. 보낼 글을 내지 않음` : "빠진 것이 없는데 멈춘 까닭이 적혀 있음. 보낼 글을 내지 않음", ...wrong.map((w) => `- ${w}`),
+  `다음 할 일: stopped 에 적은 "${stopped}" 때문에 못 하는 것만 그대로 두고, 나머지는 지금 고친다(칸과 근거 채우기, 위에 적힌 명령 실행, 빠진 검토). 끝까지 했으면 ${file} 의 stopped 를 빈 글 "" 로 바꾼다. 그다음 같은 명령을 다시 실행한다. 이 까닭으로 돌려보내는 것은 ${STOP_ASKS}번뿐이고, 그 뒤에도 stopped 가 있으면 모자란 것을 적은 미완료 보고가 나온다.`].join("\n");
+
 function answer(run, file) {
+  if (run.held) return [heldBack(run, file), 1];
   if (run.wrong.length && !run.stopped) return [[`고칠 것 ${run.wrong.length}개. 보낼 글을 내지 않음`, ...run.wrong.map((w) => `- ${w}`),
-    `다음 할 일: ${file} 을 고치고 같은 명령을 다시 실행한다. 모르는 칸은 지어내지 않고 코드, 기록, 시험에서 다시 확인한다. 끝낼 수 없을 때만 stopped 에 멈춘 단계와 까닭을 적는다. 그러면 모자란 것을 적은 미완료 보고가 나온다.`].join("\n"), 1];
+    `다음 할 일: ${file} 을 고치고 같은 명령을 다시 실행한다. 모르는 칸은 지어내지 않고 코드, 기록, 시험에서 다시 확인한다. 도구가 막혀 끝낼 수 없을 때만 stopped 에 멈춘 단계와 까닭을 적는다.`].join("\n"), 1];
   if (run.due) return [commitSteps(run.dir, run.left, run.specNames, again(file)), 1];
-  return [["근거가 가리키는 줄(보고에 넣지 않음)", ...[...run.seen].map(([k, v]) => `- ${k} | ${v}`), "", "[보낼 글]", render(run), "[보낼 글 끝]", "",
-    `다음 할 일: 사용자는 이 출력을 보지 못한다. [보낼 글] 과 [보낼 글 끝] 사이를 첫 줄부터 끝 줄까지 글자 그대로 마지막 답으로 보낸다. 줄이거나 다시 쓰거나 덧붙이지 않는다. 위의 줄이 적은 말과 다르거나 더 알릴 것이 있으면 ${file} 을 고치고 다시 실행한다.`].join("\n"), 0];
+  const report = render(run), lines = report.split("\n");
+  return [["근거가 가리키는 줄(보고에 넣지 않음)", ...[...run.seen].map(([k, v]) => `- ${k} | ${v}`), "", "[보낼 글]", report, "[보낼 글 끝]", "",
+    `다음 할 일: 사용자는 이 출력을 보지 못한다. [보낼 글] 과 [보낼 글 끝] 사이를 첫 줄부터 끝 줄까지 글자 그대로 마지막 답으로 보낸다. 줄이거나 다시 쓰거나 덧붙이지 않는다. 위의 줄이 적은 말과 다르거나 더 알릴 것이 있으면 ${file} 을 고치고 다시 실행한다.`,
+    `마지막 답의 첫 줄은 "${lines[0]}", 끝 줄은 "${lines[lines.length - 1]}" 이고 그 사이까지 모두 ${lines.length}줄이다. 그 앞이나 뒤에 이 명령이 통과했다는 말, 종료 코드, 요약, 인사를 적지 않는다.`].join("\n"), 0];
 }
 
 export function main(argv, env) {
@@ -412,10 +457,10 @@ export function main(argv, env) {
   if (!existsSync(file) || changedAt(file) < since) return [writeForm(file, reviews, codex), 1];
   const { data, why } = readData(file);
   if (!data) return [`${file} 을 JSON 으로 읽지 못함: ${why}\n다음 할 일: 고치고 같은 명령을 다시 실행한다.`, 1];
-  const repo = dirname(dirname(dir)), asks = { same: asksOf(file, "same"), spec: asksOf(file, "spec"), commit: asksOf(file, "commit") }, called = codex ? null : ralphCalled({ since, env });
-  const patient = { same: asks.same < SAME_ASKS, spec: asks.spec < SPEC_ASKS, commit: asks.commit < COMMIT_ASKS };
+  const repo = dirname(dirname(dir)), asks = { same: asksOf(file, "same"), spec: asksOf(file, "spec"), commit: asksOf(file, "commit"), stop: asksOf(file, "stop") }, called = codex ? null : ralphCalled({ since, env });
+  const patient = { same: asks.same < SAME_ASKS, spec: asks.spec < SPEC_ASKS, commit: asks.commit < COMMIT_ASKS, stop: asks.stop < STOP_ASKS };
   const run = build({ data, repo, dir, since, reviews, codex, patient, called }), [out, rc] = answer(run, file);
-  for (const [kind, found] of [["same", run.lazy.length], ["spec", run.unquoted.length], ["commit", run.due]]) if (rc && found) writeFileSync(asksFile(file, kind), String(asks[kind] + 1));
+  for (const [kind, found] of [["same", run.lazy.length], ["spec", run.unquoted.length], ["commit", run.due], ["stop", run.held]]) if (rc && found) writeFileSync(asksFile(file, kind), String(asks[kind] + 1));
   const { stop, note = "" } = rc || codex ? {} : holdAnswer(repo, env, { counter: asksFile(file, "cancel"), command: again(file) });
   return stop ? [stop, 1] : [note + out, rc];
 }

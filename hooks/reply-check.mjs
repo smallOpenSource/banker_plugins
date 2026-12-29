@@ -34,6 +34,9 @@
  *   연쇄가 부른 lfm 이 --next 없이 돌아 `[보낼 글]` 을 냈을 때도 같다. lfm 은 묻지 않으므로 --auto 가 아니어도 요구하지 않는다.
  * - lfm 만 부른 턴이면(명령이나 Skill 로 부른 스킬이 lfm 뿐) 낸 글 말고 다른 글이 더 있어도 막는다. 검사를 지난 글 뒤에 모델이 붙인 "보고"
  *   절이 그 글의 근거를 없다고 한 세션이 있었다. 지우지 못한 파일을 알리는 줄(`지우지 못한 것: `)은 둔다. 다른 스킬도 부른 턴의 말은 막지 않는다.
+ * - visual-loop.mjs(visual-ralph)도 낸 글만 보내게 한 턴에 한 번 막는다. 보고 뒤에 "값은 바꾸지 않았다" 고 거짓을 덧붙인 세션이 있었다. 그 스킬과
+ *   그것이 부르는 스킬(VISUAL_OWN)만 부른 턴이고, 이 대화에서 앞서 ultra-chain 이나 all-in-one 을 부르지 않았을 때만이다. 안쪽의 OMC ralph 도
+ *   Stop 훅으로 막으므로 stop_hook_active 가 아니라 기록에 남은 이 훅의 말을 센다.
  * - 도구 결과는 마지막 답을 청하기 전에 기록에 쓰이므로 기다리지 않는다. 마지막 답은 늦게 쓰일 수 있어 기록이 아니라 훅 입력
  *   (last_assistant_message)에서 읽는다.
  * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
@@ -49,9 +52,10 @@ const CLOSE = '[보낼 글 끝]';
 const NONE = '[보낼 글 없음]';
 const HANDED = '[넘길 글]'; // 부른 스킬에 넘긴 글. 답으로 보내지 않음. 앞만 잘라 본 출력(head)도 있어 여는 표지를 봄
 const SETUP = 'setup-check.'; // 부르는 것 자체가 글을 냄
-const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final', 'lfm-report.mjs': 'check' }; // 스크립트마다 보낼 글을 내는 명령
+const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final', 'lfm-report.mjs': 'check', 'visual-loop.mjs': 'report' }; // 스크립트마다 보낼 글을 내는 명령
 const INTERVIEW = 'interview.mjs';
 const LFM = 'lfm-report.mjs';
+const VISUAL = 'visual-loop.mjs';
 const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 꼴(Claude Code 2.1.353)
 const UNSENT_REPLY = '마지막 답에 스크립트가 낸 보낼 글이 없습니다.';
 const EXTRA_REPLY = '마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다.';
@@ -454,6 +458,9 @@ const resend = (missing, some, script) => [
 ].join('');
 
 const isLfm = (called) => /(?:^|:)lfm$/.test(called.name);
+const isVisual = (called) => /(?:^|:)visual-ralph$/.test(called.name);
+const VISUAL_OWN = /(?:^|:)(?:visual-ralph|visual-verdict|ralph|ai-slop-cleaner|cancel)$/;
+const LEADER = /(?:^|:)(?:ultra-chain|all-in-one)$/; // 다른 스킬을 불러 제 글로 끝내는 스킬
 
 /** 기록 한 줄에서 부른 스킬들 {name, args}. */
 function skillsIn(e) {
@@ -465,18 +472,20 @@ function skillsIn(e) {
 /**
  * 사용자의 명령과 Skill 도구로 부른 스킬. only 는 이번 턴에 부른 것이 lfm 뿐인지. alone 은 다른 스킬이 부르지 않은 lfm 이 아직 이 대화의 일인지:
  * 마지막 lfm 앞에 그 턴에서 부른 스킬이 없고, 할 일(--next)을 넘기지 않았고, 이번 턴에도 다른 스킬을 부르지 않음.
+ * visual-ralph 도 같은 것으로 본다. isOwn 은 그 스킬의 일로 치는 스킬, led 는 앞서 LEADER 를 불렀는지.
  */
-function lfmCalls(jsonl) {
-  let called = [], direct = false;
+function lfmCalls(jsonl, isMine = isLfm, isOwn = isMine) {
+  let called = [], direct = false, led = false;
   for (const e of jsonl.split('\n').filter((l) => /"user"|"Skill"|queued_command/.test(l)).map(parsed)) {
     if (!e || e.isSidechain) continue;
     if (isNewWord(e)) called = [];
     for (const c of skillsIn(e)) {
       called.push(c);
-      if (isLfm(c)) direct = called.every(isLfm) && !/--next\b/.test(c.args);
+      led = led || (isMine !== isLfm && LEADER.test(c.name));
+      if (isMine(c)) direct = !led && called.every(isOwn) && !/--next\b/.test(c.args);
     }
   }
-  return { only: called.length > 0 && called.every(isLfm), alone: direct && called.every(isLfm) };
+  return { only: called.length > 0 && called.every(isOwn), alone: direct && called.every(isOwn) };
 }
 
 /** 답에서 낸 글과 지우지 못한 파일의 줄을 뺀 나머지에 글자가 있는지. */
@@ -485,9 +494,12 @@ function hasMore(answer, replies) {
   return /[\p{L}\p{N}]/u.test(replies.reduce((rest, reply) => rest.replace(plain(reply), () => ' '), body));
 }
 
-const onlyThis = (first, replies) => [
+const onlyThis = (first, replies, script = LFM) => [
   `${first} 아래 두 표지 사이의 글만 처음부터 끝까지 글자 그대로 마지막 답으로 보냅니다(표지는 뺌). 앞뒤에 보고, 메모, 요약, 인사를 붙이지 않습니다. 덧붙인 말은 검사를 거치지 않아 결과와 어긋날 수 있습니다. `,
-  '남겨도 되는 것은 사용자가 이 조사 말고 따로 청한 일의 답과, 지우지 못한 파일을 알리는 "지우지 못한 것: <경로>" 줄뿐이고, 그 글 아래에 둡니다. 이 확인이 있었다는 말은 하지 않습니다.',
+  script === VISUAL
+    ? "남겨도 되는 것은 사용자가 이 작업 말고 따로 청한 일의 답뿐이고, 그 글 아래에 둡니다. 멈춘 까닭이나 사용자가 정할 것을 알려야 하면 report 명령에 --stopped '<그 말>' 을 더해 다시 돌리고, 이 글이 나온 뒤에 고친 것이 있어도 다시 돌려, 새로 나온 글을 대신 보냅니다. "
+    : '남겨도 되는 것은 사용자가 이 조사 말고 따로 청한 일의 답과, 지우지 못한 파일을 알리는 "지우지 못한 것: <경로>" 줄뿐이고, 그 글 아래에 둡니다. ',
+  '이 확인이 있었다는 말은 하지 않습니다.',
   ...replies.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
 ].join('');
 
@@ -506,6 +518,23 @@ function unsentIn(answer, script, jsonl, replies, missing) {
   const all = [...otherTopics(answer, jsonl, replies), ...replies];
   if (missing) return onlyThis(UNSENT_REPLY, all);
   return hasMore(answer, all) ? onlyThis(EXTRA_REPLY, all) : '';
+}
+
+/** 이번 턴에 이 훅이 이미 돌려보냈거나, 막은 기록이 남는 꼴이 바뀌어 셀 수 없는지. */
+function sentBack(input, script, jsonl) {
+  let fed = [];
+  for (const e of eventsOf(jsonl, script)) {
+    if (e.word !== undefined && !e.word.startsWith('<task-notification>')) fed = [];
+    if (e.fed !== undefined) fed.push(e.fed);
+  }
+  return fed.some((x) => x.includes(UNSENT_REPLY) || x.includes(EXTRA_REPLY)) || (Boolean(input.stop_hook_active) && !fed.length);
+}
+
+/** visual-ralph 의 글만 보내지 않은 답을 막을 이유, 아니면 ''. */
+function visualIn(input, jsonl, replies, missing) {
+  if (!replies.length || !lfmCalls(jsonl, isVisual, (c) => VISUAL_OWN.test(c.name)).alone || sentBack(input, VISUAL, jsonl)) return '';
+  if (missing) return onlyThis(UNSENT_REPLY, replies, VISUAL);
+  return hasMore(input.last_assistant_message, replies) ? onlyThis(EXTRA_REPLY, replies, VISUAL) : '';
 }
 
 const LFM_NEW = /lfm-report\.mjs["'\\]*\s+["']?new\b/;
@@ -527,6 +556,7 @@ function reasonFor(input, script, jsonl) {
   const unsent = replies.filter((x) => !answered(x));
   const missing = unsent.length ? resend(unsent, unsent.length < replies.length, script) : '';
   if (script === SETUP) return input.stop_hook_active ? '' : [missing, unrunIn(input, jsonl)].filter(Boolean).join('\n\n');
+  if (script === VISUAL) return visualIn(input, jsonl, replies, missing);
   if (!KINDS[script]) return input.stop_hook_active ? '' : missing;
   const state = progressOf(jsonl, script);
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음

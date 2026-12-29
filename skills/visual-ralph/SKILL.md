@@ -1,6 +1,12 @@
 ---
 name: visual-ralph
 description: "프론트엔드 UI 를 레퍼런스(생성 이미지, 정적 이미지, 라이브 URL)에 맞춰 측정하며 구현. `ralph` 가 구현하고 Visual Verdict 점수가 90 이상이 될 때까지 픽셀 비교와 수정을 반복한 뒤, 재사용 디자인 시스템으로 정리. 'visual-ralph'/'비주얼 랄프'/'UI 클론'/'레퍼런스대로 구현' 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs visual-loop.mjs'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -26,7 +32,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 안쪽 스킬(`ralph`, 슬롭 정리 등)의 끝은 이 스킬의 끝이 아니다. 그 스킬이 결과를 답으로 내라거나 멈추라고 해도 그 글로 턴을 끝내지 않고, 같은 턴에서 남은 관문을 이어 간다.
 부를 수 있는데 부르지 않은 것을 "빠진 것" 이나 "다음 단계" 로 적고 끝내지 않는다.
-미완료로 끝낼 수 있는 때는 부른 것이 오류로 끝났거나, ralph 가 멈춤 조건에 걸렸거나, 사용자가 멈추라고 했을 때뿐이다. 그때도 보고를 손으로 쓰지 않고 완료 체크리스트 아래의 `report` 를 돌려, 나온 `미완료` 글을 보낸다. 부른 것과 오류 원문은 그 아래에 한두 줄로 적는다.
+미완료로 끝낼 수 있는 때는 부른 것이 오류로 끝났거나, ralph 가 멈춤 조건에 걸렸거나, 사용자가 멈추라고 했을 때뿐이다. 그때도 보고를 손으로 쓰지 않고 완료 체크리스트 아래의 `report` 를 돌려, 나온 `미완료` 글을 보낸다. 부른 것과 오류 원문은 `report` 의 `--stopped` 에 적는다.
 
 **런타임 매핑 (Claude Code ↔ Codex).** 흐름은 동일하나 호출 대상이 런타임별로 다르다:
 
@@ -167,7 +173,7 @@ radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포
 
 이 실행이 건 예약이 있으면 보고 전에 거둔다(`ScheduleWakeup` 의 `stop: true`, `CronDelete`). 그래도 보고 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 요약하지 않고 마지막 보고의 글 전체를 그대로 다시 낸다(`report` 를 다시 돌리면 나옴).
 
-보고는 이 명령이 낸 `[보낼 글]` 과 `[보낼 글 끝]` 사이의 글을 모두 그대로, 언어도 그대로 보낸다. 점수가 모자라 멈출 때도 같다. 첫 줄의 `완료` 나 `미완료` 를 고치지 않고, 요약이나 바꾼 것의 목록으로 바꿔 쓰지 않는다. 같은 글이 아티팩트 경로의 `report.md` 에 남는다.
+보고는 이 명령이 낸 `[보낼 글]` 과 `[보낼 글 끝]` 사이의 글을 모두 그대로, 언어도 그대로 보낸다. 점수가 모자라 멈출 때도 같다. 첫 줄의 `완료` 나 `미완료` 를 고치지 않고, 요약이나 바꾼 것의 목록으로 바꿔 쓰지 않는다. 그 앞이나 뒤에 아무것도 덧붙이지 않는다. 멈춘 까닭과 사용자가 정할 것은 `--stopped '<그 말>'` 을 더해 이 명령을 다시 돌려 글 안에 넣는다. 같은 글이 아티팩트 경로의 `report.md` 에 남는다.
 
 `node '<S>/references/visual-loop.mjs' report '<아티팩트 경로>' --ralph '<검토자와 판정, 슬롭 정리에서 한 것>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드>`
 

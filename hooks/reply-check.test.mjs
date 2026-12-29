@@ -466,6 +466,49 @@ test("lfm: 막지 않음. 뒤에서 도는 일, 그만두라는 말, 하위 에�
   assert.equal(lfmStop(items), "", "폴더가 없음");
 });
 
+// visual-ralph 가 보고 뒤에 덧붙인 말이 보고와 어긋난 세션이 있었다
+const VISUAL_REPORT = "visual-ralph: 완료\n판정: score 96\n이 보고의 파일: /p/report.md", ADDED = "색과 간격을 `:root` 변수로 옮겼고, 값은 바꾸지 않았습니다.";
+const typed = (name, args = "") => word(`<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`);
+const skill = (name) => tool({ skill: name }, `Launching skill: ${name}`, "Skill");
+const report = (text = VISUAL_REPORT) => tool({ command: "node '/플러그인/skills/visual-ralph/references/visual-loop.mjs' report '/p/today' --ralph '승인' --reviewer approved" }, printed(text));
+const VR = typed("banker:visual-ralph", "goal.png 처럼"), INNER = ["oh-my-claudecode:ralph", "oh-my-claudecode:ai-slop-cleaner", "oh-my-claudecode:cancel"].map(skill);
+const visual = (answer, items, more = {}) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "visual-loop.mjs", () => lines(...items))?.reason ?? "";
+
+test("visual-ralph: 보고가 빠졌거나 앞뒤에 다른 글을 더했으면 한 턴에 한 번 막음", () => {
+  const said = [VR, ...INNER, report()], more = `${VISUAL_REPORT}\n\n---\n\n${ADDED}`;
+  for (const answer of [more, `검증을 통과했습니다(exit 0).\n\n${VISUAL_REPORT}`]) assert.match(visual(answer, said), /^마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다\. [^\n]*--stopped '<그 말>'[^\n]*\n\n\[보낼 글\]\nvisual-ralph: 완료\n/);
+  assert.doesNotMatch(visual(more, said), /이 조사|지우지 못한/);
+  assert.match(visual("다 됐습니다.", said), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\. [^]*visual-ralph: 완료/);
+  assert.equal(visual(VISUAL_REPORT, said), "");
+  assert.equal(visual(`\`\`\`\n${VISUAL_REPORT}\n\`\`\``, said), "");
+  assert.match(visual(more, [VR, word("네, 800x600 으로"), ...INNER, report()]), /다른 글이 더/, "승인을 받은 뒤의 턴");
+  assert.match(visual(more, [word("화면을 맞춰 줘"), skill("banker:visual-ralph"), ...INNER, report()]), /다른 글이 더/, "모델이 부름");
+  const omc = blockedBy("[RALPH LOOP - ITERATION 2/10] 계속하십시오.");
+  assert.match(visual(more, [...said, omc], { stop_hook_active: true }), /다른 글이 더/, "OMC 의 Stop 훅이 먼저 막은 뒤에도 봄");
+  assert.equal(visual(more, [...said, blockedBy(visual(more, said))], { stop_hook_active: true }), "", "한 번만");
+  assert.equal(visual(more, said, { stop_hook_active: true }), "", "막은 기록을 셀 수 없으면 더 막지 않음");
+});
+
+test("visual-ralph: SKILL.md 의 앞머리가 lfm 과 같은 꼴로 이 훅을 부름", () => {
+  const front = (name) => readFileSync(join(here, "..", "skills", name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0].split("\nhooks:\n")[1];
+  assert.equal(front("visual-ralph"), front("lfm").replace("lfm-report.mjs", "visual-loop.mjs"));
+});
+
+test("visual-ralph: 막지 않음. 다른 스킬이 부름, 다른 스킬도 부른 턴, 보고가 나오지 않은 턴, 다음 턴, 하위 에이전트", () => {
+  const more = `${VISUAL_REPORT}\n\n${ADDED}`;
+  for (const leader of ["banker:ultra-chain", "banker:all-in-one"]) {
+    assert.equal(visual(more, [typed(leader), skill("banker:visual-ralph"), ...INNER, report()]), "", leader);
+    assert.equal(visual("연쇄의 보고", [typed(leader), word("네"), skill("banker:visual-ralph"), report()]), "", `${leader}: 답을 받은 뒤의 턴에서 부름`);
+  }
+  assert.equal(visual(more, [word("해 줘"), skill("banker:lfm"), skill("banker:visual-ralph"), report()]), "");
+  assert.equal(visual(more, [VR, report(), skill("banker:make-evidence")]), "");
+  assert.equal(visual("승인해 주시겠습니까?", [VR, tool({ command: "node '/p/visual-loop.mjs' approve '/p/today'" }, "승인이 아님")]), "");
+  const held = tool({ command: "node '/p/visual-loop.mjs' report '/p/today'" }, "아직 보내지 않음: OMC ralph 가 켜져 있어");
+  assert.equal(visual("다 됐습니다.", [VR, report(), held]), "", "다시 부른 report 가 글을 내지 않았으면 앞의 글은 낡은 것");
+  assert.equal(visual("그 색은 #f3ebd9 입니다.", [VR, report(), word("배경색이 뭐였지?")]), "");
+  assert.equal(visual(more, [VR, report()], { agent_id: "a1" }), "");
+});
+
 test("뒤에서 돈 명령: 글을 내지 않는 실행의 결과도 읽음", () => {
   const items = [ASK, tool({ command: `node "${IVM}" new` }, "Command running in background with ID: b9z. Output is being written to: /tmp/tasks/b9z.output"), tool({ file_path: "/tmp/tasks/b9z.output" }, `1\t${ITEMS}`, "Read")];
   assert.equal(progressOf(lines(...items)).touched, true);
