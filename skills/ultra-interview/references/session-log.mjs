@@ -1,4 +1,4 @@
-// 사용자가 정말 한 말과, 본문을 받으려 했으나 받지 못한 주소를 런타임이 남긴 세션 기록에서 읽음. 의존성 없음, Node 16.7 이상
+// 사용자가 정말 한 말과, 본문을 받으려 했으나 받지 못한 주소, 손으로 지운 lfm 의 작업 폴더를 런타임이 남긴 세션 기록에서 읽음. 의존성 없음, Node 16.7 이상
 // 모델이 바꿔 쓴 말이 사용자의 말로 확정 글에 실린 세션이 있어 둠. 기록의 자리는 web-log.mjs 와 같고, 하위 에이전트의 기록은 보지 않음
 import fs from 'node:fs';
 import os from 'node:os';
@@ -72,4 +72,11 @@ export function failedFetches(env) {
     });
   });
   return Array.from(out);
+}
+// lfm 의 작업 폴더를 그 스크립트의 clean 이 아니라 셸로 지웠는지. clean 이 지운 폴더가 하나라도 있으면 false, 지운 일이 없으면 null
+const REMOVED = /(?:\brm\s|\brmdir\s|\brd\s|Remove-Item\b)[^\n;&|]*?banker-lfm-\w/, CLEANED = /임시 폴더를 지(?:움|우지 못함)[^\n]*banker-lfm-\w/;
+export function droppedLfm(env) {
+  const all = filesOf(env).flatMap((file) => fs.readFileSync(file, 'utf8').split('\n')).filter((l) => l.indexOf('banker-lfm-') >= 0).map(parsed).map(commands);
+  if (all.some((c) => c.got.some((x) => CLEANED.test(x[1])))) return false;
+  return all.some((c) => c.sent.some((x) => REMOVED.test(x[1]))) || null;
 }
