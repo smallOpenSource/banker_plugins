@@ -30,9 +30,24 @@ function project({ branch = "main", codex = false, commits = 1 } = {}) {
   const run = (name, ...args) => { const r = spawnSync(process.execPath, [script(name), ...args], { encoding: "utf8", cwd: base, env }); return { rc: r.status, out: r.stdout + r.stderr }; };
   const start = () => run("review-rules", RULES, join(plans, "rules-for-review.md")), floor = (...args) => run("test-floor", plans, ...args), stand = (...args) => run("run-branch", plans, ...args);
   const report = (data = {}) => { const file = join(plans, "front-qa-report.json"); put(file, JSON.stringify(data)); return run("front-qa-report", file); };
-  return { repo, plans, git, commit, run, start, floor, stand, report };
+  // A run that stops is sent back once to do what the reason does not hold up, and the same command then gives its report.
+  const halt = () => {
+    const held = report({ stopped: STOPPED });
+    assert.equal(held.rc, 1, held.out);
+    assert.match(held.out, /보낼 글을 내지 않음\n[^]*이 까닭으로 돌려보내는 것은 1번뿐이고/);
+    assert.doesNotMatch(held.out, /\[보낼 글\]\n/);
+    return sent();
+  };
+  const sent = () => {
+    const r = report({ stopped: STOPPED });
+    assert.equal(r.rc, 0, r.out);
+    assert.ok(r.out.includes(`[보낼 글]\n미완료: ${STOPPED}\n`), r.out);
+    return r.out;
+  };
+  return { repo, plans, git, commit, run, start, floor, stand, report, halt, sent };
 }
 const COMMAND = /^git -C "([^"]+)" checkout -b (front-qa-\d{8}-\d{6})$/m;
+const STOPPED = "3단계: 사용자가 멈추라고 함";
 const NOTE = /알림: [^\n]*(?:브랜치|detached)/;
 const follow = (p, out) => { const [, repo, name] = COMMAND.exec(out); assert.equal(repo, p.repo); p.git("checkout", "-q", "-b", name); return name; };
 
@@ -48,7 +63,7 @@ test("쓰던 브랜치에서 시작하면 첫 명령이 새 브랜치의 명령�
     assert.equal(p.floor().rc, 0);
     p.commit();
     assert.equal(p.floor().rc, 0);
-    assert.doesNotMatch(p.report({ stopped: "3단계" }).out, NOTE);
+    assert.doesNotMatch(p.halt(), NOTE);
     assert.equal(p.git("rev-parse", "--abbrev-ref", "HEAD"), name);
     assert.equal(p.git("rev-list", "--count", "main"), "1");
     assert.equal(p.git("status", "--porcelain"), "", "기록은 git 이 보지 못함");
@@ -68,10 +83,9 @@ test("그 말을 지나치면 시험 수를 센 뒤와 검토 앞에서 돌려�
     assert.match(r.out, /아직 시작할 때의 브랜치[^]*다시 실행한다: node "[^"]*test-floor\.mjs"/);
   }
   assert.equal(p.floor().rc, 0);
-  assert.doesNotMatch(p.report({ stopped: "3단계" }).out, NOTE, "바꾼 것이 없으면 적을 것도 없음");
+  assert.doesNotMatch(p.halt(), NOTE, "바꾼 것이 없으면 적을 것도 없음");
   writeFileSync(join(p.repo, "a.txt"), "고침\n");
-  const out = p.report({ stopped: "3단계" });
-  assert.match(out.out, /\[보낼 글\]\n미완료: 3단계\n\n- 알림: 새 브랜치를 만들지 않음\. 바꾼 것은 `main` 에 커밋하지 않은 채로 있음\n/);
+  assert.match(p.sent(), /\[보낼 글\]\n미완료: 3단계: 사용자가 멈추라고 함\n\n- 알림: 새 브랜치를 만들지 않음\. 바꾼 것은 `main` 에 커밋하지 않은 채로 있음\n/);
 });
 
 test("완료 보고도 커밋 앞이면 돌려보냄", () => {
@@ -88,11 +102,11 @@ test("이미 커밋했으면 막거나 되돌리지 않고 보고의 첫머리�
   p.commit();
   const head = p.git("rev-parse", "HEAD");
   assert.equal(p.floor().rc, 0);
-  assert.match(p.report({ stopped: "x" }).out, /\[보낼 글\]\n미완료: x\n\n- 알림: 새 브랜치를 만들지 않고 쓰던 브랜치 `main` 에 바로 커밋함\. 시작한 뒤의 커밋 1개\(시작할 때의 커밋 `[0-9a-f]{8}`\)\. 기록은 고쳐 쓰지 않고/);
+  assert.match(p.halt(), /\[보낼 글\]\n미완료: 3단계: 사용자가 멈추라고 함\n\n- 알림: 새 브랜치를 만들지 않고 쓰던 브랜치 `main` 에 바로 커밋함\. 시작한 뒤의 커밋 1개\(시작할 때의 커밋 `[0-9a-f]{8}`\)\. 기록은 고쳐 쓰지 않고/);
   assert.equal(p.git("rev-parse", "main"), head);
   p.git("checkout", "-q", "-b", "later");
   p.commit();
-  assert.match(p.report({ stopped: "x" }).out, /- 알림: 새 브랜치 `later` 를 만들기 전에 쓰던 브랜치 `main` 에도 커밋 1개가 올라감/);
+  assert.match(p.sent(), /- 알림: 새 브랜치 `later` 를 만들기 전에 쓰던 브랜치 `main` 에도 커밋 1개가 올라감/);
 });
 
 test("사용자가 만들지 말라고 했으면 그 말을 받아 막지 않고 보고에 옮김", () => {
@@ -104,7 +118,7 @@ test("사용자가 만들지 말라고 했으면 그 말을 받아 막지 않고
   assert.equal(p.stand().rc, 0);
   assert.equal(p.floor().rc, 0);
   p.commit();
-  assert.match(p.report({ stopped: "x" }).out, /- 알림: 새 브랜치를 만들지 말라는 사용자의 말\("브랜치 만들지 말고 main 에 해 줘"\)대로 `main` 에서 함\. 시작한 뒤의 커밋 1개/);
+  assert.match(p.halt(), /- 알림: 새 브랜치를 만들지 말라는 사용자의 말\("브랜치 만들지 말고 main 에 해 줘"\)대로 `main` 에서 함\. 시작한 뒤의 커밋 1개/);
 });
 
 test("사용자의 작업 브랜치, 커밋이 없는 저장소, git 이 아닌 폴더, 기록이 없는 실행은 그대로 지나감", () => {
@@ -115,7 +129,7 @@ test("사용자의 작업 브랜치, 커밋이 없는 저장소, git 이 아닌 
   for (const p of [own, none, bare]) {
     assert.match(p.start().out, /^검토 기준을 썼음: [^\n]*\n$/);
     assert.equal(p.floor().rc, 0);
-    assert.doesNotMatch(p.report({ stopped: "x" }).out, NOTE);
+    assert.doesNotMatch(p.halt(), NOTE);
   }
   const old = project();
   mkdirSync(old.plans, { recursive: true });
@@ -130,7 +144,7 @@ test("어느 브랜치도 아니면 한 번 권하고 막지 않으며, 이름 �
   assert.match(p.start().out, /detached HEAD[^]*checkout -b front-qa-/);
   assert.equal(p.floor().rc, 0);
   p.commit();
-  assert.match(p.report({ stopped: "x" }).out, /- 알림: 브랜치 없이\(detached HEAD\) 커밋 1개를 함/);
+  assert.match(p.halt(), /- 알림: 브랜치 없이\(detached HEAD\) 커밋 1개를 함/);
 });
 
 test("쓰던 브랜치인지는 이름, 원격의 기본 브랜치, 하나뿐인 브랜치로 봄", () => {
