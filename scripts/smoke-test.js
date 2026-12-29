@@ -1360,6 +1360,8 @@ try {
   const handRules = [`검토자에게(회차마다 Architect 와 Critic 의 지시 맨 앞에 글자 그대로 넣음): ${readRules}`,
     "그 줄 뒤에 넣을 것: 사용자의 요청 원문(줄이거나 바꿔 쓰지 않음), 계획과 함께 볼 자료의 경로, deliberate 인지, 2회차부터 앞 회차의 blocker 와 처리, Critic 이면 Architect 의 답. 넣지 않을 것: 기준을 줄여 옮긴 글, 새 blocker 를 찾으라는 말, 살펴볼 위험, 바라는 판정.",
     "계획을 쓰고 고치는 쪽: 쓰기 전과 고치기 전마다 <R> 의 `계획을 쓰고 고치는 쪽` 절을 읽고 그대로 지킨다."];
+  // OMC's ralplan keeps the Architect's answer from the Critic; ultra-chain says so for Claude Code.
+  const rulesFor = (n) => (n !== 'ultra-chain' ? handRules : handRules.map((s) => s.replace("Critic 이면 Architect 의 답. 넣지 않을 것: ", "Codex 의 Critic 이면 Architect 의 답. 넣지 않을 것: Claude Code 의 Critic 에게 Architect 의 답, ")));
   // The copy command is run as written, twice, from a project of ES modules.
   // front-qa's command writes the same rules with two sections of its own: the reviewers' at the end of theirs, the author's at the end.
   const copyLine = /^ *(node -e "[^"\n]+") "<(?:RQ|rq)>\/rules-for-review\.md" "<R>"$/m;
@@ -1394,7 +1396,7 @@ try {
   const verdictLine = "판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 \"고치면 재검토 없이 승인\" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).";
   // the skills asked for the Critic's word alone and codex-plan.md for both reviewers': the Architect's last ITERATE was passed over
   const consent = planSkills.filter(([, t]) => !/`codex-plan\.md`[^]{0,120}(?:both gave `VERDICT: APPROVE` in the same round|`VERDICT: APPROVE` from both in the same round|같은 회차의 [^\n]{2,30} 모두 `VERDICT: APPROVE`)|마지막 회차의 Architect 와 Critic 답이 둘 다 `VERDICT: APPROVE`/.test(t)).map(([n]) => `${n}: both reviewers of codex-plan.md`);
-  const blockBad = planSkills.flatMap(([n, t]) => [...handRules.filter((s) => !t.includes(s)).map((s) => `${n}: ${s.slice(0, 20)}`), !(n.includes('front-qa') ? writesRules(t, n.startsWith('codex') ? path.posix.dirname(n) : 'commands/front-qa') : copiesRules(t)) && `${n}: the copy command`])
+  const blockBad = planSkills.flatMap(([n, t]) => [...rulesFor(n).filter((s) => !t.includes(s)).map((s) => `${n}: ${s.slice(0, 20)}`), !(n.includes('front-qa') ? writesRules(t, n.startsWith('codex') ? path.posix.dirname(n) : 'commands/front-qa') : copiesRules(t)) && `${n}: the copy command`])
     .concat([...planSkills, ['codex-plan.md', planDoc]].map(([n, t]) => /blocker 는 다음 셋이다/.test(t) && `${n}: its own text of the rule`))
     .concat(!planDoc.includes(`\n${readRules}\n`) && "codex-plan.md: reviewers' rule", !/사본이 없으면 이 문서와 같은 폴더의 그 파일을 `\.omx\/plans\/` 에 복사한다\. 쓰기 전과 고치기 전마다 `<R>` 의 `계획을 쓰고 고치는 쪽` 절을 읽고/.test(planDoc) && "codex-plan.md: author's rule")
     .concat(planOnly.filter((s) => !planRules.includes(s)).map((s) => `rules-for-review.md: ${s.slice(0, 30)}`))
