@@ -3,7 +3,7 @@
 // Run from the repo root: node --test skills/visual-ralph/references/visual-loop.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -37,7 +37,7 @@ function picture(long, level = 9, w = W, h = H) {
 const sent = (stdout) => /^\[보낼 글\]\n([^]*\n)\[보낼 글 끝\]\n/.exec(stdout)[1];
 
 function setup(t) {
-  const home = mkdtempSync(join(tmpdir(), "vr 고리-"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "vr 고리-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const goal = join(home, "목표.png");
   writeFileSync(goal, picture(80));
@@ -171,7 +171,7 @@ test("a shot with the pixels of a judged one takes its verdict over with the rea
   assert.notDeepEqual(readFileSync(join(dir, "shot-9.png")), readFileSync(join(dir, "shot-10.png")));
   const r = run("next");
   assert.equal(r.status, 0, r.stdout);
-  assert.match(r.stdout, /^승인 확인: [^\n]*\nshot-10\.png 는 shot-9\.png 와 다른 화소가 0개라/);
+  assert.match(r.stdout, /^승인 확인: [^\n]*\nshot-10\.png 는 shot-9\.png 와 다른 화소가 0개라[^\n]*두 스샷끼리 견준 것이고, 목표 그림과의 차이는 diff-10\.md 에 있음\n/);
   const v = JSON.parse(readFileSync(join(dir, "verdict-10.json"), "utf8"));
   assert.deepEqual([v.score, v.same_as], [92, { shot: "shot-9.png", verdict: "verdict-9.json", differing_pixels: 0 }]);
   shot(11, 79);
@@ -337,7 +337,7 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   const r = run("report", ...said, "--reviewer", "approved", "--checks-exit", "0", "--out", out);
   assert.equal(r.status, 0, r.stdout);
   assert.equal(readFileSync(out, "utf8"), sent(r.stdout));
-  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n비용 한도: [^\n]*\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이\(눈으로 본 것이 섞임\. 위의 잰 값과 어긋나면 잰 값이 맞음\):\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*git diff 로 본 것만[^\n]*\n마지막 답의 첫 줄은 "visual-ralph: 완료", 끝 줄은 "이 보고의 파일: [^\n]*report\.md" 이고 그 사이까지 모두 \d+줄임[^\n]*\n$/);
+  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n비용 한도: [^\n]*\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이\(눈으로 본 것이 섞임\. 위의 잰 값과 어긋나면 잰 값이 맞음\):\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*앞이나 뒤에 바꾼 것의 설명[^\n]*덧붙이지 않음[^\n]*\n마지막 답의 첫 줄은 "visual-ralph: 완료", 끝 줄은 "이 보고의 파일: [^\n]*report\.md" 이고 그 사이까지 모두 \d+줄임[^\n]*\n$/);
 });
 
 // One run named a report file that was not there; another stopped at 88 without report and wrote its own.
@@ -354,7 +354,7 @@ test("report leaves its text in the folder and names the file, and next names th
   const file = join(dir, "report.md");
   assert.equal(readFileSync(file, "utf8"), sent(r.stdout));
   assert.ok(sent(r.stdout).endsWith(`\n이 보고의 파일: ${file}\n`));
-  assert.match(r.stdout, /\n\[보낼 글 끝\]\n지금 할 일: 부를 수 있는데 부르지 않은 것이 남았으면 보내지 않고[^\n]*멈춘 까닭과 사용자가 정할 것[^\n]*모두 그대로[^\n]*\n마지막 답의 첫 줄은 "visual-ralph: 미완료", 끝 줄은 "이 보고의 파일: [^\n]*report\.md" 이고 그 사이까지 모두 \d+줄임[^\n]*\n$/);
+  assert.match(r.stdout, /\n\[보낼 글 끝\]\n지금 할 일: 부를 수 있는데 부르지 않은 것이 남았으면 보내지 않고[^\n]*멈춘 까닭[^\n]*사용자가 정할 것은 답에 덧붙이지 않고 --stopped [^\n]*모두 그대로[^\n]*\n마지막 답의 첫 줄은 "visual-ralph: 미완료", 끝 줄은 "이 보고의 파일: [^\n]*report\.md" 이고 그 사이까지 모두 \d+줄임[^\n]*\n$/);
   assert.ok(r.stdout.includes(` 모두 ${sent(r.stdout).trimEnd().split("\n").length}줄임`));
   verdict(1, 95);
   assert.ok(run("next").stdout.includes(`report '${dir}' --ralph '`));
@@ -410,7 +410,7 @@ test("a picture that is no PNG asks for a PNG of it; words from a file; wrong ar
 
 // A repo whose page was committed a day before the run, with the run's folder where the skill puts it.
 function repoRun(t, { files = {}, folder = ".omc" } = {}) {
-  const home = mkdtempSync(join(tmpdir(), "vr 저장소-"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "vr 저장소-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const put = (name, text) => { mkdirSync(dirname(join(home, name)), { recursive: true }); writeFileSync(join(home, name), text); };
   put("index.html", "<style>\nbody { margin: 0; }\n</style>\n");
@@ -503,11 +503,44 @@ test("after the 90 the steps end with ralph off and then the report, which asks 
   assert.doesNotMatch(codex.run("report", ...DONE).stdout, /비용 한도/, "Codex 의 ralph 에는 없음");
 });
 
+test("why a run stops is a line of the report, and 없음 is neither a reason nor something done", (t) => {
+  const { dir, run, put, state } = repoRun(t), why = "critic 호출이 Error: 529 로 끝남. 다시 할지 정해 주십시오";
+  const r = run("report", ...DONE, "--stopped", why);
+  assert.equal(r.status, 1, r.stdout);
+  assert.ok(sent(r.stdout).startsWith(`visual-ralph: 미완료\n미완료 까닭: 여기서 멈춤\n멈춘 까닭과 사용자가 정할 것: ${why}\n승인: `), r.stdout);
+  for (const none of ["없음", "해당 없음", "none", "N/A", "-", "(없음)"]) {
+    assert.match(sent(run("report", ...DONE, "--stopped", none, "--closeout", none).stdout), /^visual-ralph: 완료\n(?![^]*거부됨)/, none);
+    for (const key of ["ralph", "checks"]) {
+      const bad = run("report", ...DONE, `--${key}`, none);
+      assert.equal(bad.status, 2, key);
+      assert.ok(bad.stderr.includes(`--${key} 의 "${none}" 는 까닭이나 한 일이 아님`) && !bad.stdout, bad.stderr);
+    }
+  }
+  assert.equal(run("report", ...DONE, "--checks", "package.json 이 없어 돌릴 빌드와 시험이 없음", "--checks-exit", "none").status, 0);
+  put("index.html", BARE);
+  assert.equal(run("next", "--tokens", "없음").status, 2);
+  assert.ok(!existsSync(join(dir, "tokens.md")) && run("next").status === 1, "이름 붙이기를 건너뛰지 않음");
+  state({ active: true, started_at: new Date().toISOString() });
+  assert.ok(run("report", ...DONE, "--stopped", why).stdout.includes(`--stopped '${why}'`), "ralph 를 끈 뒤에 돌릴 명령에도 남음");
+});
+
+// A reviewer took the "0 pixels differ" of two shots of the run for the distance to the approved picture.
+test("the reviewer is told which two pictures a count of pixels is about", (t) => {
+  const { dir, run } = repoRun(t), given = () => run("next").stdout.split("[검토자에게 줄 글]\n")[1];
+  assert.match(given(), /\n마지막 스샷 shot-1\.png 를 목표 그림과 견준 값: 픽셀 비교\(관측\): 목표 reference\.png 160x120, 결과 shot-1\.png 160x120\. 다른 화소 0\.00%[^\n]*\n코드의 결함/);
+  assert.doesNotMatch(given(), /앞 스샷/);
+  writeFileSync(join(dir, "shot-2.png"), picture(76));
+  writeFileSync(join(dir, "verdict-2.json"), JSON.stringify({ score: 93, differences: [] }));
+  writeFileSync(join(dir, "shot-3.png"), picture(76, 1));
+  assert.match(given(), /\n마지막 스샷 shot-3\.png 를 목표 그림과 견준 값: [^\n]*결과 shot-3\.png 160x120\. 다른 화소 0\.42%\(80개[^\n]*\n"다른 화소 0개"\(verdict-3\.json 의 differing_pixels\)는 shot-3\.png 를 이 작업의 앞 스샷 shot-2\.png 와 견준 것이다\. 목표 그림과 견준 값이 아니다\.\n코드의 결함/);
+  assert.match(sent(run("report", ...DONE).stdout), /\n판정: [^\n]*shot-3\.png\(앞 스샷 shot-2\.png 와 다른 화소 0개라 verdict-2\.json 를 이어 적음\. 목표 그림과의 차이는 아래 '남은 차이'\)/);
+});
+
 test("ralph's reviewer is told that the approved picture is no ground to reject, and what it wants looked after is in the report", (t) => {
   const { home, dir, run } = repoRun(t);
   const out = run("next").stdout;
   assert.match(out, /\n1\. [^\n]*\[검토자에게 줄 글\] 을 그대로 넣음\. 거절하면 고치고 다시 받음\. [^\n]*`oh-my-claudecode:ai-slop-cleaner`[^\n]*바꾼 것이 적다는 것은 건너뛸 까닭이 아니고/);
-  assert.match(out, /\n\[검토자에게 줄 글\]\n목표 그림 [^\n]*reference\.png 은 사용자가 승인한 것이다\. 그 그림에 있는 색, 크기, 배치는 거절 까닭이 아니다\.[^\n]*'남길 것: <한 줄>'[^\n]*\n코드의 결함, 못 미친 수용 기준,[^\n]*그대로 거절한다\.\n[^\n]*'VERDICT: APPROVE' 나 'VERDICT: REJECT'[^\n]*\n$/);
+  assert.match(out, /\n\[검토자에게 줄 글\]\n목표 그림 [^\n]*reference\.png 은 사용자가 승인한 것이다\. 그 그림에 있는 색, 크기, 배치는 거절 까닭이 아니다\.[^\n]*'남길 것: <한 줄>'[^\n]*\n마지막 스샷[^\n]*\n코드의 결함, 못 미친 수용 기준,[^\n]*그대로 거절한다\.\n[^\n]*'VERDICT: APPROVE' 나 'VERDICT: REJECT'[^\n]*\n$/);
   const config = join(home, ".claude-test"), seats = join(config, "projects/p/session-1/subagents"), at = (s) => new Date(Date.now() + s * 1000).toISOString();
   const seat = (n, s, text) => {
     mkdirSync(seats, { recursive: true });

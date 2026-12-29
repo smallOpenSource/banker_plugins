@@ -5,7 +5,7 @@
  *
  *   node visual-loop.mjs approve <dir> --reference <picture> [--viewport 800x600] --said <the user's words>... [--made]
  *   node visual-loop.mjs next <dir> [--tokens <why the values stay bare>]
- *   node visual-loop.mjs report <dir> [--ralph <text> --reviewer approved|rejected|none] [--checks <text> --checks-exit <code>|none] [--closeout <the line it refused with>]
+ *   node visual-loop.mjs report <dir> [--ralph <text> --reviewer approved|rejected|none] [--checks <text> --checks-exit <code>|none] [--closeout <the line it refused with>] [--stopped <why it stops here, what the user has to decide>]
  *   any of them: --out <file.md>  the same text in a UTF-8 file. Without it report writes <dir>/report.md
  *
  * <dir> is the run's artifact folder: reference.png, approval.md, shot-<n>.png, diff-<n>.md, verdict-<n>.json (n from
@@ -34,7 +34,7 @@ import { hardcoded } from "./style-tokens.mjs";
 export const PASS = 90;
 const USAGE = `usage: node visual-loop.mjs approve <dir> --reference <그림> [--viewport 800x600] --said <사용자 말 원문이나 그 글이 든 .md 파일>... [--made] [--out <파일>]
        node visual-loop.mjs next <dir> [--tokens <값 그대로 두는 까닭>] [--out <파일>]
-       node visual-loop.mjs report <dir> [--ralph <검토와 슬롭 정리> --reviewer <approved|rejected|none>] [--checks <명령과 결과> --checks-exit <종료 코드|none>] [--closeout <거부한 줄>] [--out <파일>]`;
+       node visual-loop.mjs report <dir> [--ralph <검토와 슬롭 정리> --reviewer <approved|rejected|none>] [--checks <명령과 결과> --checks-exit <종료 코드|none>] [--closeout <거부한 줄>] [--stopped <멈춘 까닭과 사용자가 정할 것>] [--out <파일>]`;
 const FILES = /\S+\.(png|jpe?g|webp|gif|svg|avif|bmp|html?)\b|https?:\/\/\S+/gi; // a size in a file name is not what the user said of the screen
 
 // "800×600 (목표.png의 픽셀 크기)": where a run got the size, written down as if the user had said it.
@@ -274,7 +274,7 @@ function carry(dir, shots) {
     const m = shots.filter((k) => k < n && readVerdict(dir, k).ok).reverse().find((k) => samePixels(dir, n, k));
     if (!m) continue;
     writeFileSync(join(dir, `verdict-${n}.json`), `${JSON.stringify({ ...readVerdict(dir, m).v, same_as: { shot: `shot-${m}.png`, verdict: `verdict-${m}.json`, differing_pixels: 0 } }, null, 2)}\n`);
-    lines.push(`shot-${n}.png 는 shot-${m}.png 와 다른 화소가 0개라 verdict-${m}.json 을 verdict-${n}.json 으로 이어 적음`);
+    lines.push(`shot-${n}.png 는 shot-${m}.png 와 다른 화소가 0개라 verdict-${m}.json 을 verdict-${n}.json 으로 이어 적음. 두 스샷끼리 견준 것이고, 목표 그림과의 차이는 diff-${n}.md 에 있음`);
   }
   return lines;
 }
@@ -360,10 +360,17 @@ function namesLine(bare) {
   return `색과 간격의 이름: ${bare.left.join(", ")}가 값 그대로임${bare.why ? `. 까닭: ${bare.why}` : ""}`;
 }
 
+// Which two pictures a number is about: a reviewer took "0 pixels differ", said of two shots of the run, for the picture's.
+const comparedLines = (dir, { last, v }) => [
+  `마지막 스샷 shot-${last}.png 를 목표 그림과 견준 값: ${measured(dir, last).split("\n")[0]}`,
+  ...(v.same_as ? [`"다른 화소 0개"(verdict-${last}.json 의 differing_pixels)는 shot-${last}.png 를 이 작업의 앞 스샷 ${v.same_as.shot} 와 견준 것이다. 목표 그림과 견준 값이 아니다.`] : []),
+];
+
 // What ralph's reviewer has to know of the picture. One rejected the work for the contrast of colors the user had approved
 // in it: nothing the run could change.
-export const reviewerText = (dir) => [
+export const reviewerText = (dir, s) => [
   `목표 그림 ${resolve(dir, "reference.png")} 은 사용자가 승인한 것이다. 그 그림에 있는 색, 크기, 배치는 거절 까닭이 아니다. 그 그림에서 온 염려(명도비 등 접근성)는 거절하지 말고 '남길 것: <한 줄>' 로 하나씩 적는다.`,
+  ...comparedLines(dir, s),
   "코드의 결함, 못 미친 수용 기준, 그림에 없는데 이 작업이 만든 문제(요소의 종류나 이름, 키보드 조작 등)는 그대로 거절한다.",
   "판정은 마지막에 'VERDICT: APPROVE' 나 'VERDICT: REJECT' 한 줄로 적는다.",
 ];
@@ -372,14 +379,15 @@ export const reviewerText = (dir) => [
 const DESLOP = "승인받은 뒤 `oh-my-claudecode:ai-slop-cleaner` 스킬로 이 작업이 바꾼 파일의 슬롭 정리. 바꾼 것이 적다는 것은 건너뛸 까닭이 아니고, ralph 를 --no-deslop 으로 시작했을 때만 뺌";
 
 // The steps after the 90, one order for all: a report sent before cancel is turned back by OMC's Stop hook.
-function endLines(dir, last) {
+function endLines(dir, s) {
+  const { last } = s;
   const signoff = join(dirname(fileURLToPath(import.meta.url)), "ralph-signoff.mjs"), id = process.env.CLAUDE_CODE_SESSION_ID || "<세션 번호>";
   return [
     "다음 할 일은 이 차례다. 답은 마지막에 한 번만 냄",
     `1. ralph 의 검토자에게 지금 코드를 보임. 지시에 맨 아래의 [검토자에게 줄 글] 을 그대로 넣음. 거절하면 고치고 다시 받음. ${codex(dir) ? "슬롭 정리는 ralph 의 절차대로 함" : DESLOP}. 화면 코드가 바뀌었으면 shot-${last + 1}.png 를 찍고 next 를 다시 돌림`,
     codex(dir) ? "2. ralph 를 그 절차대로 끝맺음" : `2. 승인을 PRD 에 적음: node '${signoff}' '${repoOf(dir)}' . 그 출력대로 closeout, verify 까지 함(둘 다 --session ${id} 가 있어야 함). cancel 은 아직 부르지 않음. 거부되면 손으로나 OMC 의 dist 함수로 채우지 않고 3 의 --closeout 에 거부한 줄을 적음`,
     `3. 이 명령을 돌려 나온 글을 마지막 답으로 보냄${codex(dir) ? "" : ". ralph 가 켜져 있으면 글 대신 ralph 를 끄는 호출을 내니, 그대로 부른 뒤 같은 턴에서 같은 명령을 다시 돌림"}: ${reportOf(dir)} --ralph '<검토와 슬롭 정리>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`,
-    "", "[검토자에게 줄 글]", ...reviewerText(dir),
+    "", "[검토자에게 줄 글]", ...reviewerText(dir, s),
   ];
 }
 
@@ -406,7 +414,7 @@ function judged(dir, s, tokens) {
   if (tokens) writeFileSync(keptBare(dir), `${tokens}\n`);
   const bare = bareValues(dir);
   if (bare?.left.length && !bare.why) return [1, nameLines(dir, s, bare)];
-  return [0, [`판정 끝: shot-${s.last}.png 가 ${s.v.score}점`, ...endLines(dir, s.last)]];
+  return [0, [`판정 끝: shot-${s.last}.png 가 ${s.v.score}점`, ...endLines(dir, s)]];
 }
 
 function next(dir, { tokens } = {}) {
@@ -445,12 +453,13 @@ function leftOf(o) {
     o.checks ? null : "빌드와 시험(--checks)이 없음",
     o.checks && !["0", "none"].includes(o["checks-exit"]) ? `빌드와 시험이 통과하지 않음(--checks-exit ${o["checks-exit"] || "없음"})` : null,
     o.closeout ? "ralph 의 마무리 기록(closeout)이 거부됨" : null,
+    o.stopped ? "여기서 멈춤" : null,
   ];
 }
 
 function verdictLine(dir, s) {
   if (!s.v) return `판정: 없음(${s.last ? `verdict-${s.last}.json` : "스샷"})`;
-  const from = s.v.same_as ? `(${s.v.same_as.shot} 와 다른 화소 0개라 ${s.v.same_as.verdict} 를 이어 적음)` : "";
+  const from = s.v.same_as ? `(앞 스샷 ${s.v.same_as.shot} 와 다른 화소 0개라 ${s.v.same_as.verdict} 를 이어 적음. 목표 그림과의 차이는 아래 '남은 차이')` : "";
   const scores = s.shots.map((n) => readVerdict(dir, n).v?.score ?? "없음").join(", ");
   return `판정: ${join(dir, `verdict-${s.last}.json`)}, score ${s.v.score}, 스샷 shot-${s.last}.png${from}, ${s.v.independent === false ? "독립 판정 아님" : "독립 판정"}. 점수 흐름 ${scores}`;
 }
@@ -477,7 +486,7 @@ function sameReport(dir, o) {
 // A refused closeout is in the first line: one report said it was done, and further down that it had been refused.
 function headLines(why, o) {
   if (!why.length) return ["visual-ralph: 완료"];
-  return [`visual-ralph: 미완료${o.closeout ? "(ralph 의 마무리 기록이 거부됨)" : ""}`, `미완료 까닭: ${why.join(". ")}`];
+  return [`visual-ralph: 미완료${o.closeout ? "(ralph 의 마무리 기록이 거부됨)" : ""}`, `미완료 까닭: ${why.join(". ")}`, ...(o.stopped ? [`멈춘 까닭과 사용자가 정할 것: ${o.stopped}`] : [])];
 }
 
 function report(dir, o) {
@@ -505,20 +514,25 @@ function report(dir, o) {
 }
 
 // The text to send and, last, what to do with it: one run sent its own summary in English, and named a report file that was not there.
-const SEND = "사용자는 이 출력을 보지 못함. 두 표지 사이의 글을 모두 그대로, 언어도 그대로 마지막 답으로 보냄. 빼거나 바꾸거나 요약하지 않음. 더할 말은 그 아래에 한두 줄만 쓰고, 바꾼 것을 말하려면 git diff 로 본 것만 적음. 보낸 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 이 명령을 다시 돌려 나온 글 전체를 마지막 답으로 다시 보냄";
-const GO_ON = "부를 수 있는데 부르지 않은 것이 남았으면 보내지 않고 그것부터 함. 멈춤 조건에 걸려 여기서 멈추면 아래대로 보내고, 멈춘 까닭과 사용자가 정할 것을 그 한두 줄에 적음. ";
+const SEND = "사용자는 이 출력을 보지 못함. 두 표지 사이의 글을 모두 그대로, 언어도 그대로 마지막 답으로 보냄. 빼거나 바꾸거나 요약하지 않음. 그 앞이나 뒤에 바꾼 것의 설명, 이 글을 고쳐 말하는 글, 인사를 덧붙이지 않음(검사를 거치지 않아 사실과 어긋난 일이 있었음). 보낸 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 이 명령을 다시 돌려 나온 글 전체를 마지막 답으로 다시 보냄";
+const GO_ON = "부를 수 있는데 부르지 않은 것이 남았으면 보내지 않고 그것부터 함. 멈춤 조건에 걸려 여기서 멈추면 아래대로 보내고, 멈춘 까닭(부른 것과 오류 원문)과 사용자가 정할 것은 답에 덧붙이지 않고 --stopped '<그 말>' 을 더해 이 명령을 다시 돌려 이 글에 넣음. ";
 // A summary was sent after all of that, without seven places: the very last line says where the answer begins and ends.
 const wholeText = (text) => {
   const lines = text.trimEnd().split("\n");
-  return `마지막 답의 첫 줄은 "${lines[0]}", 끝 줄은 "${lines.at(-1)}" 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님`;
+  return `마지막 답의 첫 줄은 "${lines[0]}", 끝 줄은 "${lines.at(-1)}" 이고 그 사이까지 모두 ${lines.length}줄임. 그 앞이나 뒤에 더 적은 글과 새로 쓴 요약은 마지막 답이 아님`;
 };
 const sendText = (text, code) => `[보낼 글]\n${text}[보낼 글 끝]\n지금 할 일: ${code ? GO_ON : ""}${SEND}\n${wholeText(text)}\n`;
 
 // --- the command line
 
-const TAKES = { approve: ["reference", "viewport", "said"], next: ["tokens"], report: ["ralph", "reviewer", "checks", "checks-exit", "closeout"] };
+const TAKES = { approve: ["reference", "viewport", "said"], next: ["tokens"], report: ["ralph", "reviewer", "checks", "checks-exit", "closeout", "stopped"] };
 const FORMS = { reviewer: /^(approved|rejected|none)$/, "checks-exit": /^(\d+|none)$/ };
+// "없음" is no reason and nothing done. For a refusal or a stop it says that there was none.
+const NOTHING = /^[\s"'`([]*(없음|없다|없습니다|해당 ?(사항 ?)?없음|none|no|nothing|n\/?a|null|undefined|false|-+)[\s"'`)\].]*$/i;
+const NONE_IS_FINE = ["closeout", "stopped"];
+const NEEDS_WORDS = ["tokens", "ralph", "checks"];
 function formed(k, v) {
+  if (NEEDS_WORDS.includes(k) && NOTHING.test(v)) throw new Bad(`--${k} 의 "${v}" 는 까닭이나 한 일이 아님. 하지 않았으면 이 인자를 빼고, 저장소에 돌릴 것이 아예 없으면 무엇을 보고 그렇게 정했는지 적음`);
   if (FORMS[k] && !FORMS[k].test(v)) throw new Bad(`--${k} 의 값이 틀림: ${v}\n${USAGE}`);
   return v;
 }
@@ -534,6 +548,7 @@ function options(cmd, rest) {
       continue;
     }
     if (rest[i] === k || ![...TAKES[cmd], "out"].includes(k) || v === undefined) throw new Bad(`모르는 인자이거나 값이 없음: ${rest[i]}\n${USAGE}`);
+    if (NONE_IS_FINE.includes(k) && NOTHING.test(v)) continue;
     o[k] = k === "said" ? [...(o.said || []), v] : formed(k, v);
   }
   return o;

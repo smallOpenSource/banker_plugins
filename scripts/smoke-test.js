@@ -484,7 +484,7 @@ try {
   ok(installed.includes('banker-trouble-shooting'), 'new trouble-shooting installed as banker-trouble-shooting');
   // ultra-chain runs its ledger, report, capture and preview server from the skill's own folder, so the Codex copy needs them.
   ok(installed.includes('banker-ultra-chain'), 'new ultra-chain installed as banker-ultra-chain');
-  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'chain-declare.mjs', 'chain-plan.mjs', 'chain-build.mjs', 'chain-spec.mjs', 'chain-compare.mjs', 'chain-stop.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
+  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'chain-declare.mjs', 'chain-plan.mjs', 'chain-build.mjs', 'chain-spec.mjs', 'chain-compare.mjs', 'chain-frame.mjs', 'chain-stop.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
   ok(ucFiles.every((f) => fs.existsSync(path.join(instDir, 'banker-ultra-chain', 'references', f))),
      `banker-ultra-chain carries references/${ucFiles.join(' + references/')} into the Codex install`);
   // progress-mon runs scripts/progress-mon.mjs from the skill's own folder and reads its references and fixture; the
@@ -874,6 +874,7 @@ try {
     path.join('skills', 'ultra-chain', 'references', 'chain-build.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-spec.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-compare.test.mjs'),
+    path.join('skills', 'ultra-chain', 'references', 'chain-frame.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-stop.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'capture.test.mjs'),
     path.join('skills', 'setup-hud', 'scripts', 'claude-update-last.test.mjs'),
@@ -2152,7 +2153,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-chain/SKILL.md', /`--auto` 를 받았으면 두 명령 모두 `--auto` 를 붙인다/],
     ['skills/ultra-chain/SKILL.md', /^## 5\. [^]*^ +- \*\*승인 기록\*\*[^\n]*ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다\.\n +- \*\*closeout, verify, cancel\*\*[^\n]*거부한 줄을 `build` 의 `note` 에[^\n]*\n[^\n]*cancel 의 정리 글은 답으로 내지 않고 같은 턴에서[^]*^## 최종 보고\n[^]*^- 종료 1 로 `아직 보내지 않음`[^\n]*\n- [^\n]*Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다/m],
     ['skills/ultra-chain/SKILL.md', /^## 0\. [^]*^8\. [^]*run-cost\.mjs\" start \"<저장소>\" --question-tool <yes\|no>`[^\n]*짐작하지 않고 이 명령이 정한다[^]*^## 5\. [^]*`run-cost\.mjs` 가 낸 `비용 한도:` 줄을 글자 그대로[^\n]*`omc budget usd` 를 직접 부르지 않는다/m],
-    ['skills/ultra-chain/SKILL.md', /^## 2\. [^]*말없이 다른 뜻으로 저장하거나 버리는 것은 답이 아니다[^\n]*`checklist`[^]*^## 5\. [^]*`now` 가 따옴표로 준 판정 기준의 말 그대로[^]*`\[밖\]`\(요청과 수용 기준 밖\)은 고치지 않는다[^]*^## 6\. [^]*다른 모양 두세 가지를 실제로 돌려[^\n]*기준의 차례는 사용자 요청, 수용 기준, 계획의 원칙이고[^]*^## 7\. [^]*저장한 stdout, stderr 파일에서 읽어 넣고 스크립트에 글자로 적지 않는다/m],
+    ['skills/ultra-chain/SKILL.md', /^## 2\. [^]*말없이 다른 뜻으로 저장하거나 버리는 것은 답이 아니다[^\n]*`checklist`[^]*^## 5\. [^]*`now` 가 따옴표로 준 판정 기준의 말 그대로[^]*`\[밖\]`\(요청과 수용 기준 밖\)은 고치지 않는다[^]*^## 6\. [^]*다른 모양 두세 가지를 실제로 돌려[^\n]*기준의 차례는 사용자 요청, 수용 기준, 계획의 원칙이고[^]*^## 7\. [^]*chain-ledger\.mjs" frame "<run>"`[^\n]*저장한 실제 출력으로 바꿔[^\n]*손으로 만들지 않는다/m],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker[^\n]*시험의 약점은 이번에 모두 찾아 한 번에[^]*앞 반복에 `REJECT` 를 받았으면[^\n]*바뀌지 않은 자리의 것은 `시험 약점\(참고\):` 줄로만[^\n]*처음 본 자리라도 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/]]),

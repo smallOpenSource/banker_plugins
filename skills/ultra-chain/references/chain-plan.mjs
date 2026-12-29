@@ -17,6 +17,7 @@ import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DECIDE, UsageError, appendPlanChange, git, readRun, slashed } from "./chain-ledger.mjs";
+import { NOTHING } from "./chain-declare.mjs";
 import { AC_LINE, criteriaOf, flat } from "./chain-spec.mjs";
 
 const ROUNDS_FILE = ".plan-rounds.json";
@@ -103,7 +104,7 @@ function unsettled(dir, run, { spec, changes, why, basis, rounds }) {
   return changes.flatMap((c) => {
     const again = before.get(c.id);
     const said = basis[c.id] ?? "";
-    if (why[c.id] && (!again || hasSentence(dir, run, spec, said))) return [];
+    if (why[c.id] && !NOTHING.test(why[c.id]) && (!again || hasSentence(dir, run, spec, said))) return [];
     return [...changeLines(c, again), ...(again && said && !hasSentence(dir, run, spec, said) ? [`  --basis 의 글은 요청에도 저장소 문서에도 없음: ${clip(said, 120)}`] : [])];
   });
 }
