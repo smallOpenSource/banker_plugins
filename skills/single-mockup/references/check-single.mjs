@@ -38,7 +38,7 @@ import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { cssImports, decodeText, isToolReport, loadRuntime, outputConflict, printResult, readMockTable, reportFailure, screenOf, writeJson } from './common.mjs';
+import { cssImports, decodeText, isReason, isToolReport, loadRuntime, outputConflict, printResult, readMockTable, reportFailure, screenOf, writeJson } from './common.mjs';
 import { nodeNeeded } from './playwright-node.mjs';
 import { removeTree } from './remove-tree.mjs';
 
@@ -167,13 +167,17 @@ function readBytes(file, what) {
 }
 function readText(file, what) { return readBytes(file, what).toString('utf8'); }
 function lines(text) { return text.split(/\r?\n/).map((s) => s.trim()).filter((s) => s && s[0] !== '#'); }
-// 면제 파일: 줄마다 <낱말><탭><사유>. 사유가 비면 인자 오류
+function needReason(flag, reason, line) {
+  if (!isReason(reason)) throw new CheckError(flag + ' 의 사유가 "' + reason + '" 뿐임. 왜 남겨도 되는지 적고(예: 광고 조회라 목업에 필요 없음) 같은 명령을 다시 실행함: ' + line.trim());
+}
+// 면제 파일: 줄마다 <낱말><탭><사유>. 사유가 비거나 "없음" 뿐이면 인자 오류
 function parseForbidAllow(text) {
   return text.split(/\r?\n/).filter((s) => s.trim() && s.trim()[0] !== '#').map((s) => {
     const tab = s.indexOf('\t');
     const term = (tab < 0 ? s : s.slice(0, tab)).trim();
     const reason = tab < 0 ? '' : s.slice(tab + 1).trim();
     if (!term || !reason) throw new CheckError('--forbid-allow 줄에 낱말과 탭, 사유가 필요함: ' + s.trim());
+    needReason('--forbid-allow', reason, s);
     return { term, reason };
   });
 }
@@ -199,6 +203,7 @@ export function parseAllow(text) {
       throw new CheckError('--allow 줄은 <종류><탭><값><탭><사유>. 종류는 api(값은 GET /api/x 꼴), console, storage. ' +
         '값은 모두 면제하는 * 일 수 없음: ' + s.trim());
     }
+    needReason('--allow', reason, s);
     return { kind, value, reason, items: [] };
   });
 }

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isAmendment, isObject, isUnasked, printResult, readLedger, reportFailure, screenOf, unansweredIn, writeJson } from './common.mjs';
+import { isAmendment, isObject, isReason, isUnasked, printResult, readLedger, reportFailure, screenOf, unansweredIn, writeJson } from './common.mjs';
 import { draftGuide, guideText, openSlots, staleLines } from './guide.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -26,7 +26,7 @@ const REVIEW = [
   ['review-3', '독립 검토 3', '수용 기준. 관문 표의 행마다 보고 JSON 의 값으로 통과, 실패, 미확인을 가림']
 ];
 const KOREAN = [1, 2, 3].map((i) => ['korean-' + i, '한글 검수 ' + i, null]);
-const WHY = /^(띄울 수 없음|사용자 지시|합의 못 함|검사 실패): *\S/;
+const WHY = /^(띄울 수 없음|사용자 지시|합의 못 함|검사 실패): *\S/, WHY_HEAD = /^[^:]*: */;
 // 좌석이 열면 안 되는 파일을 여는 꼴: 경로로 줌, 읽는 명령에 줌, 코드로 엶. 저자의 결론과 앞 판정이 있는 파일임
 const BANNED = '(?:ledger\\.jsonl|RESUME\\.md|seat-answers\\.md)';
 const OPENS = new RegExp('[\\\\/]' + BANNED + '|(?:\\b(?:cat|type|head|tail|less|more|gc|Get-Content)\\s+(?:(?:-\\S+|\\d+)\\s+)*|\\b(?:open|Path|readFileSync)\\(\\s*)[\\\\"\']*' + BANNED, 'i');
@@ -54,6 +54,12 @@ function readJson(file) {
   try { const v = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); return isObject(v) ? v : null; } catch (e) { return null; }
 }
 
+function checkWhy(why) {
+  if (!WHY.test(why)) throw new UsageError('--incomplete 는 정해진 네 말 가운데 하나로 시작함: ' + why);
+  if (!isReason(why.replace(WHY_HEAD, ''))) {
+    throw new UsageError('--incomplete 의 "' + why + '" 에 까닭이 없음. 콜론 뒤에 받은 오류 글이나 사용자의 말, 고치지 않은 까닭을 적고 같은 명령을 다시 돌림. 까닭이 없으면 --incomplete 를 빼고 돌림');
+  }
+}
 function readArgs(argv) {
   const o = { files: [], seats: {} };
   const values = ['--site', '--fixed', '--device', '--incomplete', '--seat'];
@@ -69,7 +75,7 @@ function readArgs(argv) {
     else throw new UsageError('--seat 은 review-1=<에이전트 id> 꼴: ' + v);
   }
   if (o.files.length !== 1) throw new UsageError('작업 폴더 하나를 주세요');
-  if (o.incomplete && !WHY.test(o.incomplete)) throw new UsageError('--incomplete 는 정해진 네 말 가운데 하나로 시작함: ' + o.incomplete);
+  if (o.incomplete) checkWhy(o.incomplete);
   return o;
 }
 

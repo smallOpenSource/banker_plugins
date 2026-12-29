@@ -136,12 +136,13 @@ test("확신의 상한: 표의 수, 1차 자료, 독립 검증, 출처의 수, �
 test("빠지거나 어긋난 것마다 까닭을 찍음", () => {
   for (const [fn, want] of [
     [(d) => { d.claims[0].votes = ["유지: 봄"]; }, /"votes" 를 적지 않음/], [(d) => { d.claims[0].id = "C-1"; }, /번호가 겹침/], [(d) => { d.unverified[0].why = ""; }, /unverified 1번째/],
+    [(d) => { d.unverified[0].why = "해당 없음"; }, /unverified 1번째: [^\n]*왜 읽지 못했는지/], [(d) => { d.pages[2].read = "없음"; }, /pages 3번째: "read" 는 읽었으면 true/],
     [(d) => { d.pages[2].read = "읽음"; }, /pages 3번째: "read" 는 읽었으면 true/], [(d) => { d.pages = []; }, /읽은 쪽이 없음[^\n]*웹 조사 불가/], [(d) => { d.claims = ["C-1"]; }, /"claims" 의 줄이/],
     [(d) => { d.unverified[0].why = "https://other.example/x 를 열지 않음"; }, /"pages" 에 없는 주소가 글에 있음/],
   ]) assert.match(claimsWrong(fn), want);
   for (const [fn, want] of [
     [(d) => { delete d.claims[0].confidence; }, /"confidence" 가 높음, 보통, 낮음/], [(d) => { d.summary[1] = "C-3"; }, /summary 2번째: 살아남은 주장의 번호가 아님: C-3/], [(d) => { d.summary[1] = "C-1"; }, /summary 2번째: 번호가 겹침/], [(d) => { d.summary = []; }, /"summary" 가 비었음/],
-    [(d) => { d.method = "워크플로 deep-research"; }, /"method" 가/], [(d) => { d.method = "독립 검증 아님"; }, /"method" 가/], [(d) => { d.search = "일부 못 함"; }, /"search" 가/],
+    [(d) => { d.method = "워크플로 deep-research"; }, /"method" 가/], [(d) => { d.method = "독립 검증 아님"; }, /"method" 가/], ...["독립 검증 아님, 없음", "독립 검증 아님(N/A)", "독립 검증 아님: -"].map((method) => [(d) => { d.method = method; }, /"method" 가/]), [(d) => { d.search = "일부 못 함"; }, /"search" 가/],
     [(d) => { d.conflicts = ["https://other.example/x 는 다름"]; }, /"pages" 에 없는 주소가 글에 있음/],
   ]) assert.match(finishWrong(fn), want);
   assert.equal(finishWrong((d) => { d.search = "일부 못 함. 검색 쪽이 JavaScript 를 요구함"; d.conflicts = ["https://docs.example/issue/1 은 다름"]; }), "", "검증자가 연 주소는 써도 됨");
@@ -203,6 +204,8 @@ test("답이 없는 검증자는 한둘만 적을 수 있고 확신이 낮음까
     put("finish.json", { ...finish(), absent: absent(1, 2, 3) });
     assert.match(check().out, /답 파일이 없는 검증자: 1, 2, 3/);
     votes([ANSWERS[0], ANSWERS[1]]);
+    put("finish.json", { ...finish(), absent: [{ verifier: 3, why: "없음" }] });
+    assert.match(check().out, /답 파일이 없는 검증자: 3/, "까닭이 아닌 말");
     put("finish.json", { ...finish(), absent: absent(2, 3) });
     assert.match(check().out, /- C-1 2:0\n[^]*C-1: 확신은 "낮음" 까지임\(표가 3개가 안 됨\)/);
     put("finish.json", { ...finish(), confidence: { "C-1": "낮음", "C-2": "낮음" }, absent: absent(3) });

@@ -171,6 +171,9 @@ test("a baseline failure the task must fix never ends the run unaccepted; an acc
   const c = check(w).json;
   assert.equal(c.ok, false);
   assert.match(c.missing.join("\n"), /게이트 tests: 시작 전부터 같은 실패\(baseline\)/);
+  const none = rs(w, ["accept-baseline", "--dir", w.g, "--cwd", w.repo, "--id", "tests", "--reason", "해당 없음"]);
+  assert.equal(none.code, 2);
+  assert.match(none.stderr, /--reason 의 "해당 없음" 는 까닭이 아니다[^\n]*왜 상관없는지 적고 같은 명령을 다시 부른다/);
   assert.equal(rs(w, ["accept-baseline", "--dir", w.g, "--cwd", w.repo, "--id", "tests", "--reason", "상관없는 실패"]).code, 0);
   assert.deepEqual(check(w).json.missing, ["accept-baseline 뒤에 받은 검토자 APPROVE 없음"]);
   approve(w, "reviewer-2");
@@ -278,6 +281,7 @@ test("the slop pass belongs to its iteration and tree; --no-deslop drops it", (t
 
 test("no gates: allowed with a reason, which the check reports", (t) => {
   const w = world(t);
+  for (const none of ["없음", "-", "none", "N/A"]) assert.equal(start(w, [`--no-gates=${none}`]).code, 2, none);
   assert.equal(start(w, ["--no-gates", "시험이 없는 문서 저장소"]).code, 0);
   next(w);
   deslop(w);

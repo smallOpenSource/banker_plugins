@@ -48,6 +48,10 @@ const END_LINES = {
   error: (_n, why) => `ULTRAQA ERROR: ${why}`,
 };
 
+// Words in a field for a reason that give none ("없음", "-", "N/A"): read as an empty field. "상태 파일이 없음" is a reason.
+const NOTHING = /^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+const isReason = (v) => !NOTHING.test(String(v ?? "").trim().replace(/[\s.!]+$/, ""));
+
 class Usage extends Error {}
 const readJson = (p, fallback) => {
   try {
@@ -134,7 +138,7 @@ export function matrixCheck(rows, evidence = [], cycle = 0, gates = []) {
   const observed = evidence.filter((r) => r?.kind === "observed");
   const needed = neededClasses(gates);
   const goals = goalRuns(observed, gates);
-  const covers = (r, c) => r.class === c && (r.status !== "excluded" || (!needed.includes(c) && String(r.excludeReason || "").trim()));
+  const covers = (r, c) => r.class === c && (r.status !== "excluded" || (!needed.includes(c) && isReason(r.excludeReason)));
   const missing = [...new Set([...CLASSES.map(([id]) => id), ...needed])].filter((c) => !rows.some((r) => covers(r, c)));
   const shared = sharedRefs(rows);
   const grounded = (r) => !shared.has(r.evidenceRef) && (r.class === "flaky-test" ? streakOf(r, observed, cycle, goals).length > 0 : restsOn(r, observed, cycle));
@@ -245,7 +249,7 @@ function nextLine(complete, checks, rerun) {
 
 // Whether `end` may be claimed with this status: COMPLETE only when every check holds; the two STOPPED lines only
 // when status says so; BLOCKED and ERROR need a reason.
-const needsWhy = (_st, why) => (String(why || "").trim() ? null : "--why 가 필요하다");
+const needsWhy = (_st, why) => (isReason(why) ? null : `--why 에 까닭이 없다${String(why || "").trim() && `("${String(why).trim()}" 은 까닭이 아님)`}`);
 const END_RULES = {
   complete: (st) => (st.complete ? null : `COMPLETE 를 거부한다: ${Object.entries(st.checks).filter(([, c]) => !c.ok).map(([k]) => k).join(", ")}`),
   "same-failure": (st) => (st.checks.sameFailure.ok ? "같은 실패 3회가 기록에 없다" : null),
@@ -331,6 +335,12 @@ function leavesRepoAlone(r, d, { repo, gates }, env) {
   return text !== null && ![text, r.touches].some((t) => t && touchesRepo(t, about));
 }
 
+// A row that leaves its class out: a class this goal may leave out, and a reason.
+function checkExcluded(r, gates, d) {
+  if (neededClasses(gates).includes(r.class)) throw new Usage(`${r.class} 는 이 목표(${gates.join(", ")})에서 뺄 수 없다. ${r.class === "flaky-test" ? `목표 명령을 같은 작업 트리에서 scenario-<번호> 로 ${FLAKY_RUNS}번 돌려 근거로 든다` : "실제로 돌린 행을 둔다"}`);
+  if (!isReason(r.excludeReason)) throw new Usage(`excludeReason 에 까닭이 없다(적은 값: "${String(r.excludeReason ?? "").slice(0, 40)}"). 이 저장소에서 ${r.class} 를 돌려 볼 수 없는 까닭을 적거나(예: 읽거나 쓰는 상태 파일이 없음) 실제로 돌린 행으로 바꾼다. 고친 행을 표준 입력으로 다시 넣는다: ${command("row", d)}`);
+}
+
 function row(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KIND);
   const r = JSON.parse(String(ctx.stdin()).trim() || "null");
@@ -338,7 +348,7 @@ function row(o, ctx) {
   if (!CLASSES.some(([c]) => c === r.class) && r.class !== "normal") throw new Usage(`class 는 9분류의 id 나 normal 이다: ${String(r.class).slice(0, 40)}`);
   if (!STATUSES.includes(r.status)) throw new Usage(`status 는 ${STATUSES.join(", ")} 가운데 하나다`);
   const state = readState(d), { gates } = state;
-  if (r.status === "excluded" && neededClasses(gates).includes(r.class)) throw new Usage(`${r.class} 는 이 목표(${gates.join(", ")})에서 뺄 수 없다. ${r.class === "flaky-test" ? `목표 명령을 같은 작업 트리에서 scenario-<번호> 로 ${FLAKY_RUNS}번 돌려 근거로 든다` : "실제로 돌린 행을 둔다"}`);
+  if (r.status === "excluded") checkExcluded(r, gates, d);
   const clean = Object.fromEntries(ROW_KEYS.filter((k) => k in r).map((k) => [k, r[k]]));
   if (leavesRepoAlone(clean, d, state, ctx.env)) clean.untouched = true;
   const rows = readMatrix(d).filter((x) => x.id !== clean.id).concat(clean);
@@ -359,7 +369,8 @@ async function finish(o, ctx) {
   const c = await current(d, ctx);
   const st = statusOf({ evidence: c.evidence, rows: c.rows, gates: c.state.gates, fingerprint: c.fingerprint });
   const refused = endAllowed(o.end, st, o.why);
-  if (refused) return [{ ok: false, refused, next: st.next, todo: st.todo, runs: runsOf(st.wanted, d, c.state.repo), checks: st.checks }, 1];
+  const again = END_RULES[o.end] === needsWhy ? `무엇에 막혔는지(본 오류나 모순과 그 자리)를 적어 다시 실행함: ${command("finish", d)} --end ${o.end} --why '<까닭>'` : st.todo;
+  if (refused) return [{ ok: false, refused, next: st.next, todo: again, runs: runsOf(st.wanted, d, c.state.repo), checks: st.checks }, 1];
   const line = END_LINES[o.end](st.checks.maxCycles.spent, String(o.why || "").trim());
   writeState(d, { ...c.state, finished: { end: o.end, line, at: new Date().toISOString() } });
   return [{ ok: true, line, todo: `${join(d, "notes.md")} 에 아래 notes 의 꼴로 아는 것만, 항목마다 한 문장으로 적은 뒤 실행함: ${command("report", d)}`, notes: NOTES }, 0];

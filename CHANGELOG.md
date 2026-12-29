@@ -269,6 +269,14 @@
 - `setup-stitch`: 키를 넣지 않아도 `claude mcp list` 가 `✔ Connected` 를 보이는데, 이것을 연결의 근거로 적던 것. 이제 키가 없으면 등록만 했다고 보고하고, 연결은 Stitch 도구를 불러 확인한다.
 - `deep-research`: Codex 에서 검증자의 노력을 모델이 마음대로 정하던 것. 이제 세션의 노력을 물려받는다.
 - `setup-mcp`: uv 를 막 설치한 뒤 등록한 git, fetch 서버가 `uvx` 를 찾지 못해 뜨지 않던 것. 이제 `uvx` 의 절대 경로로 등록한다.
+- 까닭을 적는 칸에 "없음", "-", "N/A" 만 적어도 까닭으로 받아 검사를 건너뛰던 것. 이제 빈 칸과 같게 보고, 무엇을 적어야 하는지와 다시 할 일을 알린다. "상태 파일이 없음" 처럼 뜻이 있는 글은 그대로 받는다.
+  - `ultraqa`: 행을 뺀 까닭(`excludeReason`), BLOCKED 와 ERROR 의 `--why`
+  - `play-qa`: 안내를 건너뛴 까닭(`skip` 의 `why`), 판정의 `because`
+  - `single-mockup`: 면제 파일(`--allow`, `--forbid-allow`)의 사유, `handoff` 의 `--incomplete`
+  - `deep-research`: 독립 검증을 하지 않은 까닭, 읽지 못한 주장과 쪽의 까닭, 답이 없는 검증자의 까닭
+  - `progress-mon`: `adr.json` 의 `gap`, `rejected`, 미검증 모듈과 구현 못 한 기능의 `why`
+  - `audit-web-page`: `mark` 의 까닭
+  - Codex `ralph`: `--no-gates`, `accept-baseline` 과 `stop` 의 `--reason`
 - `play-qa`: 클릭으로 시작되지 않는 것을 찾으면 거기서 멈춰 이동과 점수의 결함을 놓치던 것. 이제 되는 방법으로 들어가 조작마다 보고 점수가 오를 때까지 진행한다.
 - `ultra-interview`: 근거를 "같은 조문" 으로 줄여 적거나, 본문을 읽지 못한 쪽을 근거로 적던 것. 이제 가정 표에 URL 칸이 따로 있고, 그 칸에 주소가 없는 항목은 질문으로 옮긴다.
 - `humanizer`, `presentation-graphic-gen`: Codex 에서 좌석을 세션과 같은 모델로 하라고 하면 이름을 짐작해 다른 모델을 띄우거나 `seats.json` 에 틀린 이름을 적던 것. 이제 모델을 물려받게 띄우고, 이름은 세션 기록에서 읽는다. 읽지 못하면 `모름` 으로 적는다.

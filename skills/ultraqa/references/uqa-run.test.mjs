@@ -38,6 +38,10 @@ test("matrix-incomplete: a class with no row, an excluded row without a reason, 
   const rows = fullMatrix();
   rows[0] = { id: "ADV-1", class: "malformed-input", status: "excluded", excludeReason: " " };
   assert.deepEqual(matrixCheck(rows, ev, 1).missing, ["malformed-input"]);
+  for (const excludeReason of ["없음", "해당 없음", "해당 사항 없음.", "-", "none", "N/A", "None."]) {
+    rows[0] = { id: "ADV-1", class: "malformed-input", status: "excluded", excludeReason };
+    assert.deepEqual(matrixCheck(rows, ev, 1).missing, ["malformed-input"], excludeReason);
+  }
   rows[0] = { id: "ADV-1", class: "prompt-injection", status: "excluded", excludeReason: "글을 지시로 읽는 곳이 없다" };
   rows[2] = { ...rows[2], class: "malformed-input" };
   assert.equal(matrixCheck(rows, ev, 1, ["tests"]).ok, true, "excluded with a reason covers the class");
@@ -79,7 +83,7 @@ test("matrix: a pass a rerun of the same scenario has since failed, and one reco
   two[1].evidenceRef = 10;
   assert.deepEqual(matrixCheck(two, scenarios(1), 1).bad, ["ADV-1", "ADV-2"]);
   const excluded = fullMatrix();
-  excluded[1] = { id: "ADV-2", class: excluded[1].class, status: "excluded", excludeReason: "해당 없음", evidenceRef: 10 };
+  excluded[1] = { id: "ADV-2", class: excluded[1].class, status: "excluded", excludeReason: "읽는 상태 파일이 없음", evidenceRef: 10 };
   assert.equal(matrixCheck(excluded, scenarios(1), 1).ok, true, "an excluded row cites nothing that counts");
 });
 
@@ -279,6 +283,7 @@ test("finish: COMPLETE is refused while any check fails; the STOPPED lines need 
   assert.ok(endAllowed("max-cycles", ok), "one cycle is not the limit");
   assert.ok(endAllowed("blocked", ok, ""));
   assert.equal(endAllowed("error", ok, "tmux 없음"), null);
+  for (const why of ["없음", "해당 없음", "해당 사항 없음.", "-", "none", "N/A", "None."]) assert.match(endAllowed("blocked", ok, why), /--why 에 까닭이 없다\(".+" 은 까닭이 아님\)/, why);
   assert.ok(endAllowed("done", ok));
 });
 
@@ -336,6 +341,9 @@ test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, 
   const left = call(w, RUN, ["row", "--dir", d], JSON.stringify({ id: `ADV-${FLAKY + 1}`, class: "flaky-test", status: "excluded", excludeReason: "결정적 함수" }));
   assert.equal(left.code, 2);
   assert.match(left.stderr, /flaky-test 는 이 목표\(tests\)에서 뺄 수 없다[^]*3번/);
+  const none = call(w, RUN, ["row", "--dir", d], JSON.stringify({ id: "ADV-9", class: "stale-state", status: "excluded", excludeReason: "해당 없음" }));
+  assert.equal(none.code, 2);
+  assert.match(none.stderr, /excludeReason 에 까닭이 없다\(적은 값: "해당 없음"\)[^]*stale-state 를 돌려 볼 수 없는 까닭[^]*uqa-run\.mjs' row --dir '/);
   const again = call(w, RUN, ["status", "--dir", d]).json;
   assert.deepEqual(again.rerun.map((x) => [x.id, x.need]), [[`scenario-${FLAKY + 1}`, 2]], "one run is not a flaky-test row's ground");
   assert.deepEqual([again.runs.length, again.runs[0].times, "wanted" in again], [1, 2, false]);
@@ -389,6 +397,9 @@ test("the report: records and notes in their own sections, the run's changes apa
   const broken = call(w, RUN, ["report", "--dir", d]);
   assert.match(broken.stdout, /notes\.md 를 JSON 으로 읽지 못함[^]*finish 를 먼저 실행[^]*\[초안\]\nULTRAQA 끝 판정 없음/);
   writeFileSync(join(d, "notes.md"), JSON.stringify({ criteria: "모두 통과", diagnosis: ["a.mjs 의 값이 틀림"], risks: "<남은 위험>", reported: ["정리 뒤 git status"] }));
+  const empty = call(w, RUN, ["finish", "--dir", d, "--end", "blocked", "--why", "없음"]);
+  assert.deepEqual([empty.code, empty.json.ok], [1, false]);
+  assert.match(empty.json.todo, /무엇에 막혔는지[^\n]* finish --dir '[^']*' --end blocked --why '<까닭>'$/);
   assert.equal(call(w, RUN, ["finish", "--dir", d, "--end", "blocked", "--why", "시험끼리 모순"]).code, 0);
   const gaps = call(w, RUN, ["report", "--dir", d]).stdout;
   assert.match(gaps, /^"기록 없음" 으로 남은 칸: boundary, risks, decide, fixes\./, "a sample left as it was is a gap");
@@ -424,7 +435,7 @@ test("a COMPLETE whose tree changed afterwards says so, and a run with no readab
   const start = () => call(w, RUN, ["init", "--repo", w.repo, "--gates", "lint"]).json.dir;
   let d = start();
   call(w, GATE, ["run", "--dir", d, "--id", "lint", "--cmd", nodeCmd("-e", "0"), "--timeout", "30", "--iter", "1", "--cwd", w.repo]);
-  writeFileSync(join(d, "matrix.md"), CLASSES.map(([c]) => JSON.stringify({ id: `X-${c}`, class: c, status: "excluded", excludeReason: "해당 없음" })).join("\n") + "\n");
+  writeFileSync(join(d, "matrix.md"), CLASSES.map(([c]) => JSON.stringify({ id: `X-${c}`, class: c, status: "excluded", excludeReason: "읽는 상태 파일이 없음" })).join("\n") + "\n");
   assert.equal(call(w, RUN, ["finish", "--dir", d, "--end", "complete"]).code, 0);
   writeFileSync(join(w.repo, "late.txt"), "x\n");
   assert.match(sent(call(w, RUN, ["cleanup", "--dir", d])), /^ULTRAQA COMPLETE[^\n]*\n- 주의: [^\n]*허용하지 않음\(staleEvidence/);
@@ -549,7 +560,7 @@ test("the program at the fifth cycle: status names the reruns, finish refuses ma
   const gate = (iter, code) => call(w, GATE, ["run", "--dir", d, "--id", "lint", "--cmd", nodeCmd("-e", `process.exit(${code})`), "--timeout", "30", "--iter", String(iter), "--cwd", w.repo]);
   gate(4, 1);
   gate(5, 0);
-  writeFileSync(join(d, "matrix.md"), CLASSES.map(([c]) => JSON.stringify({ id: `X-${c}`, class: c, status: "excluded", excludeReason: "해당 없음" })).join("\n") + "\n");
+  writeFileSync(join(d, "matrix.md"), CLASSES.map(([c]) => JSON.stringify({ id: `X-${c}`, class: c, status: "excluded", excludeReason: "읽는 상태 파일이 없음" })).join("\n") + "\n");
   let r = call(w, RUN, ["status", "--dir", d]);
   assert.deepEqual([r.code, r.json.next, r.json.rerun[0].need, r.json.rerun[0].timeout], [1, null, 2, 30]);
   r = call(w, RUN, ["finish", "--dir", d, "--end", "max-cycles"]);

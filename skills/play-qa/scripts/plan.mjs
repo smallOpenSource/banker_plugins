@@ -13,6 +13,9 @@ export const VERDICTS = ['됨', '결함', '확인하지 못함'];
 
 export const list = (v) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
 export const filled = (v) => typeof v === 'string' && v.trim() !== '';
+// 까닭 칸에 적어도 까닭이 아닌 말("없음", "-", "N/A"). 빈 칸과 같게 봄. 뜻이 있는 글("상태 파일이 없음")은 까닭임
+const NOTHING = /^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+export const isReason = (v) => !NOTHING.test(String(v ?? '').trim().replace(/[\s.!]+$/, ''));
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 // PowerShell 5.1 의 > 와 Out-File 은 UTF-16 으로 씀
@@ -124,6 +127,7 @@ const LABEL = /^[^\p{L}\d]*(?:(?:최고|현재|내|남은|best|high|your|my)\s*)
 export const isRule = (text) => filled(text) && !LABEL.test(text) && (SCORE.test(text) || saysEnd(text));
 function skipProblems(plan) {
   return plan.skip.flatMap((s) => {
+    if (isObject(s) && !isReason(s.why)) return ['skip 의 안내 ' + s.guide + ': why 에 까닭이 없음(적은 값: "' + (s.why ?? '') + '"). 그 안내를 왜 해 볼 수 없는지 적음(예: 제목 글자라 누를 조작이 없음, 점수가 없는 게임). 해 볼 수 있으면 skip 에서 지우고 run 을 다시 실행하면 적을 줄을 알려 줌'];
     const n = isObject(s) ? s.guide : 0, at = n === 'score' ? plan.guide.findIndex((t) => isRule(t) && SCORE.test(t)) : isRule(plan.guide[n - 1]) ? n - 1 : -1;
     return at < 0 ? [] : ['skip 에 적을 수 없음: 안내 ' + (at + 1) + '번 "' + plan.guide[at] + '" 은 점수, 목숨, 이기고 지는 규칙이라 놀아 보기 전에는 넘기지 않음. 자리를 맞추는 조작은 score 줄의 "do": {"play": true} 가 대신 함. skip 에서 지우고 run 을 다시 실행하면 적을 줄을 알려 줌'];
   });
@@ -227,7 +231,7 @@ export function narrowProblem(devices, because) {
 }
 /** 안내가 말했는데 조작표에 없는 줄. { starts, others } 저마다 [{ what, row }] */
 export function missingRows(plan, devices) {
-  const skipped = (n) => plan.skip.some((s) => isObject(s) && s.guide === n && filled(s.why));
+  const skipped = (n) => plan.skip.some((s) => isObject(s) && s.guide === n && isReason(s.why));
   const lost = (wants) => wants.filter((w) => !skipped(w.n) && !(w.guide && skipped(w.guide)) && !plan.rows.some((r) => w.ok(r)));
   return { starts: lost(startWants(plan, devices)), others: lost(lineWants(plan, devices).concat(scoreWants(plan, devices))) };
 }

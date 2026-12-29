@@ -213,6 +213,11 @@ test('--forbid-allow: 탭 뒤 사유가 빈 줄은 인자 오류 종료 2, 사�
     assert.strictEqual(r.status, 2, JSON.stringify(bad) + ' ' + r.stderr);
     assert.match(r.stderr, /--forbid-allow/);
   }
+  for (const none of ['없음', '해당 없음', '-', 'none', 'N/A']) {
+    const r = run('DEMO_EXTRA\t' + none + '\n');
+    assert.strictEqual(r.status, 2, none);
+    assert.match(r.stderr, /--forbid-allow 의 사유가 ".+" 뿐임\. 왜 남겨도 되는지 적고[^\n]*같은 명령을 다시 실행함: DEMO_EXTRA/, none);
+  }
   const ok = run('# 설명 줄\nDEMO_EXTRA\t앱 전역 이름\n');
   assert.strictEqual(ok.status, 0, ok.stderr);
   const f = JSON.parse(fs.readFileSync(path.join(dir, 'r.json'), 'utf8')).static.checks.find((c) => c.name === 'forbidden-terms');
@@ -237,6 +242,8 @@ test('--allow: 사유가 없거나 종류가 틀리거나 모두 면제하는 �
     assert.strictEqual(r.status, 2, bad + r.stderr);
     assert.match(lastJson(r).error, /--allow 줄은/, bad);
   }
+  for (const none of ['없음', '해당 없음', '-', 'none', 'N/A']) assert.throws(() => cs.parseAllow('api\tGET /api/x\t' + none), /--allow 의 사유가 ".+" 뿐임/, none);
+  assert.strictEqual(cs.parseAllow('api\tGET /api/x\t목업에 쓰는 화면이 없음').length, 1);
   fs.writeFileSync(allow, 'api\tGET /api/x\t까닭\n');
   assert.strictEqual(run(['--allow', allow]).status, 0);
   assert.strictEqual(run(['--allow', allow, '--json', allow]).status, 2);

@@ -42,6 +42,10 @@ const REFERS = /(?:^|[\s(])(?:위|아래|앞|앞선)(?:의|에서|에)?\s*(?:목
 // ---------- 값 ----------
 
 const text = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+// 까닭 칸에 적어도 까닭이 아닌 말("없음", "-", "N/A"). 빈 칸과 같게 봄. 뜻이 있는 글("상태 파일이 없음")은 까닭임
+const NOTHING = /^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+const isReason = (v) => !NOTHING.test(String(v ?? '').trim().replace(/[\s.!]+$/, ''));
+const methodOk = (v) => METHOD.test(v) && isReason(v.replace(/^독립 검증 아님[ .,:(-]+/, '').replace(/\)$/, ''));
 const list = (v) => (Array.isArray(v) ? v : []);
 const short = (s) => (s.length > 60 ? `${s.slice(0, 60)}...` : s);
 const bare = (url) => url.replace(/#.*$/, '').replace(/\/$/, '');
@@ -140,7 +144,7 @@ function levelProblems(data, claim) {
 function pageProblems(page, i) {
   const at = `pages ${i + 1}번째`;
   if (!parsed(text(page?.url))) return [`${at}: "url" 이 주소가 아님`];
-  return page.read !== true && /^(?:|true|ok|읽음.*)$/i.test(text(page.read)) ? [`${at}: "read" 는 읽었으면 true, 아니면 까닭(예: "404", "잘려서 그 대목이 없음")`] : [];
+  return page.read !== true && (/^(?:true|ok|읽음.*)$/i.test(text(page.read)) || !isReason(text(page.read))) ? [`${at}: "read" 는 읽었으면 true, 아니면 까닭(예: "404", "잘려서 그 대목이 없음")`] : [];
 }
 
 function summaryProblems(data, kept) {
@@ -186,7 +190,7 @@ export function reviewClaims(data) {
     ...list(data.pages).flatMap(pageProblems),
     ...claims.flatMap((c, i) => claimProblems(data, c, i)),
     ...answerProblems(data),
-    ...unverified.flatMap((u, i) => (text(u.text) && text(u.why) ? [] : [`unverified ${i + 1}번째: "text" 나 "why" 가 비었음`])),
+    ...unverified.flatMap((u, i) => (text(u.text) && isReason(text(u.why)) ? [] : [`unverified ${i + 1}번째: "text" 나 "why" 가 비었음("없음" 도 빈 것). "why" 에 왜 읽지 못했는지(연 주소와 받은 오류)를 적음`])),
     ...strayProblems(data, unverified.flatMap((u) => [u.text, u.why])),
   ];
 }
@@ -198,7 +202,7 @@ export function reviewFinish(data) {
     ...kept.flatMap((c) => levelProblems(data, c).map((p) => `${text(c.id)}: ${p}`)),
     ...summaryProblems(data, kept),
     ...tallyProblems(data),
-    ...(METHOD.test(text(data.method)) ? [] : ['"method" 가 "독립 검증자 3명" 이나 "독립 검증 아님, <검증자를 띄울 수 없던 까닭>" 이 아님']),
+    ...(methodOk(text(data.method)) ? [] : ['"method" 가 "독립 검증자 3명" 이나 "독립 검증 아님, <검증자를 띄울 수 없던 까닭>" 이 아님']),
     ...(SEARCH.test(text(data.search)) ? [] : ['"search" 가 "됨" 이 아니고, "일부 못 함" 이나 "못 함" 뒤에 도구가 낸 결과도 없음']),
     ...strayProblems(data, [...list(data.missed), ...list(data.conflicts), ...list(data.assumptions), data.search, mastersOf(data)].map((x) => x?.text ?? x)),
   ];
@@ -433,7 +437,7 @@ function askForVotes(round, { missing, bad }, again) {
 
 // 답이 없다고 적은 검증자. 셋 모두면 받은 표가 없는 것이라 인정하지 않는다.
 function absentOf(finish) {
-  const ns = new Set(list(finish.absent).filter((a) => text(a?.why)).map((a) => Number(a.verifier)));
+  const ns = new Set(list(finish.absent).filter((a) => isReason(text(a?.why))).map((a) => Number(a.verifier)));
   return [1, 2, 3].every((n) => ns.has(n)) ? [] : [...ns];
 }
 

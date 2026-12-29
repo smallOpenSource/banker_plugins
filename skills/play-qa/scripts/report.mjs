@@ -1,6 +1,6 @@
 // report.mjs - 잰 값을 말로 옮기고, 모델이 적은 판정을 잰 값과 그림의 CODE 에 견줘 본 뒤 보고 글을 냄
 import path from 'node:path';
-import { LOOKS, VERDICTS, actName, filled, list, playsIn, shortName, unreadParts, wayName } from './plan.mjs';
+import { LOOKS, VERDICTS, actName, filled, isReason, list, playsIn, shortName, unreadParts, wayName } from './plan.mjs';
 import { DEVICES, kindOf } from './player.mjs';
 import { START_SHARE, controlId, filmLength, freezes, hungIn, idleHangs, judge, lookId, touchesOf, waysOf } from './work.mjs';
 
@@ -130,7 +130,7 @@ export const bugHint = (o) => (astray(o) ? astrayHint(o) : touched(o).length ? t
 const torn = (o) => o.ways.some((d) => (d.j && d.j.split) || (d.tried || []).some((t) => t.changed === null));
 /** 닿은 듯한 장 가운데 무엇이 보였는지 saw 에 적지 않은 것 */
 const unsaid = (r, o) => touched(o).map((t) => t.frame).filter((f) => !(r.saw && filled(r.saw[f]) && r.saw[f].trim().length >= 10));
-const reason = (r) => filled(r.because) && r.because.trim().length >= 6;
+const reason = (r) => filled(r.because) && r.because.trim().length >= 6 && isReason(r.because);
 function wrongWay(o) {
   const want = WANT[o.row.do.key], moved = o.ways[0] && o.ways[0].j && o.ways[0].j.moved.filter(Boolean);
   if (!want || !moved || !moved.length) return false;

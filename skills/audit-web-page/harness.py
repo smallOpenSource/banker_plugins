@@ -397,13 +397,24 @@ def pick(items, kind, name, nth=None):
     return hits[nth or 0]
 
 
+# 까닭 칸에 적어도 까닭이 아닌 말("없음", "-", "N/A"). 빈 칸과 같게 본다
+NOTHING = re.compile(
+    r"^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n/?a|not applicable|null|nothing|false|[-–—]*)$",
+    re.I,
+)
+
+
 def mark(item, status, why):
     """항목의 판정을 적는다. status 는 DONE, FAILED, UNKNOWN, SKIPPED. 까닭은 꼭 적는다.
 
     같은 실행에서 실패로 적힌 항목은 다른 판정으로 덮이지 않고 까닭만 붙는다.
     """
-    if status not in (DONE, FAILED, UNKNOWN, SKIPPED) or not why.strip():
-        raise ValueError(f"판정이나 까닭이 없음: {title(item)}")
+    if status not in (DONE, FAILED, UNKNOWN, SKIPPED) or NOTHING.match(
+        why.strip().rstrip(" .!")
+    ):
+        raise ValueError(
+            f"판정이나 까닭이 없음(적은 값: {status}, {why!r}): {title(item)}. 본 것이나 누르지 않은 까닭을 적음"
+        )
     if item["status"] == FAILED and status != FAILED:
         status, why = FAILED, f"{item['why']} | {status} 으로 바꾸지 않음: {why}"
     item.update(status=status, why=why, touched=True)

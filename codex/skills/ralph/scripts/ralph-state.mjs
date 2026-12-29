@@ -115,6 +115,14 @@ const text = (v, name) => {
   if (!s) throw new Usage(`--${name} 가 비었다`);
   return s.slice(0, TEXT_MAX);
 };
+// 까닭 칸에 적어도 까닭이 아닌 말("없음", "-", "N/A"). 빈 칸과 같게 봄. 뜻이 있는 글("상태 파일이 없음")은 까닭임
+const NOTHING = /^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+const isReason = (v) => !NOTHING.test(String(v ?? "").trim().replace(/[\s.!]+$/, ""));
+const reasonOf = (v, name, what) => {
+  const s = text(v, name);
+  if (!isReason(s)) throw new Usage(`--${name} 의 "${s}" 는 까닭이 아니다. ${what} 적고 같은 명령을 다시 부른다`);
+  return s;
+};
 const GATE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const gateIds = (v) => {
   const ids = String(v).split(",").map((g) => g.trim()).filter(Boolean);
@@ -410,7 +418,7 @@ function gatesOf(o) {
   const given = o.gates !== undefined;
   const none = o["no-gates"] !== undefined;
   if (given === none) throw new Usage("--gates <a,b> 나 --no-gates <까닭> 중 하나만 준다");
-  return given ? { gates: gateIds(o.gates), noGates: null } : { gates: [], noGates: text(o["no-gates"], "no-gates") };
+  return given ? { gates: gateIds(o.gates), noGates: null } : { gates: [], noGates: reasonOf(o["no-gates"], "no-gates", "무엇을 보고 돌릴 게이트가 없다고 했는지(예: 시험이 없는 문서 저장소)") };
 }
 
 async function start(o, ctx) {
@@ -526,7 +534,7 @@ async function acceptBaseline(o, ctx) {
     iterating(s, "기준선 수용");
     const g = gateConjunct(usable(s, readEvidence(d)), s.gates, snap.fingerprint, s.iter).gates.find((x) => x.id === o.id);
     if (!g || g.state !== "baseline") throw new Stop("not-baseline", `게이트 ${o.id} 는 지금 트리에서 시작 전과 같은 실패가 아니다(${g ? g.state : "선언 안 됨"})`);
-    const r = { id: o.id, signature: g.signature, reason: text(o.reason, "reason"), iter: s.iter, fingerprint: snap.fingerprint, ...stamp(s) };
+    const r = { id: o.id, signature: g.signature, reason: reasonOf(o.reason, "reason", "그 실패가 이 작업과 왜 상관없는지"), iter: s.iter, fingerprint: snap.fingerprint, ...stamp(s) };
     s.accepts.push(r);
     return r;
   });
@@ -591,7 +599,7 @@ function stop(o, ctx) {
   const s = update(d, (st) => {
     active(st);
     st.status = "stopped";
-    st.ended = { at: new Date().toISOString(), iter: st.iter, reason: text(o.reason, "reason") };
+    st.ended = { at: new Date().toISOString(), iter: st.iter, reason: reasonOf(o.reason, "reason", "무엇 때문에 멈추는지") };
     return st;
   });
   return [{ ok: true, status: "stopped", iter: s.iter, reason: s.ended.reason }, 0];

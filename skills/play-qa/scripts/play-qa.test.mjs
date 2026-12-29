@@ -348,6 +348,11 @@ test("점수, 목숨, 이기고 지는 안내는 건너뛸 수 없고, 놀아 �
   assert.match(skip(["별을 받으면 1점"], { guide: "score", why }), /안내 1번/);
   assert.match(skip(["닿으면 게임 오버"], { guide: 1, why }), /안내 1번/);
   assert.equal(skip(["방향키로 이동", "점수 0", "닿으면 게임 오버"], { guide: 1, why }, { guide: 2, why }, { guide: "score", why }), "");
+  for (const none of ["없음", "해당 없음", "-", "none", "N/A", "", undefined]) {
+    assert.match(skip(["방향키로 이동"], { guide: 1, why: none }), /안내 1: why 에 까닭이 없음[^\n]*skip 에서 지우고 run 을 다시 실행/, String(none));
+    assert.equal(missingRows(plan(["R 키로 다시 시작"], [], { noStart: true, skip: [{ guide: 1, why: none }, { guide: "score", why: "점수가 없는 게임" }] }), ["pc"]).others.length, 1, String(none));
+  }
+  assert.equal(skip(["제목"], { guide: 1, why: "제목 글자라 누를 조작이 없음" }), "");
   const [score, end] = missingRows(plan(["별을 받으면 1점", "세 번 놓치면 게임 오버"], [], { noStart: true }), ["pc"]).others.map((w) => w.row);
   assert.deepEqual([score.do, typeof score.at, end.do, end.at, end.guide], [{ play: true }, "string", { play: true }, undefined, 2]);
   assert.deepEqual(whats(missingRows(plan(["닿으면 게임 오버"], [{ n: 1, ...end, guide: 1 }], { noStart: true }), ["pc"]).others), ["점수나 목숨을 바꾸는 행동"], "숫자 자리를 보지 않는 줄은 점수를 본 것이 아님");

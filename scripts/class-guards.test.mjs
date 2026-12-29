@@ -678,3 +678,16 @@ test("every file a listed supporting file imports from its own folder is in the 
   }));
   assert.deepEqual(missing, []);
 });
+
+// A skill is installed alone, so each script that takes a reason has its own copy of the words that are none ("없음",
+// "-", "N/A"). A list that lags behind lets "해당 없음" excuse a check again.
+const TAKES_A_REASON = ["codex/skills/ralph/scripts/ralph-state.mjs", "skills/audit-web-page/harness.py", "skills/deep-research/scripts/research-report.mjs", "skills/play-qa/scripts/plan.mjs",
+  "skills/progress-mon/scripts/pm-adr.mjs", "skills/single-mockup/references/common.mjs", "skills/ultraqa/references/uqa-run.mjs"];
+test("the scripts that take a reason hold one list of the words that are no reason", () => {
+  const lists = TAKES_A_REASON.map((f) => /^const NOTHING = \/(.+)\/i;$|^NOTHING = re\.compile\(\s*r"(.+)",\s*re\.I,\s*\)$/m.exec(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n")));
+  assert.deepEqual(TAKES_A_REASON.filter((_, i) => !lists[i]), []);
+  assert.equal(new Set(lists.map((m) => (m[1] || m[2]).replaceAll("\\/", "/"))).size, 1);
+  const word = new RegExp(lists[0][1], "i");
+  for (const s of ["", "없음", "해당 없음", "해당사항 없음", "해당이 없습니다", "-", "None", "N/A", "na"]) assert.ok(word.test(s), s);
+  for (const s of ["외부 요청 없음을 확인", "상태 파일이 없음", "답 없음", "점수가 없는 게임", "no server", "x"]) assert.ok(!word.test(s), s);
+});
