@@ -213,6 +213,11 @@ test("a caller's plan and its cost limit stand on top of the text, and a plan th
   assert.equal(codex.text[0], `계획: banker 대체 절차(spawn_agent 에 agent_type 없음), 2회차 합의, ${at("prd-a.md")}, ${at("test-spec-a.md")}`);
   assert.match(codex.text[1], /^프로브\(관측\)/, "Codex's ralph asks for no limit");
   assert.equal(readFileSync(codex.file, "utf8"), `${codex.text.join("\n")}\n`);
+  // a Codex run put both paths into --plan-by as well, and the line named each of them twice
+  const line = (by) => report("codex", ...both, "--plan-by", by).text[0];
+  assert.equal(line(`계획: banker 대체 절차, 1회차 합의, ${at("prd-a.md")}, ${at("test-spec-a.md")}`), `계획: banker 대체 절차, 1회차 합의, ${at("prd-a.md")}, ${at("test-spec-a.md")}`);
+  assert.equal(line(`1회차 합의(${at("prd-a.md")})`), `계획: 1회차 합의(${at("prd-a.md")}), ${at("test-spec-a.md")}`, "only the path already there is left out");
+  assert.equal(line(`${at("prd-a.md")}.bak 에서 옮김`), `계획: ${at("prd-a.md")}.bak 에서 옮김, ${at("prd-a.md")}, ${at("test-spec-a.md")}`, "a longer path is another file");
   assert.match(report("claude", "--plan", at("gone.md")).message, /--plan 의 파일이 없다: [^\n]*gone\.md/);
   assert.equal(report("claude", "--plan-by", "x").stop, "seat-verdict");
 });

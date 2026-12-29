@@ -251,6 +251,9 @@ function named(o, values) {
   for (const [c, n] of pairs(o.split)) if (!seated.has(c) || !/^[1-9]\d?$/.test(n)) throw bad(`--split 은 기록에 있는 외부 좌석의 '<cli>=<부분의 수>' 다: ${`${c}=${n}`.slice(0, 80)}`);
 }
 
+// Whether the text `by` names the path `p` already, whole: a longer path that holds it is another one.
+const names = (by, p) => by.split(p).some((before, i, all) => i < all.length - 1 && /(?:^|[\s,(`'"])$/.test(before) && !/^[\w./\\-]/.test(all[i + 1]));
+
 // The lines on top for a skill that has planned: its files, which must be there, and on Claude Code the cost limit of the
 // build. `plan-by` stands before the paths when another way than ralplan made the plan.
 function callerLines(o, env) {
@@ -260,7 +263,7 @@ function callerLines(o, env) {
   if (gone.length) throw bad(`--plan 의 파일이 없다: ${gone.join(", ").slice(0, 300)}. 계획 파일의 절대 경로를 준다`);
   const at = o.plan.map((p) => dirname(resolve(p))).find((d) => /[\\/]\.omc[\\/]plans$/.test(d));
   const by = (o["plan-by"] || "").replace(/^계획:\s*|[\s,]+$/g, "");
-  return [`계획: ${[by, ...o.plan].filter(Boolean).join(", ")}`, ...(o.runtime === "claude" ? [costLine(at ? dirname(dirname(at)) : process.cwd(), env)] : [])];
+  return [`계획: ${[by, ...new Set(o.plan.filter((p) => !names(by, p)))].filter(Boolean).join(", ")}`, ...(o.runtime === "claude" ? [costLine(at ? dirname(dirname(at)) : process.cwd(), env)] : [])];
 }
 
 // What is still to be given, asked for here while <v> is still there: a run that removed it first could not make the
