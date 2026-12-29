@@ -16,7 +16,7 @@ import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, 
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { decide, replyIn } from "../hooks/reply-check.mjs";
 import { pwshEnv } from "./test-fixtures/pwsh-env.mjs";
@@ -1072,4 +1072,224 @@ test("setup 의 목록은 순서의 조건을 setup-playwright 가 필요한 조
     assert.match(text, /^3\. \*\*마무리 보고\(한글\)\*\*: [^\n]*`\[보낼 글\]` 과 `답에 그대로 옮길 줄:` 뒤의 글을 스킬마다 글자 그대로 먼저 붙인다\. 고른 항목마다 한 묶음이고, 이미 있어 깔지 않은 항목도 빼지 않는다\./m, file);
     assert.match(text, /검증 절에 있는 명령은 설치가 모두 끝난 뒤 적힌 그대로 돌린다\. 이미 있어 깔지 않은 항목의 것도 돌린다\./, file);
   }
+});
+
+// Rocky 8 과 Intel macOS 에서 pip 이 맞는 wheel 이 없는 새 semgrep 의 sdist 를 골라, 핵심 실행 파일 없이 종료 0 으로 끝났다.
+// RHEL 8 의 python3(3.6)은 0.81.0 을 깔았다. semgrep 이 안 돌자 cat 으로 읽고 5행을 6행이라 적었다(2026-12-28).
+const AUDIT = "skills/audit-security/SKILL.md";
+const auditBlock = (lang) => [...read(AUDIT).matchAll(/```(\w*)\n([\s\S]*?)```/g)].find((m) => m[1] === lang && m[2].includes("--only-binary semgrep"))?.[2] ?? "";
+const NO_CORE = "Failed to find semgrep-core in PATH or in the semgrep package.";
+const SEMGREP = (core) => `#!/bin/sh
+[ "$1" = --version ] && { ${core ? "echo 1.157.0" : `echo '${NO_CORE}' >&2; exit 2`}; exit; }
+${core ? "" : `echo '${NO_CORE}' >&2; exit 2`}
+[ -s probe.yml ] || exit 7
+n=$(grep -n 'eval(' probe.py | cut -d: -f1); echo '{"results":[{"start":{"col":1,"line":'"$n"',"offset":1}}]}'
+`;
+// 가짜 Python: 판 확인은 문서의 식을 그대로 읽어 견주고, pip 은 맞는 wheel 이 없으면 --only-binary 가 있을 때만 실패함
+const fakePython = (minor, { wheel, core, log, dir }) => `#!/bin/sh
+echo "$*" >> "${log}"
+case "$1 $2" in
+  "-c "*) min=$(printf %s "$2" | sed -n 's/.*sys\\.version_info < (3, \\([0-9]*\\)).*/\\1/p'); [ ${minor} -ge "\${min:-0}" ]; exit;;
+  "-m venv") mkdir -p "$4/bin" "$4/Scripts"; rm -rf "$4/${dir === "bin" ? "Scripts" : "bin"}"; cp "$0" "$4/${dir === "bin" ? "bin/python" : "Scripts/python.exe"}"; exit;;
+  "-m pip") at="$(dirname "$0")/${dir === "bin" ? "semgrep" : "semgrep.exe"}"
+    case "$*" in *"--only-binary semgrep "*) ${wheel ? "" : "echo 'ERROR: No matching distribution found for semgrep' >&2; exit 1"};; *) cp "${log}.nocore" "$at"; exit;; esac
+    cp "${log}.${core ? "core" : "nocore"}" "$at"; exit;;
+esac
+exit 9
+`;
+// pwsh 의 시작 캐시는 한 폴더를 같이 씀(새 폴더마다 몇 초씩 더 걸림)
+const AUDIT_ENV = pwshEnv();
+after(() => rmSync(AUDIT_ENV.home, { recursive: true, force: true }));
+const runAudit = (t, sh, { pythons = {}, path, wheel = true, core = true }) => {
+  const ps = sh === "powershell", home = realpathSync(mkdtempSync(join(tmpdir(), "banker-audit-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const bin = join(home, "fakebin"), log = join(home, "log"), exe = (file, text) => writeFileSync(file, text, { mode: 0o755 });
+  mkdirSync(bin);
+  for (const n of ["mktemp", "grep", "sed", "ls", "head", "cat", "cut", "cp", "rm", "mkdir", "dirname"]) symlinkSync(["/usr/bin", "/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
+  exe(`${log}.core`, SEMGREP(true));
+  exe(`${log}.nocore`, SEMGREP(false));
+  if (path !== undefined) exe(join(bin, "semgrep"), SEMGREP(path));
+  for (const [name, minor] of Object.entries(pythons)) exe(join(bin, name), fakePython(minor, { wheel, core, log, dir: ps ? "Scripts" : "bin" }));
+  const file = join(home, "audit.ps1");
+  if (ps) writeFileSync(file, `\ufeff${auditBlock("powershell")}`);
+  const run = () => {
+    writeFileSync(log, "");
+    const [cmd, args] = ps ? [PS, ["-NoProfile", "-NonInteractive", "-File", file]] : [sh, [...(sh.endsWith("zsh") ? ["-f"] : ["--noprofile", "--norc"]), "-c", auditBlock("bash")]];
+    const r = spawnSync(cmd, args, { encoding: "utf8", cwd: home, env: { ...AUDIT_ENV.env, HOME: home, PATH: bin, TMPDIR: home } });
+    return { says: r.stdout.split("\n").filter((l) => l.startsWith("판정: ")).join("\n"), err: r.stderr, log: readFileSync(log, "utf8") };
+  };
+  return { run, home, bin };
+};
+const AUDIT_SHELLS = [...SHELLS, ...(PS ? ["powershell"] : [])];
+
+test("audit-security 의 semgrep 블록이 wheel 만 받아 깔고, 핵심 실행 파일까지 도는 것만 있다고 함", { skip: WINDOWS && "가짜 도구가 sh 스크립트" }, (t) => {
+  for (const sh of AUDIT_SHELLS) {
+    const ps = sh === "powershell", py = ps ? "py" : "python3.12", at = ps ? "Scripts/semgrep.exe" : "bin/semgrep";
+    const fresh = runAudit(t, sh, { pythons: { [py]: 12 } }), ok = `판정: semgrep 은 ${fresh.home}/.local/share/banker-semgrep/${at} (1.157.0)`;
+    const first = fresh.run();
+    assert.equal(first.says, ok, `${sh}: ${first.err}`);
+    assert.match(first.log, /^-m pip install -q --disable-pip-version-check --only-binary semgrep semgrep>=1\.76$/m, sh);
+    const again = fresh.run();
+    assert.deepEqual([again.says, again.log], [ok, ""], `${sh}: 두 번째는 Python 도 부르지 않음`);
+    writeFileSync(join(fresh.home, ".local/share/banker-semgrep", at), SEMGREP(false));
+    assert.equal(fresh.run().says, ok, `${sh}: 깨진 venv 는 다시 만듦`);
+
+    const own = runAudit(t, sh, { path: true }), had = own.run();
+    assert.deepEqual([had.says, had.log], [`판정: semgrep 은 ${own.bin}/semgrep (1.157.0)`, ""], sh);
+    assert.match(runAudit(t, sh, { path: false, pythons: { [py]: 12 } }).run().says, /banker-semgrep/, `${sh}: PATH 의 것이 핵심 실행 파일 없이 깔려 있음`);
+  }
+});
+
+test("audit-security 의 semgrep 블록이 옛 Python, Python 없음, 맞는 wheel 없음, 핵심 실행 파일 없음을 미커버로 적음", { skip: WINDOWS && "가짜 도구가 sh 스크립트" }, (t) => {
+  for (const sh of AUDIT_SHELLS) {
+    const ps = sh === "powershell", name = ps ? "python" : "python3", noPython = "판정: SAST 미커버 - venv 를 만들 수 있는 Python 3.9 이상이 없음. setup-python 스킬을 권함";
+    assert.equal(runAudit(t, sh, {}).run().says, noPython, sh);
+    const old = runAudit(t, sh, { pythons: { [name]: 6 } }).run();
+    assert.equal(old.says, noPython, sh);
+    assert.doesNotMatch(old.log, /-m (?:venv|pip)/, sh);
+    assert.match(runAudit(t, sh, { pythons: { [name]: 6, [ps ? "python3" : "python3.9"]: 9 } }).run().says, /^판정: semgrep 은 /, `${sh}: 3.6 옆의 3.9`);
+    const none = runAudit(t, sh, { pythons: { [name]: 12 }, wheel: false }).run();
+    assert.equal(none.says, `판정: SAST 미커버 - semgrep 을 깔지 못함. 위의 오류가 No matching distribution found 면 이 기기와 ${name} 에 맞는 wheel 이 없음`, sh);
+    assert.match(none.err, /No matching distribution found for semgrep/, sh);
+    assert.equal(runAudit(t, sh, { pythons: { [name]: 12 }, core: false }).run().says, `판정: SAST 미커버 - semgrep 이 깔렸으나 핵심 실행 파일이 돌지 않음: ${NO_CORE}`, sh);
+  }
+});
+
+test("audit-security 가 소스를 직접 읽을 때 쓰는 명령이 줄 번호를 찍음", { skip: WINDOWS && "bash 블록" }, (t) => {
+  const lines = section(AUDIT, "### SAST").split("\n").filter((l) => l.startsWith("git -C "));
+  assert.equal(lines.length, 2);
+  const root = mkdtempSync(join(tmpdir(), "banker-audit-src-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/list.js"), "const cp = require('child_process');\n\nmodule.exports = (dir) => {\n  // 목록\n  return cp.execSync('ls ' + dir);\n};\n");
+  const run = (line, repo) => spawnSync("/bin/bash", ["--noprofile", "--norc", "-c", (repo ? line : line.replace("--untracked", "--no-index")).replace("<소스 경로들>", "src").replace("<더 읽을 파일>", "src/list.js")],
+    { encoding: "utf8", env: { PATH: process.env.PATH, HOME: root, ROOT: root, GIT_CEILING_DIRECTORIES: dirname(root) } }).stdout;
+  const seen = (repo) => { for (const line of lines) assert.match(run(line, repo), /^src\/list\.js:5: {2}return cp\.execSync\(/m, `${repo ? "저장소" : "저장소 아님"}: ${line}`); };
+  seen(false);
+  spawnSync("git", ["init", "-q", root]);
+  seen(true);
+  assert.match(run(lines[1], true), /^src\/list\.js:1:[\s\S]*^src\/list\.js:6:/m);
+  assert.match(section(AUDIT, "## 불변 원칙"), /`LINE` 은 도구의 JSON 이나 `-n` 출력에 찍힌 번호를 옮긴다/);
+});
+
+// Rocky 8 의 python3(3.6)에서 pymupdf 는 소스 빌드로 실패하고, pymupdf4llm 은 빈 2.0 이 종료 0 으로 깔렸다(2026-12-30 실측).
+const PDF = "skills/pdf-vision-extract/SKILL.md", PDF_PY = join(ROOT, "skills/pdf-vision-extract/scripts/pdf_pages.py");
+const ANY_PYTHON = ["python3", "python", "py"].find((p) => spawnSync(p, ["-c", "import sys; sys.exit(sys.version_info < (3, 6))"]).status === 0);
+
+test("pdf-vision-extract 의 글이 pip 이나 python -c 를 따로 부르지 않고, 못 하면 4절로 보냄", () => {
+  const text = read(PDF), calls = [...text.matchAll(/^python3 .*$/gm)].map((m) => m[0]);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every((c) => c.startsWith('python3 "<S>/scripts/pdf_pages.py" "<pdf-path>"')), calls.join("\n"));
+  assert.doesNotMatch(text, /pip install|python3? -c|import fitz/);
+  assert.match(text, /`NOT RENDERED: <reason>` \(exit 3\)[^\n]*section 4[^\n]*setup-python/);
+  assert.match(text, /On Windows write `py` or `python` for `python3`/);
+  assert.match(text, /^\| ImageMagick \| `magick -density [^|]*\| [^|]*without `magick`[^|]*`convert`\. Not on Windows/m);
+});
+
+// 가짜 기기: 이름마다 판과 되는 일을 정하고, 부른 명령을 적음. 진짜 pip 은 부르지 않음
+const PDF_FAKE = `
+import json, runpy, sys
+m = runpy.run_path(sys.argv[1]); g = m["find_python"].__globals__; out = []
+def machine(have, wheel=True, empty=False, text=False, may=True, own=None):
+    state = {"own": own}; log = []
+    own_path = g["venv_python"](g["OWN"]); docs = g["venv_python"](g["DOCS"])
+    def run(cmd, timeout=0):
+        exe, rest = cmd[0], " ".join(cmd[1:])
+        if exe == own_path:
+            if state["own"] is None: return 1, "no such file"
+            if "pip install" in rest:
+                log.append(rest)
+                if rest.endswith(" pip"): return 0, ""
+                if not wheel: return 1, "Looking\\nERROR: No matching distribution found for pymupdf\\nhint"
+                state["own"] = "" if empty else ("render text" if "pymupdf4llm" in rest else "render"); return 0, ""
+            can = state["own"]
+        elif exe in have: can = have[exe][1]
+        else: return 1, "no such file"
+        if "-m venv" in rest: log.append(exe + " venv"); state["own"] = ""; return 0, ""
+        if "version_info" in rest: return (0 if have[exe][0] >= 9 else 1), ""
+        need = "text" if "pymupdf4llm" in rest else "render"
+        return (0, "") if need in can.split() else (1, "Traceback\\nModuleNotFoundError: No module named " + need)
+    if "docs" in have: have[docs] = have.pop("docs")
+    g["run"] = run; g["shutil"] = type("S", (), {"which": staticmethod(lambda n: n if n in have else None)})
+    g["sys"] = type("Y", (), {"executable": "python3"})
+    check, pk = (g["TEXT"], g["TEXT_PKGS"]) if text else (g["RENDER"], g["RENDER_PKGS"])
+    py, why = m["find_python"](check, pk, may)
+    out.append({"py": {own_path: "OWN", docs: "DOCS"}.get(py, py), "why": why, "log": log})
+machine({"python3": (6, ""), "python3.12": (12, "render")})
+machine({"python3": (6, ""), "docs": (12, "render")})
+machine({"python3": (6, ""), "python3.9": (9, "")})
+machine({"python3": (6, "")})
+machine({"python3": (12, "")}, wheel=False)
+machine({"python3": (12, "")}, text=True, empty=True)
+machine({"python3": (12, "render")}, text=True)
+machine({"python3": (12, "")}, may=False)
+machine({"python3": (12, "")}, text=True, own="render")
+machine({"py": (12, ""), "python": (8, "")})
+print(json.dumps(out))
+`;
+test("pdf_pages.py 가 실제로 그려지는 Python 을 고르고, 깔 때는 wheel 만 받아 다시 확인하며, 못 하면 까닭을 냄", () => {
+  assert.ok(ANY_PYTHON, "이 시험에는 Python 3.6 이상이 필요함");
+  const r = spawnSync(ANY_PYTHON, ["-B", "-c", PDF_FAKE, PDF_PY], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const [other, docs, old39, only36, noWheel, empty, text, offline, keep, windows] = JSON.parse(r.stdout);
+  const pip = "-m pip install -q --timeout 15 --retries 1 --only-binary :all:", up = `${pip} -U pip`, pkg = "pymupdf>=1.24.3,<2";
+  assert.deepEqual(other, { py: "python3.12", why: null, log: [] });
+  assert.deepEqual(docs, { py: "DOCS", why: null, log: [] });
+  assert.deepEqual(old39, { py: "OWN", why: null, log: ["python3.9 venv", up, `${pip} ${pkg}`] });
+  assert.deepEqual([only36.py, only36.log], [null, []]);
+  assert.match(only36.why, /^no Python 3\.9 or later .*setup-python/);
+  assert.equal(noWheel.py, null);
+  assert.match(noWheel.why, /ended with 1: ERROR: No matching distribution found for pymupdf$/);
+  assert.equal(empty.py, null);
+  assert.match(empty.why, /^pip ended with 0, but the import still fails: ModuleNotFoundError/);
+  assert.deepEqual(text, { py: "OWN", why: null, log: ["python3 venv", up, `${pip} ${pkg} pymupdf4llm<2`] });
+  assert.deepEqual([offline.py, offline.log, offline.why], [null, [], "no Python here has a working pymupdf, and --no-install was given"]);
+  assert.deepEqual(keep.log, [up, `${pip} ${pkg} pymupdf4llm<2`], "그려지는 환경은 지우지 않음");
+  assert.deepEqual([windows.py, windows.log[0]], ["OWN", "py venv"]);
+});
+
+test("pdf_pages.py 가 쪽마다 한도에 맞는 PNG 를 내고 쪽수를 찍으며, 못 하면 종료 3", (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "banker-pdf-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const kit = join(root, "kit"), pdf = join(root, "한글 표본.pdf");
+  mkdirSync(kit);
+  writeFileSync(pdf, "");
+  // PyMuPDF 대신 쓰는 모듈: A4 와 16:9 두 쪽. 크기는 진짜처럼 올림
+  writeFileSync(join(kit, "pymupdf.py"), `import builtins, math
+class Matrix:
+    def __init__(self, x, y): self.x = x
+class Pix:
+    def __init__(self, w, h): self.width, self.height = w, h
+    def save(self, path): builtins.open(path, "w").close()
+class Page:
+    def __init__(self, w, h): self.rect = type("R", (), {"width": w, "height": h})
+    def get_pixmap(self, matrix=Matrix(1, 1), alpha=False): return Pix(math.ceil(self.rect.width * matrix.x), math.ceil(self.rect.height * matrix.x))
+class Doc(list):
+    page_count = property(len)
+    def new_page(self): return Page(595, 842)
+def open(path=None): return Doc([Page(595, 842), Page(960, 540)])
+`);
+  writeFileSync(join(kit, "pymupdf4llm.py"), "def to_markdown(path): return '# 제목'\n");
+  const run = (args, env) => spawnSync(ANY_PYTHON, ["-B", PDF_PY, ...args], { encoding: "utf8", cwd: root, env: { ...process.env, HOME: root, USERPROFILE: root, PYTHONPATH: kit, PIP_NO_INDEX: "1", PYTHONDONTWRITEBYTECODE: "1", ...env } });
+  const lines = (r) => r.stdout.trim().split(/\r?\n/);
+  const r = run([pdf, "출력", "--markdown", "글.md"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(lines(r), ["[1/2] page-001.png 1622x2295", "[2/2] page-002.png 2575x1449", "markdown: 글.md", "pages: 2"]);
+  assert.deepEqual(readdirSync(join(root, "출력")).toSorted(), ["page-001.png", "page-002.png"]);
+  assert.equal(readFileSync(join(root, "글.md"), "utf8"), "# 제목");
+  assert.deepEqual(lines(run([pdf])), ["pages: 2"]);
+  const sizes = lines(run([pdf, "old", "--older-models"])).slice(0, 2).map((l) => l.split(" ").at(-1).split("x").map(Number));
+  assert.ok(sizes.every(([w, h]) => Math.max(w, h) <= 1568 && Math.ceil(w / 28) * Math.ceil(h / 28) <= 1568), JSON.stringify(sizes));
+  writeFileSync(join(kit, "pymupdf.py"), "raise ImportError('broken')\n");
+  const none = run([pdf, "none", "--no-install"]);
+  assert.equal(none.status, 3, none.stderr);
+  assert.match(none.stdout, /^NOT RENDERED: no Python here has a working pymupdf, and --no-install was given\r?\n$/);
+  assert.ok(!existsSync(join(root, "none")));
+});
+
+// 스킬 이름만 치자 한국어 물음에도 영어로 답했다(2026-12-30). 언어를 정하는 줄은 첫 절보다 앞에 있어야 함
+test("audit-security, pdf-vision-extract 는 첫 절 앞에서 답의 언어를 정하고, PDF 의 글은 원래 언어로 둠", () => {
+  const head = (file) => read(file).split("\n## ")[0];
+  assert.match(head(AUDIT), /^답변과 리포트는 한글/m);
+  assert.match(head(PDF), /^\*\*Answer language:\*\* write every message to the user in Korean [^\n]*Text taken from the PDF keeps its own language/m);
 });

@@ -860,6 +860,11 @@
 - `front-qa`: 1회차에 Critic 을 부르지 않은 것을 커밋한 뒤에 알고, 옛 계획을 다시 써서 띄운 검토자까지 계획 검토의 회차와 마지막 판정으로 세던 것. 구현이 시작된 뒤에 띄운 계획 검토자는 이제 "구현 뒤에 받은 계획 검토" 로 따로 적고, "계획만 봄" 이라는 말은 그런 검토자가 없을 때만 낸다. 한쪽 판정만 있는 회차는 회차 수 옆에 사실대로 적는다.
 - `front-qa`: Critic 없는 회차를 구현 전에 잡도록 `plan-rounds.mjs` 를 더함. 합의가 아니면 그때 부를 호출을 낸다. 구현이 시작된 뒤에는 보고 스크립트도 2단계로 돌아가라고 하지 않고 사용자의 답이나 미완료 보고로 보내며, 기록을 채우려고 검토자를 띄우거나 지난 계획을 다시 쓰지 말라고 함께 낸다. 구현의 흔적이 없으면 설명이 무엇이든 Architect 와 Critic 을 모두 계획의 검토로 세고, 새로 승인받아도 기록에서 읽지 못하면 그 사실을 보고에 적고 구현으로 넘어간다.
 - `front-qa`, `all-in-one`, `ultra-init`: Architect 가 `architectStatus: OK` 로 답하거나 판정 줄을 남기지 않으면 뒤 회차의 승인을 계획의 검토로 세지 않아, 합의한 계획을 합의 없음으로 보던 것.
+- `front-qa`: Critic 없는 회차를 구현 전에 잡도록 `plan-rounds.mjs` 를 더함. 합의가 아니면 그때 부를 호출을 낸다. 구현이 시작된 뒤에는 보고 스크립트도 2단계로 돌아가라고 하지 않고 사용자의 답이나 미완료 보고로 보내며, 기록을 채우려고 검토자를 띄우거나 지난 계획을 다시 쓰지 말라고 함께 낸다.
+- `audit-security`: Rocky 8 과 Intel macOS 에서 `pip install semgrep` 이 종료 0 으로 끝나고도 핵심 실행 파일이 없어 돌지 않던 것. 이제 그대로 돌리는 설치 블록(bash, PowerShell)이 그 기기에 맞는 wheel 만 받고, 네트워크 없이 작은 스캔을 돌려 도는 것만 있다고 한다. Python 3.9 이상이 없거나 맞는 wheel 이 없으면 까닭과 함께 SAST 미커버로 적는다.
+- `audit-security`: semgrep 없이 소스를 직접 읽을 때 줄 번호를 눈으로 세어 한 줄 틀리게 적던 것. 이제 줄 번호가 찍히는 `git grep -n` 으로 읽고 그 번호를 옮긴다.
+- `pdf-vision-extract`: Rocky 8 의 `python3`(3.6)에서 `pymupdf` 는 소스 빌드로 실패하고, `pymupdf4llm` 은 종료 0 으로 끝나고도 `import` 가 안 되던 것. 이제 스크립트 하나(`pdf_pages.py`)가 PyMuPDF 로 실제로 그려지는 Python 을 골라 쓰고, 없으면 3.9 이상으로 만든 전용 가상 환경에 wheel 로만 깐 뒤 다시 확인한다. 할 수 없으면 까닭을 내고 `pdftoppm`, ImageMagick(Windows 는 디스크 명령인 `convert` 가 아니라 `magick`)으로 간다. Windows PowerShell 에서도 같은 명령이다.
+- `audit-security`, `pdf-vision-extract`: 한국어로 물어도 영어로 답할 수 있던 것. 이제 답변은 한글이다. PDF 에서 뽑은 글은 원래 언어 그대로 둔다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
