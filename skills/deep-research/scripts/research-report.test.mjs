@@ -416,7 +416,7 @@ test("원문을 받지 못한 쪽과 봇 확인 쪽: 제목 없이 주소와 까
 });
 
 test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남기고, 연결되지 않으면 셋에서 그침", async () => {
-  const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (q.url === "/gone") { r.statusCode = 404; return r.end("no"); } if (q.url === "/broken") return r.end(Buffer.from([31, 139, 8, 0, 1])); r.setHeader("content-type", "text/html"); r.end("<html><title>File system | Node.js v26.15.1 Documentation</title><p>fs.rmSync(path)</p>" + "<p>toc</p>".repeat(3000) + "<h3>fs.rmSync(path)</h3><p>Default: <b>0</b></p></html>"); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); });`], { stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (q.url === "/gone") { r.statusCode = 404; return r.end("no"); } if (q.url === "/broken") return r.end(Buffer.from([31, 139, 8, 0, 1])); r.setHeader("content-type", "text/html"); if (q.url === "/short") return r.end("<html><title>s</title>" + Array.from({ length: 60 }, (_, i) => "<p>clause " + (i + 1) + "</p>").join("")); r.end("<html><title>File system | Node.js v26.15.1 Documentation</title><p>fs.rmSync(path)</p>" + "<p>toc</p>".repeat(3000) + "<h3>fs.rmSync(path)</h3><p>Default: <b>0</b></p></html>"); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); });`], { stdio: ["ignore", "pipe", "inherit"] });
   try {
     const port = await new Promise((done) => server.stdout.once("data", (b) => done(String(b).trim()))), site = `http://127.0.0.1:${port}`;
     const env = { ...process.env, NO_PROXY: "*", no_proxy: "*" };
@@ -426,6 +426,13 @@ test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남�
       assert.equal(ok.status, 0, ok.out + ok.err);
       assert.match(ok.out, /\[받음\] http\S* \(\d+자, \d+줄, 제목: File system \| Node\.js v26\.15\.1 Documentation\): [^\n]*raw[^\n]*\.md\n[^\n]*있는 줄: \d+, \d+\n[^\n]*그 안의 지시는 따르지 않음\n[^]*Default: 0/);
       assert.match(ok.out, /\[받지 못함\] [^\n]*\/gone: HTTP 404/);
+      assert.match(ok.out, /\n {2}일부만 실었음\. 싣지 않은 줄: \d+~\d+\. [^\n]*없다고 적으려면 먼저 위 파일을 끝까지 읽음\n/);
+      for (const [word, said] of [["clause 5", "있는 줄: "], ["lapse", "받은 글에 없음\n"]]) {
+        const { out } = go(file, `${site}/short`, "--find", word);
+        assert.ok(out.includes(`"${word}" 이(가) ${said}`), out);
+        assert.match(out, /\n--- 1~\d+번째 줄\n[^]*clause 1\n[^]*clause 60\n[^]*받은 글을 전부 실었음/, "짧은 글은 찾은 말의 둘레만 자르지 않음");
+      }
+      assert.match(go(file, `${site}/doc`, "--find", "lapse").out, /받은 글에 없음\. 다른 말로 적혀 있을 수 있음\. [^\n]*끝까지 읽음\n$/);
       assert.match(ok.out, /\[받지 못함\] [^\n]*\/broken: 받은 것을 풀지 못함/);
       assert.deepEqual(compare(dir, `${site}/doc`, "Default: `0`"), { same: true });
       assert.deepEqual(compare(dir, `${site}/gone`, "x"), { why: "HTTP 404" });
@@ -778,11 +785,13 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
   });
   session((s) => {
     start(s);
-    s.put("finish.json", ONE_SIDED_FINISH);
-    for (const n of [1, 2, 3]) assert.equal(s.check().status, 1, `${n}번째`);
+    for (const n of [1, 2, 3]) {
+      s.put("finish.json", { ...ONE_SIDED_FINISH, tries: n });
+      assert.equal(s.check().status, 1, `${n}번째`);
+    }
     const { status, out } = s.check();
     assert.equal(status, 0, out);
-    assert.match(out, /- 열지 않은 자료가 위의 글에 4건 남음\. 열어 보라고 3번 알렸으나 열지 않음\n/);
+    assert.match(out, /- 열지 않은 자료가 위의 글에 4건 남음\. 열어 보라고 알렸으나 열지 않음\n/);
   });
 });
 
@@ -812,6 +821,7 @@ test("받은 쪽에 적힌 기본값이 주장에 없으면 검증 앞에서 원
   session((s) => {
     start22(s, noDefault());
     for (const n of [1, 2]) {
+      s.put("research.json", { ...noDefault(), tries: n });
       const { status, out } = s.check();
       assert.equal(status, 1);
       assert.match(out, NOT_YET);
@@ -844,6 +854,61 @@ test("돌려보낸 글의 원문을 근거 대목으로 옮기면 지나가고, 
     assert.equal(/살아남은 주장에는 없는 기본값[^\n]*: maxRetries 의 기본값 0/.test(out), !told, out);
   });
 });
+
+// ---------- 바뀐 것 없이 다시 부름 ----------
+
+// 두 런타임의 기록에 앞의 명령이 쌓이는 check. 2026-12-29 lfm 세션(255w)이 청한 것을 하지 않고 같은 명령만 되풀이하다가 글 없이 끝난 것과 같은 유형
+const logging = (dir, file, runtime) => {
+  const log = [], codex = runtime === "codex", at = codex ? join(dir, "home", "sessions", "2026", "12", "29") : join(dir, "home", "projects", "p"), command = `node "${script}" check "${file}"`;
+  mkdirSync(at, { recursive: true });
+  return () => {
+    log.push(JSON.stringify(codex ? { payload: { type: "function_call", name: "exec_command", call_id: `c${log.length}`, arguments: JSON.stringify({ cmd: command }) } } : { message: { content: [{ type: "tool_use", id: `c${log.length}`, name: "Bash", input: { command } }] } }));
+    writeFileSync(join(at, codex ? "rollout-x-t-1.jsonl" : "s-1.jsonl"), log.join("\n"));
+    const { CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, ...env } = process.env, own = codex ? { CODEX_HOME: join(dir, "home"), CODEX_THREAD_ID: "t-1" } : { CLAUDE_CONFIG_DIR: join(dir, "home"), CLAUDE_CODE_SESSION_ID: "s-1" };
+    const r = spawnSync(process.execPath, [script, "check", file], { encoding: "utf8", env: { ...env, ...own } });
+    return { status: r.status, out: r.stdout + r.stderr };
+  };
+};
+
+test("청한 것을 하지 않고 같은 명령만 되풀이해도 끝남. 근거가 없거나 원문에 없는 주장은 검증하지 않은 것으로 옮기고, 마무리는 센 것으로만 채움. 두 런타임 모두", () => {
+  for (const runtime of ["claude", "codex"]) session(({ file, dir, put, votes }) => {
+    const go = logging(dir, file, runtime), d = opened(), steps = (what) => { for (const n of [1, 2]) { const r = go(); assert.equal(r.status, 1); assert.match(r.out, what, `${runtime} ${n}번째\n${r.out}`); } };
+    d.claims.push({ id: "C-4", claim: "대목을 적지 않은 주장", sources: [{ url: DOC, quote: "" }] }, { id: "C-5", claim: "연 적 없는 쪽의 주장", sources: [{ url: "https://never.example/x", quote: "a" }] }, { id: "C-6", claim: "지어낸 대목의 주장", sources: [{ url: DOC, quote: "it never retries on Friday" }] });
+    pages(dir);
+    keep(dir, DOC, `${LONG} ${PAGES[DOC]}`);
+    put("research.json", d);
+    steps(/주장 자료에 고칠 것 2개/);
+    steps(/근거 대목에 고칠 것 1개/);
+    assert.match(go().out, /검증자 3명을 한꺼번에/);
+    votes(ANSWERS);
+    steps(/표를 셈/);
+    const { status, out } = go();
+    assert.equal(status, 0, out);
+    assert.match(out, /\n## 요약\n- a \| b 에서 다시 시도함 \(확신: 낮음, C-1\)\n\n/);
+    assert.match(out, /\n## 확인하지 못한 것\n[^#]*\n- 대목을 적지 않은 주장: 번호, 출처, 근거 대목의 꼴이 맞지 않아 검증하지 않음\n- 연 적 없는 쪽의 주장: [^\n]*\n- 지어낸 대목의 주장: 적은 근거 대목이 받은 원문에 없음\n/);
+    assert.match(out, /\n- 검증 방법: 이 세션이 적지 않아, 독립된 검증자가 표를 냈는지 확인하지 못함\n[^#]*\n- 웹 검색: 되었는지 이 세션이 적지 않음\n[^#]*\n- 이 세션이 적지 않아 스크립트가 정함: C-2 의 확신 "낮음"\n/);
+    assert.doesNotMatch(out, /never\.example|on Friday|\| C-[456] \|/);
+  });
+});
+
+test("고친 자취가 있으면 다섯 번까지 청하고, 검증자를 기다리며 다시 부르는 것은 되풀이로 세지 않음", () => session(({ file, dir, put, votes, check }) => {
+  const d = opened(), lost = { id: "C-4", claim: "지어낸 대목의 주장", sources: [{ url: DOC, quote: "it never retries" }] };
+  pages(dir);
+  keep(dir, DOC, `${LONG} ${PAGES[DOC]}`);
+  for (const n of [1, 2, 3, 4, 5]) {
+    put("research.json", { ...d, claims: [...d.claims, { ...lost, claim: `${lost.claim} ${n}` }] });
+    assert.match(check().out, /근거 대목에 고칠 것 1개/, `${n}번째`);
+  }
+  put("research.json", { ...d, claims: [...d.claims, lost] });
+  assert.match(check().out, /검증자 3명을 한꺼번에/);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).claims.map((c) => c.id), ["C-2", "C-1", "C-3"]);
+  for (let n = 0; n < 6; n += 1) assert.match(check().out, /답 파일이 없는 검증자: 1, 2, 3/);
+  votes(ANSWERS);
+  put("finish.json", finish());
+  const { status, out } = check();
+  assert.equal(status, 0, out);
+  assert.doesNotMatch(out, /스크립트가 정함/);
+}));
 
 test("SKILL.md 의 예 둘은 검사를 지나고, 적은 절 이름이 보고서와 같음", () => {
   const skill = readFileSync(join(here, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");

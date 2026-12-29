@@ -12,11 +12,12 @@ import { untimed } from './web-log.mjs';
 
 export const SHEET = 'read.md'; // 임시 폴더 안. 줄마다 "<표시> | <누가> | <무엇을> | <언제> | 같음"
 const ASKED = 'raw-asked.json';
-const TOLD = 'told.json'; // { asked: 물은 표시, differs: "다름" 이라고 적은 표시, back: { 검사: 돌려보낸 횟수 }, read: "같음" 으로 가린 줄, cut: 스크립트가 뺀 줄, pairs: 견줄 짝, settled: 새 짝을 더 묻지 않음, shared: 구절끼리 견주게 한 공통 관행의 이름, words: 못 찾았다는 방법마다 찾은 말, early: 그 가운데 처음 적은 것 }
+const TOLD = 'told.json'; // { asked: 물은 표시, differs: "다름" 이라고 적은 표시, back: { 검사: 돌려보낸 횟수 }, kind: 이번에 돌려보낸 검사, over: 이번에는 더 돌려보내지 않음, read: "같음" 으로 가린 줄, cut: 스크립트가 뺀 줄, pairs: 견줄 짝, settled: 새 짝을 더 묻지 않음, shared: 구절끼리 견주게 한 공통 관행의 이름, words: 못 찾았다는 방법마다 찾은 말, early: 그 가운데 처음 적은 것 }
 const BACK_MAX = 5; // 돌려보내기가 끝나지 않으면 글을 손으로 써서 보내므로, 이 뒤에는 풀리지 않은 줄을 빼고 그 사실을 적은 답을 낸다
 export const LOST = '받은 원문에 없는 구절', TITLED = '본문의 문장이 아니라 절 제목인 구절';
 const NAMED_MAX = 2; // 이름이 제목이나 목록에 있는데 왜 다른 일인지 적으라고 청하는 횟수
 const LOST_MAX = 2; // 원문에 없는 구절이나 절 제목인 구절을 고치라고 청하는 횟수. 그 뒤에는 원문에 없는 줄만 빼고 이어 간다
+const MEANING = 'read', PAIR = 'pair'; // 줄마다 뜻을 가리게 하는 검사와, 다른 그룹의 같은 일을 견주게 하는 검사의 이름
 const SHARED = '공통 관행', OWN = '그룹 고유 관행';
 const AT_ONCE = 15; // 한 번에 보이는 줄. 셸 도구가 긴 출력을 자른다
 const NOTE = '- 원문과 대조하지 못함: ';
@@ -171,17 +172,28 @@ function newlyAsked(dir, rows) {
 function toldIn(dir) {
   let told = {};
   try { told = JSON.parse(fs.readFileSync(path.join(dir, TOLD), 'utf8')); } catch { /* 아직 적은 것이 없음 */ }
-  return { asked: [], differs: [], back: {}, read: [], cut: [], pairs: [], shared: [], words: {}, early: {}, ...told };
+  return { asked: [], differs: [], back: {}, kind: '', over: false, read: [], cut: [], pairs: [], shared: [], words: {}, early: {}, ...told };
 }
 const tell = (dir, more) => fs.writeFileSync(path.join(dir, TOLD), JSON.stringify({ ...toldIn(dir), ...more }));
 const together = (one, two) => [...new Set([...one, ...two])];
 
 // 아직 돌려보낼 수 있으면 횟수를 적고 true. dirs 는 이번 임시 폴더와, 같은 결과 파일에 쓴 앞의 폴더들
 export function sendBack(dirs, kind, max = BACK_MAX) {
+  if (dirs.length && toldIn(dirs[0]).over) return false;
   const times = Math.max(0, ...dirs.map((d) => toldIn(d).back[kind] ?? 0));
-  if (dirs.length && times < max) tell(dirs[0], { back: { ...toldIn(dirs[0]).back, [kind]: times + 1 } });
+  if (dirs.length && times < max) tell(dirs[0], { back: { ...toldIn(dirs[0]).back, [kind]: times + 1 }, kind: toldIn(dirs[0]).kind || kind });
   return times < max;
 }
+
+// 검사를 시작할 때 부른다. over: 이번에는 하나도 돌려보내지 않음. still: 앞에서 청한 뒤로 바뀐 것이 없음
+// 그대로면 그 청함은 다 쓴 것으로 보고 다음 차례로 간다. 뜻을 가리는 것과 짝을 견주는 것만 한 번 더 보인다. 글이 길어 잘린 출력을 다시 보려고 부르기도 하고, 건너뛰면 가리지 않은 줄이 모두 빠지거나 공통 관행을 놓친다
+export function startAsking(dirs, { over, still }) {
+  if (!dirs.length) return;
+  const { kind, back } = toldIn(dirs[0]);
+  tell(dirs[0], { over, kind: '', back: still && kind && ![MEANING, PAIR].includes(kind) ? { ...back, [kind]: BACK_MAX } : back });
+}
+// 이번 검사에서 돌려보낸 까닭. 원문을 받으라는 말은 횟수에 세지 않으므로 비어 있다
+export const askedKind = (dirs) => (dirs.length ? toldIn(dirs[0]).kind : '');
 
 // ---------- 앞에서 읽은 구절 ----------
 
@@ -402,9 +414,9 @@ function meanings(dirs, rows, again, last, agreed) {
   tell(dir, { differs: together(known.differs, [...sheet].filter(([, c]) => c[c.length - 1] === '다름').map(([id]) => id)) });
   const back = ({ wrong, text }) => {
     const rowsNow = wrong.slice(0, AT_ONCE).map(([r]) => r), before = (key) => rowsNow.every((r) => asked.includes(r[key]));
-    const kind = before('id') || wrong.some(([, p]) => p !== 'new') ? 'read' : before('seen') && 'name';
+    const kind = before('id') || wrong.some(([, p]) => p !== 'new') ? MEANING : before('seen') && 'name';
     if (last || !wrong.length || (kind && !sendBack(dirs, kind))) return '';
-    tell(dir, { asked: together(toldIn(dir).asked, rowsNow.flatMap((r) => [r.id, r.seen])) });
+    tell(dir, { asked: together(toldIn(dir).asked, rowsNow.flatMap((r) => [r.id, r.seen])), kind: MEANING });
     return text();
   };
   const each = askMeaning(dir, rows, again, known), eachTodo = back(each);
@@ -534,7 +546,7 @@ function pairing(dirs, rows, { groups, twoIn, title, again, last }) {
   const denied = (p) => p.sides.some((d) => differs.includes(markOf([SHARED, nameOf(p), d.group, d.quote].map(letters)))); // 옮긴 뒤 앞뒤 문장을 읽고 "다름" 이라고 적은 것
   const apart = pairs.filter((p) => nameOf(p) && !inTable(p) && !denied(p)), said = (p) => p.sides.map((d) => `${d.group}${d.name ? ` "${d.first}"` : ''}`).join(' / ');
   const todo = open.length ? askPairs(dirs[0], open, sharedOf(rows).length, again) : apart.length ? askMove(rows, apart, nameOf, again) : '';
-  if (todo && !last && sendBack(dirs, 'pair')) return { todo, left: [] };
+  if (todo && !last && sendBack(dirs, PAIR)) return { todo, left: [] };
   return { todo: '', left: [
     ...(open.length ? [{ line: `공통 관행이 될 만한 짝 ${open.length}개를 견주지 못함: ${open.map(([p]) => said(p)).join(', ')}` }] : []),
     ...apart.map((p) => ({ line: `${nameOf(p)}: 두 그룹이 같은 일을 말한다고 적고 공통 관행으로 옮기지 않음(${said(p)})` })),
@@ -717,7 +729,7 @@ export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, t
   const all = matched(dir, rows), ask = last ? [] : newlyAsked(dir, [...all, ...cited.map((c) => ({ unasked: c.urls.filter((u) => !received(dir, u)) }))]), lost = all.filter((r) => r.lost !== undefined);
   if (ask.length) return { why: '구절을 쪽의 원문과 대조하지 않음', todo: `가져오기 도구는 구절의 앞뒤 문장을 빼고 줄 수 있어, 구절을 쪽의 원문과 대조함\n\n[다음 할 일] 원문을 받음: ${fetch} ${ask.map((u) => `"${u}"`).join(' ')}\n받은 뒤 실행함: ${again}\n샌드박스가 네트워크를 막으면 승인을 한 번 청함. 받지 못한 쪽이 있어도 다시 실행하면 이어 가고, 한계에 "원문과 대조하지 못함" 으로 나옴` };
   const titled = all.filter((r) => r.under?.length);
-  if (lost.length + titled.length && !last && sendBack(dirs, 'lost', LOST_MAX) && sendBack(dirs, 'read')) return { todo: askLost(dir, lost, titled, { fetch, again }) };
+  if (lost.length + titled.length && !last && sendBack(dirs, 'lost', LOST_MAX) && sendBack(dirs, MEANING)) return { todo: askLost(dir, lost, titled, { fetch, again }) };
   const seek = seekMethods(dirs, all, lacking, [...groups, ...rows], { again, last, linked });
   if (seek.todo) return seek;
   const kept = all.filter((r) => r.lost === undefined), { todo, brief, left, out } = meanings(dirs, kept, again, last, paired(dirs, { twoIn, title }).agreed);
