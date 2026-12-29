@@ -10,17 +10,19 @@
  * --plan puts the plan's files and the cost limit on top, which summaries written by hand left out.
  * With no seat ever started there is no <v>: without --dir the report is the INCONCLUSIVE of zero seats.
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { outputState, outputText } from "./gate-evidence.mjs";
 import { costLine } from "./run-cost.mjs";
-import { Stop, isFile, lstatOr, runFolder, snapshot } from "./run-folder.mjs";
+import { Stop, bases, isFile, listDir, lstatOr, norm, realOr, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
-import { readRun } from "./seat-payload.mjs";
-import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, recordOf, reportLines } from "./seat-verdicts.mjs";
+import { readRun, topLevel } from "./seat-payload.mjs";
+import { changedSince, readSeen } from "./seat-seen.mjs";
+import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, recordOf, repeatable, reportLines } from "./seat-verdicts.mjs";
 import { countText, testCounts } from "./test-summary.mjs";
 
 const FILE = "report.md";
+const ASKED = "asked.md";
 const PAD = " ".repeat(12);
 const BY_AUTHOR = ["no-flag", "self-family", "self-runtime", "model-declined"];
 const BY_ENVIRONMENT = ["runtime-unknown", "cli-absent", "no-independent-model", "no-default-model", "cli-call-failed"];
@@ -141,9 +143,13 @@ function backbone(o, kept, env, models) {
   return `백본(선언): type=${type} · model=${model}${how} · strength=${passed ? `세션 상속(${strength})` : strength}${set}${modelText(models)}`;
 }
 
-function axes(t, o, kept) {
+// The rounds whose raw.md, which the source-independent seat reads, held text of the author's.
+const authorRead = (dir, iters) => Array.from({ length: dir ? iters : 0 }, (_, i) => [i + 1, readSeen(dir, i + 1)?.author || []])
+  .filter(([, a]) => a.length).map(([k, a]) => `반복 ${k} 의 raw.md 에 저자의 글이 실림: ${a.slice(0, 3).join(", ")}${a.length > 3 ? ` 외 ${a.length - 3}개` : ""}`);
+
+function axes(t, o, kept, read) {
   const own = kept.filter((a) => a.seat.startsWith("backbone-si#") && a.given === false).map((a) => a.seat);
-  const why = o["framing-broken"] || (own.length ? `${uniq(own)} 의 지시가 prepare 의 것이 아님` : t.seats.some((s) => s.startsWith("backbone-si#")) ? null : "출처-독립 좌석 없음");
+  const why = o["framing-broken"] || (own.length ? `${uniq(own)} 의 지시가 prepare 의 것이 아님` : read.length ? read.join(". ") : t.seats.some((s) => s.startsWith("backbone-si#")) ? null : "출처-독립 좌석 없음");
   return `독립성 축: 컨텍스트 ◐ / 프레이밍 ${why ? `⬜(${why})` : "✅"} / 모델 ${t.outer.length ? "✅" : "⬜"}`;
 }
 
@@ -214,6 +220,26 @@ async function gateLines(o, ctx, iters) {
   return { ok, rerun, lines: [...block, testsLine(d, Number(/반복 (\d+),/.exec(block[0])?.[1])), `게이트(신고): ${o.reported || "없음"}`, `시나리오 커버리지(선언): ${o.scenarios || "미상"}`, `정리(관측): ${o.cleaned || "미상"}`] };
 }
 
+// What has changed since the seats of the round `iter` were given the work: the names, or null when nothing on record tells.
+function unseen(dir, iter, env) {
+  const tree = readSeen(dir, iter)?.tree;
+  try {
+    return tree ? changedSince(tree, topLevel(tree.repo, env, dir)) : null;
+  } catch {
+    return null;
+  }
+}
+
+// The gate lines and, under them, what the seats did not see. The gate's own `(판정 시점과 같음)` speaks of the tree the last
+// `gate` ran on; a file changed after the last verdict, with the gate run again, would read as judged.
+function heldToSeats(dir, iter, lines, env) {
+  const names = dir && iter ? unseen(dir, iter, env) : [];
+  if (!names) return { lines, note: `반복 ${iter} 의 좌석이 본 작업 트리의 기록이 없거나 저장소를 읽지 못해(기록은 verdicts --from 이 남김) 그 뒤에 바뀐 파일이 있는지 확인하지 못함` };
+  if (!names.length) return { lines, note: null };
+  const shown = names.slice(0, 5).map((n) => n.replace(/[\r\n]/g, " ")).join(", ") + (names.length > 5 ? ` 외 ${names.length - 5}개` : "");
+  return { lines: [...lines.map((l) => l.replace("(판정 시점과 같음)", "(마지막 gate 때와 같음, 좌석이 본 것과 다름)")), `좌석이 보지 않은 변경 있음: ${shown} — 반복 ${iter} 의 좌석이 입력을 받은 뒤 바뀜`], note: null };
+}
+
 // A name in angle brackets that a skill's text left to be filled in. A run once sent `<g>` as it stood, and its last
 // answer said so. `List<T>` in a reason is none.
 const HOLE = /(?<![\p{L}\p{N}_])<\p{L}[^<>=/]*>/gu;
@@ -225,10 +251,21 @@ function unfilled(o, ctx) {
   const flags = Object.entries(o).flatMap(([k, v]) => [v].flat().map((x) => [k, fill(x)]));
   const left = [...new Set(flags.flatMap(([, v]) => v.match(HOLE) || []))];
   const what = `채우지 않은 자리표시가 있다: ${holes.map(([k, v]) => `--${k} 의 ${[...new Set([v].flat().join(" ").match(HOLE))].join(", ")}`).join(". ")}`.slice(0, 400);
+  if (!left.length && !flags.every(([, v]) => repeatable(v, ctx.platform))) throw bad(`${what}. ${[...known].map(([k, p]) => `${k} 는 ${p}`).join(", ")} 다. 그 값을 넣고, 따옴표가 든 글은 따옴표 없이 적어 다시 부른다`);
   throw bad(left.length ? `${what}. ${left.join(", ").slice(0, 200)} 자리에 실제 값을 넣어 다시 부른다. 자리표시가 아니라 글이면 꺾쇠를 빼고 적는다` : `${what}. 이 명령으로 다시 부른다: ${commandLine("report", flags, ctx.platform)}`);
 }
 
-function checked(o) {
+// A value that says there is nothing to put there ("없음", "-", "N/A"), whole: "정리할 것 없음" and "해당 없음(계획 검토)" are
+// words of their own. The words are front-qa-report.mjs's. Given for a reason it passed for one: --no-gates "없음" made a
+// report without gates and --user-decides "없음" ended a run with rounds left.
+const NOTHING = /^[\s"'`([]*(?:(?:(?:해당|(?:사용자의? ?)?답)[이은]? ?(?:사항 ?)?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|undefined|nothing|false|[-\u2013\u2014]*)[\s"'`)\].!]*$/i;
+const nothing = (v) => typeof v === "string" && NOTHING.test(v);
+// The flags such a value is taken out of. The others show it as it is, or a check of their own refuses it.
+const NEEDS_WORDS = ["no-gates", "user-decides", "cleaned", "author-tests", "framing-broken", "same-issue", "plan-by", "probe", "sent"];
+const filled = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => !NEEDS_WORDS.includes(k) || !nothing(v)));
+
+function checked(o, given) {
+  if (!o.gates && given["no-gates"] !== undefined && !o["no-gates"]) throw bad(`--no-gates 의 "${given["no-gates"]}" 는 까닭이 아니다. 게이트를 돌렸으면 --gates '<게이트 기록 폴더>' 로 부르고, 돌리지 않았으면 그 까닭(예: 문서 검토, 사용자가 --gates 를 주지 않음)을 적는다`);
   if (!["claude", "codex"].includes(o.runtime)) throw bad(`--runtime 은 claude 나 codex 다: ${String(o.runtime).slice(0, 40)}`);
   if (Boolean(o.gates) === Boolean(o["no-gates"])) throw bad("--gates <게이트 기록 폴더> 나 --no-gates '<까닭>' 가운데 하나를 준다");
   if (o.gates && o["author-tests"]) throw bad("--author-tests 는 --no-gates 와 함께 준다. --gates 면 게이트 기록이 그 자리를 맡는다");
@@ -251,6 +288,9 @@ function named(o, values) {
   for (const [c, n] of pairs(o.split)) if (!seated.has(c) || !/^[1-9]\d?$/.test(n)) throw bad(`--split 은 기록에 있는 외부 좌석의 '<cli>=<부분의 수>' 다: ${`${c}=${n}`.slice(0, 80)}`);
 }
 
+// Whether the text `by` names the path `p` already, whole: a longer path that holds it is another one.
+const names = (by, p) => by.split(p).some((before, i, all) => i < all.length - 1 && /(?:^|[\s,(`'"])$/.test(before) && !/^[\w./\\-]/.test(all[i + 1]));
+
 // The lines on top for a skill that has planned: its files, which must be there, and on Claude Code the cost limit of the
 // build. `plan-by` stands before the paths when another way than ralplan made the plan.
 function callerLines(o, env) {
@@ -260,7 +300,7 @@ function callerLines(o, env) {
   if (gone.length) throw bad(`--plan 의 파일이 없다: ${gone.join(", ").slice(0, 300)}. 계획 파일의 절대 경로를 준다`);
   const at = o.plan.map((p) => dirname(resolve(p))).find((d) => /[\\/]\.omc[\\/]plans$/.test(d));
   const by = (o["plan-by"] || "").replace(/^계획:\s*|[\s,]+$/g, "");
-  return [`계획: ${[by, ...o.plan].filter(Boolean).join(", ")}`, ...(o.runtime === "claude" ? [costLine(at ? dirname(dirname(at)) : process.cwd(), env)] : [])];
+  return [`계획: ${[by, ...new Set(o.plan.filter((p) => !names(by, p)))].filter(Boolean).join(", ")}`, ...(o.runtime === "claude" ? [costLine(at ? dirname(dirname(at)) : process.cwd(), env)] : [])];
 }
 
 // What is still to be given, asked for here while <v> is still there: a run that removed it first could not make the
@@ -271,6 +311,12 @@ function todoOf(o, iters) {
   if (!o.gates) return null;
   if (!o.cleaned) return `\`정리(관측)\` 이 미상이다. ${again} --cleaned '<게이트 기록 폴더를 누가 어떻게 지우는지>' 를 더해 다시 부른다. <v> 를 지우면 보고를 다시 만들 수 없다`;
   return !o.plan && o.cleaned.includes("호출자가 지움") ? `all-in-one 이나 ultra-init 이 불렀으면 ${again} --plan '<계획 파일>' 을 파일마다 더해 다시 부른다. 마지막 답의 \`계획:\` 줄이 된다. 다른 스킬이 불렀으면 그대로 둔다` : null;
+}
+
+// The same issue in three rounds needs three rounds on record: given after the first one it ended a run with rounds left.
+function tooSoon(o, rec) {
+  const rounds = new Set(rec.values.map((v) => v.iter)).size;
+  return o["same-issue"] && rounds < 3 ? `--same-issue 를 받지 않았다. 같은 이슈가 서로 다른 반복 3번에 나왔을 때만 쓰는데 판정이 기록된 반복은 ${rounds}회다` : null;
 }
 
 function noted(kept, t, o, models) {
@@ -311,10 +357,42 @@ function weakTests(dir, kept, last) {
   return [...seen].map(([what, a]) => `시험 약점(참고), 반복 ${a.iter} ${a.seat}${a.iter < last ? "(마지막 반복의 답에 없음. 고쳐졌는지 확인하지 않음)" : ""}: ${what}`);
 }
 
-// The gate flag of the report: the no-gate reason prepare was given for <d>, or what the author fills in.
-function gateFlag(why) {
-  if (why && !(why.includes("'") && /["$`\\]/.test(why))) return { flags: [["no-gates", why]], rest: "" };
-  return { flags: [], rest: " (--no-gates '<까닭>' 이나 --gates '<g>' --cleaned '<게이트 기록 폴더의 정리>' 를 더한다)" };
+// Whether the run <v> has been sent back for `what` before; the first time writes it down.
+function askedBefore(dir, what) {
+  const file = join(dir, ASKED);
+  if (isFile(file) && readFileSync(file, "utf8").split("\n").includes(what)) return true;
+  appendFileSync(file, `${what}\n`, { mode: 0o600 });
+  return false;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// The gate folders with a run in the judged repo within a day, each with the last result of every gate. Without gates the
+// report shows none of them, a failure neither.
+function gatesOnRecord(dir, iter, ctx) {
+  const repo = readSeen(dir, iter)?.tree?.repo;
+  if (!repo) return [];
+  const top = norm(ctx, realOr(repo));
+  const here = (r) => r.kind === "observed" && `${norm(ctx, realOr(String(r.cwd)))}${sep}`.startsWith(`${top}${sep}`) && Date.now() - Date.parse(r.startedAt) < DAY_MS;
+  const folders = bases(ctx).known.flatMap((base) => listDir(base).filter((n) => /^ralph-qa-gates\.[A-Za-z0-9]+$/.test(n)).map((n) => join(base, n)));
+  return folders.map((d) => ({ d, runs: isFile(join(d, "evidence.md")) ? rows(join(d, "evidence.md")).filter(here) : [] })).filter((x) => x.runs.length)
+    .map(({ d, runs }) => ({ d, last: [...new Map(runs.map((r) => [r.id, r])).values()].map((r) => `${r.id} 반복 ${r.iter} ${r.verdict}`).join(", ") }));
+}
+
+// --no-gates beside gates on record is sent back once: the caller may have run them for something else. The report then says
+// that they are there. A run with no seat has nothing to pass.
+function besideGates(o, ctx, dir, iter) {
+  const found = o.gates || !dir || !iter ? [] : gatesOnRecord(dir, iter, ctx);
+  if (!found.length) return null;
+  const shown = found.map((x) => `${x.d}(${x.last})`).join(", ");
+  if (!askedBefore(dir, "no-gates")) throw bad(`--no-gates 라고 했는데 이 저장소에서 하루 안에 게이트를 돌린 기록이 있다: ${shown}. 이 검토의 게이트면 --no-gates 를 빼고 --gates '<그 폴더>' --cleaned '<그 폴더의 정리>' 로 부른다. 떨어진 게이트가 있으면 고치고 게이트를 다시 돌린다. 다른 일의 기록이면 같은 명령을 그대로 다시 부른다`);
+  return `이 저장소에서 게이트를 돌린 기록이 있으나 이 보고에 쓰지 않음(--no-gates): ${found.map((x) => `${basename(x.d)}(${x.last})`).join(", ")}`;
+}
+
+// The gate flag of the report: the no-gate reason prepare was given for <d>, or what the author fills in. `say` goes with
+// a reason that no command can repeat.
+function gateFlag(why, platform) {
+  if (why && !nothing(why)) return repeatable(why, platform) ? { flags: [["no-gates", why]], rest: "", say: "" } : { flags: [["no-gates", "<까닭>"]], rest: "", say: ". <까닭> 에는 앞에서 준 --no-gates 의 까닭을 따옴표 없이 적는다" };
+  return { flags: [], say: "", rest: " (--no-gates '<까닭>' 이나 --gates '<g>' --cleaned '<게이트 기록 폴더의 정리>' 를 더한다)" };
 }
 
 // The runtime of this session; with the ids of both in the environment only the author knows which one it is.
@@ -329,9 +407,9 @@ const TESTED = "report 에 --author-tests '<마지막으로 돌린 시험 명령
 const SCOPE = "요청 범위를 넘었다는 blocker 는 변경을 요청대로 좁혀 푼다. 저자가 쓴 계획의 문장은 요청이 아니므로 좁혀도 계획 위반이 아니다. 계획과 달라진 점은 보고에 적는다";
 
 // The next round: a text, then the commands in their order.
-function goOn(o, ctx, dir, t, { run, flags, outside = "" }) {
+function goOn(o, ctx, dir, t, { run, flags, say, outside = "" }) {
   const call = (command, list) => commandLine(command, list, ctx.platform);
-  return [`${outside}blocker 만 고치고 다음 반복(${t.iters + 1})을 돈다. ${SCOPE}. ${RETEST}. 차례로 부른다. 새 <d> 에 short.md 와 spec.md 를 쓴 뒤 prepare 를 부르고, 앞에서 준 --agents, --lens, --author-file, --adversarial 을 같게 준다`,
+  return [`${outside}blocker 만 고치고 다음 반복(${t.iters + 1})을 돈다. ${SCOPE}. ${RETEST}. 차례로 부른다. 새 <d> 에 short.md 와 spec.md 를 쓴 뒤 prepare 를 부르고, 앞에서 준 --agents, --lens, --author-file, --adversarial 을 같게 준다${say}`,
     call("cleanup", [["dir", o.from || "<d>"]]), call("init", []), call("prepare", [["dir", "<새 d>"], ["repo", run.repo || "<저장소>"], ["base", run.base || "<기준>"], ["id", "<새 id>"], ["verdicts", dir], ...flags])];
 }
 
@@ -341,15 +419,15 @@ export function nextStep(o, ctx, dir) {
   const foreign = foreignOf(modelsOf(readAnswers(dir), lastRound(rec)));
   const t = tally(rec.values.filter((v) => v.iter <= rec.max), { foreign });
   const run = o.from ? readRun(o.from) : {};
-  const { flags, rest } = gateFlag(run.nogates);
+  const { flags, rest, say } = gateFlag(run.nogates, ctx.platform);
   const call = (command, list) => commandLine(command, list, ctx.platform);
   const ending = [call("cleanup", [["dir", o.from || "<d>"]]), call("report", [["dir", dir], ["runtime", runtimeIn(ctx.env)], ...flags]) + rest, call("cleanup", [["dir", dir]])];
-  const last = `${t.iters > 1 ? `--gates 가 아니면 ${TESTED}` : ""}report 의 글을 보고에 옮긴 뒤 마지막 명령을 부른다`;
+  const last = `${t.iters > 1 ? `--gates 가 아니면 ${TESTED}` : ""}report 의 글을 보고에 옮긴 뒤 마지막 명령을 부른다${say}`;
   if (foreign.length && t.session.length < 3) return [`세션 모델과 다른 모델로 돈 좌석(${foreign.join(", ")})을 빼면 세션 모델 좌석이 3 미만이다. 차례로 부른다. ${last}`, ...ending];
   if (t.lost.length || t.session.length < 3) return [`problems 의 좌석에 답이 있으면 같은 --iter 로 마저 적는다. 끝내 없으면 차례로 부른다. ${last}`, ...ending];
   const outside = t.outer.length ? "" : "외부 좌석을 앉혔으면 그 판정을 먼저 --seat 로 적는다. ";
-  if (endOf(t, { max: rec.max }).end !== "ITERATE") return [`${outside}고칠 것이 없거나 한도다. 차례로 부른다. ${last}`, ...ending];
-  return goOn(o, ctx, dir, t, { run, flags, outside });
+  if (endOf(t, { max: rec.max }).end !== "ITERATE") return [`${outside}고칠 것이 없거나 한도다. 파일을 더 고치지 않고 남은 blocker 는 보고에 적는다. 차례로 부른다. ${last}`, ...ending];
+  return goOn(o, ctx, dir, t, { run, flags, say, outside });
 }
 
 // How many rounds of the record <v> no report tells of: none once report.md was written after the last verdict.
@@ -360,22 +438,24 @@ export function untold(dir) {
 
 // A round that ends in ITERATE with rounds left is no end: a run once stopped at 2/5 and handed the user a blocker it could
 // have fixed by keeping to the request. Only what the user alone can give ends it here, with the reason in the verdict.
-function notOver(o, ctx, dir, t, end, notes, max) {
-  const left = t.blockers ? `미해소 blocker 가 있다(${t.open.join(", ") || t.blockers})` : "정족수의 항이 모두 참이 아니다";
-  const { flags } = gateFlag(o["no-gates"]);
-  const next = end.rerun ? end.next : goOn(o, ctx, dir, t, { run: {}, flags });
+function notOver(o, ctx, dir, t, end, { notes, max, soon }) {
+  const answer = new Map(readAnswers(dir).map((a) => [a.seat, `${a.seat} 의 답 ${join(dir, a.file)}`]));
+  const left = t.blockers ? `미해소 blocker 가 있다(${t.open.map((s) => answer.get(s) || s).join(", ") || t.blockers})` : "정족수의 항이 모두 참이 아니다";
+  const next = end.rerun ? end.next : goOn(o, ctx, dir, t, { run: {}, ...gateFlag(o["no-gates"], ctx.platform) });
   const message = end.rerun ? "아직 끝나지 않았다. 보고를 내지 않는다. next 대로 게이트를 더 돌린다"
-    : `아직 끝나지 않았다(반복 ${t.iters}/${max}). ${left}. 보고를 내지 않는다. 여기서 끝내거나 사용자에게 고르게 하지 않고 next 대로 고쳐 다음 반복을 돈다. ${SCOPE}. 사용자만 줄 수 있는 것(승인, 권한, 자료, 서로 부딪치는 요청의 결정)이 없으면 풀 수 없는 blocker 가 남았을 때만 같은 명령에 --user-decides '<까닭>' 을 더해 끝낸다`;
+    : `아직 끝나지 않았다(반복 ${t.iters}/${max}). ${soon ? `${soon}. ` : ""}${left}. 보고를 내지 않는다. 여기서 끝내거나 사용자에게 고르게 하지 않고 next 대로 고쳐 다음 반복을 돈다. ${SCOPE}. 사용자만 줄 수 있는 것(승인, 권한, 자료, 서로 부딪치는 요청의 결정)이 없으면 풀 수 없는 blocker 가 남았을 때만 같은 명령에 --user-decides '<까닭>' 을 더해 끝낸다${o["user-decides"] ? `. 받은 까닭("${o["user-decides"]}")은 blocker 마다 저자가 고칠 수 있는지 본 뒤에만 쓴다. 모두 고칠 수 없으면 같은 명령을 그대로 다시 부른다` : ""}`;
   return [{ ok: false, stop: "not-over", end: end.end, message, next, notes }, 3, dir];
 }
 
-// The end the user's own part gives a run with rounds left; it passes no gate.
-const waits = (o, end) => (end.end === "ITERATE" && o["user-decides"] && !end.rerun
+// The end the user's own part gives a run with rounds left; it passes no gate. Only once this round has been sent back with
+// its blockers (notOver): what the author can mend is not the user's to decide.
+const waits = (o, dir, iter, end) => (end.end === "ITERATE" && !end.rerun && askedBefore(dir, `not-over ${iter}`) && o["user-decides"]
   ? { end: "ITERATE(사용자 결정 대기)", why: [o["user-decides"]], next: ["사용자의 답을 받은 뒤 다시 부른다. 통과가 아니다"] } : end);
 
-export async function report(o, ctx) {
-  unfilled(o, ctx);
-  const reasons = checked(o);
+export async function report(given, ctx) {
+  unfilled(given, ctx);
+  const o = filled(given);
+  const reasons = checked(o, given);
   const dir = o.dir ? runFolder(o.dir, ctx, [VERDICTS_KIND]).d : null;
   const rec = dir ? readRecord(dir) : { max: numberOf("max", o.max) ?? 5, values: [], unread: 0 };
   const kept = dir ? readAnswers(dir) : [];
@@ -384,17 +464,21 @@ export async function report(o, ctx) {
   const models = modelsOf(kept, lastRound(rec));
   const t = tally(rec.values.filter((v) => v.iter <= rec.max), { weak: o.unproven, foreign: foreignOf(models, o["not-session"]), blockers: numberOf("blockers", o.blockers, 0) ?? 0 });
   const gate = await gateLines(o, ctx, t.iters);
-  const end = waits(o, endOf(t, { max: rec.max, gateOk: gate.ok, rerun: gate.rerun, reasons, again: o["same-issue"] }));
-  const notes = noted(kept, t, o, models);
-  if (end.end === "ITERATE") return notOver(o, ctx, dir, t, end, notes, rec.max);
+  const soon = tooSoon(o, rec);
+  const end = waits(o, dir, t.iters, endOf(t, { max: rec.max, gateOk: gate.ok, rerun: gate.rerun, reasons, again: soon ? null : o["same-issue"] }));
+  const notes = [soon, ...noted(kept, t, o, models)].filter(Boolean);
+  if (end.end === "ITERATE") return notOver(o, ctx, dir, t, end, { notes, max: rec.max, soon });
+  const last = rec.values.reduce((n, v) => Math.max(n, v.iter), 0);
+  const beside = besideGates(o, ctx, dir, last);
   const { seatLines, countLine, problems } = reportLines(rec);
+  const held = heldToSeats(dir, last, gate.lines, ctx.env);
   const asked = t.outer.length || reasons.some((r) => r !== "no-flag");
   const text = [
     ...callerLines(o, ctx.env), `프로브(관측): ${o.probe || (asked ? "미상" : "미실행 (외부 플래그 없음)")}`, `선택(관측): ${o.choice || "없음"}`,
     ...seatText(t, o, reasons), ...seatLines,
     `외부 전송(선언): ${(o.sent || "").replace(/^외부 전송\(선언\): /, "") || (t.outer.length ? "미상" : "없음")}`,
-    backbone(o, kept, ctx.env, models), axes(t, o, kept), ...gate.lines, ...verdictText(t, end), countLine,
-    ...[...problems, ...notes, ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
+    backbone(o, kept, ctx.env, models), axes(t, o, kept, authorRead(dir, t.iters)), ...held.lines, ...verdictText(t, end), countLine,
+    ...[...problems, ...[held.note, beside].filter(Boolean), ...notes, ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
   ];
   if (dir) writeFileSync(join(dir, FILE), `${text.join("\n")}\n`, { mode: 0o600 });
   const todo = todoOf(o, t.iters);
