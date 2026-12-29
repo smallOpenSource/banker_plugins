@@ -23,6 +23,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { handOver, slideBrief, slideLines } from './briefs.mjs';
+import { saysOf } from './changed-values.mjs';
 import { PF, hashJson, hashPath, readJson, writeJson } from './run-state.mjs';
 
 export const PREVIEWS = 'previews/look.json', SHOTS = 'shots/look.json';
@@ -109,12 +110,15 @@ export function slidesLeft(runDir, screens = withSlides(runDir)) {
 }
 const staleSlides = (screens) => `그림을 찍은 뒤 장이 바뀌었거나 찍지 않은 화면: ${screens.join(', ')}\n할 일: briefing shoot 를 실행. 바뀌지 않은 그림은 다시 찍지 않음`;
 
+const SAME = ['그대로 둠', '고치지 않음'];
+/** The boxes show other texts than before, and the slide says that nothing was done and not what is there now. */
+const unsaid = (r) => Boolean(r.slide?.texts) && SAME.includes(r.slide.result) && !saysOf(r.slide.texts, Object.values(wordsIn(r.slide)).join(' '));
 /** Whoever looked has the last word: only a slide or a picture that is made again gets another answer. */
 export function slidesWrong(runDir, screens = withSlides(runDir)) {
-  const wrong = screens.flatMap((screen) => rowsNow(runDir, screen).filter((r) => r && isWrong(r)));
+  const wrong = screens.flatMap((screen) => rowsNow(runDir, screen).filter((r) => r && (isWrong(r) || unsaid(r))));
   if (!wrong.length) return '';
-  return [`글이나 결과 표시가 그림과 다르다고 검토한 장 ${wrong.length}개`, ...wrong.flatMap((r) => [`  ${r.id}(${r.file} 의 slides[${numberIn(r.id) - 1}]): ${fitsOf(r)}`, ...slideLines(r.slide).map((l) => `    ${l}`)]),
-    '할 일: 그 장의 now, head, body 를 그림과 바뀐 값에 맞게 고침. 결과 표시가 다르면 그 문제를 실제로 고친 항목의 번호를 그 장의 items 에 더함(다른 화면의 항목도 됨). 고침인데 남은 것이 있으면 body 에 남은 것을 적음. 검토한 쪽이 적은 fits 는 고치지 않음',
+  return [`글이나 결과 표시가 그림과 다른 장 ${wrong.length}개`, ...wrong.flatMap((r) => [`  ${r.id}(${r.file} 의 slides[${numberIn(r.id) - 1}]): ${[isWrong(r) ? fitsOf(r) : '', unsaid(r) ? `결과 표시가 "${r.slide.result}" 인데 상자 안 글자가 두 화면에서 다르고, 장의 글이 그것을 말하지 않음` : ''].filter(Boolean).join('. ')}`, ...slideLines(r.slide).map((l) => `    ${l}`)]),
+    '할 일: 그 장의 now, head, body 를 그림과 바뀐 값에 맞게 고침. 결과 표시가 다르면 그 문제를 실제로 고친 항목의 번호를 그 장의 items 에 더함(다른 화면의 항목도 됨). 고침인데 남은 것이 있으면 body 에 남은 것을 적음. 상자 안 글자가 달라졌으면 무엇이 무엇으로 바뀌었는지 화면의 글자 그대로 적음. 검토한 쪽이 적은 fits 는 고치지 않음',
     '그 뒤 아래 명령을 실행. 고친 장의 칸만 비워지고, 그 장만 다시 검토하게 됨', `  node "${PF}" briefing shoot --run "${runDir}"`].join('\n');
 }
 

@@ -4,15 +4,22 @@
 //   valueLine(change)              one of them for a reader: 입력값 "3/4" 대신 "12/29"
 //   changedHere(runDir)            those of the approved sets and records, or before an answer to checkpoint 2 those of the
 //                                  recommended options. { items, held, line }, held: only when the user approves it
+//   droppedIn(at, { changes, items, removes })   [{ texts, places, why }]: texts that the changes took off the screen and the
+//                                  items do not name. why: what `removes` of the change set says of it, or ''
+//   droppedLine(d)                 one of them for a reader: "2층 자리"(S01:start). 까닭: ...
+//   droppedHere(runDir)            [{ items, held, texts, places, why }] of a run, from the pages it has measured
+//   textDiff(a, b)                 { cur, aft }: the texts that one list has more often than the other, or null when none
+//   saysOf(texts, words)           whether `words` name a text that came, or where none came one that is gone
 // A change set gave a date field another date, which its item had not asked for. The slides said that the date had stayed,
 // and the user was told nothing. Nothing here judges a change: it is put before the one who looks and before the user.
+// Another wrote the state of a seat in the place of its floor, and nobody learned that the floor was gone.
 // The edits are read as text and not run, so a value that new code makes shows as gone.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chooseSets, documentText, orderRecords } from './change-set.mjs';
 import { targetsOf } from './picks.mjs';
-import { hashJson } from './run-state.mjs';
-import { DOC_ITEM, loadRun } from './schema.mjs';
+import { filledIn, hashJson } from './run-state.mjs';
+import { DOC_ITEM, groupBy, loadRun } from './schema.mjs';
 
 const AROUND = 400, LONG = 60, MANY = 4;
 /** Where a value stands: a comment, an attribute, the words between two tags, a string of a script, a tag, a number, a word. */
@@ -24,14 +31,18 @@ const NAMES = { value: '입력값', placeholder: '입력란의 안내 글', 'ari
 
 /** Code between the words of a markup string: ' + name + ' or ${name}. The words that it may put there are words too. */
 const CODE = /(["'`])\s*\+[^]*?\+\s*\1|\$\{[^{}]*\}/g, WRITTEN = /([=!]=\s*)?(["'`])([^"'`]*)\2/g;
-const wordsIn = (text) => [...text.split(CODE).filter((_, i) => i % 2 === 0), ...[...text.matchAll(CODE)].flatMap(([code]) => [...code.replace(/^["'`]\s*\+|\+\s*["'`]$/g, '').matchAll(WRITTEN)].filter((m) => !m[1]).map((m) => m[3]))];
+const codeIn = (text) => [...text.matchAll(CODE)].map(([code]) => code.replace(/^["'`]\s*\+|\+\s*["'`]$/g, ''));
+const wordsIn = (text) => [...text.split(CODE).filter((_, i) => i % 2 === 0), ...codeIn(text).flatMap((code) => [...code.matchAll(WRITTEN)].filter((m) => !m[1]).map((m) => m[3]))];
 
 const bare = (s) => s.replace(/\s+/g, ' ').trim();
+/** The names in the code between words. One that is gone took what it showed with it. They are no words for a reader. */
+const namesIn = (text) => codeIn(text).flatMap((code) => (code.replace(/(["'`])[^"'`]*\1/g, ' ').match(/[A-Za-z_$][\w$]*(?:\.[\w$]+)*/g) ?? []));
+
 const inside = (literal) => bare(literal.slice(1, -1));
 /** [name, value] of what a part of TOKEN holds. In a script a number may be a value; elsewhere it is in the words. */
 const VALUES = {
   attr: (g) => (LOOKS.test(g.attr) ? [] : [[g.attr.toLowerCase(), inside(g.value)]]),
-  text: (g) => wordsIn(g.text).map((w) => ['text', bare(w)]),
+  text: (g) => [...wordsIn(g.text).map((w) => ['text', bare(w)]), ...namesIn(g.text).map((n) => ['code', n])],
   string: (g) => (/^[a-z][\w-]*$/.test(inside(g.string)) ? [] : [['string', inside(g.string)]]), // 'full' is a name in the code
   number: (g, script) => (script ? [['number', g.number]] : []),
   word: (g, script) => (!script && FLAGS.includes(g.word) ? [['flag', g.word]] : []),
@@ -86,10 +97,51 @@ const cutTo = (v) => (v.length > LONG ? `${v.slice(0, LONG)}(뒤 줄임)` : v);
 const quoted = (list) => [...list.slice(0, MANY).map((v) => `"${cutTo(v)}"`), ...(list.length > MANY ? [`그 밖 ${list.length - MANY}개`] : [])].join(', ');
 export const valueLine = ({ name, before, after }) => `${NAMES[name] ?? name} ${quoted(before)}${after.length ? ` 대신 ${quoted(after)}` : ' 없앰'}`;
 
+// ---------- what is gone from the screen ----------
+
+const wordsOf = (text) => text.match(/[\p{L}\p{N}]+/gu) ?? [], lettersOf = (word) => word.replace(/\d+/g, ''), kindOf = (word) => word.replace(/\d+/g, '0');
+export function textDiff(a, b) {
+  const cur = more(a, b), aft = more(b, a);
+  return cur.length || aft.length ? { cur, aft } : null;
+}
+/** One word is enough. Whether the rest is true is for the one who looks. "가능으로" names 가능, and "12" does not name 1. */
+export function saysOf({ cur, aft }, words) {
+  const [was, now] = [cur, aft].map((list) => list.flatMap(wordsOf)), come = more(now, was), wanted = come.length ? come : more(was, now);
+  return !wanted.length || wordsOf(words).some((t) => wanted.some((w) => t.startsWith(w) && !/^\d/.test(t.slice(w.length))));
+}
+
+/** 2층 and 3층 are one word here, and a time or a number none: those change with the data. What the source still writes is only not shown now. */
+function droppedTexts(was, now, changes) {
+  const seen = (list) => list.filter((e) => e.visible && e.text), kinds = (list) => seen(list).flatMap((e) => wordsOf(e.text).filter(lettersOf).map(kindOf)), there = kinds(now);
+  const written = new Set(changes.filter((c) => ['text', 'string'].includes(c.name)).flatMap((c) => c.before.flatMap(wordsOf).map(lettersOf))), code = changes.some((c) => c.name === 'code');
+  const lost = new Set(more(kinds(was), there).filter((w) => written.has(lettersOf(w)) || (code && !there.includes(w)))), out = new Map();
+  for (const { text } of seen(was)) {
+    const words = [...new Set(wordsOf(text).filter((w) => lost.has(kindOf(w))).map(lettersOf))], same = kindOf(text);
+    if (words.length && !out.has(same)) out.set(same, { text: bare(text), words, made: !words.some((w) => written.has(w)) });
+  }
+  return [...out.values()];
+}
+
+/**
+ * The dropped texts of several places that no item names in its `fix` or an old wording. `at` is [{ place, was, now }], the
+ * measured elements. What code had made, as the names of a list, is one entry, and one of `removes` answers for it.
+ */
+export function droppedIn(at, { changes, items, removes = [] }) {
+  const out = new Map(), named = (text) => (d) => d.words.every((w) => text.includes(w)), asked = named(items.flatMap((x) => [...x.fix, ...x.wording.map((w) => w.before ?? '')]).join('\n'));
+  for (const { place, was, now } of at) for (const d of droppedTexts(was, now, changes).filter((v) => !asked(v))) {
+    const key = d.made ? '' : d.words.join(' '), had = out.get(key) ?? { texts: [], places: [], why: '' };
+    out.set(key, { texts: [...new Set([...had.texts, d.text])], places: [...new Set([...had.places, place])], why: had.why || filledIn(removes.find((r) => named(r.text)(d))?.why) });
+  }
+  return [...out.values()];
+}
+export const droppedLine = ({ texts, places, why }) => `${quoted(texts)}(${places.join(', ')}). ${why ? `까닭: ${why}` : '까닭을 적지 않음'}`;
+
+// ---------- the sets of a run ----------
+
 /** What the user approved, with the records that were made afterwards. */
 function approvedOf({ approvedItems }, sets, records) {
   const used = approvedItems.map((a) => a.changesSha256);
-  return [...sets.filter((s) => used.includes(hashJson(s))).map((s) => entryOf(s)), ...orderRecords(records).filter((r) => r.active && r.item !== DOC_ITEM).map((r) => ({ items: [r.item], edits: r.edits, held: false }))];
+  return [...sets.filter((s) => used.includes(hashJson(s))).map((s) => entryOf(s)), ...orderRecords(records).filter((r) => r.active && r.item !== DOC_ITEM).map((r) => ({ items: [r.item], edits: r.edits, removes: [], held: false }))];
 }
 /** What is recommended, and each item on hold, which the user may approve too. */
 function proposedOf({ decisions }, sets) {
@@ -97,11 +149,34 @@ function proposedOf({ decisions }, sets) {
   const chosen = [...new Map(picked.flatMap((s) => s.items).filter((x) => action(x) === 'implement').map((x) => [x.item, x])).values()];
   return [...chooseSets(picked, chosen).map((s) => entryOf(s)), ...picked.filter((s) => s.items.length === 1 && action(s.items[0]) === 'hold').map((s) => entryOf(s, true))];
 }
-const entryOf = (set, held = false) => ({ items: set.items.map((x) => x.item), edits: set.edits, held });
+const entryOf = (set, held = false) => ({ items: set.items.map((x) => x.item), edits: set.edits, removes: set.removes ?? [], held });
+
+function readChanges(runDir, docs) {
+  const of = (f) => docs.get(f)?.value, all = (kind) => [...docs.values()].filter((d) => d.kind === kind && d.value).map((d) => d.value), sets = all('change-set'), approval = of('approval-2.json');
+  if (!sets.length) return { entries: [], changes: [] };
+  const entries = approval ? approvedOf(approval, sets, all('supplement')) : proposedOf(of('decisions-2.json'), sets);
+  return { entries, changes: changedValues(documentText(readFileSync(join(runDir, 'base.html'))), entries) };
+}
 
 export function changedHere(runDir, docs = loadRun(runDir)) {
-  const of = (f) => docs.get(f)?.value, all = (kind) => [...docs.values()].filter((d) => d.kind === kind && d.value).map((d) => d.value), sets = all('change-set'), approval = of('approval-2.json');
-  if (!sets.length) return [];
-  const entries = approval ? approvedOf(approval, sets, all('supplement')) : proposedOf(of('decisions-2.json'), sets), held = new Set(entries.filter((e) => e.held).flatMap((e) => e.items));
-  return changedValues(documentText(readFileSync(join(runDir, 'base.html'))), entries).map((c) => ({ items: c.items, held: c.items.some((id) => held.has(id)), line: valueLine(c) }));
+  const { entries, changes } = readChanges(runDir, docs), held = new Set(entries.filter((e) => e.held).flatMap((e) => e.items));
+  return changes.filter((c) => c.name !== 'code').map((c) => ({ items: c.items, held: c.items.some((id) => held.has(id)), line: valueLine(c) }));
+}
+
+const AFTER = 'shots/aft/elements.json', placeOf = (e) => `${e.screen}:${e.state}${e.probe ? `#${e.probe}` : ''}`;
+/** The measured pages that show an entry: the improved page, or before there is one the preview of the item. */
+function shownOf(docs, { items }) {
+  const improved = docs.get(AFTER)?.value, previews = docs.get('previews.json')?.value?.entries ?? [];
+  if (improved) return [improved];
+  const own = previews.filter((e) => e.elements && !e.probe && e.kind !== 'alternative' && e.items.some((id) => items.includes(id)));
+  return (own.some((e) => e.kind === 'single') ? own.filter((e) => e.kind === 'single') : own).map((e) => docs.get(e.elements.file)?.value).filter(Boolean);
+}
+export function droppedHere(runDir, docs = loadRun(runDir)) {
+  const { entries, changes } = readChanges(runDir, docs), current = docs.get('elements.json')?.value?.items ?? [], items = docs.get('items.json')?.value?.items ?? [];
+  const sets = groupBy(entries, (e) => e.items.join()); // an item has its set and the records made afterwards
+  return [...sets.values()].map((list) => ({ ...list[0], removes: list.flatMap((e) => e.removes) })).flatMap((entry) => {
+    const own = changes.filter((c) => c.items.join() === entry.items.join()), at = (list, place) => list.filter((e) => placeOf(e) === place);
+    const places = own.length ? shownOf(docs, entry).flatMap((page) => [...new Set(page.items.map(placeOf))].map((place) => ({ place, was: at(current, place), now: at(page.items, place) }))) : [];
+    return droppedIn(places, { changes: own, items: items.filter((x) => entry.items.includes(x.id)), removes: entry.removes }).map((d) => ({ items: entry.items, held: entry.held, ...d }));
+  });
 }

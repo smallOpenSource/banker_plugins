@@ -1,9 +1,10 @@
-// The values that change sets replace: what the edits say, and which sets of a run count. No browser.
+// The values that change sets replace and the texts they take off the screen: what the edits say, and which sets of a run count. No browser.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
-import { changedHere, changedValues, valueLine } from './lib/changed-values.mjs';
-import { writeJson } from './lib/run-state.mjs';
+import { madeLines } from './lib/agent-files.mjs';
+import { changedHere, changedValues, droppedHere, droppedIn, droppedLine, saysOf, textDiff, valueLine } from './lib/changed-values.mjs';
+import { readJson, writeJson } from './lib/run-state.mjs';
 
 import { answer, change, item, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
 
@@ -51,4 +52,63 @@ test('a run tells the values of what is recommended and on hold, then those of w
   assert.deepEqual(changedHere(dir).map((c) => c.line), [WORDS, '글자 "목록 보기" 대신 "메모 목록 보기"']);
   change(dir, 'modify/supplements/1-S01-1.json', (r) => { r.active = false; });
   assert.equal(changedHere(dir).length, 1);
+});
+
+// A session of Codex put the state of a seat in the place of its floor. The item asked for a state, and nobody was told.
+const DRAW = `$("seats").innerHTML = SEATS.map((s) => '<h3>' + s.name + '</h3><span class="state ' + s.state + '">' + s.floor + '층 자리</span><button data-seat="' + s.id + '">선택</button>').join("");`;
+const STATE = [replace(`'">' + s.floor + '층 자리</span>`, `'" data-mx="add" data-mx-item="S01-1">' + (s.state === "free" ? "이용 가능" : "예약됨") + '</span>`, 'logic')];
+const shown = (...texts) => texts.map((text) => ({ visible: true, text })), SEATS = shown('창가 1번', '2층 자리', '선택', '창가 2번', '3층 자리', '선택'), FREE = shown('창가 1번', '이용 가능', '선택', '창가 2번', '예약됨', '선택');
+const item1 = (...fix) => [{ fix, wording: [] }];
+const dropped = (edits, was, now, { fix = ['카드에 상태를 보임'], removes } = {}) => droppedIn([{ place: 'S01:start', was, now }], { changes: changedValues(DRAW, [{ items: ['S01-1'], edits }]), items: item1(...fix), removes }).map(droppedLine);
+
+test('dropped texts: a text that made room for another is told, until the item or the change set names it', () => {
+  assert.deepEqual(dropped(STATE, SEATS, FREE), ['"2층 자리"(S01:start). 까닭을 적지 않음']);
+  assert.deepEqual(dropped(STATE, SEATS, FREE, { fix: ['"2층 자리" 대신 상태를 보임'] }), []);
+  assert.deepEqual(dropped(STATE, SEATS, FREE, { fix: ['자리마다 상태를 보임'] }).length, 1, 'half of its words is not its name');
+  for (const [why, expected] of [['층은 위에서 고름', '까닭: 층은 위에서 고름'], ['', '까닭을 적지 않음'], ['없음', '까닭을 적지 않음']]) assert.deepEqual(dropped(STATE, SEATS, FREE, { removes: [{ text: '2층 자리', why }] }), [`"2층 자리"(S01:start). ${expected}`]);
+  assert.equal(dropped(STATE, SEATS, FREE, { removes: [{ text: '다른 글자', why: '까닭' }] })[0], '"2층 자리"(S01:start). 까닭을 적지 않음');
+  const both = [replace(`'층 자리</span>`, `'층 자리, ' + s.state + '</span>`, 'logic')];
+  assert.deepEqual(dropped(both, SEATS, shown('창가 1번', '2층 자리, 이용 가능', '선택', '창가 2번', '3층 자리, 예약됨', '선택')), []);
+});
+test('dropped texts: what code had made is one entry, and one reason answers for it', () => {
+  const edits = [replace(`'<h3>' + s.name + '</h3><span`, "'<span", 'logic')], was = shown('도서관 창가', '강당 옆'), at = (more) => dropped(edits, was, shown('2층 자리'), more);
+  assert.deepEqual(at(), ['"도서관 창가", "강당 옆"(S01:start). 까닭을 적지 않음']);
+  assert.deepEqual(at({ removes: [{ text: '강당 옆', why: '이름이 단추에 있음' }] }), ['"도서관 창가", "강당 옆"(S01:start). 까닭: 이름이 단추에 있음']);
+});
+test('dropped texts: data that changed, another number of rows of it, and a window that did not open are none', () => {
+  assert.deepEqual(dropped(STATE, shown('3/4', '14:30', '12명'), shown('12/29', '9:00', '3명')), []);
+  assert.deepEqual(dropped([replace('.a{}', '.b{}', 'css')], SEATS, shown('선택')), [], 'the source still writes it');
+  assert.deepEqual(dropped(STATE, [...SEATS, { visible: false, text: '층 자리 안내' }], SEATS), []);
+});
+test('the texts of two boxes, and whether a slide names one that came', () => {
+  const texts = textDiff(['창가 1번', '2층 자리', '선택'], ['창가 1번', '이용 가능', '선택']);
+  assert.deepEqual(texts, { cur: ['2층 자리'], aft: ['이용 가능'] });
+  assert.equal(textDiff(['선택', '가'], ['가', '선택']), null);
+  for (const [words, expected] of [['자리 이름과 층을 그대로 둠 A1 이름과 층 표시는 바뀌지 않음', false], ['예약됨 표시와 재선택 방지는 추가하지 않아 A1을 처음 화면에서 다시 선택할 수 있음', false], ['층 표시 대신 이용 가능으로 보임', true]]) assert.equal(saysOf(texts, words), expected, words);
+  assert.deepEqual([saysOf({ cur: ['3/4'], aft: ['12/2'] }, '날짜 120개'), saysOf({ cur: ['3/4'], aft: ['12/2'] }, '12월로 바뀜')], [false, true]);
+  assert.deepEqual([saysOf({ cur: ['2층'], aft: [] }, '그대로 둠'), saysOf({ cur: ['2층'], aft: [] }, '2층이 없어짐')], [false, true]);
+});
+
+test('a run tells the texts that its previews lost, and after the approval those that the improved page lost', async (t) => {
+  const lose = (list) => { for (const e of list.items) if (e.text === '목록 보기') e.text = '전체 보기'; };
+  const dir = proposalRun(t, (f) => {
+    const s = f['previews/changes/g/S01-1-A.json'], x = f['items.json'].items[0];
+    s.edits.push({ ...s.edits[0], find: '목록 보기', text: '전체 보기', layer: 'text' });
+    lose(f['previews/elements/V001.json']);
+    x.fix = ['색을 바꿈'];
+  });
+  const LOST = '"목록 보기"(S01:a). 까닭을 적지 않음', told = () => droppedHere(dir).map((d) => [d.items.join(), droppedLine(d)]);
+  assert.deepEqual(told(), [[item(1), LOST]]);
+  await openDraft(dir);
+  const opened = await pf(dir, 'checkpoint', 'open', '2');
+  assert.equal(opened.code, 0, opened.err);
+  assert.ok(opened.out.includes(`\n  승인하면 화면에서 사라지는 글자 1개\n    S01-1 ${LOST}\n`), opened.out);
+  assert.equal((await answer(dir, 2, { answer: 'approved' })).code, 0);
+  const page = readJson(join(dir, 'elements.json'));
+  writeJson(join(dir, 'shots/aft/elements.json'), page);
+  assert.deepEqual(told(), [], 'the improved page has it');
+  lose(page);
+  writeJson(join(dir, 'shots/aft/elements.json'), page);
+  assert.deepEqual(told(), [[item(1), LOST]]);
+  assert.ok(madeLines(dir).includes('구현한 변경으로 화면에서 사라진 글자 1개'));
 });

@@ -115,8 +115,9 @@ export function recheckBrief(runDir, id) {
 // ---------- do the slides fit their pictures ----------
 
 /** `slide` is what look.mjs keeps of a slide: { now, head, body, result, changed }. */
-export const slideLines = ({ now, head, body, result, changed }) => [`장의 글: ${Object.entries({ now, head, body }).filter(([, text]) => text).map(([k, text]) => `${k} ${said(text)}`).join(', ')}`,
-  `결과 표시: ${result || '없음'}`, ...(changed.length ? changed.map((c) => `바뀐 값: ${c}`) : ['바뀐 값: 변경 묶음에서 찾은 것이 없음'])];
+export const slideLines = ({ now, head, body, result, changed, texts }) => [`장의 글: ${Object.entries({ now, head, body }).filter(([, text]) => text).map(([k, text]) => `${k} ${said(text)}`).join(', ')}`,
+  `결과 표시: ${result || '없음'}`, ...(changed.length ? changed.map((c) => `바뀐 값: ${c}`) : ['바뀐 값: 변경 묶음에서 찾은 것이 없음']),
+  ...(texts ? [`상자 안 글자: ${[['현재 화면', texts.cur], ['개선 화면', texts.aft]].map(([name, list]) => `${name}에만 ${list.length ? list.map(said).join(', ') : '있는 것은 없음'}`).join('. ')}`] : [])];
 
 /** `file` is the record of the screen and `rows` its rows that wait for an answer. */
 export function slideBrief(runDir, screen, { file, rows }) {

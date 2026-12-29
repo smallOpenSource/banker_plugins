@@ -459,7 +459,7 @@ test('step 14 does not start with a slide that says something else than its pict
   change(dir, LOOK, (v) => { v.pictures[0].fits = '맞음. 다만 날짜가 바뀜'; });
   assert.match(await refused(), /맞는지 적지 않은 장[^\n]*: S01 1번째/);
   change(dir, LOOK, (v) => { v.pictures[0].fits = '다름: 날짜가 바뀜'; });
-  for (const more of [[], ['--no-look', '그림을 여는 도구가 없음']]) assert.match(await refused(...more), /다르다고 검토한 장 1개\n {2}S01 1번째 장\(briefing\/S01\.json 의 slides\[0\]\): 다름: 날짜가 바뀜\n[^]*briefing shoot --run/);
+  for (const more of [[], ['--no-look', '그림을 여는 도구가 없음']]) assert.match(await refused(...more), /다른 장 1개\n {2}S01 1번째 장\(briefing\/S01\.json 의 slides\[0\]\): 다름: 날짜가 바뀜\n[^]*briefing shoot --run/);
   change(dir, LOOK, (v) => { v.pictures[0].fits = '맞음'; });
   note(['S01-1 입력값 "3/4" 대신 "12/29"']);
   assert.equal(row().fits, '', 'other values were replaced than the one who looked was told');

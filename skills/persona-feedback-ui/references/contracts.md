@@ -360,6 +360,7 @@
 | `copyIds` | 이 편집이 넣는 새 문구의 번호 |
 | `stateSteps` | 이 변경 때문에 진입 동작이 달라지는 상태마다 `{ "screen", "state", "steps", "ready" }` |
 | `probes` | 항목마다 3개까지. 없으면 `probeSkipReason` 에 까닭 |
+| `removes` | 이 변경으로 화면에서 사라지는데 항목의 `fix` 와 `wording` 에 없는 글자마다 `{ "text", "why" }`. 없으면 적지 않음 |
 
 ## 10, 11단계: cross-probes.json
 

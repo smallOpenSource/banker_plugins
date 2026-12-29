@@ -12,7 +12,7 @@
 // then nothing is refused for that and the lines say so.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { changedHere } from './changed-values.mjs';
+import { changedHere, droppedHere, droppedLine } from './changed-values.mjs';
 import { fixesOf, slidesSeen } from './look.mjs';
 import { readJson, readRun, writeJson } from './run-state.mjs';
 import { claudeRecord } from './said-since.mjs';
@@ -183,8 +183,9 @@ function itemLines(opinions, { items, excluded = [] }) {
 
 /** The values of the page that the changes replace, read from the change sets. An item may name none of them. */
 function changedLines(runDir) {
-  const changes = changedHere(runDir), what = existsSync(join(runDir, 'approval-2.json')) ? '구현한 변경이 바꾼 기존 값' : '승인하면 바뀌는 기존 값';
-  return changes.length ? [`${what} ${changes.length}곳`, ...changes.map((c) => `  ${c.items.join(', ')} ${c.line}${c.held ? '(보류한 항목. 따로 승인하면 바뀜)' : ''}`)] : [];
+  const approved = existsSync(join(runDir, 'approval-2.json')), list = (what, unit, rows, on) => (rows.length ? [`${what} ${rows.length}${unit}`, ...rows.map((c) => `  ${c.items.join(', ')} ${c.line}${c.held ? `(보류한 항목. 따로 승인하면 ${on})` : ''}`)] : []);
+  return [...list(approved ? '구현한 변경이 바꾼 기존 값' : '승인하면 바뀌는 기존 값', '곳', changedHere(runDir), '바뀜'),
+    ...list(approved ? '구현한 변경으로 화면에서 사라진 글자' : '승인하면 화면에서 사라지는 글자', '개', droppedHere(runDir).map((d) => ({ ...d, line: droppedLine(d) })), '사라짐')];
 }
 
 /** What the session did and did not do, from the files of the run. For checkpoint 2 and the last message, to be copied as they are. */
