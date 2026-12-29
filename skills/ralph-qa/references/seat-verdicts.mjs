@@ -205,6 +205,9 @@ export function priorOf(dir, ctx) {
 
 const RUNNER = fileURLToPath(new URL("./seat-run.mjs", import.meta.url));
 const quoted = (s) => (s.includes("'") ? `"${s}"` : `'${s}'`);
+// Whether a command can hold the text `s` as it is: one with both kinds of quote cannot be quoted for every shell, and
+// PowerShell 5.1 takes each double quote out of a word it hands to a program.
+export const repeatable = (s, platform) => !(s.includes("'") && /["$`\\]/.test(s)) && !(platform === "win32" && s.includes('"'));
 // A seat-run command to call as it is, in Git Bash and PowerShell alike.
 export function commandLine(command, flags, platform) {
   const path = (p) => quoted(platform === "win32" ? p.replace(/\\/g, "/") : p);

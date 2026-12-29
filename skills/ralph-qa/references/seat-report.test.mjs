@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
 import { exhausted } from "./gate-evidence.mjs";
-import { endOf, tally } from "./seat-report.mjs";
+import { endOf, nextStep, report as reportOf, tally } from "./seat-report.mjs";
 import { FILES_ONLY } from "./test-summary.mjs";
 
 const INNER = ["backbone#1(plan)", "backbone#2(critic)", "backbone-si#3(critic)"];
@@ -478,6 +478,26 @@ test("--same-issue is taken only from the third round on record; before it the w
   const passed = report(judged(w, [[A, A, A]]));
   assert.match(passed.end, /^APPROVE/);
   assert.ok(passed.text.includes(`알림: ${refused(1)}`), "said in the report too");
+});
+
+// PowerShell 5.1 takes a double quote out of a word it hands to a program, and what stood in it may fall apart into words.
+test("a command handed back on Windows holds no double quote: the author writes that value again", async (t) => {
+  const w = world(t);
+  const why = '사용자가 "게이트 없이" 라고 함';
+  const p = w.prepare(["--no-gates", why]);
+  p.json.seats.forEach((s, i) => w.claude(`quote${i}`, s.prompt, [`답\nVERDICT: ${i ? A : I}`]));
+  const v = w.run(["verdicts", "--iter", "1", "--from", p.d]).json.dir;
+  const next = (platform) => nextStep({ from: p.d }, { env: {}, platform }, v);
+  assert.ok(next("linux")[3].endsWith(`--no-gates '${why}'`), next("linux")[3]);
+  const [say, ...commands] = next("win32");
+  assert.ok(commands.length === 3 && commands.every((c) => !c.includes('"')), commands.join("\n"));
+  assert.ok(commands[2].endsWith("--no-gates '<까닭>'"), commands[2]);
+  assert.match(say, /<까닭> 에는 앞에서 준 --no-gates 의 까닭을 따옴표 없이 적는다$/);
+  const given = { dir: v, runtime: "claude", gates: "C:\\g\\ralph-qa-gates.abc", cleaned: '<g> 를 "호출자" 가 지움' };
+  const back = (platform) => reportOf(given, { env: {}, platform }).then(() => null, (e) => e.message);
+  assert.match(await back("linux"), /이 명령으로 다시 부른다: node /);
+  const told = await back("win32");
+  assert.ok(!told.includes("seat-run.mjs") && told.includes("<g> 는 C:/g/ralph-qa-gates.abc") && told.includes("따옴표 없이"), told);
 });
 
 test("--no-gates beside gates run in the same repo is sent back once, then told in the report", (t) => {

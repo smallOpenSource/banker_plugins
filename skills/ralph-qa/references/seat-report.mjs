@@ -18,7 +18,7 @@ import { Stop, bases, isFile, listDir, lstatOr, norm, realOr, runFolder, snapsho
 import { rows } from "./seat-answers.mjs";
 import { readRun, topLevel } from "./seat-payload.mjs";
 import { changedSince, readSeen } from "./seat-seen.mjs";
-import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, recordOf, reportLines } from "./seat-verdicts.mjs";
+import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, recordOf, repeatable, reportLines } from "./seat-verdicts.mjs";
 import { countText, testCounts } from "./test-summary.mjs";
 
 const FILE = "report.md";
@@ -251,6 +251,7 @@ function unfilled(o, ctx) {
   const flags = Object.entries(o).flatMap(([k, v]) => [v].flat().map((x) => [k, fill(x)]));
   const left = [...new Set(flags.flatMap(([, v]) => v.match(HOLE) || []))];
   const what = `채우지 않은 자리표시가 있다: ${holes.map(([k, v]) => `--${k} 의 ${[...new Set([v].flat().join(" ").match(HOLE))].join(", ")}`).join(". ")}`.slice(0, 400);
+  if (!left.length && !flags.every(([, v]) => repeatable(v, ctx.platform))) throw bad(`${what}. ${[...known].map(([k, p]) => `${k} 는 ${p}`).join(", ")} 다. 그 값을 넣고, 따옴표가 든 글은 따옴표 없이 적어 다시 부른다`);
   throw bad(left.length ? `${what}. ${left.join(", ").slice(0, 200)} 자리에 실제 값을 넣어 다시 부른다. 자리표시가 아니라 글이면 꺾쇠를 빼고 적는다` : `${what}. 이 명령으로 다시 부른다: ${commandLine("report", flags, ctx.platform)}`);
 }
 
@@ -387,10 +388,11 @@ function besideGates(o, ctx, dir, iter) {
   return `이 저장소에서 게이트를 돌린 기록이 있으나 이 보고에 쓰지 않음(--no-gates): ${found.map((x) => `${basename(x.d)}(${x.last})`).join(", ")}`;
 }
 
-// The gate flag of the report: the no-gate reason prepare was given for <d>, or what the author fills in.
-function gateFlag(why) {
-  if (why && !nothing(why) && !(why.includes("'") && /["$`\\]/.test(why))) return { flags: [["no-gates", why]], rest: "" };
-  return { flags: [], rest: " (--no-gates '<까닭>' 이나 --gates '<g>' --cleaned '<게이트 기록 폴더의 정리>' 를 더한다)" };
+// The gate flag of the report: the no-gate reason prepare was given for <d>, or what the author fills in. `say` goes with
+// a reason that no command can repeat.
+function gateFlag(why, platform) {
+  if (why && !nothing(why)) return repeatable(why, platform) ? { flags: [["no-gates", why]], rest: "", say: "" } : { flags: [["no-gates", "<까닭>"]], rest: "", say: ". <까닭> 에는 앞에서 준 --no-gates 의 까닭을 따옴표 없이 적는다" };
+  return { flags: [], say: "", rest: " (--no-gates '<까닭>' 이나 --gates '<g>' --cleaned '<게이트 기록 폴더의 정리>' 를 더한다)" };
 }
 
 // The runtime of this session; with the ids of both in the environment only the author knows which one it is.
@@ -405,9 +407,9 @@ const TESTED = "report 에 --author-tests '<마지막으로 돌린 시험 명령
 const SCOPE = "요청 범위를 넘었다는 blocker 는 변경을 요청대로 좁혀 푼다. 저자가 쓴 계획의 문장은 요청이 아니므로 좁혀도 계획 위반이 아니다. 계획과 달라진 점은 보고에 적는다";
 
 // The next round: a text, then the commands in their order.
-function goOn(o, ctx, dir, t, { run, flags, outside = "" }) {
+function goOn(o, ctx, dir, t, { run, flags, say, outside = "" }) {
   const call = (command, list) => commandLine(command, list, ctx.platform);
-  return [`${outside}blocker 만 고치고 다음 반복(${t.iters + 1})을 돈다. ${SCOPE}. ${RETEST}. 차례로 부른다. 새 <d> 에 short.md 와 spec.md 를 쓴 뒤 prepare 를 부르고, 앞에서 준 --agents, --lens, --author-file, --adversarial 을 같게 준다`,
+  return [`${outside}blocker 만 고치고 다음 반복(${t.iters + 1})을 돈다. ${SCOPE}. ${RETEST}. 차례로 부른다. 새 <d> 에 short.md 와 spec.md 를 쓴 뒤 prepare 를 부르고, 앞에서 준 --agents, --lens, --author-file, --adversarial 을 같게 준다${say}`,
     call("cleanup", [["dir", o.from || "<d>"]]), call("init", []), call("prepare", [["dir", "<새 d>"], ["repo", run.repo || "<저장소>"], ["base", run.base || "<기준>"], ["id", "<새 id>"], ["verdicts", dir], ...flags])];
 }
 
@@ -417,15 +419,15 @@ export function nextStep(o, ctx, dir) {
   const foreign = foreignOf(modelsOf(readAnswers(dir), lastRound(rec)));
   const t = tally(rec.values.filter((v) => v.iter <= rec.max), { foreign });
   const run = o.from ? readRun(o.from) : {};
-  const { flags, rest } = gateFlag(run.nogates);
+  const { flags, rest, say } = gateFlag(run.nogates, ctx.platform);
   const call = (command, list) => commandLine(command, list, ctx.platform);
   const ending = [call("cleanup", [["dir", o.from || "<d>"]]), call("report", [["dir", dir], ["runtime", runtimeIn(ctx.env)], ...flags]) + rest, call("cleanup", [["dir", dir]])];
-  const last = `${t.iters > 1 ? `--gates 가 아니면 ${TESTED}` : ""}report 의 글을 보고에 옮긴 뒤 마지막 명령을 부른다`;
+  const last = `${t.iters > 1 ? `--gates 가 아니면 ${TESTED}` : ""}report 의 글을 보고에 옮긴 뒤 마지막 명령을 부른다${say}`;
   if (foreign.length && t.session.length < 3) return [`세션 모델과 다른 모델로 돈 좌석(${foreign.join(", ")})을 빼면 세션 모델 좌석이 3 미만이다. 차례로 부른다. ${last}`, ...ending];
   if (t.lost.length || t.session.length < 3) return [`problems 의 좌석에 답이 있으면 같은 --iter 로 마저 적는다. 끝내 없으면 차례로 부른다. ${last}`, ...ending];
   const outside = t.outer.length ? "" : "외부 좌석을 앉혔으면 그 판정을 먼저 --seat 로 적는다. ";
   if (endOf(t, { max: rec.max }).end !== "ITERATE") return [`${outside}고칠 것이 없거나 한도다. 파일을 더 고치지 않고 남은 blocker 는 보고에 적는다. 차례로 부른다. ${last}`, ...ending];
-  return goOn(o, ctx, dir, t, { run, flags, outside });
+  return goOn(o, ctx, dir, t, { run, flags, say, outside });
 }
 
 // How many rounds of the record <v> no report tells of: none once report.md was written after the last verdict.
@@ -439,8 +441,7 @@ export function untold(dir) {
 function notOver(o, ctx, dir, t, end, { notes, max, soon }) {
   const answer = new Map(readAnswers(dir).map((a) => [a.seat, `${a.seat} 의 답 ${join(dir, a.file)}`]));
   const left = t.blockers ? `미해소 blocker 가 있다(${t.open.map((s) => answer.get(s) || s).join(", ") || t.blockers})` : "정족수의 항이 모두 참이 아니다";
-  const { flags } = gateFlag(o["no-gates"]);
-  const next = end.rerun ? end.next : goOn(o, ctx, dir, t, { run: {}, flags });
+  const next = end.rerun ? end.next : goOn(o, ctx, dir, t, { run: {}, ...gateFlag(o["no-gates"], ctx.platform) });
   const message = end.rerun ? "아직 끝나지 않았다. 보고를 내지 않는다. next 대로 게이트를 더 돌린다"
     : `아직 끝나지 않았다(반복 ${t.iters}/${max}). ${soon ? `${soon}. ` : ""}${left}. 보고를 내지 않는다. 여기서 끝내거나 사용자에게 고르게 하지 않고 next 대로 고쳐 다음 반복을 돈다. ${SCOPE}. 사용자만 줄 수 있는 것(승인, 권한, 자료, 서로 부딪치는 요청의 결정)이 없으면 풀 수 없는 blocker 가 남았을 때만 같은 명령에 --user-decides '<까닭>' 을 더해 끝낸다${o["user-decides"] ? `. 받은 까닭("${o["user-decides"]}")은 blocker 마다 저자가 고칠 수 있는지 본 뒤에만 쓴다. 모두 고칠 수 없으면 같은 명령을 그대로 다시 부른다` : ""}`;
   return [{ ok: false, stop: "not-over", end: end.end, message, next, notes }, 3, dir];
