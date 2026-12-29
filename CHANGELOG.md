@@ -785,6 +785,7 @@
 - `ultra-chain`: 건너뛰거나 멈춘 까닭, 보고 원문을 넣지 못한 까닭, 수용 기준을 고친 까닭에 "없음" 을 적어도 받던 것. 이제 빈 것으로 본다.
 - `all-in-one`, `ultra-chain`, `ultra-init`, `front-qa`, `visual-ralph`: `claude -p` 로 돌린 실행에서 모델이 질문 도구가 있다고 잘못 알리면 비용 한도를 묻고 거기서 끝나던 것. 이제 그 실행은 모델의 말과 상관없이 묻지 않고 이어 간다. 요청에 적은 금액이나 "한도 없음" 은 지금처럼 앞선다.
 - `ultra-chain`: 5단계 critic 좌석에 줄 diff 를 `ralph-qa` 의 `prepare` 로 만든 뒤 그 출력을 따라 `ralph-qa` 의 `verdicts` 와 `report` 까지 부르다가 한 번 거절당하던 것. 이제 `prepare` 는 diff 를 만드는 데만 쓰고, 판정은 연쇄의 장부에만 적는다.
+- `front-qa`: 검토 뒤에 시험 파일이 바뀌어 밀린 줄 번호가 완료 보고의 근거로 그대로 나가던 것. 이제 `front-qa-report.mjs` 가 그 줄이 어느 시험의 것인지 읽어(`test-spans.mjs`), 시험의 일부만 가리키면 그 파일의 시험 목록과 함께 두 번까지 돌려보내고, 보고에는 줄 옆에 시험 이름을 적는다. Architect 가 `architectStatus: APPROVE` 로 답했는데 보고에 "판정 줄 없음" 으로 적히던 것도 고쳤다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

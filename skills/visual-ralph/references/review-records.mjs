@@ -21,8 +21,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 const VERDICT = /^[\s>*_#`[-]*(?:[A-Z]+\s+)?VERDICT\b[\s*_`]*:/;
-// How OMC's Architect ends a review since 5.30. A line that names all three is its instructions, not an answer.
-const STATUS = /^[\s>*_#`[-]*architectStatus[\s*_`]*:[\s*_`]*(?:CLEAR|WATCH|BLOCK)\b(?![\s`]*\|)/;
+// How OMC's Architect ends a review since 5.30: CLEAR, WATCH or BLOCK. A run asked it for APPROVE, BLOCK or ITERATE there, and
+// the report said of its APPROVE that it had given no verdict. A line that names several is its instructions, not an answer.
+const STATUS = /^[\s>*_#`[-]*architectStatus[\s*_`]*:[\s*_`]*(?:CLEAR|WATCH|BLOCK|APPROVED?|ITERATE|REJECT(?:ED)?|REVISE)\b(?![\s`]*\|)/;
+const HELD_BACK = /architectStatus[\s*_`]*:[\s*_`]*(?:ITERATE|REJECT|REVISE)/;
 const BARE = /^[\s>#-]*[*_`[]*(?:APPROVED?|OKAY|ITERATE|REJECT(?:ED)?|REVISE|BLOCK)\b[\]*_`]*\s*(?:$|[-:.])/;
 // An approval on a line of its own. As an item of a list it may be of one criterion.
 const GRANT = /^[\s>#]*[*_`[]*APPROVED?\b[\]*_`]*\s*(?:$|[-:.])/;
@@ -53,8 +55,8 @@ const linesOf = (text) => String(text).replace(/^ {0,3}(`{3,}|~{3,})[^]*?^ {0,3}
 export function verdictOf(text) {
   const lines = linesOf(text), last = (...res) => lines.filter((l) => res.some((re) => re.test(l))).pop();
   const status = last(STATUS), bare = last(BARE), korean = last(KO_GRANT, KO_DENY);
-  const other = GRANT.test(bare ?? "") ? bare : status ?? bare;
-  const kept = !korean || (approved(korean) && (approved(other) || (bare && !approved(bare)))) ? other : korean;
+  const holds = HELD_BACK.test(status ?? ""), other = GRANT.test(bare ?? "") && !holds ? bare : status ?? bare;
+  const kept = !korean || (approved(korean) && (holds || approved(other) || (bare && !approved(bare)))) ? other : korean;
   return (blocked(status) ? status : last(VERDICT) ?? kept)?.trim() ?? null;
 }
 

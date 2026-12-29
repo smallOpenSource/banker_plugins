@@ -359,7 +359,7 @@ test("Codex 의 대체 절차는 같은 회차의 Architect 와 Critic 이 모�
 // 실제 세션. OMC 5.30 의 Architect 는 이 줄로만 판정해, 보고에 "판정 줄 없음" 이라고 적혔다.
 test("OMC 의 Architect 가 낸 architectStatus 줄을 읽고, BLOCK 이면 합의가 아님", () => {
   const seats = (status) => [["architect", 0, [5, `좋음\n\narchitectStatus: ${status}`]], ["critic", 1, [9, "VERDICT: APPROVE"]], ...SEATS.slice(4)];
-  for (const status of ["CLEAR", "WATCH"]) {
+  for (const status of ["CLEAR", "WATCH", "APPROVE"]) { // APPROVE 는 그 말로 답하라고 시킨 세션의 것
     const r = project({ seats: seats(status) }).fill();
     assert.equal(r.rc, 0, r.out);
     assert.ok(r.out.includes(`- Architect 의 마지막 판정 줄: \`architectStatus: ${status}\``), r.out);
@@ -661,6 +661,62 @@ test("before 에 적은 같음은 두 번 돌려보내고, 그래도 같으면 �
   assert.ok(!existsSync(p.file.replace(".json", ".same-asks")), "새 실행은 처음부터 셈");
 });
 
+// 실제 세션(Windows). critic 이 충족표를 낸 뒤 시험 파일이 11줄 줄었고, 세션은 그 번호를 옮겨 적었다. 줄은 모두 있어서 그대로 나갔다.
+const VIEW = [[27, 32, "표 헤더와 행을 보인다"], [34, 39, "검색 상자 속성을 가진다"], [41, 44, "initialQuery 로 거른 첫 화면을 보인다"], [46, 51, "빈 결과는 표와 합계 없이 문구만 보인다"], [53, 57, "합계는 </table> 뒤에 있고 취소를 뺀 값이다"],
+  [59, 62, "모두 취소면 합계는 0원이다"], [65, 85, "입력하면 화면이 그 값으로 다시 그려진다"], [87, 94, "참조 구현과 같은 행 순서와 합계를 낸다"], [96, 100, "고객 이름의 < 는 이스케이프된다"]];
+function viewTests(eol = "\n") {
+  const lines = Array(100).fill("");
+  lines.fill("const helper = 1;", 0, 24);
+  lines[63] = "// 입력 칸의 onChange 를 렌더 도중 한 번 부름";
+  for (const [from, to, name] of VIEW) {
+    lines.fill("  run(a);", from, to - 1);
+    lines[from - 1] = `test("${name}", () => {`;
+    lines[to - 1] = "});";
+  }
+  return lines.join(eol);
+}
+const VIEW_FILE = "test/orders-page-view.test.mjs";
+const viewing = (spans, eol) => {
+  const p = project({ seats: SEATS });
+  put(join(p.repo, VIEW_FILE), viewTests(eol));
+  return { p, ask: (now = spans) => p.fill((d) => { d.items = now.map((s, i) => ({ item: `${i + 1}. 항목`, status: "충족", evidence: [`${VIEW_FILE}:${s}`] })); }) };
+};
+const placeOf = (r, n) => new RegExp(`^\\| ${n}\\. 항목 \\| [^|]* \\| (.*) \\|$`, "m").exec(r.out)?.[1];
+
+test("밀린 시험 줄 번호는 두 번까지 돌려보내며 그 줄의 시험과 파일의 시험 목록을 내고, 고치면 시험 이름과 함께 보고함", () => {
+  for (const eol of ["\n", "\r\n"]) {
+    const { p, ask } = viewing(["38-43", "45-55,76-96", "64-73", "57-62"], eol), first = ask(), said = wrong(first);
+    assert.equal(first.rc, 1, first.out);
+    assert.deepEqual(said.map((l) => /^- (items\[\d\]\.evidence\[0\]) [^ ]*: 시험 하나를 온전히 가리키지 않음/.exec(l)?.[1]), [0, 1, 2, 3].map((i) => `items[${i}].evidence[0]`));
+    assert.ok(said[3].endsWith('지금 그 줄은 `합계는 </table> 뒤에 있고 취소를 뺀 값이다`(53-57) 의 일부, `모두 취소면 합계는 0원이다`(59-62). "4. 항목" 항목을 단언하는 시험의 줄 전체를 적음'), said[3]);
+    assert.ok(said[0].endsWith(`${VIEW_FILE} 의 시험: ${VIEW.map(([from, to, name]) => `${from}-${to} \`${name}\``).join(", ")}`), "목록은 파일마다 한 번");
+    const mended = ask(["27-32", "34-39,41-44,65-85", "53-57", "46-51"]);
+    assert.equal(mended.rc, 0, mended.out);
+    assert.equal(placeOf(mended, 4), `\`${VIEW_FILE}:46-51\`(시험 \`빈 결과는 표와 합계 없이 문구만 보인다\`)`);
+    assert.equal(ask().rc, 1);
+    const third = ask();
+    assert.equal(third.rc, 0, third.out);
+    assert.equal(placeOf(third, 4), `\`${VIEW_FILE}:57-62\`(시험 \`합계는 </table> 뒤에 있고 취소를 뺀 값이다\` 의 일부, \`모두 취소면 합계는 0원이다\`)`, "끝까지 고치지 않으면 보고가 그대로 밝힘");
+    assert.equal(readFileSync(p.file.replace(".json", ".test-asks"), "utf8"), "2");
+  }
+});
+
+test("시험의 안쪽만 가리킨 정직한 근거는 넓혀 적으면 풀리고, 시험 밖의 줄과 읽지 못하는 시험 파일은 막지 않음", () => {
+  const { ask } = viewing(["28-30"]);
+  assert.equal(ask().rc, 1);
+  assert.equal(placeOf(ask(["27-32"]), 1), `\`${VIEW_FILE}:27-32\`(시험 \`표 헤더와 행을 보인다\`)`);
+  const free = viewing(["27", "1-20", "27-62", "27-100"]).ask();
+  assert.equal(free.rc, 0, free.out);
+  assert.deepEqual([1, 2, 3, 4].map((n) => placeOf(free, n).replace(/^`[^`]*`/, "")), ["(시험 `표 헤더와 행을 보인다`)", "(시험 선언 밖의 줄)",
+    "(시험 `표 헤더와 행을 보인다`, `검색 상자 속성을 가진다`, `initialQuery 로 거른 첫 화면을 보인다` 밖에 3개)", "(시험 `표 헤더와 행을 보인다`, `검색 상자 속성을 가진다`, `initialQuery 로 거른 첫 화면을 보인다` 밖에 6개)"]);
+  const p = project({ seats: SEATS });
+  put(join(p.repo, "tests/test_page.py"), "def test_a():\n    assert 1\n    assert 2\n");
+  put(join(p.repo, "test/half.test.ts"), 'test("a", () => {\n  run(\n  b;\n');
+  const other = p.fill((d) => { d.items[0].evidence = ["tests/test_page.py:2", "test/half.test.ts:2-3"]; });
+  assert.equal(other.rc, 0, other.out);
+  assert.ok(other.out.includes("| 1. 표 | 충족 | `tests/test_page.py:2`, `test/half.test.ts:2-3` |"), other.out);
+});
+
 test("홀리스틱 리뷰의 critic 이 따로 없으면 돌려보내고, ralph 를 부르지 않았으면 보고에 밝힘", () => {
   const one = SEATS.slice(0, 5).concat([["critic", 60, [70, "VERDICT: ITERATE"], [80, "VERDICT: APPROVE"]]]), why = /^- reviews: 구현을 승인한 critic 이 기록에 1명임\. [^\n]*4단계의 홀리스틱 리뷰는 따로 띄운 critic 이어야 함/;
   const p = project({ seats: one });
@@ -718,6 +774,9 @@ test("판정 줄은 마지막 것이고, 인용한 줄과 까닭을 적은 줄�
   assert.equal(verdictOf("`architectStatus: CLEAR | WATCH | BLOCK` 으로 끝내라"), null, "지시를 옮긴 줄은 판정이 아님");
   assert.equal(verdictOf("**architectStatus: WATCH**\n\n까닭"), "**architectStatus: WATCH**");
   assert.equal(verdictOf("architectStatus: CLEAR\nVERDICT: ITERATE"), "VERDICT: ITERATE");
+  assert.equal(verdictOf("`architectStatus: APPROVE|BLOCK|ITERATE` 로 끝내라"), null, "그 세션이 시킨 말");
+  assert.deepEqual(["APPROVE", "ITERATE", "REJECT"].map((s) => approved(verdictOf(`architectStatus: ${s}`))), [true, false, false]);
+  for (const said of ["APPROVED\n\narchitectStatus: ITERATE", "판정: APPROVE\n\narchitectStatus: ITERATE"]) assert.equal(verdictOf(said), "architectStatus: ITERATE", "승인하지 않은 쪽을 읽음");
   assert.equal(verdictOf(WATCHED), "APPROVED");
   assert.equal(verdictOf("REJECTED\n\n까닭"), "REJECTED");
   assert.deepEqual(watchOf("**남길 것:** 명도비 3.3:1\n- 남길 것: 없음\n남길 것:\n남길 것이 있음\nVERDICT: APPROVE\narchitectStatus: CLEAR"), ["명도비 3.3:1"]);
