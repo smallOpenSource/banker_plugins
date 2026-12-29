@@ -20,7 +20,7 @@ wbs-gen 스킬의 계획 파일(`plan.json`)과 같은 형식이다. 같은 파�
   "parts": { "app": { "name": "<파트 이름>", "light": "D6EAF8", "dark": "5DADE2" } },
   "rows": [
     { "kind": "group", "wbs": "1", "task": "<묶음>", "owner": "<팀>", "part": "app" },
-    { "kind": "task", "wbs": "1.1", "task": "<작업>", "owner": "<담당>", "priority": "필수", "pending": "<기다리는 것>", "start": "10/19", "end": "10/23", "part": "app" },
+    { "kind": "task", "wbs": "1.1", "task": "<작업>", "owner": "<담당>", "priority": "<자료에 적힌 우선순위>", "pending": "<기다리는 것>", "start": "10/19", "end": "10/23", "part": "app" },
     { "kind": "constraint", "wbs": "C-1", "task": "<외부 선행>", "owner": "<부서>", "date": "10/26" },
     { "kind": "milestone", "wbs": "M1", "task": "<마일스톤>", "date": "11/06" }
   ],
@@ -36,7 +36,7 @@ wbs-gen 스킬의 계획 파일(`plan.json`)과 같은 형식이다. 같은 파�
 | `gates` | `[{ "date", "label" }]`. 그 날짜(시각) 열 왼쪽에 빨간 수직선 |
 | `parts` | 파트 색. `light` 는 묶음 행 바탕, `dark` 는 막대. 6자리 16진수 |
 | `bars` | 우선순위별 막대 색. 파트 색보다 앞섬 |
-| `rows` | `kind` 가 `group`, `task`, `constraint`, `milestone` 인 행 |
+| `rows` | `kind` 가 `group`, `task`, `constraint`, `milestone` 인 행. `priority`, `pending` 은 자료에 없으면 칸을 뺌. `priority` 를 적으면 근거 파일이나 가정이라는 것을 `notes` 에 `우선순위` 로 적음(없으면 WARN) |
 | `legend`, `notes`, `sheet` | 범례 항목, 아래 메모, 시트 이름(XLSX 용) |
 
 - 날짜는 `YYYY-MM-DD` 나 `M/D` 다. `M/D` 는 기간 안의 해로 읽는다

@@ -1432,6 +1432,37 @@ export function archEdges(f, L) {
 }
 
 // 연결의 기하 문제(check 와 자동 배치 고르기가 같이 씀): 선이 지나는 상자, 그림 밖 이름표, 이름표가 덮는 상자.
+// 실제로 그려지는 선의 종류. es: archEdges 결과. own 은 연결에 따로 준 색(범례가 무슨 색을 말하든 있을 수 있음)
+export function archLines(es) {
+  const base = (e) => ACOL[e.kind] || ACOL.control;
+  return {
+    orange: es.some((g) => g.e.kind === 'api' && g.col === ACOL.api),
+    gray: es.some((g) => base(g.e) === ACOL.control && g.col === ACOL.control),
+    data: es.some((g) => g.e.kind === 'data'),
+    dashed: es.some((g) => g.e.kind === 'data' || g.e.kind === 'api'),
+    own: es.some((g) => g.col !== base(g.e)),
+  };
+}
+
+const LINE_WORD = '\\s*(?:굵은|두꺼운|진한|가는|얇은)?\\s*(?:실선|화살표|선(?!택|행|언|정|두))';
+const ORANGE_LINE = new RegExp(`주황(?:색|빛)?${LINE_WORD}`);
+const GRAY_LINE = new RegExp(`회색${LINE_WORD}`);
+// 범례 한 줄이 말하지만 그려지지 않는 선의 이름들. 점선은 상자나 영역의 테두리를 말하는 마디를 뺀다.
+export function legendMissing(text, lines) {
+  const t = String(text);
+  const out = [];
+  if (!lines.orange && !lines.own && ORANGE_LINE.test(t)) out.push('주황 선');
+  if (!lines.gray && !lines.own && GRAY_LINE.test(t)) out.push('회색 선');
+  if (!lines.dashed && t.split(/[,.;]/).some((c) => c.includes('점선') && !/상자|테두리|영역|칩/.test(c))) out.push('점선');
+  return out;
+}
+
+// 머리 설명의 선 풀이. 그려진 것만
+function lineNote(lines, planned) {
+  const said = [lines.orange && '주황 굵은 선은 요청이 흐르는 길', lines.gray && '회색 실선은 실행과 호출', lines.data && '점선은 파일과 설정 읽기', planned && '점선 상자는 예정'].filter(Boolean);
+  return said.length ? `${said.join(', ')}. ` : '';
+}
+
 // 돌려줌: [{ g: archEdges 한 줄, kind: 'cross' | 'out' | 'cover', id: 상자 id }]. 연결 차례, 그 안에서 위 종류 차례.
 export function archFlaws(f, L, es = archEdges(f, L)) {
   const nodes = arr(f.nodes);
@@ -1482,7 +1513,8 @@ function archBody(m, config) {
   const cols = new Set();
   const edges = [];
   const labels = [];
-  for (const { e, id, pts, col, lx, ly, lw } of archEdges(f, L)) {
+  const drawn = archEdges(f, L);
+  for (const { e, id, pts, col, lx, ly, lw } of drawn) {
     cols.add(col);
     // 선과 이름표를 따로 그린다. 이름표는 모든 선과 상자 뒤(SVG 는 나중에 그린 것이 앞)에 그려 선에 가리지 않는다.
     // 마우스를 올리면 보이는 글: 설명, 없으면 이름표, 둘 다 없으면 근거만(근거도 없으면 빈 글).
@@ -1527,8 +1559,10 @@ ${sub.map((t, i) => `<text x="${r.x + 8}" y="${r.y + 34 + i * 14}" class="ns">${
   const nodeD = new Map(nodes.map((n) => [n.id, n]));
   const label = (id) => (nodeD.get(id) || {}).label || (edgesIn.find((e) => (e.id || `${e.from}-${e.to}`) === id) || {}).label || id;
   const rows = scenes.map((s) => `<tr><td class="q">${esc(s.n)}</td><td class="d">${esc(s.sec)}초</td><td>${esc(s.caption)}</td><td class="n">${esc(arr(s.focus).map(label).join(', '))}</td></tr>`).join('');
-  const legend = arr(f.legend).map((t) => `<li>${esc(t)}</li>`).join('');
-  return `<div class="meta">${sent(`${esc(f.note || '')} 자료: <code>arch.json</code>. 주황 굵은 선은 요청이 흐르는 길, 회색 실선은 실행과 호출, 점선은 파일과 설정 읽기, 점선 상자는 예정. 상자와 선에 마우스를 올리면 근거가 보임.`)}</div>
+  const lines = archLines(drawn);
+  // 그려지지 않은 선을 말하는 범례 줄은 내지 않는다(check 가 WARN)
+  const legend = arr(f.legend).filter((t) => !legendMissing(t, lines).length).map((t) => `<li>${esc(t)}</li>`).join('');
+  return `<div class="meta">${sent(`${esc(f.note || '')} 자료: <code>arch.json</code>. ${lineNote(lines, nodes.some((n) => n.planned))}상자와 선에 마우스를 올리면 근거가 보임.`)}</div>
 <style>@keyframes ap{0%{filter:none}${Math.round(hi / 2)}%{filter:drop-shadow(0 0 8px #e65100)}${hi}%,100%{filter:none}}</style>
 <div class="fwrap"><svg class="arch" viewBox="0 0 ${L.width} ${L.height}" width="${L.width}" height="${L.height}" role="img" aria-label="${esc(config.shortName)} 구성도"><defs>${markers}</defs>${parts.slice(0, zones.length).join('')}${edges.join('')}${parts.slice(zones.length).join('')}${labels.join('')}</svg></div>
 ${legend ? `<h2>읽는 법</h2><ul class="meta">${legend}</ul>` : ''}
