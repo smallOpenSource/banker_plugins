@@ -53,6 +53,15 @@ test("답할 수 있는 사용자가 있으면 묻고, 질문 도구가 없어�
 });
 
 test("claude -p 처럼 답할 사용자가 없으면 묻지 않고, 그 사실을 ralph 와 보고에 적음", () => {
+  // 도구 목록에 질문 도구가 없는데도 yes 를 준 세션이 있었음. sdk-cli 는 그 값과 상관없음
+  for (const [entry, tool] of [["sdk-cli", "yes"], ["sdk-ts", "no"], ["sdk-py", "no"]]) {
+    const one = session({ entry }), said = one.start(tool);
+    assert.equal(said.rc, 0, `${entry} ${tool}: ${said.out}`);
+    assert.equal(one.line(), "비용 한도: 답할 사용자가 없는 실행이라 묻지 않고 한도 없이 진행함");
+  }
+  const told = session({ entry: "sdk-cli" });
+  assert.match(HANDED.exec(told.start("yes", "--answer", "5", "--said", "5달러까지만").out)[1], /5 USD 로 이미 답했다/, "처음부터 말한 금액이 앞섬");
+  assert.match(HANDED.exec(told.start("yes", "--answer", "없음", "--said", "한도 없이 해 주세요").out)[1], /한도 없이 하라고 이미 답했다/);
   const s = session({ entry: "sdk-cli" }), r = s.start("no");
   assert.equal(r.rc, 0, r.out);
   assert.match(HANDED.exec(r.out)[1], /headless run, no user can answer[^\n]*건너뛰고 한도 없이 진행한다/);

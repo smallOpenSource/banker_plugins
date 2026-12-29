@@ -7,7 +7,9 @@
  *   node run-cost.mjs line <repo>     the report's line
  *
  * ralph's question ended the turn of a `claude -p` run nobody could answer, and two others went on with reasons they made
- * up. So a script tells whether someone can answer: the session has the question tool, or was not started as an SDK run.
+ * up. So a script tells whether someone can answer: nobody in a `claude -p` run (sdk-cli), whatever the model says of the
+ * tool (one said yes with no such tool in its list, and the run ended on the question); in another SDK run whoever its
+ * question tool reaches; in any other session the user.
  * It keeps the user's words, and the reports read them from here. `omc budget usd` is called only when its own help shows
  * it: an `omc` without the command, that of the 5.30.0 plugin among them, takes the words for a prompt and starts Claude.
  * The record is <repo>/.omc/plans/run-cost.json, of this session alone. Claude Code only: Codex's ralph asks nothing.
@@ -121,7 +123,10 @@ ${text}
 ${o.answer ? "진행하라는 답이면" : "답을 받으면"}: node "${SELF}" start "${repo}" --question-tool ${o["question-tool"]} --answer ${o.answer || "<금액|없음>"} --said '<답 원문>'`, 1];
 }
 
-const nobody = (env, o) => o["question-tool"] === "no" && /^sdk-/.test(env.CLAUDE_CODE_ENTRYPOINT || "");
+function nobody(env, o) {
+  const entry = env.CLAUDE_CODE_ENTRYPOINT || "";
+  return entry === "sdk-cli" || (o["question-tool"] === "no" && entry.startsWith("sdk-"));
+}
 
 const lastOf = (repo, env) => { const r = readJson(recordFile(repo)); return r?.session === env.CLAUDE_CODE_SESSION_ID ? r : null; };
 
