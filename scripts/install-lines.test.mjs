@@ -16,7 +16,7 @@ import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, 
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { decide, replyIn } from "../hooks/reply-check.mjs";
 import { pwshEnv } from "./test-fixtures/pwsh-env.mjs";
@@ -1072,4 +1072,102 @@ test("setup 의 목록은 순서의 조건을 setup-playwright 가 필요한 조
     assert.match(text, /^3\. \*\*마무리 보고\(한글\)\*\*: [^\n]*`\[보낼 글\]` 과 `답에 그대로 옮길 줄:` 뒤의 글을 스킬마다 글자 그대로 먼저 붙인다\. 고른 항목마다 한 묶음이고, 이미 있어 깔지 않은 항목도 빼지 않는다\./m, file);
     assert.match(text, /검증 절에 있는 명령은 설치가 모두 끝난 뒤 적힌 그대로 돌린다\. 이미 있어 깔지 않은 항목의 것도 돌린다\./, file);
   }
+});
+
+// Rocky 8 과 Intel macOS 에서 pip 이 맞는 wheel 이 없는 새 semgrep 의 sdist 를 골라, 핵심 실행 파일 없이 종료 0 으로 끝났다.
+// RHEL 8 의 python3(3.6)은 0.81.0 을 깔았다. semgrep 이 안 돌자 cat 으로 읽고 5행을 6행이라 적었다(2026-12-28).
+const AUDIT = "skills/audit-security/SKILL.md";
+const auditBlock = (lang) => [...read(AUDIT).matchAll(/```(\w*)\n([\s\S]*?)```/g)].find((m) => m[1] === lang && m[2].includes("--only-binary semgrep"))?.[2] ?? "";
+const NO_CORE = "Failed to find semgrep-core in PATH or in the semgrep package.";
+const SEMGREP = (core) => `#!/bin/sh
+[ "$1" = --version ] && { ${core ? "echo 1.157.0" : `echo '${NO_CORE}' >&2; exit 2`}; exit; }
+${core ? "" : `echo '${NO_CORE}' >&2; exit 2`}
+[ -s probe.yml ] || exit 7
+n=$(grep -n 'eval(' probe.py | cut -d: -f1); echo '{"results":[{"start":{"col":1,"line":'"$n"',"offset":1}}]}'
+`;
+// 가짜 Python: 판 확인은 문서의 식을 그대로 읽어 견주고, pip 은 맞는 wheel 이 없으면 --only-binary 가 있을 때만 실패함
+const fakePython = (minor, { wheel, core, log, dir }) => `#!/bin/sh
+echo "$*" >> "${log}"
+case "$1 $2" in
+  "-c "*) min=$(printf %s "$2" | sed -n 's/.*sys\\.version_info < (3, \\([0-9]*\\)).*/\\1/p'); [ ${minor} -ge "\${min:-0}" ]; exit;;
+  "-m venv") mkdir -p "$4/bin" "$4/Scripts"; rm -rf "$4/${dir === "bin" ? "Scripts" : "bin"}"; cp "$0" "$4/${dir === "bin" ? "bin/python" : "Scripts/python.exe"}"; exit;;
+  "-m pip") at="$(dirname "$0")/${dir === "bin" ? "semgrep" : "semgrep.exe"}"
+    case "$*" in *"--only-binary semgrep "*) ${wheel ? "" : "echo 'ERROR: No matching distribution found for semgrep' >&2; exit 1"};; *) cp "${log}.nocore" "$at"; exit;; esac
+    cp "${log}.${core ? "core" : "nocore"}" "$at"; exit;;
+esac
+exit 9
+`;
+// pwsh 의 시작 캐시는 한 폴더를 같이 씀(새 폴더마다 몇 초씩 더 걸림)
+const AUDIT_ENV = pwshEnv();
+after(() => rmSync(AUDIT_ENV.home, { recursive: true, force: true }));
+const runAudit = (t, sh, { pythons = {}, path, wheel = true, core = true }) => {
+  const ps = sh === "powershell", home = realpathSync(mkdtempSync(join(tmpdir(), "banker-audit-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const bin = join(home, "fakebin"), log = join(home, "log"), exe = (file, text) => writeFileSync(file, text, { mode: 0o755 });
+  mkdirSync(bin);
+  for (const n of ["mktemp", "grep", "sed", "ls", "head", "cat", "cut", "cp", "rm", "mkdir", "dirname"]) symlinkSync(["/usr/bin", "/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
+  exe(`${log}.core`, SEMGREP(true));
+  exe(`${log}.nocore`, SEMGREP(false));
+  if (path !== undefined) exe(join(bin, "semgrep"), SEMGREP(path));
+  for (const [name, minor] of Object.entries(pythons)) exe(join(bin, name), fakePython(minor, { wheel, core, log, dir: ps ? "Scripts" : "bin" }));
+  const file = join(home, "audit.ps1");
+  if (ps) writeFileSync(file, `\ufeff${auditBlock("powershell")}`);
+  const run = () => {
+    writeFileSync(log, "");
+    const [cmd, args] = ps ? [PS, ["-NoProfile", "-NonInteractive", "-File", file]] : [sh, [...(sh.endsWith("zsh") ? ["-f"] : ["--noprofile", "--norc"]), "-c", auditBlock("bash")]];
+    const r = spawnSync(cmd, args, { encoding: "utf8", cwd: home, env: { ...AUDIT_ENV.env, HOME: home, PATH: bin, TMPDIR: home } });
+    return { says: r.stdout.split("\n").filter((l) => l.startsWith("판정: ")).join("\n"), err: r.stderr, log: readFileSync(log, "utf8") };
+  };
+  return { run, home, bin };
+};
+const AUDIT_SHELLS = [...SHELLS, ...(PS ? ["powershell"] : [])];
+
+test("audit-security 의 semgrep 블록이 wheel 만 받아 깔고, 핵심 실행 파일까지 도는 것만 있다고 함", { skip: WINDOWS && "가짜 도구가 sh 스크립트" }, (t) => {
+  for (const sh of AUDIT_SHELLS) {
+    const ps = sh === "powershell", py = ps ? "py" : "python3.12", at = ps ? "Scripts/semgrep.exe" : "bin/semgrep";
+    const fresh = runAudit(t, sh, { pythons: { [py]: 12 } }), ok = `판정: semgrep 은 ${fresh.home}/.local/share/banker-semgrep/${at} (1.157.0)`;
+    const first = fresh.run();
+    assert.equal(first.says, ok, `${sh}: ${first.err}`);
+    assert.match(first.log, /^-m pip install -q --disable-pip-version-check --only-binary semgrep semgrep>=1\.76$/m, sh);
+    const again = fresh.run();
+    assert.deepEqual([again.says, again.log], [ok, ""], `${sh}: 두 번째는 Python 도 부르지 않음`);
+    writeFileSync(join(fresh.home, ".local/share/banker-semgrep", at), SEMGREP(false));
+    assert.equal(fresh.run().says, ok, `${sh}: 깨진 venv 는 다시 만듦`);
+
+    const own = runAudit(t, sh, { path: true }), had = own.run();
+    assert.deepEqual([had.says, had.log], [`판정: semgrep 은 ${own.bin}/semgrep (1.157.0)`, ""], sh);
+    assert.match(runAudit(t, sh, { path: false, pythons: { [py]: 12 } }).run().says, /banker-semgrep/, `${sh}: PATH 의 것이 핵심 실행 파일 없이 깔려 있음`);
+  }
+});
+
+test("audit-security 의 semgrep 블록이 옛 Python, Python 없음, 맞는 wheel 없음, 핵심 실행 파일 없음을 미커버로 적음", { skip: WINDOWS && "가짜 도구가 sh 스크립트" }, (t) => {
+  for (const sh of AUDIT_SHELLS) {
+    const ps = sh === "powershell", name = ps ? "python" : "python3", noPython = "판정: SAST 미커버 - venv 를 만들 수 있는 Python 3.9 이상이 없음. setup-python 스킬을 권함";
+    assert.equal(runAudit(t, sh, {}).run().says, noPython, sh);
+    const old = runAudit(t, sh, { pythons: { [name]: 6 } }).run();
+    assert.equal(old.says, noPython, sh);
+    assert.doesNotMatch(old.log, /-m (?:venv|pip)/, sh);
+    assert.match(runAudit(t, sh, { pythons: { [name]: 6, [ps ? "python3" : "python3.9"]: 9 } }).run().says, /^판정: semgrep 은 /, `${sh}: 3.6 옆의 3.9`);
+    const none = runAudit(t, sh, { pythons: { [name]: 12 }, wheel: false }).run();
+    assert.equal(none.says, `판정: SAST 미커버 - semgrep 을 깔지 못함. 위의 오류가 No matching distribution found 면 이 기기와 ${name} 에 맞는 wheel 이 없음`, sh);
+    assert.match(none.err, /No matching distribution found for semgrep/, sh);
+    assert.equal(runAudit(t, sh, { pythons: { [name]: 12 }, core: false }).run().says, `판정: SAST 미커버 - semgrep 이 깔렸으나 핵심 실행 파일이 돌지 않음: ${NO_CORE}`, sh);
+  }
+});
+
+test("audit-security 가 소스를 직접 읽을 때 쓰는 명령이 줄 번호를 찍음", { skip: WINDOWS && "bash 블록" }, (t) => {
+  const lines = section(AUDIT, "### SAST").split("\n").filter((l) => l.startsWith("git -C "));
+  assert.equal(lines.length, 2);
+  const root = mkdtempSync(join(tmpdir(), "banker-audit-src-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/list.js"), "const cp = require('child_process');\n\nmodule.exports = (dir) => {\n  // 목록\n  return cp.execSync('ls ' + dir);\n};\n");
+  const run = (line, repo) => spawnSync("/bin/bash", ["--noprofile", "--norc", "-c", (repo ? line : line.replace("--untracked", "--no-index")).replace("<소스 경로들>", "src").replace("<더 읽을 파일>", "src/list.js")],
+    { encoding: "utf8", env: { PATH: process.env.PATH, HOME: root, ROOT: root, GIT_CEILING_DIRECTORIES: dirname(root) } }).stdout;
+  const seen = (repo) => { for (const line of lines) assert.match(run(line, repo), /^src\/list\.js:5: {2}return cp\.execSync\(/m, `${repo ? "저장소" : "저장소 아님"}: ${line}`); };
+  seen(false);
+  spawnSync("git", ["init", "-q", root]);
+  seen(true);
+  assert.match(run(lines[1], true), /^src\/list\.js:1:[\s\S]*^src\/list\.js:6:/m);
+  assert.match(section(AUDIT, "## 불변 원칙"), /`LINE` 은 도구의 JSON 이나 `-n` 출력에 찍힌 번호를 옮긴다/);
 });
