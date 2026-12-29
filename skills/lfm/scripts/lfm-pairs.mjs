@@ -182,6 +182,20 @@ function titlesOf(page) {
     ? [{ quote, before: beside(i, -1), next: beside(i, 1) }] : []));
 }
 
+// quote 가 쪽의 절 제목이면 그 바로 아래 문단의 문장 셋까지, 아니면 빈 배열. "Part 1: Dual writing" 이 근거 표의 구절로 나간 답이 있었다.
+// 표시가 없는 글에서는 앞이 문장으로 끝나고 바로 뒤에 본문이 오는 짧은 줄만 제목으로 본다. 목록의 줄("Write to both tables")은 구절로 쓸 수 있다
+export function underTitle(page, quote) {
+  const lines = page.split(/\r?\n/), want = letters(quote), ends = (s) => /[.!?。]["\u201d)]?$/.test(s), isLine = (l) => l?.trim();
+  if (!want || ends(quote.trim()) || quote.split(' ').length > TITLE || /:$|[={};$<>\\]|":/.test(quote)) return [];
+  for (const [i, line] of lines.entries()) {
+    const heading = /^[ \t]*#{1,6}[ \t]/.test(line);
+    if (letters(cleaned(line.replace(MARK, ''))) !== want || (!heading && (MARK.test(line) || isLine(lines[i - 1]) || isLine(lines[i + 1])))) continue;
+    const said = passages(lines.slice(i + 1).join('\n').trim().split(/\n\s*\n/)[0]).filter(ends);
+    if (said.length && (heading || ends(cleaned(lines.slice(0, i).filter(isLine).pop() ?? '.')))) return said.slice(0, 3);
+  }
+  return [];
+}
+
 // 절 제목이나 목록의 줄 가운데 방법의 이름이 든 것. 쪽마다 하나씩 먼저, 이름만 있는 제목과 명령은 뒤로. [{ group, url, quote, before, next }]
 export function findTitles(pages, words) {
   const wants = words.slice(0, NAMES).map((word) => ({ roots: rootsOf(word), flat: letters(word) })).filter((w) => w.roots.length && w.flat.length > 2), seen = new Set();

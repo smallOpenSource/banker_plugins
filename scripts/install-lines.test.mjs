@@ -538,7 +538,7 @@ test("관리자 권한 줄이 root, sudo 없음, 암호 없이 됨, 암호 필�
 test("setup-node 의 검증이 corepack 을 켜지 않고, 선택 단계는 nvm 을 읽은 뒤에 함", () => {
   const file = "skills/setup-node/SKILL.md";
   assert.doesNotMatch(section(file, "## 검증"), /corepack/);
-  assert.match(section(file, "## 선택: corepack"), /^\. "\$HOME\/\.nvm\/nvm\.sh" && [^\n]*corepack enable/m);
+  assert.match(section(file, "## 선택: corepack"), /^\. "\$HOME\/\.nvm\/nvm\.sh"; case "\$\(command -v node\)" in "\$HOME"\/\.nvm\/\*\) [^\n]*corepack enable[^\n]*; false ;; esac/m);
   assert.equal(read(file).match(/corepack enable/g).length, 1);
 });
 

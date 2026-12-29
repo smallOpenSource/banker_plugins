@@ -117,11 +117,13 @@ function cells(o) {
 const doneWords = (o) => (splitOf(o)?.bad || [wayName(o.row.do, o.row.device)]).join(' / ');
 /** 모델이 적어야 하는 앞뒤 칸의 이름 */
 export const ownCells = (o) => ['before', 'after'].filter((k, i) => !cellsOf(o)[i]);
+/** 놀아 본 판들에서 움직이던 것이 다른 것에 닿아 사라진 듯한 장의 수 */
+const metIn = ({ runs }) => runs.reduce((n, r) => n + r.events.filter((e) => e.touch).length, 0);
 const placeOf = (b) => '[' + [b.x, b.y, b.w, b.h].join(', ') + ']';
 /** 놀아 본 판의 수와 시간, 그동안 닿은 듯한 장의 수. 놀아 보기가 아니면 빈 글 */
-function played({ way, runs }) {
-  const met = runs.reduce((n, r) => n + r.events.filter((e) => e.touch).length, 0);
-  return way.play ? runs.length + '판, 모두 ' + runs.length * way.secs + '초를 놀아 봄. 움직이던 것이 다른 것에 닿아 사라진 듯한 장 ' + met + '개. ' : '';
+function played(d) {
+  const { way, runs } = d;
+  return way.play ? runs.length + '판, 모두 ' + runs.length * way.secs + '초를 놀아 봄. 움직이던 것이 다른 것에 닿아 사라진 듯한 장 ' + metIn(d) + '개. ' : '';
 }
 function watchedWords(d) {
   const other = list(d.other).length ? '. 닿은 때에 바뀌어 남은 다른 자리: ' + d.other.map(placeOf).join(', ') : '';
@@ -146,7 +148,7 @@ const pointsAtBug = (o) => o.row.kind === 'score' && !o.blocked && !o.error && o
 const touched = (o) => (pointsAtBug(o) ? touchesOf(o.main.events) : []);
 function touchHint(list) {
   const all = list.map((t) => t.frame + '번 장 (' + t.x + ', ' + t.y + ')' + (t.lit ? '(닿은 것의 색이나 꼴도 바로 그때 바뀜)' : '')).join(', ');
-  return '잰 것은 결함을 가리킴: 점수 자리가 내내 그대로인데 움직이던 것이 다른 것에 닿는 자리에서 사라짐: ' + all + '. 확대 그림에서 분홍 표시는 사라지기 바로 앞의 자리, 주황 표시는 그것이 이어 갔을 자리. 장 사이가 0.2초라 닿는 순간은 찍히지 않을 수 있으니, 주황 표시가 받는 것에 걸치고 다음 장에 없으면 닿은 것임. 안내가 말한 대상이면 verdict 는 결함, frame 은 그 장 번호. 짚은 장에 그것이 아직 보이면 사라진 것도 닿은 것도 아님';
+  return '잰 것은 결함을 가리킴: 점수 자리가 내내 그대로인데 움직이던 것이 다른 것에 닿는 자리에서 사라짐: ' + all + '. 확대 그림에서 분홍 표시는 사라지기 바로 앞의 자리, 주황 표시는 그것이 이어 갔을 자리. 장 사이가 0.2초라 닿는 순간은 찍히지 않을 수 있으니, 주황 표시가 받는 것에 걸치고 다음 장에 없으면 닿은 것임. 안내가 말한 대상이면 verdict 는 결함, frame 은 그 장 번호. 짚은 장의 주황 표시 자리에 그것이 아직 보이면 사라진 것도 닿은 것도 아님. 다른 자리에 보이는 같은 꼴은 다른 것임';
 }
 export const bugHint = (o) => (astray(o) ? astrayHint(o) : touched(o).length ? touchHint(touched(o)) : pointsAtBug(o) ? (o.main.way.play ? '결함일 수 있음(조작한 것이 자리를 옮긴 것뿐이면 아님)' : '잰 것은 결함을 가리킴') + ': 점수 자리가 내내 그대로인데 ' + framesOf(o.main.events) + '번 장에서 무엇이 닿거나 사라짐. 확대 그림 한 장에서 그 장만 보고, 안내가 말한 대상이면 verdict 는 결함, frame 은 그 장 번호. 그 그림의 위쪽 띠에 숫자가 온전히 보이지 않으면 at 을 고치고 run 을 다시 실행함' : '');
 
@@ -256,6 +258,27 @@ export function noteShown(outs, state, asked = []) {
     state.asked[o.row.n] = { film, times: was && was.film === film ? was.times + 1 : 1 };
   }
 }
+/** 잰 것은 숫자가 바뀌지 않는 결함을 가리키는데(닿아 사라진 장이 여럿) 확인하지 못함 으로 둔 줄 */
+const suspect = (o) => open(o.row) && touched(o).length > 0 && metIn(o.main) > 1;
+/** 닿은 듯한 장에 적은 saw 의 글들 */
+const sawOf = (o) => touched(o).map((t) => String(o.row.saw?.[t.frame] ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+function recheckHint(o, same) {
+  const at = touched(o).map(({ frame, x, y }) => frame - 1 + '번 장의 분홍 표시 (' + x + ', ' + y + ') 에 있던 것이 ' + frame + '번 장의 그 자리나 주황 표시 자리에 있는지').join(', ');
+  return (same ? 'saw 에 글자까지 같은 글이 둘 이상임(다른 줄 포함). ' : '') + '잰 것은 움직이던 것이 다른 것에 닿아 사라졌다고 함. 그림을 다시 열고 표시 자리만 봄: ' + at + '. 다른 자리에 보이는 같은 꼴은 다른 것임. 없으면 닿은 것이니 verdict 는 결함, frame 은 그 장 번호. 그래도 확인하지 못함 이면 saw 를 장마다 지금 본 것으로 다시 적고 because 에 까닭을 적음';
+}
+/** 닿은 듯한 장을 두고 확인하지 못함 이라 한 줄에 recheck(그림을 다시 보라는 말)를 더함. 같은 촬영에서는 한 번만 */
+export function doubt(outs, state) {
+  const all = outs.filter((o) => open(o.row)).flatMap(sawOf);
+  return outs.map((o) => {
+    const mine = open(o.row) ? sawOf(o) : [], same = mine.some((text) => all.indexOf(text) !== all.lastIndexOf(text));
+    const due = !o.lapsed && (same || suspect(o)) && (state.doubted || {})[o.row.n] !== filmOf(o);
+    return due ? { ...o, recheck: recheckHint(o, same) } : o;
+  });
+}
+/** 다시 보라고 돌려보낸 줄(asked)과 그때의 그림을 적어 둠 */
+export function noteDoubt(asked, state) {
+  for (const o of asked) (state.doubted ||= {})[o.row.n] = filmOf(o);
+}
 const NOWHERE = 'about:blank'; // 게임을 열기 앞의 빈 페이지. 뒤로 가기로 돌아간 것이라 단추의 결함이 아님
 const MORE = '두 번 다 그대로로 쟀고 안내에 있는 조작이면 결함 임. 자리를 잘못 짚은 것이면 more 에 다른 자리를 더하고 run 을 다시 실행함';
 const written = (v) => filled(String(v ?? ''));
@@ -311,6 +334,7 @@ export function verdictProblem(o) {
     [o.left && !reason(r), '조작 뒤 ' + o.left + ' 로 옮겨 감. 그곳이 게임의 화면인지 because 에 적음'],
     [astray(o), bugHint(o)],
     [open(r) && unsaid(r, o).length, bugHint(o) + '. 아니면 "saw": {' + unsaid(r, o).map((f) => '"' + f + '": "<' + f + '번 장과 그 앞뒤에서 사라진 것과 주황 표시 자리에 있는 것>"').join(', ') + '} 를 장마다 적음'],
+    [open(r) && o.recheck, o.recheck],
     [open(r) && bugHint(o) && !touched(o).length && !namesFrame(r, o.main.events), bugHint(o) + '. 아니면 그 장 번호와 거기서 본 것을 because 에 적음'],
     [open(r) && !reason(r), 'because 에 확인하지 못한 까닭을 적음'],
     [open(r) && r.kind === 'score' && !playsIn(r) && !o.froze && !o.left, '확인하지 못함 은 놀아 본 뒤에만 됨. more 에 {"play": true} 를 더하고 run 을 다시 실행함'],
@@ -367,13 +391,24 @@ function pressTitle(group, rows) {
   const acts = [...new Set(group.flatMap((o, i) => (splits[i] ? splits[i].bad : shortName(o.row.do, o.row.device))))].join(', ');
   return by(acts) + (group[0].row.kind === 'start' ? ' 시작되지 않음' : ' 안내대로 되지 않음') + (fine.length ? '. ' + fine.join(', ') + ' 때는 바뀜' : '');
 }
+const frameWords = (o, frame) => frame + '번 장(시작하고 약 ' + ((frame * o.main.shown.every) / 1000).toFixed(1) + '초 뒤)';
+/** 되풀이할 순서 한 줄. act 는 마지막에 할 것 */
+function stepsText(o, devices, state, act) {
+  const r = o.row, enter = r.kind === 'start' ? '' : enterWords(o, state);
+  return '되풀이할 순서: ' + ['게임을 새로 엶(' + devices + ')', ...(enter ? ['시작: ' + enter] : []), ...list(r.prep).map((a) => actName(a, r.device)), act].map((s, k) => k + 1 + ') ' + s).join(' ');
+}
+/** 잰 것은 결함을 가리키는데 모델이 확인하지 못한 줄. 결함으로 세지 않되 보고 맨 위에 냄 */
+function suspectText(o, state) {
+  const frames = touched(o).map((t) => t.frame), name = nameOf(o.row.device);
+  return ['- **' + name + ': 잰 것은 점수나 목숨 숫자가 안내대로 바뀌지 않는 결함을 가리킴** (줄 ' + o.row.n + '). 기대: ' + cell(o.row.expect) + '. 움직이던 것이 다른 것에 닿아 사라진 ' + frames.join(', ') + '번 장에서 숫자가 그대로임. 에이전트의 판정은 확인하지 못함. 직접 확인할 것',
+    '   - ' + stepsText(o, name, state, o.main.way.name + '. ' + frameWords(o, frames[0]) + '에 닿은 것으로 잼'), ...o.sheets.slice(0, 1).map((s) => '   - 확대 그림: ' + s.file)];
+}
 function bugText(group, i, plan, state) {
-  const [o] = group, r = o.row, devices = [...new Set(group.map((x) => nameOf(x.row.device)))].join(', '), enter = r.kind === 'start' ? '' : enterWords(o, state);
+  const [o] = group, r = o.row, devices = [...new Set(group.map((x) => nameOf(x.row.device)))].join(', ');
   const works = r.kind === 'start' ? [...new Set(plan.rows.filter((x) => x.kind === 'start' && x.verdict === '됨').map((x) => actName(x.do, x.device)))] : [];
   const what = o.idle ? '아무것도 하지 않아도 게임이 멈춤' : o.froze ? o.stuck.name + ' 뒤에 게임이 멈춤(그대로 두면 멈추지 않음)' : r.kind === 'score' ? (r.at ? '점수나 목숨 숫자가 안내대로 바뀌지 않음' : '이기고 지는 것이 안내대로 되지 않음') : pressTitle(group, plan.rows);
-  const steps = ['게임을 새로 엶(' + devices + ')', ...(enter ? ['시작: ' + enter] : []), ...list(r.prep).map((a) => actName(a, r.device)),
-    o.idle ? '아무것도 하지 않고 ' + Math.ceil(filmLength(o.stuck) / 1000) + '초쯤 둠' : r.kind === 'score' ? o.main.way.name + (!Number.isInteger(r.frame) ? '' : '. ' + r.frame + '번 장(시작하고 약 ' + ((r.frame * o.main.shown.every) / 1000).toFixed(1) + '초 뒤)에 그 행동이 일어남') : group.map((x) => nameOf(x.row.device) + ' ' + doneWords(x)).join(' / ')];
-  return [i + 1 + '. **' + devices + ': ' + what + '** (줄 ' + group.map((x) => x.row.n).join(', ') + ')', '   - 되풀이할 순서: ' + steps.map((s, k) => k + 1 + ') ' + s).join(' '),
+  const act = o.idle ? '아무것도 하지 않고 ' + Math.ceil(filmLength(o.stuck) / 1000) + '초쯤 둠' : r.kind === 'score' ? o.main.way.name + (!Number.isInteger(r.frame) ? '' : '. ' + frameWords(o, r.frame) + '에 그 행동이 일어남') : group.map((x) => nameOf(x.row.device) + ' ' + doneWords(x)).join(' / ');
+  return [i + 1 + '. **' + devices + ': ' + what + '** (줄 ' + group.map((x) => x.row.n).join(', ') + ')', '   - ' + stepsText(o, devices, state, act),
     '   - 기대: ' + cell(r.expect), '   - 앞 그림: ' + shown(cells(o)[0]), '   - 뒤 그림: ' + shown(cells(o)[1]), '   - 잰 것: ' + measuredWords(o)]
     .concat(filled(basisOf(o)) ? ['   - 근거: ' + cell(basisOf(o))] : [], works.length ? ['   - 되는 시작 방법: ' + works.join(', ')] : []);
 }
@@ -399,8 +434,9 @@ export function reportText(outs, plan, state, dir) {
   for (const o of outs.filter((x) => x.row.verdict === '결함' && !x.blocked)) { const key = bugKey(o, plan.rows); groups.set(key, (groups.get(key) || []).concat(o)); }
   const seen = plan.looks.map((l) => lookOutcome(l, state)), sure = seen.filter((o) => o.sure), doubts = seen.filter((o) => !o.sure), bugs = [...groups.values()], n = bugs.length + sure.length;
   const looks = sure.map((o, i) => bugs.length + i + 1 + '. **' + lookWords(o));
+  const unsure = outs.filter((o) => !o.blocked && suspect(o)), alert = unsure.length ? ['먼저 직접 확인할 것(결함 수에 넣지 않음)', ...unsure.flatMap((o) => suspectText(o, state)), ''] : [];
   const left = state.left ? ['보지 않은 기기: ' + state.left.devices.map(nameOf).join(', ') + '. 사용자의 말로 적은 까닭: "' + cell(state.left.because) + '"', ''] : [];
-  return ['## play-qa 결과: 실제 결함 ' + n + '건', '', ...left, '대상: ' + state.target, '줄마다 게임을 새로 열어 조작 하나만 하고 앞뒤 화면을 견줬습니다. 게임 파일은 고치지 않았습니다.', '', '### 조작표', ...tableOf(outs), '',
+  return ['## play-qa 결과: 실제 결함 ' + n + '건', '', ...alert, ...left, '대상: ' + state.target, '줄마다 게임을 새로 열어 조작 하나만 하고 앞뒤 화면을 견줬습니다. 게임 파일은 고치지 않았습니다.', '', '### 조작표', ...tableOf(outs), '',
     '실제 결함: ' + n + '건', ...bugs.flatMap((g, i) => bugText(g, i, plan, state)), ...looks, '', ...(doubts.length ? ['### 확인할 것(결함으로 세지 않음)', ...doubts.map(doubtWords), ''] : []),
     '### 콘솔', ...(state.errors.length ? state.errors.map((e) => '- ' + cell(e)) : ['오류 없음']), '', '### 한계와 사용자 몫', ...limitsOf(outs, plan, state), '- 그림: ' + dir];
 }

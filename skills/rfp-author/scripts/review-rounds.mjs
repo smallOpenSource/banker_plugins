@@ -4,6 +4,7 @@
 //                                            findings.json 지적마다의 처리(저자가 채움), round.json 이 스크립트의 기록
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { briefOf, findingsIn, isSame, placesOf, totalIn } from "./review-places.mjs";
@@ -27,11 +28,11 @@ export function openRound({ doc, kind, inputs, left }) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "draft.md"), draft);
   writeFileSync(request, readUtf8(join(REFS, "review-request.md")).replace(/\{([A-Z]+)\}/g, (_, name) => fill[name]));
-  writeJson(join(dir, "round.json"), { id, doc: resolve(doc), at: new Date().toISOString() });
+  writeJson(join(dir, "round.json"), { id, doc: resolve(doc), at: new Date().toISOString(), inputs: inputs.map((i) => resolve(i)) });
   return { dir, request };
 }
 
-/** 이 원고로 맡긴 검수들, 오래된 것부터: [{ dir, id, at, ref? }]. */
+/** 이 원고로 맡긴 검수들, 오래된 것부터: [{ dir, id, at, inputs, ref? }]. */
 export function roundsOf(doc) {
   const root = join(dirname(resolve(doc)), "references");
   const dirs = existsSync(root) ? readdirSync(root).filter((n) => /^review-[0-9a-f]{8}$/.test(n)).map((n) => join(root, n)) : [];
@@ -46,13 +47,28 @@ function recordsOf(round, env) {
   return found.sort((a, b) => a.at - b.at);
 }
 
+const PLAN_RULES = "rules-for-review.md"; // 2단계의 검토자가 먼저 읽는 기준의 사본. 계획 폴더에 둠
+const holdsPlan = (dir) => [".omc", ".omx"].map((root) => join(dir, root, "plans")).some((plans) => existsSync(plans) && readdirSync(plans).some((n) => n.endsWith(".md")));
+/** 원고의 폴더부터 저장소의 뿌리나 홈 폴더 아래까지 계획이 있는지. */
+const plansNear = (dir) => holdsPlan(dir) || (!existsSync(join(dir, ".git")) && ![dir, homedir()].includes(dirname(dir)) && plansNear(dirname(dir)));
+/**
+ * 2단계의 합의 검토를 한 기록: "있음" 기준 파일을 받았거나 연 하위 에이전트가 있음, "없음" 이 세션의 기록은 있는데 그런 에이전트가 없음,
+ * "모름" 기록을 남기지 않는 실행이거나 계획 파일만 있음(앞 세션에서 했거나 기준 파일을 주지 않았을 수 있음).
+ */
+export function planReview(doc, env = process.env) {
+  if (!seats) return "모름";
+  const told = seats.agentsOf(env).map((a) => seats.finalsOf(a.ref, env)).filter(Boolean).flatMap((r) => [...r.told, ...r.calls]);
+  if (told.some((t) => t.includes(PLAN_RULES))) return "있음";
+  return seats.sessionStart(env) === null || plansNear(dirname(resolve(doc))) ? "모름" : "없음";
+}
+
 /** 검수 답: { text, from: "기록"|"파일", more }, { running: true }, 못 찾았으면 null. 첫 답을 쓰고, 뒤에 더 받은 답은 more 로 센다. */
 export function answerOf(round, given, env = process.env) {
   const records = recordsOf(round, env), saved = join(round.dir, "answer.md");
   const finals = records.flatMap((r) => r.finals.map((f) => ({ ref: r.ref, text: f.text }))), first = finals.find((f) => totalIn(f.text) !== null) ?? finals[0];
   if (first) {
     writeFileSync(saved, first.text);
-    if (!round.ref) writeJson(join(round.dir, "round.json"), { id: round.id, doc: round.doc, at: round.at, ref: first.ref });
+    if (!round.ref) writeJson(join(round.dir, "round.json"), { id: round.id, doc: round.doc, at: round.at, inputs: round.inputs, ref: first.ref });
     return { text: first.text, from: "기록", more: finals.length - 1 };
   }
   if (records.length) return { running: true };

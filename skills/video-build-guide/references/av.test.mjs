@@ -238,8 +238,8 @@ test('재기: 컷, 한 장 번쩍임, 멈춤, 검은 장을 가름', () => {
 
 test('말소리의 크기: 맞출 크기와 10 넘게 다르면 알림. 음악은 짧을 때만 알림', () => {
   const heard = (lufs, seconds = 5) => ({ heard: { lufs, seconds } });
-  assert.match(judgeSound(heard(-39.7), { kind: 'voice' }).notes.join(), /말소리가 작음: -39\.7 LUFS\. 합칠 때 \+23\.7dB/);
-  assert.match(judgeSound(heard(-3), { kind: 'voice' }).notes.join(), /말소리가 큼: -3 LUFS\. 합칠 때 -13\.0dB/);
+  assert.match(judgeSound(heard(-39.7), { kind: 'voice' }).notes.join(), /^소리가 작음: -39\.7 LUFS\. 합칠 때 \+23\.7dB/);
+  assert.match(judgeSound(heard(-3), { kind: 'voice' }).notes.join(), /^소리가 큼: -3 LUFS\. 합칠 때 -13\.0dB/);
   assert.deepEqual(judgeSound(heard(-24), { kind: 'voice' }).notes, []);
   assert.match(judgeSound(heard(-39), { kind: 'music', length: 8 }).notes.join(), /늦게 시작하거나 되풀이해/);
   assert.deepEqual(judgeSound(heard(-39, 9), { kind: 'music', length: 8 }).notes, []);
@@ -307,7 +307,7 @@ test('보낼 글: 구간의 완성본 시각을 셈하고, 잘라 낸 곳과 까
     '잘라 낸 곳: "조각 2: 위에서 아래로" 1판에서 3.00초 ~ 4.00초(받은 조각의 시각)를 뺐습니다. 뺀 부분은 완성본에 없고, 자른 자리는 완성본의 7.00초(drop 의 끝)입니다. 까닭: 3초부터 엉뚱한 장면',
     '동작이 끝나기 전에 끝날 수 있음: 완성본 7.00초(drop 의 끝). 조각을 잘라 낸 자리이니 직접 봐 주십시오.',
     '받은 조각의 소리(크기를 맞추기 전): -29.5 LUFS, 가장 큰 순간 -15.7 dBTP("조각 1: 왼쪽에서 오른쪽으로" 1판, "조각 2: 위에서 아래로" 1판)',
-    '완성본의 소리: 있음(들림). 크기를 맞춘 뒤 전체 -16.1 LUFS, 가장 큰 순간 -5.2 dBTP. 음악이나 말소리를 청하지 않았지만, 받은 조각에 소리가 들어 있어 완성본에서도 들립니다. 필요 없으면 말씀해 주십시오. 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)',
+    '완성본의 소리: 있음(들림). 크기를 맞춘 뒤 전체 -16.1 LUFS, 가장 큰 순간 -5.2 dBTP. 이 소리가 무엇인지(말소리, 음악, 효과음)는 도구가 가리지 못하니 직접 들어 주십시오. 원하지 않는 소리가 들리면 말씀해 주십시오. 조각의 소리를 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)',
     '계획한 길이: 8초보다 1.00초 짧음',
   ]);
 });
@@ -342,6 +342,28 @@ test('보낼 글: 받은 조각의 소리와 완성본의 소리를 이름을 �
   assert.equal(offered({ heard: { lufs: -70, peak: -99, seconds: 4 } }), false, '들리는 소리가 없음');
   assert.equal(lines({ heard: null, silent: true })[0], '받은 조각의 소리(크기를 맞추기 전): 소리 없음("가" 1판)');
   assert.match(lines({ heard: { lufs: -70, peak: -20, seconds: 0.2 } })[0], /너무 짧아 크기를 못 잼/);
+});
+
+// 2026-12-28 세션: 크기만 재고 듣지 못했는데 "말소리와 음악은 없지만 배경 소리가 있습니다" 라고 답함
+test('보낼 글: 완성본에 소리가 있으면 무엇인지는 가리지 못한다고 하고, 청했는지를 들어 있는지처럼 적지 않음', () => {
+  const kind = /이 소리가 무엇인지\(말소리, 음악, 효과음\)는 도구가 가리지 못하니 직접 들어 주십시오/;
+  const one = [{ id: 'x', slot: 'a' }];
+  for (const more of [{}, { music: { prompt: '-' } }, { voices: [{ id: 'v' }] }]) {
+    const lines = sentOf(one, more);
+    assert.match(lines.find((l) => /^완성본의 소리/.test(l)), kind, JSON.stringify(more));
+    assert.doesNotMatch(lines.join('\n'), /청하지 않았/);
+  }
+  assert.doesNotMatch(sentOf(one, { silent: true, heard: null }).join('\n'), kind, '소리가 없음');
+  assert.match(sendNext(sentOf(one)), /소리를 물으면 '완성본의 소리' 줄을 그대로 옮기고, 무슨 소리가 있다거나 없다고 하지 않음/);
+});
+
+ffmpegTest('재기: 소리가 든 파일이면 무엇인지 가리지 못한다는 말이 할 일에 있음. 소리가 없으면 없음', (t) => {
+  const p = project(t, { a: { size: TINY }, b: { size: TINY, sound: null } }, { size: TINY, length: 4 });
+  const next = (slot) => run(['inspect', '--dir', p.dir, '--slot', slot]).last.next;
+  assert.match(next('a'), /무엇인지\(말소리, 음악, 효과음\)는 도구가 가리지 못함\. 무엇이 있다거나 없다고 하지 않고 사용자에게 들어 달라고 함$/);
+  assert.doesNotMatch(next('b'), /효과음/);
+  p.write({ segments: [{ id: 'a', slot: 'a', use: 1 }] });
+  assert.match(run(['inspect', '--file', merged(p.dir).last.file]).last.next, /효과음/, '완성본만 다시 재도 알림');
 });
 
 // 2026-12-28 세션: -29.5 LUFS 의 소리를 끄고 "원래 소리가 거의 없었고", 모음 그림만 보고 "이음매가 자연스럽고" 라고 답함

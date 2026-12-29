@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { soleClaims, unbacked } from "./lfm-claims.mjs";
-import { findPairs, findTitles, findWords, otherWords, passages } from "./lfm-pairs.mjs";
+import { ownerless, soleClaims, unbacked } from "./lfm-claims.mjs";
+import { findPairs, findTitles, findWords, otherWords, passages, underTitle } from "./lfm-pairs.mjs";
 import * as quotes from "./lfm-quotes.mjs";
 import * as report from "./lfm-report.mjs";
 import { decide } from "../../../hooks/reply-check.mjs";
@@ -1400,7 +1400,7 @@ test("본문에서 확인 안 됨이라고만 적은 방법은 다른 영어 말
     .replace("\n\n## 한계", () => `\n| M-4 | ${name} | 적용 | 넣음 |\n\n## 한계`));
   readRows(dir, check().stdout);
   let ask = check().stdout;
-  more(dir, [idsIn(ask)[0], ...[...ask.matchAll(/^ {2}\d번 (\S+?):/gm)].map((m) => WORK_OF[m[1]]), "같음"]);
+  more(dir, [idsIn(ask)[0], ...[...ask.matchAll(/^ {2}\d번 (\S+?):/gm)].map((m) => (m[1] === "Stripe" ? "load the data" : WORK_OF[m[1]])), "같음"]); // Stripe 의 줄은 절 제목이라 그 아래의 문장이 표에 듦
   ask = checkApart(dir, check);
   assert.equal(ask.status, 0, ask.stdout);
   const answer = sent(ask.stdout);
@@ -1471,6 +1471,52 @@ test("제목과 목록 찾기: 마크다운과 HTML 에서 온 글을 모두 보
   assert.deepEqual(titles("Intro.\n\nPostpone the swap\n\nEnd.", "rollback", "revert", "undo", "postpone"), [], "수를 채운 네 번째 말");
 });
 
+// 2026-12-28 Rocky 8 세션(235r): 걸린 줄이 절 제목인데 그 제목을 "표에 넣을 줄" 로 내, 근거 표에 "Part 1: Dual writing" 이 들어감
+const PART = "Part 1: Dual writing", BEGIN = "We begin the migration by creating a new database table.", BOTH = "The next step is to write every change to both stores.";
+const HEADED = { ...LACK.pages, [DOCDB]: `${LACK.pages[DOCDB]}\n\n${PART}\n\n${BEGIN} ${BOTH}\n\nPart 2: Changing all read paths\n\n${PAD}` };
+const seekDual = wordy(LACK.text).replace(/\(찾은 말: double write[^)]*\)/, "(찾은 말: double writing, shadow write, both databases)").replace(/^\| 백필\(batch.*\n/m, "");
+const toTake = ({ dir, check }) => { hitsIn(check().stdout).forEach((h) => more(dir, h.quote === PART ? [h.id, "Dual writing", "같음"] : [h.id, h.quote.split(" ").slice(0, 2).join(" "), "다름"])); return check().stdout; };
+
+test("같음으로 가린 줄이 절 제목이면 그 아래의 문장을 넣을 줄로 내고, 그 문장을 넣으면 다시 묻지 않음", () => withPages(seekDual, (at) => {
+  const take = toTake(at);
+  assert.match(take, /^받은 글이 말한다고 적은 방법 1개가/);
+  assert.ok(take.includes(`| "${BEGIN}" |`) && !take.includes(`| "${PART}" |`), take);
+  assert.ok(take.includes(`절 제목 "${PART}" 아래의 첫 문장임`) && take.includes(`"${BOTH}"`), take);
+  at.edit("\n## 품질 기준 후보", `| 두 곳에 함께 씀 | 작업 순서 | Stripe | ${DOCDB} | "${BOTH}" |\n\n## 품질 기준 후보`);
+  assert.match(at.check().stdout, /- 구절이 이미 표에 "두 곳에 함께 씀" 으로 있음 \(Stripe\)/);
+  at.edit(/^\| 이중 쓰기\(dual.*$/m.exec(readFileSync(at.file, "utf8"))[0], "| 이중 쓰기(dual write) | 두 곳에 함께 씀 |");
+  assert.match(at.check().stdout, /^관행 4줄이 글의 뜻과/);
+}, HEADED));
+
+test("근거 표의 구절이 절 제목이면 그 아래의 문장을 보여 두 번까지 돌려보내고, 고치지 않으면 줄은 두고 한계에 적음", () => {
+  const titled = seekDual.replace(/^\| 이중 쓰기\(dual.*$/m, "| 이중 쓰기(dual write) | 두 곳에 함께 씀 |").replace("\n## 품질 기준 후보", `| 두 곳에 함께 씀 | 작업 순서 | Stripe | ${DOCDB} | "${PART}" |\n\n## 품질 기준 후보`);
+  const ASKS = /^본문의 문장이 아니라 절 제목인 구절 1개\n- 그룹 고유 관행, 두 곳에 함께 씀 \(Stripe\): "Part 1: Dual writing" https:[^\n]*\n {2}그 제목 아래의 문장: "We begin[^\n]*\n {2}그 제목 아래의 문장: "The next step[^]*고친 뒤 실행함: node /;
+  withPages(titled, ({ check, edit }) => {
+    assert.match(check().stdout, ASKS);
+    edit(`"${PART}"`, `"${BOTH}"`);
+    assert.match(check().stdout, /^관행 4줄이 글의 뜻과/);
+  }, HEADED);
+  withPages(titled, ({ dir, file, check }) => {
+    assert.match(check().stdout, ASKS);
+    assert.match(check().stdout, ASKS);
+    const { r, seen } = toEnd(dir, check);
+    assert.ok(!seen.some((s) => ASKS.test(s)));
+    assert.match(readFileSync(file, "utf8"), /\| "Part 1: Dual writing" \|[^]*- 검사에서 걸린 채 남은 것: [^\n]*두 곳에 함께 씀 \(Stripe\): 구절 "Part 1: Dual writing" 은 절 제목이고 본문의 문장이 아님/);
+    assert.equal(r.status, 0);
+  }, HEADED);
+});
+
+test("절 제목 가리기: 제목 아래의 문장만 내고, 목록의 줄과 문장의 토막은 제목으로 보지 않음", () => {
+  const body = "We write to both tables for a while. Then we compare them.";
+  assert.deepEqual(underTitle(`Intro text ends.\n\n## Dual writing\n\n${body}\n\n## Next\n\nOther words are written down here.`, "Dual writing"), ["We write to both tables for a while."]);
+  assert.deepEqual(underTitle(`# T\n\n## Dual **writing**\n\n### Why\n\n${body}`, "Dual writing"), [], "바로 아래가 다른 제목");
+  assert.deepEqual(underTitle(`Intro text ends here.\n\nDual writing\n\n${body}`, "Dual writing"), ["We write to both tables for a while."], "표시가 없는 글");
+  for (const [page, quote] of [
+    [`Steps:\n\nWrite to both tables\n\n${body}`, "Write to both tables"], [`Create a table\n\nWrite to both tables\n\n${body}`, "Write to both tables"], [`Intro ends.\n\n- Write to both tables\n\n${body}`, "Write to both tables"],
+    [`Intro ends.\n\nWrite to both tables\nand then stop.\n\n${body}`, "Write to both tables"], [`Intro ends.\n\nTo do it, run this:\n\n${body}`, "To do it, run this:"], [`Intro ends.\n\nWe write twice.\n\n${body}`, "We write twice."], [body, "We write to both tables"], ["", "Dual writing"],
+  ]) assert.deepEqual(underTitle(page, quote), [], quote);
+});
+
 // ---------- 받쳐 주는 구절이 없는 단정 ----------
 
 const SOLE_CELL = "쓰기 부하를 줄이는 제어(속도 조절, 중지)를 이관 도구에 둠. 이 제어는 MySQL 용 gh-ost 류에만 있으므로 도구를 고른 뒤 확인. 까닭(전제 1): 엔진에 따라 제어 수단이 다름"; // 223w 의 M-5
@@ -1511,6 +1557,50 @@ test("단정 찾기: 이 작업의 사정, 조건, 시키는 말, 데이터를 �
   assert.equal(open("pgroll 에는 속도 제어가 없다", "pgroll does not support throttling."), 0);
   assert.equal(open('이 제어는 gh-ost 에만 있다("no other tool can pause")', "", () => ["no other tool can pause"]), 0);
   assert.equal(open('이 제어는 gh-ost 에만 있다("gh-ost can pause")', "", () => ["gh-ost can pause"]), 1, "한정하지 않는 구절은 받쳐 주지 않음");
+});
+
+// 2026-12-28 Rocky 8 세션(235r)의 M-9. 누가를 gh-ost 로 바르게 적고도 이름과 적용 항목에서 빼, 서비스의 쓰기를 멈추라는 말이 됨
+const HALT = "가동 중 쓰기를 잠시 멈출 수 있는 제어", HALT_ITEM = "이관 도구의 일시 정지 기능이 있으면 쓰고, 없으면 짧은 쓰기 중지 구간을 수용 기준에 명시. 까닭(전제 1): 도구 선택에 따라 다름";
+const HALT_TEXT = GOOD.replace("\n## 품질 기준 후보", () => `| ${HALT} | 검토와 검증 | GitHub | https://a.example/gh | "gh-ost is able to suspend all writes to the master when throttling." |\n\n## 품질 기준 후보`).replace("\n\n## 한계", () => `\n| M-3 | ${HALT} | 조정 | ${HALT_ITEM} |\n\n## 한계`);
+const OWNER_ASK = /^누구의 쓰기를 멈추는지 적지 않은 적용 항목이 1개 있음\.[^\n]*\n- M-3 "가동 중 쓰기를 잠시 멈출 수 있는 제어"\(가릴 때 적은 누가: gh-ost\): "없으면 짧은 쓰기 중지 구간을 수용 기준에 명시"\n\n\[다음 할 일\] /;
+const toOwner = ({ dir, check }, who = "gh-ost") => {
+  const out = check().stdout, id = idOf(out, HALT);
+  readRows(dir, out);
+  more(dir, [id, who, "suspend all writes to the master", "when throttling", "같음"]);
+  return shared(dir, check);
+};
+
+test("도구가 쓰기를 멈춘다는 관행의 적용 항목에 누구의 쓰기인지 없으면 한 번 돌려보내고, 그대로면 한계에 적음", () => {
+  withPages(HALT_TEXT, (at) => {
+    const r = toOwner(at);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, OWNER_ASK);
+    at.edit("없으면 짧은 쓰기 중지 구간을", "없으면 도구의 쓰기를 멈출 다른 방법을");
+    const done = at.check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.doesNotMatch(sent(done.stdout), /누구의 쓰기/);
+  });
+  withPages(HALT_TEXT, (at) => {
+    assert.match(toOwner(at).stdout, OWNER_ASK);
+    const done = at.check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.match(sent(done.stdout), /- 검사에서 걸린 채 남은 것: 계획 적용 항목 M-3: 누구의 쓰기를 멈추는지 적지 않음\. 읽은 글에서 멈추는 이는 gh-ost 임/);
+    assert.equal(sent(at.check().stdout), sent(done.stdout), "되풀이해도 같음");
+  });
+  withPages(HALT_TEXT, (at) => assert.equal(toOwner(at, "Your app").status, 0, "하는 이가 도구가 아님"));
+  withPages(HALT_TEXT.replace(`| ${HALT} | 조정 |`, `| ${HALT} | 제외 |`), (at) => assert.equal(toOwner(at).status, 0, "제외한 관행"));
+});
+
+test("누구의 쓰기인지 찾기: 이름이나 적용 항목에 도구가 있거나, 전환할 때 멈추거나, 사람이 하는 일이면 보지 않음", () => {
+  const held = (first, text, who = "gh-ost") => ownerless([{ first, group: "GitHub", who }], [{ at: 1, name: first, text }]).length;
+  // 저장된 답의 이름과 적용 항목. 먼저 걸리는 것, 그다음 지나가는 것
+  for (const [first, text] of [[HALT, HALT_ITEM], ["쓰로틀링 중에는 원본 쓰기를 멈춘다", "부하가 오르면 쓰기를 잠시 멈춤"], ["스로틀링 시 쓰기를 실제로 멈춤", "배치 크기와 쓰기 부하 상한을 계획에 넣고, 중지 조건을 정함"]]) assert.equal(held(first, text), 1, first);
+  for (const [first, text, who] of [
+    ["조절(throttle) 시 쓰기를 실제로 멈추고 원래 부하로 되돌림", "백필 속도를 조절하는 장치를 두되, 도구가 조절 중 쓰기를 실제로 멈추는지 확인한다"], ["쓰기 중단을 조절할 수 있다", "온라인 도구의 쓰기 조절 기능을 쓰되 기능 존재 여부를 엔진에 맞게 확인한다"],
+    ["스로틀 중에는 쓰기를 완전히 멈춤", "일시 정지 기능이 있는 도구를 고를 때만 적용"], ["gh-ost 가 쓰기를 멈춤", "짧은 쓰기 중지 구간을 둠"], ["원본 쓰기를 멈추고 대상 복제를 따라잡은 뒤 전환함", "전환 직전에 쓰기를 잠깐 멈춤", "SwitchTraffic"],
+    ["이관 중 쓰기를 멈추지 않고 진행", "수용 기준으로 둠"], ["부하가 높으면 복사를 멈추거나 중단한다", "자동 일시정지를 넣는다", "The tool"], [HALT, HALT_ITEM, "we"], [HALT, HALT_ITEM, "적혀 있지 않음"],
+  ]) assert.equal(held(first, text, who), 0, first);
+  assert.deepEqual(ownerless([{ first: HALT, group: "GitHub", who: "gh-ost" }], []), [], "적용 항목이 없음");
 });
 
 test("찾은 줄이 모두 다른 일이면 지나고, 건수와 다른 일로 본 줄의 수만 적음. 되풀이해도 같음", () => withPages(wordy(LACK.text), ({ dir, file, check }) => {
@@ -1686,8 +1776,8 @@ test("근거 표에 넣었다가 다름으로 가린 구절은, 방법이 다시
   const roll = hitsAll(check().stdout);
   assert.ok(roll.some((h) => h.quote === "Down Migrations / Rollbacks"));
   roll.forEach((h) => more(dir, [h.id, h.quote.split(" ")[0], /Rollbacks/.test(h.quote) ? "같음" : "다름"]));
-  assert.match(check().stdout, /\| <이름> \|[^\n]*"Down Migrations \/ Rollbacks" \|/);
-  const before = readFileSync(file, "utf8"), added = `| 되돌리기 경로를 둠 | 도구와 형식 | ${ANK} | ${STRONG} | "Down Migrations / Rollbacks" |\n`;
+  assert.match(check().stdout, /\| <이름> \|[^\n]*"By default, checks are disabled when migrating down\." \|\n- "By default[^\n]*절 제목 "Down Migrations \/ Rollbacks" 아래의 첫 문장임/);
+  const before = readFileSync(file, "utf8"), added = `| 되돌리기 경로를 둠 | 도구와 형식 | ${ANK} | ${STRONG} | "By default, checks are disabled when migrating down." |\n`;
   edit("\n## 품질 기준 후보", `${added}\n## 품질 기준 후보`);
   writeFileSync(file, dualCell(readFileSync(file, "utf8"), "되돌리기 경로를 둠"));
   const out = check().stdout, id = idOf(out, "되돌리기 경로를 둠");
@@ -2058,6 +2148,32 @@ test("이번 조사에서 본 적 없는 주소는 비슷한 본 주소와 함�
     assert.ok(readFileSync(file, "utf8").includes("https://b.example/x"), "본 주소는 그대로 둠");
   });
   flow("", ({ check }) => assert.doesNotMatch(check().stdout, /본 적 없는 주소/, "검색 결과가 기록에 없으면 가리지 않음"));
+});
+
+// 2026-12-28 macOS 의 Codex 세션(232mx)이 404 를 받은 주소를 두고 "없음" 이라 답함
+test("끝내 받지 못한 주소는 돌려보내지 않고 스크립트가 한계에 적음. 같은 글을 다른 자리에서 받았으면 적지 않음", () => {
+  const LOST = "https://cloud.google.com/database-migration/docs/mysql/overview", body = "본문을 받음", none = "- 웹 검색: 됨\n- 읽지 못한 1차 자료: 없음";
+  withPages(GOOD.replace("- 웹 검색: 됨", () => none), ({ dir, file, check }) => {
+    const opened = (...rows) => appendFileSync(join(dir, "raw-opened.tsv"), rows.map((r) => `${r.join("\t")}\n`).join(""));
+    opened([LOST, "HTTP 404"], ["https://a.example/gh", "HTTP 503"], ["https://a.example/gh", body]);
+    sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+    const done = shared(dir, check);
+    assert.equal(done.status, 0, done.stdout);
+    assert.ok(sent(done.stdout).includes(`\n- 읽지 못한 1차 자료: ${LOST} (HTTP 404). 받기 기록에서 옮김`), done.stdout);
+    assert.doesNotMatch(sent(done.stdout), /읽지 못한 1차 자료: 없음|HTTP 503/);
+    const before = readFileSync(file, "utf8");
+    assert.equal(check().status, 0);
+    assert.equal(readFileSync(file, "utf8"), before, "되풀이해도 같음");
+    opened([LOST, body]);
+    check();
+    assert.doesNotMatch(readFileSync(file, "utf8"), /mysql\/overview/, "나중에 받았으면 지움");
+  });
+  const limits = (text, ...rows) => quotes.noteUnread(`# 전문가\n\n## 한계\n${text}\n`, rows.map(([url, result]) => ({ url, result }))).split("## 한계\n")[1].trim();
+  const style = "https://docs.gitlab.com/ee/development/database/migration_style_guide.html", said = `- 읽지 못한 1차 자료: ${LOST} (HTTP 404). 대신 "다른 글" 을 읽음`;
+  for (const [bad, good] of [[style, style.replace("/database", "")], ["https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Tasks.CDC.html", "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Task.CDC.html"], ["https://old.example/blog/how-we-move-data", "https://new.example/posts/how-we-move-data/"]]) assert.equal(limits(none, [bad, "HTTP 404"], [good, body]), none, bad);
+  for (const [bad, good] of [[LOST, LOST.replace("mysql", "postgres")], ["https://shopify.engineering/online-migrations", "https://stripe.com/blog/online-migrations"], ["https://a.example/mysql/getting-started", "https://a.example/postgres/getting-started"]]) assert.ok(limits(none, [bad, "HTTP 404"], [good, body]).includes(`${bad} (HTTP 404)`), bad);
+  assert.equal(limits(said, [LOST, "HTTP 404"]), said, "이미 적은 주소는 다시 적지 않음");
+  assert.equal(limits("- 웹 검색: 됨", ["https://me:pw@a.example/x?token=abc", "HTTP 403"]), "- 웹 검색: 됨\n- 읽지 못한 1차 자료: https://a.example/x (물음표 뒤는 뺌, HTTP 403). 받기 기록에서 옮김", "로그인 값과 물음표 뒤는 옮기지 않음");
 });
 
 // 2026-12-28 macOS 의 Codex 세션(210mx)의 한계 줄들

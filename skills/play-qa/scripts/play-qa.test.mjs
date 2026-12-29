@@ -8,9 +8,10 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { biggest, boardOf, changedCells, drawnCells, busyNear, followsTouch, happenings, isThing, movedBy, placesOf, playBox, readings, restless, without } from "./measure.mjs";
 import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
-import { OPEN_SIDE, sheetSize } from "./lens.mjs";
-import { DEVICES, keyOf, leftFor } from "./player.mjs";
-import { cellsOf, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
+import { OPEN_SIDE, lookAtRun, lookAtWatch, sheetSize } from "./lens.mjs";
+import * as measure from "./measure.mjs";
+import { DEVICES, film, keyOf, leftFor } from "./player.mjs";
+import { cellsOf, doubt, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteDoubt, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
 import { PLAYS, closeShape, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, touchesOf, waysOf, workOn } from "./work.mjs";
 
@@ -434,6 +435,46 @@ test("닿은 장마다 적는 saw 에도 놀아 본 판의 수와 시간을 적�
   const no = (saw) => verdictProblem(watched({ verdict: "확인하지 못함", because: "닿는 장면이 찍히지 않음", more: [{ play: true }], saw: { 36: saw } }, met));
   assert.match(no("3판 각 60초 동안 별이 옆으로 지나감"), /saw 에 적은 "3판 각 60초"/);
   assert.equal(no("별이 받침 옆으로 지나감"), "");
+});
+
+// 2026-12-28 macOS Codex 세션: 별이 받침에 닿아 사라진 장을 짚어 주었는데 그 장에 새로 나온 다른 별을 보고 "떨어진 위치" 라고 적어, 심은 결함(점수 0 그대로)이 보고에서 조용히 빠짐
+/** 두 기기의 점수 줄. films 는 기기마다 세 판에서 잰 [사라진 장들], changes 는 숫자가 바뀐 장 */
+function unsure(films, rows = [{}, {}], changes = []) {
+  const box = { x: 0, y: 0, w: 700, h: 700 }, acts = [{ key: "Space", ms: 250 }], base = { kind: "score", guide: 1, do: { play: true }, at: [195, 330, 75, 40], expect: "별을 받으면 1점", before: "점수 0", after: "점수 0", verdict: "확인하지 못함", because: "별이 막대와 닿은 뒤 사라지는 모습은 확인되지 않음" };
+  const p = plan(["별을 받으면 1점"], ["phone", "pc"].map((device, i) => ({ ...base, n: 8 + i, device, code: "111", ...rows[i] })), { noStart: true });
+  const state = { target: "x", devices: { phone: { play: box, drawn: 100 }, pc: { play: box, drawn: 100 } }, enter: { phone: { ok: true, acts, play: box }, pc: { ok: true, acts, play: box } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] };
+  p.rows.forEach((row, i) => {
+    const events = films[i].map((frame) => ({ frame, x: 358, y: 841, to: [358, 895], touch: true, lit: false, how: "닿는 자리에서 사라짐" }));
+    state.runs[waysOf(row, p, state)[0].id] = [0, 1, 2].map((k) => ({ ok: true, events: k ? [] : events, frames: 144, every: 200, score: { changes, held: 5 }, ...(k ? {} : { sheets: [{ file: `${row.device}-look.jpg`, code: "111", must: true }] }) }));
+  });
+  const outs = () => doubt(p.rows.map((r) => freshen(outcome(r, p, state), state)), state), problems = () => outs().map(verdictProblem);
+  return { p, state, problems, ask: () => { const all = outs(), sent = all.filter((o) => verdictProblem(o) && verdictProblem(o) === o.recheck); noteDoubt(sent, state); return sent.length; }, text: () => reportText(outs(), p, state, "dir").join("\n") };
+}
+const FAR = { saw: { 7: "별이 점수 표시줄 오른쪽 위에 있어 플레이어와 닿지 않음", 13: "별이 플레이어와 떨어진 위치에 있음", 31: "별이 플레이어와 떨어진 위치에 있음" } };
+test("닿아 사라진 장이 여럿인데 확인하지 못함 으로 끝난 점수 줄은 결함 수에 넣지 않고, 보고 맨 위에 직접 확인할 것으로 냄", () => {
+  const f = unsure([[7, 13, 31], [7, 13, 31]], [FAR, FAR]), text = f.text();
+  assert.match(text, /^## play-qa 결과: 실제 결함 0건\n\n먼저 직접 확인할 것\(결함 수에 넣지 않음\)\n- \*\*휴대폰: 잰 것은 점수나 목숨 숫자가 안내대로 바뀌지 않는 결함을 가리킴\*\* \(줄 8\)[^\n]*7, 13, 31번 장[^\n]*\n {3}- 되풀이할 순서: 1\) 게임을 새로 엶\(휴대폰\) 2\) 시작: Space[^\n]* 3\) 놀아 보기\([^\n]*7번 장\(시작하고 약 1\.4초 뒤\)[^\n]*\n {3}- 확대 그림: phone-look\.jpg\n- \*\*PC: [^]*\n\n대상: x/);
+  assert.match(text, /\n실제 결함: 0건\n/);
+  const none = /먼저 직접 확인할 것/;
+  assert.doesNotMatch(unsure([[], []]).text(), none, "닿은 적이 없음");
+  assert.doesNotMatch(unsure([[7], [7]], [FAR, FAR]).text(), none, "한 번뿐인 것은 우연일 수 있음");
+  assert.doesNotMatch(unsure([[7, 13], [7, 13]], [{ verdict: "됨" }, { verdict: "됨" }], [8, 14]).text(), none, "숫자가 바뀌는 멀쩡한 게임");
+  assert.doesNotMatch(unsure([[7, 13], [7, 13]], [{}, {}], [8, 14]).text(), none, "숫자가 바뀌었으면 판정이 어떻든");
+  assert.doesNotMatch(unsure([[7, 13], [7, 13]], [{ verdict: "결함", frame: 7 }, { verdict: "결함", frame: 7 }]).text(), none, "이미 결함으로 센 줄");
+});
+test("닿은 장을 두고 확인하지 못함 이라 하면 표시 자리를 짚어 한 번만 돌려보냄. saw 가 글자까지 같으면 그것도 말함", () => {
+  const f = unsure([[7, 13, 31], [7, 13, 31]], [FAR, FAR]);
+  for (const text of f.problems()) assert.match(text, /글자까지 같은 글이 둘 이상[^]*6번 장의 분홍 표시 \(358, 841\) 에 있던 것이 7번 장의 [^]*30번 장의 분홍 표시[^]*같은 꼴은 다른 것임/);
+  assert.equal(f.ask(), 2);
+  assert.deepEqual(f.problems(), ["", ""], "같은 촬영에서는 다시 묻지 않음");
+  f.state.runs[waysOf(f.p.rows[0], f.p, f.state)[0].id][0].sheets[0].file = "phone-2-look.jpg";
+  assert.deepEqual(f.problems().map(Boolean), [true, false], "다시 찍은 줄만 한 번 더 물음");
+  const own = unsure([[7, 13], [40]], [{ saw: { 7: "별이 받침 옆으로 지나감", 13: "별이 아래 끝으로 나감" } }, { saw: { 40: "별이 받침 위에 아직 보임" } }]);
+  assert.match(own.problems()[0], /^잰 것은 움직이던 것이/);
+  assert.equal(own.problems()[1], "", "한 번뿐이고 글도 따로 적은 줄");
+  const twin = unsure([[7], [40]], [{ saw: { 7: "별이 받침 옆으로  지나감" } }, { saw: { 40: "별이 받침 옆으로 지나감" } }]);
+  assert.equal(twin.ask(), 2, "다른 기기의 줄과 같은 글");
+  assert.deepEqual(unsure([[], []]).problems(), ["", ""], "닿은 적이 없음");
 });
 
 test("이기고 지는 줄은 숫자를 재지 않고, 그림에서 본 끝을 적어야 판정을 받음", () => {
@@ -963,6 +1004,85 @@ test("다시 찍은 줄을 두 번 돌려보내도 다시 적지 않으면 옛 �
   assert.doesNotMatch(last.stdout, /42번 장|undefined/);
   Object.assign(f.score, { frame: 7, because: "7번 장에서 별이 받침에 닿아 사라짐" });
   assert.match(f.report().stdout, /실제 결함 1건/, "그 뒤에라도 다시 적으면 받음");
+});
+
+test("명령: 닿은 장을 두고 확인하지 못함 이라 한 줄은 report 가 한 번 돌려보내고, 그대로 두면 보고 맨 위에 직접 확인할 것으로 냄", () => {
+  const f = folder("doubted");
+  f.run(7);
+  Object.assign(f.left, FINE, { code: f.code(f.left) });
+  Object.assign(f.score, { code: f.code(f.score), verdict: "확인하지 못함", before: "0", after: "0", because: "닿는 장면이 보이지 않음", saw: { 7: "별이 받침과 떨어진 위치에 있음" } });
+  const first = f.report(), last = f.report();
+  assert.equal(first.status, 1, first.stdout);
+  assert.match(first.stdout, /고칠 것 1건[^]*- 1번 줄: 잰 것은 [^\n]*6번 장의 분홍 표시 \(300, 600\)[^]*그림: /);
+  assert.equal(last.status, 0, last.stdout);
+  assert.match(last.stdout, /실제 결함 0건\n\n먼저 직접 확인할 것[^\n]*\n- \*\*PC: 잰 것은[^\n]*7번 장/);
+  Object.assign(f.score, { verdict: "결함", frame: 7 });
+  assert.doesNotMatch(f.report().stdout, /먼저 직접 확인할 것/, "다시 보고 결함으로 고침");
+});
+
+// 2026-12-29 Windows 브라우저 시험: 붐비는 PC 에서 찍는 도중 링크로 옮겨 가 화면이 찍히지 않자, 떠난 줄이 아니라 "끝내지 못함" 이 됨
+const HOME = { url: "http://x/game", loaderId: "1" }, AWAY = { url: "http://x/away", loaderId: "2" };
+/** 화면을 차례로 내는 가짜 페이지. 오류는 던짐. 마지막 것은 되풀이. where 도 같음 */
+function pageOf(shots, wheres, more) {
+  const next = (list) => (list.length > 1 ? list.shift() : list[0]);
+  return { device: DEVICES.pc, send: async () => {}, scroll: async () => [0, 0], scrollTo: async () => {}, hung: async () => false, where: async () => next(wheres),
+    shot: async () => { const s = next(shots); if (s instanceof Error) throw s; return s; }, ...more };
+}
+test("찍는 도중 다른 주소로 옮겨 가도 다 찍은 뒤에 옮겨 간 것과 같은 결과를 냄. 멈춘 것과 죽은 것은 전처럼 오류", async () => {
+  const lost = new Error("Page.captureScreenshot: Not attached to an active page"), dead = new Error("Page.captureScreenshot: the browser exited (SIGKILL)"), quietly = new Error("Page.captureScreenshot: no reply in 25000 ms");
+  const go = (page, act = { wait: true, ms: 60 }, more) => film(page, [act], { tail: 40, every: 10, ...more });
+  const mid = await go(pageOf(["a", lost, "away"], [HOME, AWAY]));
+  assert.deepEqual([mid.shots, mid.times.length, mid.endAt, mid.left, mid.scrolled], [["a", "away"], 2, 1, AWAY.url, 0]);
+  const only = await go(pageOf(["a", lost], [HOME, AWAY]));
+  assert.deepEqual([only.shots, only.times, only.endAt, only.left], [["a"], [0], 0, AWAY.url], "옮겨 간 화면도 찍히지 않음");
+  const late = await go(pageOf(["a", lost], [HOME, AWAY]), { wait: true, ms: 1 }, { every: 60 });
+  assert.deepEqual([late.shots, late.endAt], [["a"], 0], "조작이 끝난 뒤의 장이 찍히지 않아도 있는 장을 가리킴");
+  const long = await go(pageOf(["a", "b", "c", lost, "away"], [HOME, AWAY]), { wait: true, ms: 20 }, { atLeast: 5000 });
+  assert.deepEqual([long.shots, long.left], [["a", "b", "c", "away"], AWAY.url], "점수 줄의 긴 촬영은 거기서 끝냄");
+  const sent = [], acts = [{ wait: true, ms: 60 }, { key: "Enter", ms: 10 }];
+  await film(pageOf(["a", lost], [HOME, AWAY], { send: async (m) => sent.push(m) }), acts, { tail: 0, every: 10 });
+  await new Promise((r) => setTimeout(r, 120));
+  assert.deepEqual(sent, [], "옮겨 간 페이지에는 남은 조작을 넣지 않음");
+  const broken = { send: async () => { throw new Error("Input.dispatchKeyEvent: Inspected target navigated or closed"); } }, key = { key: "Enter", ms: 10 };
+  const after = await go(pageOf(["a", "b"], [HOME, AWAY], broken), key);
+  assert.deepEqual([after.left, after.shots.length > 1], [AWAY.url, true], "조작이 던진 오류도 옮겨 간 것이면");
+  await assert.rejects(go(pageOf(["a", "b"], [HOME], broken), key), /navigated or closed/);
+  await assert.rejects(go(pageOf(["a", lost], [HOME])), /active page/, "옮겨 가지 않았으면");
+  await assert.rejects(go(pageOf(["a", dead], [HOME, null])), /the browser exited/);
+  await assert.rejects(go(pageOf(["a", quietly], [HOME], { hung: async () => true })), (e) => e.hung === true && e.shots.length === 1);
+});
+test("찍은 장이 첫 장뿐이어도 조작 줄과 점수 줄을 잼", () => {
+  Object.assign(globalThis, measure, { window: { shots: new Map([["a", picture([[100, 200, 40, 10, BLUE]])]]) }, OffscreenCanvas: class { getContext() { let img; return { drawImage: (v) => { img = v; }, getImageData: () => img }; } } });
+  try {
+    const run = lookAtRun(["a"], 0, "0".repeat(900));
+    assert.deepEqual([run.peak, countOf(run.active), run.moved], [0, 0, null], "peak 는 있는 장");
+    const seen = lookAtWatch(["a"], [100, 100, 40, 20]);
+    assert.deepEqual([seen.score.changes, seen.score.other, seen.events], [[], [], []]);
+  } finally { for (const name of [...Object.keys(measure), "window", "OffscreenCanvas"]) delete globalThis[name]; }
+});
+const countOf = (on) => on.split("1").length - 1;
+test("찍는 도중 옮겨 간 줄은 끝내지 못한 것이 아니라 떠난 줄로 적고 장이 하나뿐이어도 그림까지 만듦(조작 줄, 점수 줄)", async () => {
+  const dir = join(tmp, "left-midway"), move = { ...base, n: 1, do: { key: "Enter", ms: 20 } }, score = { ...base, n: 2, kind: "score", at: [1, 1, 9, 9], secs: 1, do: { wait: true, ms: 20 } }, p = plan(["안내 하나", "안내 둘"], [move, score], { noStart: true });
+  mkdirSync(join(dir, "shots"), { recursive: true });
+  writeFileSync(join(dir, "shots", "title-pc.png"), "");
+  const play = { x: 0, y: 0, w: 9, h: 9 }, state = { target: "x", devices: { pc: { boot: 0, drawn: 100, play } }, enter: {}, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] }, [way] = waysOf(move, p, state), [watch] = waysOf(score, p, state);
+  nextWork(p, state).put({ ok: true, acts: [], play });
+  state.controls[controlId(way)] = [1, 2].map(() => ({ ...shot(quiet), files: { before: "title-pc", end: "title-pc" } }));
+  state.probes[way.id] = { ok: true, tried: [] };
+  const seen = { firstLook: { play, blank: false, drawn: 100 }, unlike: 0, lookAtRun: { ...shot(quiet), peak: 0 }, lookAtWatch: { score: { changes: [], held: 0, noisy: true, blank: false, other: [] }, events: [] }, drawSheet: "" };
+  // film 은 where 로 시작해 첫 장을 찍음. 그 뒤로는 옮겨 가는 중이라 찍히지 않음
+  const openPage = async () => {
+    let asked = 0, filmed = 0;
+    return pageOf([], [], { where: async () => (asked++ ? AWAY : HOME), outside: async () => false, close: async () => {}, shot: async () => { if (asked && filmed++) throw new Error("Not attached to an active page"); return "aa"; } });
+  };
+  const bw = { errors: [], ask: async (name) => structuredClone(seen[name]), openPage };
+  const says = [];
+  for (let i = 0; nextWork(p, state) && i < 12; i++) await workOn({ bw, dir, state, url: "x", began: Date.now() }, p, 60000, (t) => says.push(t));
+  assert.deepEqual(says, []);
+  const outs = p.rows.map((r) => outcome(r, p, state));
+  assert.deepEqual(outs.map((o) => [o.error, o.left, o.sheets.length]), [[undefined, AWAY.url, 1], [undefined, AWAY.url, 1]]);
+  assert.equal(state.runs[watch.id][0].every, 200);
+  assert.match(measuredWords(outs[0]), /게임의 주소를 떠나 http:\/\/x\/away 로 옮겨 감/);
 });
 
 test("명령: 인자 오류와 없는 폴더는 2, 브라우저가 없으면 3", () => {

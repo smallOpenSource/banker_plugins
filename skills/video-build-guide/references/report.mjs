@@ -88,14 +88,14 @@ function mutedText(segments) {
   return off.length ? `. 받은 조각에 있던 소리를 끈 구간: ${by.join(' / ')}. 살리려면 말씀해 주십시오` : '';
 }
 
-/** 음악과 말소리를 청하지 않았는데 조각의 소리가 남았으면 끄는 법을 알림. */
+/** 도구는 크기만 재므로 무슨 소리인지는 들어 달라고 함. 음악과 말소리를 청하지 않았는데 조각의 소리가 남았으면 끄는 법도 알림. */
 function filmSound(kit, segments, silent, { lufs, peak }) {
   const muted = mutedText(segments);
   if (silent) return `완성본의 소리: 없음${muted}`;
   const asked = kit.music || kit.voices?.length || kit.clips.some((c) => c.say);
   const kept = segments.some((s) => s.sound !== 'mute' && soundState(s.source.heard) !== 'none');
-  const off = !asked && kept ? '. 음악이나 말소리를 청하지 않았지만, 받은 조각에 소리가 들어 있어 완성본에서도 들립니다. 필요 없으면 말씀해 주십시오. 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)' : '';
-  return `완성본의 소리: 있음(들림). 크기를 맞춘 뒤 전체 ${lufs} LUFS, 가장 큰 순간 ${peak} dBTP${off}${muted}`;
+  const off = !asked && kept ? '. 원하지 않는 소리가 들리면 말씀해 주십시오. 조각의 소리를 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)' : '';
+  return `완성본의 소리: 있음(들림). 크기를 맞춘 뒤 전체 ${lufs} LUFS, 가장 큰 순간 ${peak} dBTP. 이 소리가 무엇인지(말소리, 음악, 효과음)는 도구가 가리지 못하니 직접 들어 주십시오${off}${muted}`;
 }
 
 function planText(length, frames, fps) {
@@ -131,5 +131,5 @@ export function reportLines({ file, kit, segments, frames, silent, values }) {
 }
 
 /** 글 뒤에 두는 할 일. 앞에 두면 긴 글을 읽는 사이에 잊음. */
-export const sendNext = (lines) => '모음 그림을 보고, 서비스가 넣은 표시가 잘리거나 가려졌으면 고쳐 다시 만듦. 괜찮으면 serve --dir D --stop 으로 서버를 끄고, [보낼 글] 과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄(사용자는 이 출력을 보지 못함). 더할 말은 그 아래에 한두 줄만. 뒤에 시각, 소리, 잘라 낸 곳을 물어도 이 글의 값만 이름과 함께 옮기고, 글에 없는 시각과 장면은 짐작하지 않음. '
+export const sendNext = (lines) => '모음 그림을 보고, 서비스가 넣은 표시가 잘리거나 가려졌으면 고쳐 다시 만듦. 괜찮으면 serve --dir D --stop 으로 서버를 끄고, [보낼 글] 과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄(사용자는 이 출력을 보지 못함). 더할 말은 그 아래에 한두 줄만. 뒤에 시각, 소리, 잘라 낸 곳을 물어도 이 글의 값만 이름과 함께 옮기고, 글에 없는 시각과 장면은 짐작하지 않음. 소리를 물으면 \'완성본의 소리\' 줄을 그대로 옮기고, 무슨 소리가 있다거나 없다고 하지 않음. '
   + replyEnds(lines);

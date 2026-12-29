@@ -448,12 +448,45 @@ test("colors and spacing left as bare values are the next thing to do after the 
   assert.match(r.stdout, /다음 할 일: 이름 붙이기\. shot-1\.png 는 96점이지만 이 작업이 더한 색 4가지\(#f3ebd9[^\n]*와 간격 4가지\(48px[^\n]*\n멈춤 조건에[^\n]*\n[^\n]*:root[^\n]*\n[^\n]*shot-2\.png[^\n]*이어 적힘\n/);
   assert.match(sent(run("report", ...DONE).stdout), /^visual-ralph: 미완료\n미완료 까닭: 색 4가지[^\n]*이름 없이 값 그대로임\n/);
   assert.equal(run("next", "--tokens", "메일 서식이라 변수를 못 씀(README.md)").status, 0);
-  assert.match(sent(run("report", ...DONE).stdout), /^visual-ralph: 완료\n[^]*색과 간격의 이름: 색 4가지[^\n]*값 그대로임\. 까닭: 메일 서식이라 변수를 못 씀\(README\.md\)\n/);
+  assert.match(sent(run("report", ...DONE).stdout), /^visual-ralph: 완료\n[^]*색과 간격의 이름: 색은 이름 없음, 값 그대로 4가지\(#f3ebd9[^\n]*\)\. 간격은 이름 없음, 값 그대로 4가지\(48px[^\n]*\)\. 까닭: 메일 서식이라 변수를 못 씀\(README\.md\)\. /);
   rmSync(join(dir, "tokens.md"));
   put("index.html", NAMED);
   assert.equal(run("next").status, 0);
-  assert.match(sent(run("report", ...DONE).stdout), /^visual-ralph: 완료\n[^]*이름 없이 값만 남은 것 없음\n/);
+  assert.match(sent(run("report", ...DONE).stdout), /^visual-ralph: 완료\n[^]*색과 간격의 이름: 색은 이름 있음, 값 그대로인 것 없음\. 간격은 이름 있음, 값 그대로 3가지\(48px, 16px, 10px\)\. 작업 전 커밋 뒤에 더하거나 바꾼 줄/);
   assert.ok(home);
+});
+
+// One name in a kind ends the asking for more; the report took that for "none left", with a margin of 20px in the page.
+test("the report says which bare values are left beside the names, of the lines the run changed alone", (t) => {
+  const css = (...rules) => `<style>\n${rules.join("\n")}\n</style>\n`;
+  const cases = {
+    "이름 하나와 값 둘": [css(":root { --space-m: 16px; }", ".a { padding: var(--space-m); margin-bottom: 20px; }", ".b { margin: 10px 0 0; }"), "색은 더한 것 없음. 간격은 이름 있음, 값 그대로 2가지(20px, 10px)"],
+    "모두 이름": [css(":root { --ink: #3a2c1e; --space-m: 16px; }", ".a { color: var(--ink, #000); padding: 0 var(--space-m); width: 560px; }"), "색은 이름 있음, 값 그대로인 것 없음. 간격은 이름 있음, 값 그대로인 것 없음"],
+    "이름이 하나도 없음": [css(".a { color: #3a2c1e; padding: 12px; }"), "색은 이름 없음, 값 그대로 1가지(#3a2c1e). 간격은 이름 없음, 값 그대로 1가지(12px)"],
+    "더한 것이 없음": [css("body { margin: 0; }", ".a { display: flex; }"), "색은 더한 것 없음. 간격은 더한 것 없음"],
+    "한 값에 이름과 값": [css(".a { margin: var(--space-m) auto 24px; border: 1px solid var(--line); }"), "색은 이름 있음, 값 그대로인 것 없음. 간격은 이름 있음, 값 그대로 1가지(24px)"],
+    "한 줄의 객체": ['<script>const s = { color: theme.ink, padding: "8px", width: "40px" };</script>\n', "색은 이름 있음, 값 그대로인 것 없음. 간격은 이름 없음, 값 그대로 1가지(8px)"],
+    "많으면 다섯까지": [css(":root { --space-m: 16px; }", ...[1, 2, 3, 4, 5, 6].map((n) => `.a${n} { gap: ${n}px; }`)), "색은 더한 것 없음. 간격은 이름 있음, 값 그대로 6가지(1px, 2px, 3px, 4px, 5px 등)"],
+  };
+  for (const [name, [html, said]] of Object.entries(cases)) {
+    const { run, put } = repoRun(t);
+    put("index.html", html);
+    assert.equal(run("next").status, 0, name);
+    const { stdout } = run("report", ...DONE);
+    assert.match(sent(stdout), /^visual-ralph: 완료\n/, name);
+    assert.ok(stdout.includes(`\n색과 간격의 이름: ${said}. 작업 전 커밋 뒤에`), `${name}: ${stdout}`);
+  }
+  const old = ".old { margin: 7px; color: #123456; }", { run, put } = repoRun(t, { files: { "index.html": css(old) } });
+  put("index.html", css(old, ".a { gap: 9px; }"));
+  put("big.css", `.a { gap: 3px; }\n${" ".repeat(600 * 1024)}`);
+  assert.match(sent(run("report", ...DONE).stdout), /\n색과 간격의 이름: 색은 더한 것 없음\. 간격은 이름 없음, 값 그대로 1가지\(9px\)\. 읽지 못해 세지 않은 파일 1가지\(big\.css\)\. /);
+});
+
+test("the report does not say that the judge found no difference when there is no verdict", (t) => {
+  const { dir, run } = repoRun(t);
+  assert.match(sent(run("report", ...DONE).stdout), /\n판정자가 적은 차이[^\n]*\n- 없음\n/);
+  rmSync(join(dir, "verdict-1.json"));
+  assert.match(sent(run("report", ...DONE).stdout), /\n판정자가 적은 차이[^\n]*\n- 판정이 없어 모름\n/);
 });
 
 test("a repo that names its values another way, or a run that added few, is not sent back", (t) => {

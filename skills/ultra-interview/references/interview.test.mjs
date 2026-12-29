@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { keep } from './page-text.mjs';
-import { addressKey, bodilessPages, lfmPages, openedPages, searchesIn, seenAddresses, unsavedIn } from './web-log.mjs';
+import { addressKey, bodilessPages, lfmPages, openedPages, searchesIn, seenAddresses, unsavedIn, webFetched } from './web-log.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.join(HERE, 'interview.mjs');
@@ -239,7 +239,7 @@ test('다른 검사도 걸린 말이나 줄을 지워서는 지나가지 못함'
 });
 
 test('법이 정할 만한 말을 돌려보낼 때 한국 법의 조문이 오는 주소를 함께 알림', () => {
-  refused(draft(E(1), P(2, { text: '탈퇴 회원의 개인정보를 얼마 동안 보관할까?' })), /#2 법이나 규정이[^\n]*E 로\(한국 법이면[^\n]*lsLinkProc\.do\?lsNm=/);
+  refused(draft(E(1), P(2, { text: '탈퇴 회원의 개인정보를 얼마 동안 보관할까?' })), /#2 법이나 규정이[^\n]*\(한국 법이면[^\n]*lsLinkProc\.do\?lsNm=/);
 });
 
 test('법이 정할 수도 있는 말은 까닭만 적으면 지나감', () => {
@@ -798,7 +798,7 @@ test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추�
   assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
   assert.match(r.err, /지금 폴더의 README 와 설정 파일을 먼저 엶\.[^\n]*묻지 않음/);
   assert.match(r.err, /\n1\. [^\n]*README[^]*\n2\. lfm 을 부름[^\n]*한꺼번에 부르지 않고[^]*\n3\. 항목의 1차 출처를 엶\. deep-research 는 lfm 을 끝낸 뒤에만[^\n]*웹 도구가 없으면 node "[^"\n]+" fetch "[^"\n]*items\.json" "<주소>"[^\n]*두 곳 더[^\n]*법이 정하면 I[^\n]*아니면 P\n4\. [^\n]*ask/);
-  assert.match(r.err, /\n3\. [^\n]*한국 법이면 curl 로 조문이 오는 주소를 먼저 엶: "https:\/\/www\.law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=<법령 이름>&joNo=[^"\n]*&mode=10"[^\n]*004300[^\n]*"\[시행"[^\n]*두 곳 더/);
+  assert.match(r.err, /\n3\. [^\n]*한국 법이면 fetch 로 조문이 오는 주소를 먼저 받음: "https:\/\/www\.law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=<법령 이름>&joNo=[^"\n]*&mode=10"[^\n]*004300[^\n]*"\[시행"[^\n]*두 곳 더/);
   // 셸의 큰따옴표 안에 그대로 들어가야 하므로 안쪽은 작은따옴표
   const next = /--no-questions --next "([^"\n]*)"\. 이 이름으로/.exec(r.err)[1];
   assert.ok(next.startsWith('ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고') && next.endsWith("interview.mjs' ask '" + r.out.trim() + "'"), next);
@@ -1106,6 +1106,16 @@ test('lfm 이 연 쪽은 폴더를 만든 줄부터 지운 줄까지, 하위 에
   logged(rows, sub, (env) => assert.deepEqual(lfmPages(env).map((p) => [p.url, p.ok]), [['https://in.example/a', true], ['https://sub-in.example/', false]]));
   logged(visit(1, 'a', 'https://a.example/'), sub, (env) => assert.deepEqual(lfmPages(env), []));
   assert.equal(lfmPages({}), null);
+});
+
+test('WebFetch 로 연 쪽: 표시가 나온 기록에서 그 줄부터만, 받은 결과를 차례대로 셈', () => {
+  const mark = { message: { content: [{ type: 'text', text: '/tmp/banker-research-ab12CD/research.json' }] } }, name = 'banker-research-ab12CD';
+  const rows = visit(1, 'a', 'https://before.example/', 404).concat(mark, visit(2, 'b', 'https://in.example/a?x=1', 404), visit(3, 'c', 'https://in.example/a?x=1')), sub = visit(4, 'd', 'https://sub.example/', 403);
+  const seen = (list, mine = []) => logged(list, mine.concat(sub), (env) => webFetched(env, name).map((p) => [p.url, p.result]));
+  const main = [['https://in.example/a?x=1', 'HTTP 404'], ['https://in.example/a?x=1', '본문을 받음']];
+  assert.deepEqual(seen(rows), main);
+  assert.deepEqual(seen(rows, [mark]), main.concat([['https://sub.example/', 'HTTP 403']]));
+  assert.deepEqual(webFetched({}, name), []);
 });
 
 // 2026-12-28 macOS Codex 세션: "curl ... | head -c 1500" 으로 <head> 만 받고 "양식 구조 안내 페이지 본문을 열어 확인" 이라고 적었는데 그대로 나감
@@ -1664,7 +1674,7 @@ test('조문을 받지 못한 보관 기간은 조 번호의 잘못과 찾는 �
 });
 
 test('끝내 읽지 못한 보관 기간은 묻지 않고 법을 따르는 가정으로 옮겨 내고, 다음 차례에 추천으로 정해도 그대로 둠', () => {
-  const file = draftFile(termDraft(KEEP_ASK)), sent = untilSent(file), row = /^\| 2 \| 신청 기록의 보관 기간 = 법령이 정하는 값을 따름\(정한 법이 없으면 사람이 정함\) \| I \| 본문 확인 못 함\. 연 자리에서 조문을 읽지 못해 묻지 않고 가정으로 옮김\.[^\n]*연 곳: law\.go\.kr[^\n]*\|$/m;
+  const file = draftFile(termDraft(KEEP_ASK)), sent = untilSent(file), row = /^\| 2 \| 신청 기록의 보관 기간 = 법령이 정하는 값을 따름\(정한 법이 없으면 사람이 정함\) \| I \| 본문 확인 못 함\. 연 자리에서 그 조문을 읽지 못해 묻지 않고 가정으로 옮김\.[^\n]*연 곳: law\.go\.kr[^\n]*\|$/m;
   assert.match(body(sent.out), row);
   assert.doesNotMatch(body(sent.out), /\*\*#2\*\*|확인하지 못한 것|\(확인 못 함\)/);
   assert.match(sent.out, /\[보낼 글 끝\]\n\[알림\] #2: 법이 정하는 기간인데/);
@@ -1683,7 +1693,75 @@ test('사람이 고를 것과, 조문을 읽고 법이 정하지 않는다고 �
   const act = LAW_URL('근로기준법', '004200'), read = termDraft(PERIOD, '제42조를 읽음. 보존 대상에 휴가 신청 기록이 없음', [act]), file = draftFile(read);
   keep(path.dirname(file), act, '제42조(계약 서류의 보존) 사용자는 서류를 3년간 보존하여야 한다.');
   assert.match(body(runIn(ROOT, 'ask', file).out), /^- \*\*#2\*\* /m);
-  passes(termDraft(PERIOD, '제42조를 읽음. 보존 기간은 있으나 휴가 기록은 없음. 하위 법령을 확인하지 못함', [act]));
+  const partly = draftFile(termDraft(PERIOD, '제42조를 읽음. 보존 기간은 있으나 휴가 기록은 없음. 하위 법령을 확인하지 못함', [act]));
+  keep(path.dirname(partly), act, KEEPING);
+  assert.equal(runIn(ROOT, 'ask', partly).code, 0);
+});
+
+// 2026-12-28 Rocky 8(228r), Windows(228w) 세션: 제60조만 lfm 과 curl 로 열고 결과에 "보관 기간이 없음" 이라 적어, 근로기준법 제42조와 시행령 제22조가 정한 기간을 사용자에게 물음
+const LEAVE_LAW = LAW_URL('근로기준법', '006000'), LEAVE_TEXT = '[시행 2026. 12. 10.]\n제60조(연차 유급휴가) ① 사용자는 1년간 80퍼센트 이상 출근한 근로자에게 15일의 유급휴가를 주어야 한다. <개정 2012.2.1>\n② 사용자는 계속하여 근로한 기간이 1년 미만인 근로자 또는 1년간 80퍼센트 미만 출근한 근로자에게 1개월 개근 시 1일의 유급휴가를 주어야 한다. <개정 2012.2.1>\n③ 삭제 <2017.11.28>';
+const HOW_LONG = { text: '휴가 신청 기록은 얼마 동안 보관할까?', notLaw: '기록 보관 기간은 제60조가 정하지 않고 회사 정책으로 정함(다른 조문은 확인하지 않음)' }, NOT_HERE = '제60조에는 공휴일 처리와 기록 보관 기간이 없음. 제61조와 기록 보관 조항은 열지 않음';
+const GET_LAW = /#2 [^\n]*조문을 받아 읽은 것이 없어[^\n]*어느 조인지 모르면 법 전체에서 찾음: node "[^"]*interview\.mjs" fetch "[^"]*items\.json" "https:\/\/www\.law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=[^"&]*&mode=10" --find "보존"/;
+
+test('다른 조문만 연 줄에 "보관 기간이 없음" 이라고 적은 것은 읽은 것이 아님. 법 전체를 받는 명령을 주고, 끝까지 그대로면 묻지 않음', () => {
+  for (const pages of [{}, { [LEAVE_LAW]: LEAVE_TEXT }]) {
+    const file = draftFile(termDraft(HOW_LONG, NOT_HERE, [LEAVE_LAW]));
+    Object.entries(pages).forEach(([url, text]) => keep(path.dirname(file), url, text));
+    const back = once(ROOT, 'ask', file);
+    assert.equal(back.code, 1, back.out);
+    assert.match(back.out, GET_LAW);
+    assert.doesNotMatch(back.out, /그 조가 없음|joNo=006000 은/, 'lfm 이나 curl 로 연 정상 주소');
+    const sent = untilSent(file);
+    assert.match(body(sent.out), /^\| 2 \| "휴가 신청 기록은 얼마 동안 보관할까" = 법령이 정하는 값을 따름\(정한 법이 없으면 사람이 정함\) \| I \| 본문 확인 못 함\. /m);
+    assert.doesNotMatch(body(sent.out), /\*\*#2\*\*/);
+  }
+});
+
+test('까닭을 아직 적지 않은 보관 기간에는 읽은 줄에 번호를 더하라고 하지 않고 받을 명령을 바로 줌. 값을 적은 가정도 같음', () => {
+  const d = termDraft({ text: HOW_LONG.text }, '제60조 본문을 읽음', [LEAVE_LAW]);
+  d.research[0].items = [1];
+  const out = ask(d).out;
+  assert.match(out, GET_LAW);
+  assert.match(out, /이 줄을 이렇게 바꿈: \{"n":2,/);
+  assert.doesNotMatch(out, /번째 줄\)의 items 에/);
+  refused(termDraft(HOW_LONG, NOT_HERE, ['https://casenote.kr/' + encodeURI('법령/근로기준법/제42조')]), GET_LAW);
+  const value = { items: [P(1), I(2, { text: '휴가 신청 기록의 보관 기간 = 5년', basis: '사내 관행', notLaw: '제60조에 없음' })], research: [{ items: [2], opened: [LEAVE_LAW], result: NOT_HERE }] };
+  refused(value, GET_LAW);
+});
+
+test('법 전체를 받아 읽으면 하위 법령까지 잇고, 다 읽은 뒤에는 사람에게 물을 수 있음', () => {
+  const act = LAW_URL('근로기준법'), decree = LAW_URL('근로기준법 시행령'), read = [act, '제42조가 서류를 3년 보존하라고 함'];
+  assert.match(lawAsk(PERIOD, [read], { [act]: LEAVE_TEXT + '\n' + KEEPING }).out, /"보존" 을\(를\) 하위 법령에 맡김[^\n]*시행령 에서/);
+  const both = lawAsk(PERIOD, [read, [decree, '제22조의 보존 대상 서류를 읽음']], { [act]: KEEPING, [decree]: '제22조(보존 대상 서류 등) ① 6. 휴가에 관한 서류' });
+  assert.equal(both.code, 0, both.out);
+  passes({ items: [I(1), P(2, { ...PERIOD, notLaw: '회사가 정할 일로 봄' })], noWeb: '웹 조사 불가: 연결 시간 초과' });
+});
+
+// 2026-12-28 Windows 세션(228w): 인용에서 빠진 '1년 미만 또는 출근율 80% 미만' 을 견준 뒤 가정에서 지워, 조건 없이 "1개월 개근 시 1일" 만 남음
+test('원문이 말하는 조건이 인용에 빠졌으면 원문을 보이고, 가정에서 지우면 한 번만 돌려보냄', () => {
+  const quote = '제60조 제2항 “1개월 개근 시 1일의 유급휴가를 주어야 한다.”', wide = '제60조 제2항 “계속하여 근로한 기간이 1년 미만인 근로자 또는 1년간 80퍼센트 미만 출근한 근로자에게 1개월 개근 시 1일의 유급휴가를 주어야 한다.”';
+  const leave = (text, basis = quote, ...more) => ({ items: [P(1), E(2, { text, basis, url: LEAVE_LAW })].concat(more), research: [{ items: [2], opened: [LEAVE_LAW], result: '제60조를 읽음' }] });
+  const full = '입사 1년 미만 또는 출근율 80% 미만자는 1개월 개근 시 1일', cut = '1개월 개근 시 1일 발생';
+  const shown = (pages = LEAVE_TEXT) => { const file = draftFile(leave(full)); if (pages) keep(path.dirname(file), LEAVE_LAW, pages); return [file, once(ROOT, 'ask', file).out]; };
+  const next = (file, d) => { save(file, d); return once(ROOT, 'ask', file); };
+  const [file, pair] = shown();
+  assert.match(pair, /^가정과 원문\. 원문이 말하는 대상과 조건은 지우지 않고, [^\n]*인용을 그 대목까지 넓힘/m);
+  assert.match(pair, /^- #2 [^\n]*\(인용에 빠진 말 [^\n]*"미만"[^\n]*"80"[^\n]* 이\(가\) 받은 원문에 있음: “② 사용자는 계속하여 근로한 기간이 1년 미만인/m);
+  const back = next(file, leave(cut));
+  assert.equal(back.code, 1);
+  assert.match(back.out, /- #2 에서 원문에도 있는 말 "미만"[^\n]*"80"[^\n]* 이\(가\) 사라짐\. 앞의 글은 "입사 1년 미만/);
+  assert.equal(once(ROOT, 'ask', file).code, 0, '한 번만 알림');
+  assert.equal(next(shown()[0], leave(full, wide)).code, 0, '인용을 넓힘');
+  assert.equal(next(shown()[0], leave(cut, quote, E(3, { text: '이 규칙의 대상 = 1년 미만 근로자 또는 출근율 80% 미만인 근로자', basis: wide, url: LEAVE_LAW }))).out.includes('사라짐'), false, '새 번호로 옮김');
+  const [plain, bare] = shown('');
+  assert.doesNotMatch(bare, /받은 원문에 있음/);
+  assert.equal(next(plain, leave(cut)).code, 0, '받아 둔 원문이 없으면 알 수 없음');
+});
+
+test('사용자의 말과 견줄 때, 사용자가 하지 않은 말을 정한 내용에 더하지 않았는지 보게 함', () => {
+  const file = asked(E(1), P(2, { text: '증빙 파일은 언제 받는가?' })), said = '증빙 파일은 병가만 받아';
+  save(file, { ...draft(E(1), P(2, { text: '증빙 파일은 언제 받는가?', decided: '병가 신청에만 증빙 파일 첨부 필수', how: '사용자 답변' })), replies: [said], heard: [{ said, items: [2] }] });
+  assert.match(once(ROOT, 'final', file).out, /^사용자의 말과 항목\. [^\n]*사용자가 하지 않은 말\(필수, 선택, 수, 조건\)을 decided 에 더했으면 뺌\n- "증빙 파일은 병가만 받아" -> #2 /m);
 });
 
 // 법령 주소의 꼴을 가짜 서버의 경로에 둠. curl 설정(CURL_HOME)으로 이름을 돌리면, 경로에 한글이 있을 때 Windows 의 curl 이 그것을 읽지 않아 진짜 사이트로 나감

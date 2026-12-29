@@ -9,6 +9,7 @@ import * as measure from './measure.mjs';
 
 const REPLY_MS = 45000; // 명령 하나의 답을 기다리는 상한. 붐비는 PC 에서는 화면 한 장에도 몇 초가 걸림
 const HANG_MS = 25000;  // 조작 뒤 화면이 이만큼 답하지 않으면 게임이 멈췄는지 물어봄
+const LEFT_MS = 10000;  // 다른 주소로 옮겨 간 뒤의 화면 한 장을 기다리는 상한
 const LIKE = 0.03;      // 처음 화면과 이만큼까지 달라도 같은 화면으로 봄
 const FLAGS = ['--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
   '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
@@ -233,32 +234,35 @@ export async function withGame(bw, game, name, { enter, prep }, work) {
 
 /** 다른 주소의 문서로 옮겨 갔으면 그 주소. 게임이 제 주소를 고치거나(같은 문서) 스스로 다시 여는 것(같은 주소)은 떠난 것이 아님 */
 export const leftFor = (from, to) => (from && to && from.loaderId !== to.loaderId && from.url !== to.url ? to.url : '');
-/** 조작(acts)을 넣으며 every 마다 찍음. 끝난 뒤 tail 만큼 더 찍음. 첫 장은 조작 바로 앞. { shots, times, endAt, left }. left 는 옮겨 간 주소. 게임이 멈추면 { hung, shots } 를 단 오류를 던짐.
+/** 조작(acts)을 넣으며 every 마다 찍음. 끝난 뒤 tail 만큼 더 찍음. 첫 장은 조작 바로 앞. { shots, times, endAt, left }. left 는 옮겨 간 주소. 찍는 도중 옮겨 갔으면 그때까지의 장에 옮겨 간 뒤의 한 장(찍히면)을 더하고 끝냄. 게임이 멈추면 { hung, shots } 를 단 오류를 던짐.
  * 조작이 페이지를 밀었으면 scrolled(화소)를 달고, 되돌린 뒤의 화면 하나만 조작 앞과 견주게 함 */
 export async function film(page, acts, { tail, every, atLeast = 0 }) {
   const from = await page.where(), home = await page.scroll(), shots = [await page.shot()], start = now(), times = [0];
-  let ended = 0, endAt = 0, failed = null;
+  let ended = 0, endAt = 0, failed = null, left = '';
   const snap = async () => {
     try { return await page.shot(HANG_MS); } catch (e) {
-      const left = leftFor(from, await page.where());
-      if (left) throw new Error('조작 뒤 게임의 주소를 떠남(' + left + ')');
+      left = leftFor(from, await page.where());
+      if (left) return page.shot(LEFT_MS).catch(() => '');
       if (!/no reply/.test(e.message) || !(await page.hung())) throw e;
       throw Object.assign(new Error((acts.every((a) => kindOf(a) === 'wait') ? '그대로 두기만 해도' : '조작 뒤') + ' 게임이 멈춰 화면이 답하지 않음'), { hung: true, shots });
     }
   };
-  const doing = (async () => { for (const act of acts) await perform(page, act); })().catch((e) => { failed = e; }).then(() => { ended = now(); });
-  for (let due = start + every; !ended || now() < Math.max(ended + tail, start + atLeast); due = Math.max(due + every, now())) {
+  const doing = (async () => { for (const act of acts) if (!left) await perform(page, act); })().catch((e) => { failed = e; }).then(() => { ended = now(); });
+  for (let due = start + every; !left && (!ended || now() < Math.max(ended + tail, start + atLeast)); due = Math.max(due + every, now())) {
     await sleep(Math.max(0, due - now()));
     const at = now();
     if (ended && !endAt) endAt = shots.length;
-    shots.push(await snap());
-    times.push(at - start);
+    const shot = await snap();
+    if (shot) { shots.push(shot); times.push(at - start); }
   }
-  await doing;
-  if (failed) throw failed;
-  const left = leftFor(from, await page.where()), scrolled = left ? 0 : await unscroll(page, home);
+  if (!left) {
+    await doing;
+    left = leftFor(from, await page.where());
+    if (failed && !left) throw failed;
+  }
+  const scrolled = left ? 0 : await unscroll(page, home);
   if (scrolled && !atLeast) return { shots: [shots[0], await page.shot()], times: [0, now() - start], endAt: 1, scrolled, left };
-  return { shots, times, endAt: endAt || shots.length - 1, scrolled, left };
+  return { shots, times, endAt: Math.min(endAt || Infinity, shots.length - 1), scrolled, left };
 }
 /** 찍은 그림을 재는 탭에 올리고 이름을 돌려줌 */
 export async function load(bw, prefix, shots) {
