@@ -54,7 +54,7 @@ const FOUND = '찾았으나 뺌'; // "관점별 자료" 의 칸. 자료를 보�
 const SEARCH_MAX = 2; // 검색을 한 번도 하지 않은 조사에 검색을 청하는 횟수
 const UNSEARCHED = '- 웹 검색: 하지 않음(이 대화의 기록에 검색한 것이 없음)', UNSOUGHT = '찾지 않음(이 대화에서 검색하지 않음)'; // 그래도 하지 않으면 스크립트가 적는 한계의 줄과 반대 근거의 칸
 // "찾지 못함(<검색어>)" 의 검색이 정말로는 어떠했는지와, 끝내 고치지 않으면 스크립트가 적는 칸
-const NOT_SOUGHT = { unread: '찾지 않음(검색 결과를 파일로만 받고 읽지 않음)', blocked: '찾지 않음(검색이 봇 확인 쪽이나 오류를 내 결과를 읽지 못함)', first: '찾지 않음(첫 자료를 찾은 검색뿐이고 반대 근거는 검색하지 않음)', none: '찾지 않음(적은 검색어로 검색한 기록이 없음)' };
+const NOT_SOUGHT = { unread: '찾지 않음(검색 결과를 파일로만 받고 읽지 않음)', blocked: '찾지 않음(검색이 봇 확인 쪽이나 오류를 내 결과를 읽지 못함)', first: '찾지 않음(첫 자료를 찾은 검색뿐이고 반대 근거는 검색하지 않음)', plain: '찾지 않음(적은 검색어는 자료를 찾은 것이고 실패나 문제를 찾은 것이 아님)', none: '찾지 않음(적은 검색어로 검색한 기록이 없음)' };
 const NO_ADDRESS = '주소 확인 못 함'; // 본 적 없는 주소를 끝내 고치지 않았을 때 그 자리에 적는 말
 const UNCHECKED = '확인하지 못함'; // 끝내 확인하지 못한 반대 근거의 칸. 뒤에 괄호로 까닭
 const UNJUDGED = '- 적용 판정이 없는 관행: '; // 한계의 줄. 스크립트가 되돌린 관행인데 적용 항목에 아직 없는 것
@@ -204,7 +204,10 @@ function authorProblems(groups, evidence, authors) {
   });
 }
 
+// 자료가 없다는 말만 적은 줄. 칸을 채우라고 하자 무엇을 할지 모르고, 그 말을 관행의 이름으로 보인 세션이 있었다
+const isEmptyRow = (name, row) => { const first = plain(row[EVIDENCE[name].cells[0]] ?? ''); return /^자료 못 찾음|없음/.test(first) && !hasUrl(row['출처 URL']) && blank(row['원문 구절']); };
 function rowProblems(name, row, groups) {
+  if (isEmptyRow(name, row)) return ['자료가 없다는 말만 적은 줄임. 이 줄을 지움. 넣을 것이 없으면 표는 머리만 두고, 못 찾았다는 말은 한계에 적음'];
   const { cells, view } = EVIDENCE[name];
   const out = cells.filter((c) => blank(row[c])).map((c) => `"${c}" 칸이 비었음`);
   if (!hasUrl(row['출처 URL'])) out.push('출처 URL 이 없음');
@@ -294,19 +297,30 @@ function reusedSearches(rows, made) {
 const claimIn = (cell) => /^찾지 못함\s*\((?:.*?검색어\s*[:：]?)?\s*(.+?)\s*(?:;|https?:|연 주소|\)?$)/.exec(plain(cell))?.[1];
 // 이 대화의 검색들(web-log 의 searchesIn). counter 가 없으면 본 검색을 모두 반대 근거를 찾은 것으로 본다
 const searchLog = (made, { counter = made ?? [], blocked = [], unread = [] } = {}) => ({ made: made ?? [], counter, blocked, unread });
-// 적은 검색어가 정말로는 어떠했는가: ''(결과를 본 반대 근거 검색), 'unread', 'blocked', 'first', 'none'.
+// 실패나 문제를 찾는 검색인가. 하지 않은 검색어를 돌려보내자, 자료를 찾은 일반 검색어로 바꿔 적고 "실패 사례를 검색했으나 찾지 못함" 이라 한 세션이 있었다
+const AGAINST = /\b(?:fail|issue|bug|problem|trouble|limit|outage|incident|disaster|post-?mortem|drawback|disadvantage|downside|pitfall|risk|caveat|gotcha|mistake|lesson|wrong|broke|crash|error|corrupt|inconsisten|data loss|lost|abandon|deprecat|critici|adverse|harmful|danger|regret|stopped|mov(?:ed|ing) away|anti-?pattern|why not|challenge)|실패|문제|한계|사고|장애|단점|버그|이슈|위험|부작용|포기|폐기|(?<!무)중단|비판|교훈|손실|불일치|오류|함정|반대/i;
+const seeks = (query) => AGAINST.test(query.replace(/--fail[\w-]*/g, '')), isQuery = (m) => m.length < 160 && !/https?:/.test(m); // 셸로 한 검색은 그 명령의 글도 기록에 있음
+const COMMON_WORD = /^(?:https?|www|com|org|net|io|html?|the|and|for|with|how|what|does|it|works?|in|of|to|a|an|on|docs?|documentation|reference|manual|guides?|guidelines?|handbook|official|engineering|blog|posts?|article|stable|latest|main|master|blob)$/i;
+const wordsIn = (s) => [...new Set(s.match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu) ?? [])].filter((w) => w.length > 1 && !COMMON_WORD.test(w));
+// 그대로 칠 검색어. about 은 자료를 찾은 검색어나 그룹의 이름
+function againstQuery(about) {
+  const words = wordsIn(about).filter((w) => !seeks(w)).slice(0, 5).join(' ');
+  return `"${words} ${/[가-힣]/.test(words) ? '실패 문제 사고' : 'failure problem issue'}"`;
+}
+// 적은 검색어가 정말로는 어떠했는가: ''(결과를 본 반대 근거 검색), 'unread', 'blocked', 'first', 'plain'(실패나 문제를 찾은 말이 없음), 'none'.
 // 낱말이 모두 들어 있기만 하면 받자, 두 검색의 낱말을 섞어 한 적 없는 검색어를 적은 세션이 있었다. 그래서 이어진 글자로 견주고, 차례만 다른 것은 받는다
 function claimState(claim, log) {
   const c = letters(claim), sorted = (s) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).sort().join(' ');
   const has = (list) => list.some((m) => letters(m) && (letters(m).includes(c) || c.includes(letters(m)) || sorted(m) === sorted(claim)));
-  return has(log.counter) ? '' : has(log.made) ? 'first' : has(log.unread.map((u) => u.query)) ? 'unread' : has(log.blocked) ? 'blocked' : 'none';
+  if (has(log.counter.filter((m) => seeks(isQuery(m) ? m : claim)))) return '';
+  return has(log.counter) ? 'plain' : has(log.made) ? 'first' : has(log.unread.map((u) => u.query)) ? 'unread' : has(log.blocked) ? 'blocked' : 'none';
 }
-const NEW_SEARCH = '그 관행이 실패한 사례를 지금 한 번 검색해 결과를 적음', FAILED_CELL = '"찾지 않음(봇 확인 쪽: <그 쪽의 글>)"';
+const NEW_SEARCH = '그 관행이 실패한 사례를 지금 한 번 검색해 결과를 적음(검색어에 failure, problem, issue 같은 말을 넣음)', FAILED_CELL = '"찾지 않음(봇 확인 쪽: <그 쪽의 글>)"';
 // 반대 근거 칸이 이 대화에서 검색한 것과 어긋난 것. 세션 기록이 없으면(made 가 null) 가릴 수 없다. 한 번도 검색하지 않았으면 스크립트가 칸을 고친다.
 // 이중 쓰기의 실패를 검색해 놓고 그 관행에 "검색하지 않음" 이라 적은 세션이 있었다. 어느 검색이 어느 관행의 것인지는 스크립트가 모르므로 검색한 말을 보이고 고르게 한다
 function idleProblem(rows, log, said) {
   // 확인 쪽만 온 검색을 옳게 "찾지 않음" 으로 적은 것을 돌려보내자, 본 적 없는 검색으로 "찾지 못함" 이라 고친 세션이 있었다
-  if (!log.counter.length && log.blocked.length) return [];
+  if (!log.counter.some(seeks) && log.blocked.length) return [];
   const idle = rows.flatMap((r, i) => (/^찾지 않음/.test(plain(r['반대 근거'])) && !BROKEN.test(r['반대 근거']) && !Object.values(NOT_SOUGHT).includes(plain(r['반대 근거'])) ? [i + 1] : []));
   const next = said ? '이 가운데 그 관행의 실패를 찾은 검색이 있으면 "찾지 못함(<그 검색어>)" 이나 찾은 내용(URL 과 구절)으로 고치고, 없으면 지금 한 번 검색해 결과를 적음' : NEW_SEARCH;
   return idle.length ? [`공통 관행 ${idle.join(', ')}번째 줄: 검색을 했는데 반대 근거를 "찾지 않음" 으로 적음. 시간 제한은 없음${said}. ${next}. "찾지 않음" 은 검색 도구가 오류를 냈을 때만 "찾지 않음(<도구가 낸 오류>)" 으로 적음`] : [];
@@ -316,13 +330,14 @@ function searchProblems(rows, made, more) {
   if (!made || !(made.length || log.blocked.length)) return [];
   const claims = [...new Set(rows.map((r) => claimIn(r['반대 근거'])).filter((c) => c && letters(c)))];
   const list = (state) => claims.filter((c) => claimState(c, log) === state), names = (cs) => cs.map((c) => `"${short(c)}"`).join(', ');
-  const said = log.counter.filter((m) => m.length < 160 && !/https?:/.test(m)).slice(-8).map((m) => `"${m}"`).join(', ');
-  const show = said && `. 이 대화에서 검색한 말: ${said}`, unread = list('unread'), blocked = list('blocked'), first = list('first');
+  const said = log.counter.filter((m) => isQuery(m) && seeks(m)).slice(-8).map((m) => `"${m}"`).join(', ');
+  const show = said && `. 이 대화에서 검색한 말: ${said}`, unread = list('unread'), blocked = list('blocked'), first = list('first'), plainly = list('plain');
   return [
     unread.length && `공통 관행: 검색은 했으나 결과를 읽지 않음: ${names(unread)}. ${readFirst(new Set(unread.map((c) => unreadOf(c, log.unread))))}`,
     blocked.length && `공통 관행: 검색이 봇 확인 쪽이나 오류를 내 결과가 없었는데 "찾지 못함" 으로 적음: ${names(blocked)}. ${FAILED_CELL} 으로 적음`,
     first.length && `공통 관행: 첫 자료를 찾은 검색을 반대 근거로 적음: ${names(first)}. 쪽을 하나도 열기 전의 검색이라 이 관행의 실패를 찾은 것이 아님. ${NEW_SEARCH}`,
-    ...list('none').map((c) => `공통 관행: 반대 근거에 적은 검색어를 이 대화에서 검색한 기록이 없음: "${short(c)}". 실제로 검색한 말을 글자 그대로 적거나, 지금 검색해 결과를 적음${show}`),
+    plainly.length && `공통 관행: 자료를 찾은 검색을 반대 근거로 적음: ${names(plainly)}. 실패나 문제를 찾는 말이 없는 검색임. 지금 아래의 말로 검색하고, 칸을 그 검색어와 결과로 고침: ${plainly.map(againstQuery).join(', ')}`,
+    ...list('none').map((c) => `공통 관행: 반대 근거에 적은 검색어를 이 대화에서 검색한 기록이 없음: "${short(c)}". 그 관행의 실패를 찾은 검색이 있으면 그 말을 글자 그대로 적고, 없으면 지금 ${seeks(c) ? '이 말로' : `${againstQuery(c)} 로`} 검색해 결과를 적음${show}`),
     ...idleProblem(rows, log, show),
   ].filter(Boolean);
 }
@@ -351,7 +366,7 @@ function read(file) {
 }
 
 // 근거 표 넷의 첫 칸(관행, 기준, 실패)에 있는 이름
-const knownNames = (tables) => [...new Set(Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.map((r) => plain(r[EVIDENCE[n].cells[0]] ?? ''))).filter(Boolean))];
+const knownNames = (tables) => [...new Set(Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.filter((r) => !isEmptyRow(n, r)).map((r) => plain(r[EVIDENCE[n].cells[0]] ?? ''))).filter(Boolean))];
 
 // 자료를 못 찾았다는 방법 [{ method, words, at }]. words 는 칸에 적은 찾은 말이고, 방법의 이름에 든 영어도 함께 찾는다
 function lackingIn(rows) {
@@ -385,7 +400,7 @@ function methodProblems(rows, known, asked, wordsOf) {
     ...(rows.length ? [] : [`${METHODS}: 줄이 없음`]),
     ...asked.filter((m) => !listed.includes(plain(m))).map((m) => `${METHODS}: 조사 전에 적은 방법의 줄이 없음: ${m}. 목록을 바꾸지 않고, 못 찾았으면 "${LACKING}" 으로 둠`),
     ...(loose.length ? [`${METHODS} ${loose.join(', ')}번째 줄: "찾은 관행" 칸이 아래 표에 있는 이름도, "${LACKING}" 도 아님. 아래 표의 이름은 구절이 말하는 대로 두고, 이 칸을 그 이름에 글자까지 맞춤. 방법의 이름을 아래 표로 옮기지 않음. 이 방법을 말하는 줄이 없으면 "${LACKING}". 아래 표의 이름: ${known.map((k) => `"${k}"`).join(', ')}`] : []),
-    ...(few.length ? [`${METHODS} ${few.map(([at]) => at).join(', ')}번째 줄: "자료 못 찾음" 에 찾은 말이 모자람. "${LACKING}" 꼴로 적음. 지금 센 말: ${few.map(([at, w]) => `${at}번째 줄 ${w.length ? w.map((s) => `"${s}"`).join(', ') : '없음'}`).join('; ')}. 방법의 이름이나 앞의 말에 든 낱말뿐인 것은 세지 않음. 받은 글은 방법의 이름을 쓰지 않고 그 일을 풀어 쓸 수 있으므로, 비슷한 이름과 함께 무엇을 어떻게 하는지 풀어 쓴 두세 낱말의 말도 넣음(예: 코드 검토면 pull request approval, second reader, sign-off before merge). check 가 받은 글에서 그 말들을 찾아 건수를 적음`] : []),
+    ...(few.length ? [`${METHODS} ${few.map(([at]) => at).join(', ')}번째 줄: "자료 못 찾음" 에 찾은 말이 모자람. "${LACKING}" 꼴로 적음. 찾은 말은 웹 검색의 결과가 아니라 그 일을 부르는 다른 영어 말이므로, 따로 검색하지 않고 아는 대로 적음. check 가 받은 글에서 그 말들을 찾아 건수를 적음. 지금 센 말: ${few.map(([at, w]) => `${at}번째 줄 ${w.length ? w.map((s) => `"${s}"`).join(', ') : '없음'}`).join('; ')}. 방법의 이름이나 앞의 말에 든 낱말뿐인 것은 세지 않음. 받은 글은 방법의 이름을 쓰지 않고 그 일을 풀어 쓸 수 있으므로, 비슷한 이름과 함께 무엇을 어떻게 하는지 풀어 쓴 두세 낱말의 말도 넣음(예: 코드 검토면 pull request approval, second reader, sign-off before merge)`] : []),
   ];
 }
 
@@ -466,9 +481,22 @@ function absentProblems(lines, tables) {
   const known = found.flatMap((r) => parts(r).filter((p) => !lacking.some((l) => letters(l['방법']).includes(letters(p)))).map((p) => [p, plain(r['찾은 관행'])]));
   return lines.flatMap((l) => l.split(/[.;]/)).filter((s) => !/사례|실패|반대/.test(s) && /표에 ?(?:[는도] )?없|(?:방법|관행|자료|근거)[을를은는이가]? (?:\S+ )?(?:못 ?찾|찾지 ?못)/.test(s)).flatMap((s) => known.filter(([p]) => letters(s).includes(letters(p))).slice(0, 1).map(([p, cell]) => `한계: 근거 표에 관행이 있는 방법을 없다고 적음: "${p}". 표의 관행: ${cell}. 이 줄에서 그 말을 지움`));
 }
-function falseLimits(body, tables, got) {
+// 실패 사례를 검색했다고 적었으나 그런 검색이 없는 곳. 그룹을 말했으면 그 그룹의 이름이나 근거 주소, 관행의 낱말이 든 검색이 있어야 한다
+function unsoughtLimits(lines, tables, made, more) {
+  if (!made) return [];
+  const { blocked, unread } = searchLog(made, more), done = [...made, ...blocked, ...unread.map((u) => u.query)].filter(seeks), evidence = evidenceRows(tables);
+  const groups = tables['고른 그룹'].rows.map((r) => plain(r['그룹'] ?? '')).filter(letters).map((name) => ({ name: name.split(/[ (]/)[0], words: wordsIn([name, ...evidence.filter((e) => e.group === name).flatMap((e) => [e.url, e.first])].join(' ')) }));
+  const about = (q, w) => wordsIn(q).some((x) => letters(x) === letters(w)) || (letters(w).length > 4 && letters(q).includes(letters(w)));
+  const parts = lines.flatMap((l) => l.replace(/^\s*- /, '').split(/[.;]\s|,\s*(?![^()]*\))/));
+  return parts.filter((s) => /실패|사고|장애|문제점|문제 사례|반대 (?:근거|사례)/.test(s) && /검색(?:은|을|도)? ?(?:했|하였|해 ?(?:보았|봤)|함)/.test(s)).flatMap((s) => {
+    const named = groups.filter((g) => s.includes(g.name)), lacking = named.find((g) => !done.some((q) => g.words.some((w) => about(q, w))));
+    if (named.length ? !lacking : done.length) return [];
+    return [`한계: 실패 사례를 검색했다고 적었으나 이 대화에 그런 검색이 없음: "${short(plain(s))}". 지금 ${lacking ? `${againstQuery(lacking.name)} 를 검색해` : '그 실패를 검색해'} 결과를 적거나, 검색하지 않을 것이면 "검색하지 않음" 으로 고침`];
+  });
+}
+function falseLimits(body, tables, got, made, hunt) {
   const lines = body.split('\n').filter((l) => /^\s*- /.test(l) && !BY_SCRIPT.test(l));
-  return [...glimpsedProblems(lines, tables, got), ...absentProblems(lines, tables)];
+  return [...glimpsedProblems(lines, tables, got), ...absentProblems(lines, tables), ...unsoughtLimits(lines, tables, made, hunt)];
 }
 
 // 표의 공통 관행은 둘인데 한계와 답에 "공통 관행 3개", "공통 관행 세 가지" 라고 적은 세션이 있었다. 줄이 아니라 서로 다른 이름을 센다
@@ -578,7 +606,7 @@ export function review(text, asked = [], { opened = () => [], searches = () => n
     ...planProblems(tables['계획 적용 항목'].rows, text),
     ...groundProblems(tables['계획 적용 항목'].rows, known, premisesOf(doc.premise)),
     ...limitProblems(doc.sections.get('한계') ?? '', groups, hunt?.blocked.length && !made.length ? null : made),
-    ...falseLimits(doc.sections.get('한계') ?? '', tables, got),
+    ...falseLimits(doc.sections.get('한계') ?? '', tables, got, made, hunt),
     ...unreadProblems(doc.sections.get('한계') ?? ''),
     ...emptyClaims(doc.sections.get('한계') ?? '').map((n) => `한계: "${n}" 에 "없음" 과 항목이 함께 있음. 항목이 맞으면 "없음" 줄을 지움`),
     ...openedProblems(doc.sections.get('한계') ?? '', opened),
