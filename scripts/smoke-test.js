@@ -836,7 +836,7 @@ try {
     ...['init-dir', 'marker-block', 'service-template', 'templates']
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
-    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'), path.join('skills', 'setup-python', 'scripts', 'rc-lines.test.mjs'),
+    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java', 'docs-setup'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'), path.join('skills', 'setup-python', 'scripts', 'rc-lines.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['agent-files', 'approval', 'briefing', 'briefing-shoot', 'briefing-viewer', 'browser-adapter', 'build-briefing', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'look', 'modify', 'names', 'no-overlay', 'opinions',
@@ -2332,15 +2332,15 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // "only the ruff and bash servers" was read as "no bridge", and the report did not say Codex cannot use the servers yet
     ['skills/setup-lsp/SKILL.md', /서버를 골라 말한 것[^\n]*언어를 고른 것이다[^\n]*§6, §7-Codex[^]*### 7-Codex[^]*등록하지 않았으면 마지막 보고에 반드시 적는다: "서버 바이너리만 깔았고 Codex 에서 아직 도구로 쓰지 못함\(lsp_bridge 미등록\)"[^]*4-field 보고:[^\n]*lsp_bridge 미등록[^\n]*지우지 못해 남은 임시 폴더의 경로/],
     // Graphviz's Windows installer leaves PATH alone, and "works in a new terminal" was said of a dot only an env script could reach
-    ['skills/docs-setup/SKILL.md', /'plantuml -version'[^]*새 터미널에서 \$\{c\}: 종료 \$LASTEXITCODE[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^\n]*환경 스크립트/],
+    ['skills/docs-setup/SKILL.md', /^## 5\. 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*^bash "<S>\/scripts\/setup-check\.sh"$[^]*-File "<S>\/scripts\/setup-check\.ps1"$[^]*plantuml 은 종료 코드가 아니라 작은 컴포넌트 그림을 그려 보고 판정한다[^]*글에 없는 것을 된다고 적지 않는다/m, /plantuml -version/],
     // On Windows the model put its own winget flags in, left the failed commands and half of what it changed out of the
     // report, and had to make up a wrapper and a Java: one script does it and prints the lines to report.
-    ['skills/docs-setup/SKILL.md', /^## 3\. 설치 \(Windows\)$[^]*이 한 줄을 그대로 친다[^]*^node "<S>\/scripts\/windows-setup\.mjs"$[^]*칠 명령을 낸다\. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다[^]*^보고에 빠뜨리지 않을 것:\n- `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다[^]*다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다/m, /^winget install /m],
+    ['skills/docs-setup/SKILL.md', /^## 3\. 설치 \(Windows\)$[^]*이 한 줄을 그대로 친다[^]*^node "<S>\/scripts\/windows-setup\.mjs"$[^]*칠 명령을 낸다\. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다[^]*^- \*\*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^\n]*설치 스크립트가 한 일을 줄이거나 고치지 않는다[^]*다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다/m, /^winget install /m],
     // the line went into ~/.bashrc, which the zsh of macOS never reads; the session had just put it there, read the file back and said the line was already there; its first answer was in English
-    ['skills/docs-setup/SKILL.md', /PATH 줄\(`path-line\.sh`\)[^]*^- `보고에 그대로 옮길 줄:`[^\n]*두 번 돌렸으면 앞의 것도 옮긴다[^]*^4-field 보고\(첫 보고부터 한글로 쓴다/m, />> ~\/\.bashrc/],
+    ['skills/docs-setup/SKILL.md', /PATH 줄\(`path-line\.sh`\)[^]*^- 덧붙이는 말도 첫 보고부터 한글로 쓴다/m, />> ~\/\.bashrc/],
     // On macOS the model named a failed brew command without its exit code and left another one out: one script runs the
     // installs there too, and its lines carry each command, its exit code and the versions of a new terminal.
-    ['skills/docs-setup/SKILL.md', /^bash "<S>\/scripts\/unix-setup\.sh"[^]*여기 든 것을 따로 치지 않는다[^]*`timeout` 을 붙이지 않는다[^]*`새 터미널에서` 줄을 판까지 그대로 옮긴다/m, /^(?:curl|brew install|dnf install) /m],
+    ['skills/docs-setup/SKILL.md', /^bash "<S>\/scripts\/unix-setup\.sh"[^]*여기 든 것을 따로 치지 않는다[^]*`timeout` 을 붙이지 않는다[^]*그때도 5절로 간다/m, /^(?:curl|brew install|dnf install) /m],
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
     ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey[^]*^## 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^]*`env -i \.\.\. bash -c` 의 결과를 새 터미널에서 안 되는 것으로 적지 않는다/m, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
     ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],

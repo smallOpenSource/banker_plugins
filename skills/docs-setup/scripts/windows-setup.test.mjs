@@ -3,7 +3,7 @@
 // it runs on every OS and installs nothing. The registry block runs for real in scripts/windows-path.test.mjs.
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -18,7 +18,7 @@ const put = (...p) => { const f = join(...p); mkdirSync(join(f, ".."), { recursi
 function pc(t, { admin = true, winget = null, curl = 0 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "banker-docs-win-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const me = { home: join(root, "home"), programs: join(root, "Program Files"), said: [], ran: [], path: ["C:\\Windows"] };
+  const me = { home: join(root, "home"), programs: join(root, "Program Files"), local: join(root, "local"), said: [], ran: [], path: ["C:\\Windows"] };
   mkdirSync(me.home);
   const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
   const answers = {
@@ -40,7 +40,12 @@ function pc(t, { admin = true, winget = null, curl = 0 } = {}) {
   };
   me.run = (cmd, args, opts) => { me.ran.push([cmd, ...args].join(" ")); return answers[cmd](args, opts); };
   me.say = (x) => me.said.push(x);
-  me.report = () => me.said.at(-1).split("\n").slice(2);
+  me.report = () => {
+    assert.match(me.said.at(-1), /powershell\.exe -NoProfile -ExecutionPolicy Bypass -File ".*setup-check\.ps1"$/);
+    assert.equal(me.said.at(-2).split("\n")[1], "한 일(확인 글에 함께 나옴):");
+    return me.said.at(-2).split("\n").slice(2);
+  };
+  me.kept = () => readFileSync(join(me.local, "banker", "docs-setup.md"), "utf8").trimEnd().split("\n");
   return me;
 }
 
@@ -60,10 +65,17 @@ test("a PC with nothing: both packages, the jar, the wrapper and the PATH are ea
   assert.ok(me.said.includes(`명령: ${JAVA}`) && me.said.includes("종료: 0"));
   assert.equal(readFileSync(join(bin, "plantuml.cmd"), "utf8"), WRAPPER);
   assert.ok(!existsSync(join(bin, "plantuml.jar.part")));
-  const before = me.ran.length;
+  const first = me.kept(), before = me.ran.length;
+  assert.match(first[0], /^- 설치 스크립트를 \d{4}-\d\d-\d\d \d\d:\d\d 에 돌림\. 한 일은 아래와 같음$/);
+  assert.deepEqual(first.slice(1), me.report());
   assert.equal(setup(me), 0);
   assert.ok(me.report().every((l) => l.startsWith("- 그대로 둠: ")), me.report().join("\n"));
   assert.ok(!me.ran.slice(before).some((c) => /^(winget|curl)/.test(c)));
+  assert.deepEqual([me.kept().slice(0, first.length), me.kept().slice(first.length + 1)], [first, me.report()], "what the first run changed stays");
+  const file = join(me.local, "banker", "docs-setup.md"), old = new Date(Date.now() - 13 * 3600e3);
+  utimesSync(file, old, old);
+  assert.equal(setup(me), 0);
+  assert.deepEqual(me.kept().slice(1), me.report(), "an old run is dropped");
 });
 
 test("a failed command is reported as it was run, with its exit code and the last line of its error", (t) => {
@@ -102,6 +114,13 @@ test("a part that stops does not lose the lines of what was already changed", (t
   writeFileSync(join(me.home, "bin"), "a file where the folder should be");
   assert.equal(setup(me), 1);
   assert.ok(me.report().some((l) => l.startsWith("- 변경: java 설치함")) && me.report().some((l) => /^- 실패: E(EXIST|NOTDIR)/.test(l)), me.report().join("\n"));
+});
+
+test("lines that cannot be kept for the check are to be copied into the report", (t) => {
+  const me = pc(t);
+  writeFileSync(me.local, "a file where the folder should be");
+  assert.equal(setup(me), 0);
+  assert.match(me.said.at(-2), /^\n보고에 그대로 옮길 줄\(적어 두지 못해 확인 글에 나오지 않음, E[^\n]*\):\n- 변경: java /);
 });
 
 test("lastLine skips spinners and progress bars, and takes standard error first", () => {

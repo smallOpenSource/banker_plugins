@@ -1,6 +1,12 @@
 ---
 name: docs-setup
 description: "`arch-diagram` 과 `pdf-vision-extract` 의 의존성(python-pptx, pymupdf, plantuml)을 설치. Python 환경을 감지하거나 고른 뒤 그 환경에 설치. 'docs-setup'/'문서 툴 설치'/'pptx 설치'/'pymupdf 설치'/'plantuml 설치' 또는 `/banker:setup` 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -64,7 +70,7 @@ bash "<S>/scripts/net-check.sh"
 bash "<S>/scripts/unix-setup.sh"   # 1절에서 고른 python 이 있으면 끝에 --python <path>
 ```
 - 없는 것만 한다: venv 와 최신 pip, python-pptx 와 pymupdf, java, graphviz, `~/bin/plantuml.jar`, 래퍼 `~/bin/plantuml`(dot 이 없으면 Smetana), PATH 줄(`path-line.sh`). 다시 돌리면 남은 것만 한다. 여기 든 것을 따로 치지 않는다.
-- 명령마다 종료 코드를, 실패하면 오류의 마지막 줄까지 찍고, 끝에 `보고에 그대로 옮길 줄:` 을 낸다. 그 안의 `새 터미널에서` 줄은 셸을 새로 띄워 잰 판이다. 종료 1 은 확인에서 안 되는 것이 있다는 뜻이다.
+- 명령마다 종료 코드를, 실패하면 오류의 마지막 줄까지 찍고, 한 일을 남긴다. 5절의 확인이 그것까지 넣어 보고할 글을 낸다. 종료 1 은 실패했거나 사용자가 할 것이 남았다는 뜻이다. 그때도 5절로 간다.
 - 몇 분 동안 새 줄이 없을 수 있다. 도구의 제한 시간을 10분으로 두고 부른다. 앞에 `timeout` 을 붙이지 않는다(macOS 에 없는 명령).
 - 홈 폴더와 시스템에 쓰므로 Codex 는 승인을 받아 sandbox 밖에서 돌린다.
 - 비밀번호를 묻지 않는다. 권한이 없으면 사용자가 칠 명령을 내므로 그대로 전한다.
@@ -84,38 +90,30 @@ PY=~/.venvs/banker-docs/Scripts/python.exe
 node "<S>/scripts/windows-setup.mjs"
 ```
   - 없는 것만 한다: java(winget `Microsoft.OpenJDK.21`), graphviz(winget `Graphviz.Graphviz`), `~/bin/plantuml.jar`, 래퍼 `~/bin/plantuml.cmd`(dot 이 없으면 Smetana), 사용자 PATH. 다시 돌리면 남은 것만 한다.
-  - 명령마다 종료 코드를, 실패하면 오류의 마지막 줄까지 찍고, 끝에 `보고에 그대로 옮길 줄:` 을 낸다. 종료 1 은 실패했거나 사용자가 할 것이 남았다는 뜻이다.
+  - 명령마다 종료 코드를, 실패하면 오류의 마지막 줄까지 찍고, 한 일을 남긴다. 5절의 확인이 그것까지 넣어 보고할 글을 낸다. 종료 1 은 실패했거나 사용자가 할 것이 남았다는 뜻이다. 그때도 5절로 간다.
   - 두 winget 패키지는 Program Files 에 깔려 관리자 권한이 필요하다. `Graphviz.Graphviz` 에 `--scope user` 를 붙이면 "적용 가능한 설치 관리자를 찾을 수 없습니다" 로 실패한다(2026-12-28 실측). 권한이 없으면 스크립트가 사용자가 칠 명령을 낸다. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다.
   - Program Files 와 레지스트리에 쓰므로 Codex 는 승인을 받아 sandbox 밖에서 돌린다. 설치가 끝날 때까지 몇 분 동안 새 줄이 없을 수 있다.
 
 ## 4. 소비 스킬 연결
 - **arch-diagram**: `build_pptx_template.py` 를 위 `$PY`(python-pptx)로 실행. PlantUML 은 `~/bin/plantuml`.
 - **pdf-vision-extract**: pymupdf(`import fitz`)를 `$PY` 로 실행.
-- 선택한 인터프리터 경로를 **보고**하고, 소비 스킬 실행 시 그 python 을 쓰도록 안내(예: `~/.venvs/banker-docs/bin/python`). 설치 python 과 소비 python 이 달라지면 `ModuleNotFoundError`.
+- 5절의 글에 나온 python 경로를 소비 스킬에 쓴다. 설치 python 과 소비 python 이 달라지면 `ModuleNotFoundError`.
 
 ## 5. 검증 (보고 의무)
-Linux, macOS 는 2절의 스크립트가 끝에 함께 확인한다. Windows 는 라이브러리와 새 터미널을 따로 본다:
+설치 뒤의 첫 보고에도(이미 있어 깔지 않았어도, 설치가 실패했어도), "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다. 아무것도 내려받지 않으므로 오프라인에서도 돌린다. 도구의 시간 제한을 600초로 준다.
 ```bash
-(cd ~ && "$PY" -c "import pptx, fitz; print('pptx', pptx.__version__, '| pymupdf OK')")
+bash "<S>/scripts/setup-check.sh"
 ```
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터). 1절에서 banker-docs 가 아닌 python 을 골랐으면 끝에 그 전체 경로를 붙인다.
 ```powershell
-& {   # 레지스트리에서 다시 읽은 PATH 로만 실행해 봄(새 터미널과 같음). 끝나면 지금 셸의 PATH 로 되돌림
-  $keep = $env:Path; Push-Location $HOME
-  try {
-    $env:Path = ('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
-    foreach ($c in 'python --version', 'java -version', 'dot -V', 'plantuml -version') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
-  } finally { $env:Path = $keep; Pop-Location }
-}
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
 ```
-"새 터미널에서 된다" 는 이 블록이나 `새 터미널에서` 줄에서 종료 0 으로 판이 나온 것에만 적는다. 환경 스크립트를 읽거나 전체 경로를 써야만 되는 것은 그 명령과 함께 그렇다고 적는다.
-
-보고에 빠뜨리지 않을 것:
-- `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다. 줄이거나 합치지 않는다. 두 번 돌렸으면 앞의 것도 옮긴다. 나중에 판이나 되는 것을 물어도 `새 터미널에서` 줄을 판까지 그대로 옮긴다.
-- 그 밖에 친 설치 명령(Windows 의 python, venv, pip 등)은 하나씩 명령과 종료 코드를 적고, 실패했으면 오류의 마지막 줄도 적는다. 다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다.
-- 만들거나 바꾼 것(파일, 폴더, PATH, `PATH:` 줄에 나온 셸 설정 파일)은 모두 경로와 함께 변경에 적는다.
-- 시스템 `python3` 의 유무와 판은 설치가 끝난 뒤의 것(Linux, macOS 는 `새 터미널에서: python3 --version` 줄)만 적는다. dnf 의 `python3.11` 은 `python3` 이름도 등록할 수 있어 0절의 값과 달라진다.
-
-4-field 보고(첫 보고부터 한글로 쓴다. 사용자가 다른 언어로 말했으면 그 언어): 변경(설치 항목·venv 경로·env 파일) / Evidence(위 출력) / 검증(import·-version OK) / Unknown(관리자 권한 라이브러리 미설치 등).
+- 명령마다 셸을 새로 띄워 python 의 두 라이브러리, java, dot, plantuml 을 잰다. plantuml 은 종료 코드가 아니라 작은 컴포넌트 그림을 그려 보고 판정한다. 안 되는 것이 있어도 종료 0 이다. 만든 파일은 스스로 지운다.
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령, 설치 스크립트가 한 일을 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
+- 그 아래에 덧붙인다: 글에 없는 설치 명령(Windows 의 python, venv, pip 등)을 하나씩 명령, 종료 코드, 만든 폴더와 함께. 실패했으면 오류의 마지막 줄도 적는다. 다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다. 물음에 답할 때는 물은 것만 덧붙인다.
+- 덧붙이는 말도 첫 보고부터 한글로 쓴다(사용자가 다른 언어로 말했으면 그 언어). 글에 없는 것을 된다고 적지 않는다.
+- PATH 를 고치는 명령은 글에 나온 줄만 준다. `setx PATH` 는 주지 않는다. 사용자의 PATH 를 덮거나 1024자에서 자른다.
+- 스크립트가 `[보낼 글 끝]` 을 내지 못했으면(예: 정책이 `.ps1` 을 막음) 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
 
 ## 함정
 - **system pip 빌드 벽**: RHEL8 등에서 Pillow sdist 빌드 실패 → 최신 pip + venv 로 **wheel** 설치가 안전. 안 되면 dnf dev 헤더 or conda(정직 보고).
