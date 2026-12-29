@@ -6,7 +6,7 @@
 //                                            보고서를 내고, 옆의 report.md 에도 씀. 주장이 한 호스트에만 기대거나 열지 않은 자료가 글에 남으면 열어 보게 함.
 //                                            받은 쪽에 적힌 옵션의 기본값이 주장에 없으면 그 원문을 보이고 적게 함
 //   node research-report.mjs offline <파일>   웹 조사를 못 할 때의 글을 냄. 파일(offline.json)에는 해 본 것과 받은 오류만 적음. 다시 하는 방법은 고정된 말임.
-//                                            연결되지 않았다고 적었으면 그 주소들을 직접 열어 보고, 응답이 오면 받지 않음
+//                                            연결되지 않았다고 적었으면 그 주소들을 직접 열어 보고, 응답이 오면 받지 않음. 적은 오류는 세션 기록과 대조함
 //   node research-report.mjs vote <표 파일>   검증자가 자기 답의 꼴을 스스로 봄
 //   node research-report.mjs fetch <research.json 이나 표 파일> <주소>... [--find <찾을 말>]
 //                                            쪽의 원문을 curl 로 받아 그 파일 옆 raw 폴더에 글로 두고, 찾은 말의 둘레를 보임
@@ -26,7 +26,8 @@ import { leftOut, opensOf, remember, seenByVoters } from './left-out.mjs';
 import { BODY, fetched, isSearchPage, neverRead, noteOpened, parsed } from './open-log.mjs';
 import { answerOf, compare, fetchPages, textOf, titleFor } from './page-text.mjs';
 import { isCode, isMixed, sameSaid, sourceBlocks } from './source-code.mjs';
-import { webFetched } from './web-log.mjs';
+import { WEB_TOOLS, checkErrors, webToolsIn } from './tool-errors.mjs';
+import { toolsSaid, webFetched } from './web-log.mjs';
 
 const USAGE = '쓰기: node research-report.mjs new | check <research.json> | offline <offline.json> | vote <표 파일> | fetch <파일> <주소>... [--find <찾을 말>]';
 const LEVELS = ['낮음', '보통', '높음'];
@@ -43,7 +44,7 @@ const ASKS = 3; // 열어 보라고 되돌려 보내는 횟수의 끝
 const PREFIX = 'banker-research-'; // new 가 만드는 폴더의 이름
 const DEFAULT_ASKS = 2; // 빠진 기본값을 적으라고 되돌려 보내는 횟수의 끝
 const FIXES = 5; // 주장 자료, 원문에 없는 대목, 마무리를 고치라고 되돌려 보내는 횟수의 끝. 그 뒤에는 고치지 않은 것을 빼고 이어 간다
-const DROPS = ['form', 'quotes', 'close']; // 끝나면 주장이나 적은 것을 빼는 검사. 바뀐 것 없이 다시 불러도 한 번은 더 보인다
+const DROPS = ['form', 'quotes', 'close', 'offline']; // 끝나면 주장이나 적은 것을 빼는 검사. 바뀐 것 없이 다시 불러도 한 번은 더 보인다
 
 // 다른 주장을 가리키는 말. 그 주장이 폐기되면 읽는 사람이 뜻을 알 수 없다
 const REFERS = /(?:^|[\s(])(?:위|아래|앞|앞선)(?:의|에서|에)?\s*(?:목록|주장|표|항목|오류|내용|말한|적은)|(?:^|[\s(])(?:위와|앞과|상기|전술)|(?:^|[\s(])다른 주장|도\s+같은\s+(?:\S+\s+)?(?:목록|오류|이유|방식|조건|동작)|\bthe above\b/i;
@@ -421,9 +422,14 @@ function todo(why, what) {
 
 const listOf = (problems) => problems.map((p) => `- ${p}`).join('\n');
 
+const isCodex = () => Boolean(process.env.CODEX_THREAD_ID) && process.env.CLAUDECODE !== '1';
+const TOOLLESS = `{ "cause": "도구 없음", "tried": [{ "tool": "WebSearch" }, { "tool": "WebFetch" }] }`;
+// 첫 명령의 할 일이 셸로 쪽을 여는 길만 알려, 웹 도구가 꺼진 Claude Code 세션이 curl 로 열고 까닭을 "연결 안 됨" 으로 적은 일이 되풀이됐다
+const withoutTools = (off) => (isCodex() ? '' : `\nClaude Code 에 WebSearch 와 WebFetch 가 둘 다 없으면(ToolSearch 의 "select:WebSearch,WebFetch" 로도 나오지 않음) 위와 아래를 하지 않음. 셸로 쪽을 열지 않고 ${off} 에 이것만 적어 바로 실행함: ${command('offline', off)}\n${TOOLLESS}`);
+
 function start() {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), PREFIX)), 'research.json');
-  todo('', `검색하고 쪽을 열어(SKILL.md 의 1~3단계), 읽은 대목이 있는 주장을 ${file} 에 아래 꼴로 적은 뒤 실행함: ${command('check', file)}\n셸로 쪽을 열 때는 curl 을 직접 쓰지 않고 이것으로 받음(여러 주소를 한 번에 줄 수 있고, 저장할 자리는 스크립트가 정함): ${command('fetch', file)} "<주소>" --find "<찾을 말>"\n웹 도구의 답이 잘려 필요한 절이 오지 않았거나 원문의 글자가 필요할 때도 같은 명령임.\n${searchLine(file)}\n본문을 읽은 쪽이 하나도 없어 끝낼 때는(SKILL.md 의 웹 관문) 대신 실행함: ${command('offline', path.join(path.dirname(file), 'offline.json'))}\n${CLAIMS_SHAPE}`);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), PREFIX)), 'research.json'), off = path.join(path.dirname(file), 'offline.json');
+  todo('', `검색하고 쪽을 열어(SKILL.md 의 1~3단계), 읽은 대목이 있는 주장을 ${file} 에 아래 꼴로 적은 뒤 실행함: ${command('check', file)}${withoutTools(off)}\n셸로 쪽을 열 때는 curl 을 직접 쓰지 않고 이것으로 받음(여러 주소를 한 번에 줄 수 있고, 저장할 자리는 스크립트가 정함): ${command('fetch', file)} "<주소>" --find "<찾을 말>"\n웹 도구의 답이 잘려 필요한 절이 오지 않았거나 원문의 글자가 필요할 때도 같은 명령임.\n${searchLine(file)}\n본문을 읽은 쪽이 하나도 없어 끝낼 때는(SKILL.md 의 웹 관문) 대신 실행함: ${command('offline', off)}\n${CLAIMS_SHAPE}`);
   return 0;
 }
 
@@ -752,7 +758,7 @@ function triedProblems(t, i, cause) {
   return [
     ...(/^[\w.:-]{1,80}$/.test(text(t.tool)) ? [] : [`${at}: "tool" 이 도구 이름 하나가 아님`]),
     ...(t.url === undefined || parsed(text(t.url)) ? [] : [`${at}: "url" 이 주소가 아님. 주소가 없으면 그 줄을 뺌`]),
-    ...((error || cause === '도구 없음') && error.length <= 300 ? [] : [`${at}: "error" 는 도구가 낸 오류 한 줄(300자까지)임`]),
+    ...((error || cause === '도구 없음') && error.length <= 300 ? [] : [`${at}: "error" 는 도구가 낸 오류 한 줄(300자까지)임${!error && WEB_TOOLS.includes(text(t.tool)) && !isCodex() ? `. 그 도구가 이 세션에 없어 받은 오류가 없는 것이면 오류를 짓지 않고 파일을 이대로 바꿈: ${TOOLLESS}` : ''}`]),
     ...(other.length ? [`${at}: 없는 칸을 적음: ${other.join(', ')}`] : []),
   ];
 }
@@ -762,8 +768,8 @@ function gateProblems(cause, tried) {
   const hosts = new Set(tried.filter((t) => t.url).map((t) => parsed(text(t.url)).hostname)).size;
   const answered = tried.some((t) => GOT_ANSWER.test(t.error) && !/proxy|CONNECT/i.test(t.error));
   if (cause === '도구 없음') {
-    if (process.env.CODEX_THREAD_ID && process.env.CLAUDECODE !== '1') return ['Codex 에 웹 도구가 없는 것은 끝낼 까닭이 아님. 셸의 curl 로 서로 다른 호스트 3곳을 염'];
-    return ['WebSearch', 'WebFetch'].filter((name) => !tried.some((t) => text(t.tool) === name)).map((name) => `없는 도구마다 한 줄을 적음: ${name}`);
+    if (isCodex()) return ['Codex 에 웹 도구가 없는 것은 끝낼 까닭이 아님. 셸의 curl 로 서로 다른 호스트 3곳을 염'];
+    return WEB_TOOLS.filter((name) => !tried.some((t) => text(t.tool) === name)).map((name) => `없는 도구마다 한 줄을 적음: ${name}`);
   }
   if (cause === '연결 안 됨' && answered) return ['404 나 403 같은 응답이 온 것은 망이 되는 것임. 다른 호스트 3곳을 더 열고, 그래도 본문을 읽은 쪽이 없으면 "cause" 를 "읽은 쪽 없음" 으로 적음'];
   const need = { '연결 안 됨': 3, '읽은 쪽 없음': 6 }[cause] ?? 0;
@@ -780,10 +786,10 @@ export function reviewOffline(data) {
   return wrong.length ? wrong : gateProblems(text(data.cause), tried);
 }
 
-export function renderOffline(data, blind = '') {
+export function renderOffline(data, blind = '', known = true) {
   const lines = [...new Set(data.tried.map((t) => `\`${text(t.tool)}\`${t.url ? ` ${parsed(text(t.url)).hostname}` : ''}: ${text(t.error) || '이 세션의 도구 목록에 없음'}`))];
   const why = text(data.cause) === '도구 없음' ? 'Claude Code 의 `WebSearch` 와 `WebFetch` 가 이 세션에 없음' : lines[0];
-  return [`웹 조사 불가: ${why}`, '- 해 본 것:', ...lines.map((l) => `  - ${l}`), `- 다시 하려면: ${AGAIN[text(data.cause)]}`, ...(blind ? [`- 확인하지 못함: 위의 오류는 도구가 낸 것이고, 스크립트가 직접 열어 보지는 못함(${blind}). 웹이 정말 막혔는지는 미확인`] : []), '- 읽은 자료가 없어 질문에는 답하지 않음'].join('\n');
+  return [`웹 조사 불가: ${why}`, '- 해 본 것:', ...lines.map((l) => `  - ${l}`), `- 다시 하려면: ${AGAIN[text(data.cause)]}`, ...(blind ? [`- 확인하지 못함: 위의 오류는 ${known ? '도구가 낸 것이고' : '이 세션이 적은 것으로 세션 기록과 대조하지 못했고'}, 스크립트가 직접 열어 보지는 못함(${blind}). 웹이 정말 막혔는지는 미확인`] : []), '- 읽은 자료가 없어 질문에는 답하지 않음'].join('\n');
 }
 
 // 적힌 주소를 호스트마다 하나씩 직접 열어 본다. 하나라도 응답이 오면 그친다. { got } 응답이 온 주소, { blind } 하나도 재지 못한 까닭
@@ -810,17 +816,47 @@ function openAfterAll(cause, tried) {
   return got ? { why: `이 스크립트가 방금 응답을 받음: ${new URL(got.url).hostname} HTTP ${got.code}. 웹은 열림`, urls: [got.url] } : { blind };
 }
 
+// 되돌려 보낸 횟수의 끝에서 내는 글. 이 세션이 적은 말은 싣지 않고, fetch 가 남긴 기록만 싣는다
+function giveUp(dir, why) {
+  const opened = [...new Map(fetched(dir).filter((o) => parsed(o.url)).map((o) => [`${parsed(o.url).hostname} ${o.result}`, `  - ${parsed(o.url).hostname}: ${o.result}`])).values()];
+  const lines = [`조사하지 못함: ${why}`, ...(opened.length ? ['- 이 조사에서 받기 명령으로 열어 본 곳:', ...opened.slice(0, 10), ...(opened.length > 10 ? [`  - 그 밖에 ${opened.length - 10}줄`] : [])] : ['- 해 본 것: 받기 명령으로 연 기록이 없음']), '- 다시 하려면: 새 대화에서 같은 요청을 다시 보냄', '- 검증한 주장이 없어 질문에는 답하지 않음'];
+  console.log(`[보낼 글]\n${lines.join('\n')}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 조사 내용, 결론, 권장을 붙이지 않음`);
+  return 0;
+}
+
 function offline(file) {
   const again = command('offline', file);
   if (!fs.existsSync(file)) return todo('', `해 본 것과 받은 오류만 ${file} 에 아래 꼴로 적은 뒤 실행함: ${again}\n하지 않은 것과 받지 않은 오류는 적지 않음.\n${OFFLINE_SHAPE}`);
-  const data = read(file), wrong = reviewOffline(data);
+  const dir = path.dirname(path.resolve(file)), state = stateOf(dir, [file]);
+  startAsking(dir, state);
+  const code = settle(read(file), { dir, file, again });
+  if (code) noteAsked(dir, { ...askedIn(dir), state });
+  return code;
+}
+
+// 적은 것을 세션 기록에 맞춘다. 기록에 없는 오류는 빼고, 빼고도 모자라지 않으면 돌려보내지 않는다. { data, wrong: 고칠 것, known: 남은 오류를 모두 기록에서 찾음, out: 뺀 것 }
+function withRecord(data, calls) {
+  const none = text(data.cause) === '도구 없음' && !isCodex(), here = none && calls ? webToolsIn(calls) : [];
+  // 부른 자취가 없는 웹 도구의 줄을 빠뜨렸으면 스크립트가 채운다
+  const add = none && calls && objects(data.tried) ? WEB_TOOLS.filter((name) => !here.includes(name) && !list(data.tried).some((t) => text(t.tool) === name)) : [];
+  const tried = [...(objects(data.tried) ? list(data.tried) : []), ...add.map((tool) => ({ tool }))];
+  const shape = [...here.map((name) => `${name} 는 이 세션에 있음(세션 기록에 있음). 그 도구로 조사를 이어 감`), ...reviewOffline({ ...data, tried })];
+  if (shape.length) return { data, wrong: shape };
+  const { wrong, known } = checkErrors(tried, calls), bad = wrong.map((w) => w.at);
+  const left = tried.map((t, i) => (!bad.includes(i) ? t : none && WEB_TOOLS.includes(text(t.tool)) ? { tool: t.tool } : null)).filter(Boolean), says = wrong.map((w) => w.say);
+  return reviewOffline({ ...data, tried: left }).length ? { data, wrong: says } : { data: { ...data, tried: left }, wrong: [], known, out: says };
+}
+
+// 적은 것을 보고, 맞으면 글을 낸다. 끝내 맞지 않으면 적은 것을 싣지 않고 기록에서 아는 것만으로 끝낸다
+function settle(given, { dir, file, again }) {
+  const { data, wrong, known, out } = withRecord(given, toolsSaid(process.env)), open = wrong.length ? {} : openAfterAll(text(data.cause), data.tried);
+  if ((wrong.length || open.why) && !mayAsk(dir, 'offline', FIXES)) return giveUp(dir, open.why ? `웹은 열렸으나 조사를 이어 가지 않음. ${open.why}` : '웹을 열지 못한 까닭으로 적은 것이 정한 꼴이나 세션 기록과 맞지 않아 싣지 않음');
   if (wrong.length) return todo(`고칠 것 ${wrong.length}개:\n${listOf(wrong)}`, `위의 것을 한 뒤 ${file} 를 아래 꼴로 고쳐 실행함: ${again}\n${OFFLINE_SHAPE}`);
-  const open = openAfterAll(text(data.cause), data.tried);
   if (open.why) {
-    const pages = [...new Set(open.urls)].filter((u) => !isSearchPage(new URL(u))), research = path.join(path.dirname(path.resolve(file)), 'research.json');
+    const pages = [...new Set(open.urls)].filter((u) => !isSearchPage(new URL(u))), research = path.join(dir, 'research.json');
     return todo(`"웹 조사 불가" 가 아님. ${open.why}`, `쪽을 이 명령으로 받아 조사를 이어 감: ${command('fetch', research)} ${(pages.length ? pages : ['<공식 문서나 원본 저장소의 주소>']).map((u) => `"${u}"`).join(' ')} --find "<찾을 말>"\n읽은 대목이 있으면 주장을 ${research} 에 적고 실행함: ${command('check', research)}\n서로 다른 호스트 6곳을 이렇게 열어도 본문을 읽은 쪽이 없을 때만, 그 명령이 낸 오류로 ${file} 를 고치고 "cause" 를 "읽은 쪽 없음" 으로 적어 다시 실행함: ${again}`);
   }
-  console.log(`[보낼 글]\n${renderOffline(data, open.blind)}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 볼 자료, 구현 위치, 옵션 이름, 결론, 권장을 붙이지 않음`);
+  console.log(`${out.length ? `아래 글에서 뺀 것:\n${listOf(out)}\n\n` : ''}[보낼 글]\n${renderOffline(data, open.blind, known)}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 볼 자료, 구현 위치, 옵션 이름, 결론, 권장을 붙이지 않음`);
   return 0;
 }
 

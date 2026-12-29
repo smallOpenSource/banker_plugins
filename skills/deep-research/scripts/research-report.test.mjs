@@ -1,7 +1,7 @@
 // research-report.mjs: 다음 할 일을 알리고, 검증자의 답 파일에서 표를 세고, 완성된 보고서를 냄
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -542,7 +542,7 @@ test("offline: 연결되지 않았다는 주소에서 응답이 오거나 저장
     inFolder((dir) => {
       const file = join(dir, "offline.json");
       let own = env;
-      const go = (cause, ...tried) => { writeFileSync(file, JSON.stringify({ cause, tried })); const r = spawnSync(process.execPath, [script, "offline", file], { encoding: "utf8", env: own }); return { status: r.status, out: r.stdout + r.stderr }; };
+      const go = (cause, ...tried) => { rmSync(join(dir, "open-asked.json"), { force: true }); writeFileSync(file, JSON.stringify({ cause, tried })); const r = spawnSync(process.execPath, [script, "offline", file], { encoding: "utf8", env: own }); return { status: r.status, out: r.stdout + r.stderr }; };
       for (const [at, code] of [["/doc", 200], ["/gone", 404]]) {
         const { status, out } = go("연결 안 됨", { ...dead(0), url: `${site}${at}` }, dead(1), dead(2));
         assert.equal(status, 1, out);
@@ -630,6 +630,111 @@ test("offline 명령: 파일이 없으면 꼴을 알리고, 맞으면 [보낼 �
     put("offline.json", "[");
     assert.equal(go().status, 2);
   });
+});
+
+// ---------- 적은 오류와 세션 기록 ----------
+
+// 도구 호출 [도구, 준 글, 낸 글] 을 그 런타임의 기록으로 적어 두고 offline 을 부른다
+const offlineWith = (dir, runtime, calls) => {
+  const codex = runtime === "codex", at = codex ? join(dir, "home", "sessions", "2026", "12", "28") : join(dir, "home", "projects", "p"), file = join(dir, "offline.json");
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, codex ? "rollout-x-t-1.jsonl" : "s-1.jsonl"), calls.flatMap(([tool, asked, said], n) => (codex
+    ? [{ payload: { type: "function_call", name: tool, call_id: `c${n}`, arguments: JSON.stringify(asked) } }, { payload: { type: "function_call_output", call_id: `c${n}`, output: said } }]
+    : [{ message: { content: [{ type: "tool_use", id: `c${n}`, name: tool, input: asked }] } }, { message: { content: [{ type: "tool_result", tool_use_id: `c${n}`, content: said }] } }])).map((row) => JSON.stringify(row)).join("\n"));
+  const { CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, CLAUDECODE, ...env } = process.env, own = codex ? { CODEX_HOME: join(dir, "home"), CODEX_THREAD_ID: "t-1" } : { CLAUDE_CONFIG_DIR: join(dir, "home"), CLAUDE_CODE_SESSION_ID: "s-1", CLAUDECODE: "1" };
+  return (cause, ...tried) => { writeFileSync(file, JSON.stringify({ cause, tried })); const r = spawnSync(process.execPath, [script, "offline", file], { encoding: "utf8", env: { ...env, ...own, PATH: process.env.PATH } }); return { status: r.status, out: r.stdout + r.stderr }; };
+};
+// 2026-12-28 Rocky 8 세션(255r)의 호출 그대로
+const NO_TOOL = "No matching deferred tools found";
+const SEARCHED = [["ToolSearch", { query: "select:WebSearch,WebFetch" }, NO_TOOL], ["ToolSearch", { query: "web search fetch" }, [{ type: "tool_reference", tool_name: "RemoteTrigger" }]]];
+const HOSTS = ["nodejs.org", "raw.githubusercontent.com", "developer.mozilla.org"];
+const DOWN = ["Bash", { command: `node research-report.mjs fetch "r.json" ${HOSTS.map((h) => `"https://${h}/"`).join(" ")}` }, HOSTS.map((h) => `[받지 못함] https://${h}/: curl: (6) Could not resolve host: ${h}`).join("\n")];
+const curls = HOSTS.map((h) => ({ tool: "curl", url: `https://${h}/`, error: `curl: (6) Could not resolve host: ${h}` }));
+
+test("offline: 다른 질의의 답을 옮겨 붙인 오류는 싣지 않고, 기록에 있는 것만으로 끝냄", () => inFolder((dir) => {
+  const go = offlineWith(dir, "claude", [...SEARCHED, DOWN]), made = { tool: "ToolSearch", error: `${NO_TOOL} (query: web search fetch)` };
+  const { status, out } = go("도구 없음", made, ...curls);
+  assert.equal(status, 0, out);
+  assert.match(out, /^아래 글에서 뺀 것:\n- tried 1번째: 세션 기록에 없는 오류임[^\n]*질의 "web search fetch" 의 답은 "RemoteTrigger"/);
+  const sent = out.slice(out.indexOf("[보낼 글]\n"));
+  assert.match(sent, /^\[보낼 글\]\n웹 조사 불가: Claude Code 의 `WebSearch` 와 `WebFetch` 가 이 세션에 없음\n- 해 본 것:\n  - `curl` nodejs\.org: [^]*  - `WebSearch`: 이 세션의 도구 목록에 없음\n  - `WebFetch`: 이 세션의 도구 목록에 없음\n/);
+  assert.doesNotMatch(sent, /query: web|ToolSearch/);
+  // 옮긴 오류가 맞으면 그대로 냄. 질의를 붙인 것, 앞뒤에 말을 붙인 것, 줄인 것
+  for (const error of [NO_TOOL, `${NO_TOOL} (query: select:WebSearch,WebFetch)`, `도구 목록에 없음. ToolSearch select:WebSearch,WebFetch 조회 결과: ${NO_TOOL}`, "No matching ... tools found"]) {
+    const r = go("도구 없음", { tool: "ToolSearch", error });
+    assert.equal(r.status, 0, r.out);
+    assert.ok(r.out.startsWith("[보낼 글]\n") && r.out.includes(`\`ToolSearch\`: ${error}\n`), r.out);
+  }
+}));
+
+test("offline: 빼고 나면 모자란 때만 기록에 있는 글을 보이며 돌려보내고, 고치지 않으면 끝냄. 두 런타임 모두", () => {
+  for (const runtime of ["claude", "codex"]) inFolder((dir) => {
+    const go = offlineWith(dir, runtime, [[runtime === "codex" ? "exec_command" : "Bash", { command: DOWN[1].command }, DOWN[2]]]), wrong = [...curls.slice(0, 2), { ...curls[2], error: "curl: (28) Operation timed out" }];
+    for (const n of [1, 2]) {
+      const { status, out } = go("연결 안 됨", ...wrong);
+      assert.equal(status, 1, `${runtime} ${n}\n${out}`);
+      assert.match(out, /고칠 것 1개:\n- tried 3번째: 세션 기록에 없는 오류임: "curl: \(28\) Operation timed out"/);
+    }
+    const { status, out } = go("연결 안 됨", ...wrong);
+    assert.equal(status, 0, out);
+    assert.match(out, /^\[보낼 글\]\n조사하지 못함: 웹을 열지 못한 까닭으로 적은 것이 [^\n]*싣지 않음\n- 해 본 것: 받기 명령으로 연 기록이 없음\n- 다시 하려면: [^\n]*\n- 검증한 주장이 없어 질문에는 답하지 않음\n\[보낼 글 끝\]/);
+    assert.doesNotMatch(out, /웹 조사 불가|timed out/);
+  });
+});
+
+test("offline: 없는 도구의 오류를 지어 적게 하지 않음. 고칠 꼴을 그대로 보이고, 빠진 줄은 기록을 보고 채우며, 있는 도구는 없다고 하지 못함", () => {
+  inFolder((dir) => {
+    const go = offlineWith(dir, "claude", [...SEARCHED, DOWN]), { status, out } = go("연결 안 됨", { tool: "WebFetch" }, ...curls);
+    assert.equal(status, 1, out);
+    const [, whole] = /오류를 짓지 않고 파일을 이대로 바꿈: (\{.*\})/.exec(out);
+    const { cause, tried } = JSON.parse(whole), next = go(cause, ...tried);
+    assert.equal(next.status, 0, next.out);
+    assert.equal(go("도구 없음", { tool: "ToolSearch", error: NO_TOOL }).status, 0, "WebSearch 와 WebFetch 의 줄은 스크립트가 채움");
+  });
+  inFolder((dir) => {
+    const go = offlineWith(dir, "claude", [["WebFetch", { url: "https://nodejs.org/", prompt: "x" }, "getaddrinfo ENOTFOUND nodejs.org"]]), { status, out } = go("도구 없음", { tool: "WebSearch" }, { tool: "WebFetch" });
+    assert.equal(status, 1, out);
+    assert.match(out, /- WebFetch 는 이 세션에 있음/);
+  });
+  inFolder((dir) => { // 꺼졌다는 답과 거절은 없는 것
+    const off = (name) => `<tool_use_error>Error: No such tool available: ${name}. ${name} is disabled for this session, in subagents as well as here.</tool_use_error>`;
+    const go = offlineWith(dir, "claude", ["WebSearch", "WebFetch"].map((name) => [name, { url: "https://nodejs.org/" }, off(name)]));
+    const r = go("도구 없음", { tool: "WebSearch", error: "No such tool available: WebSearch. WebSearch is disabled for this session, in subagents as well as here." }, { tool: "WebFetch" });
+    assert.ok(r.status === 0 && r.out.startsWith("[보낼 글]"), r.out);
+  });
+});
+
+test("offline: 출력이 기록에 다 없으면 돌려보내지 않고, 글에서 도구가 낸 오류라고 하지 않음", () => {
+  for (const [why, calls] of [["기록이 없음", null], ["출력이 잘림", [["Bash", { command: DOWN[1].command }, "<persisted-output> Output too large"]]], ["하위 에이전트가 엶", [["spawn_agent", { message: "x" }, "ok"]]]]) inFolder((dir) => {
+    if (process.platform === "win32") return; // Windows 의 curl.exe 는 PATH 가 아니어도 시스템 폴더에서 찾음
+    const go = offlineWith(dir, why === "하위 에이전트가 엶" ? "codex" : "claude", calls ?? []), path = process.env.PATH;
+    if (!calls) rmSync(join(dir, "home"), { recursive: true });
+    process.env.PATH = dir;
+    try {
+      const { status, out } = go("연결 안 됨", ...curls);
+      assert.equal(status, 0, `${why}\n${out}`);
+      assert.match(out, /- 확인하지 못함: 위의 오류는 이 세션이 적은 것으로 세션 기록과 대조하지 못했고, 스크립트가 직접 열어 보지는 못함/, why);
+    } finally { process.env.PATH = path; }
+  });
+});
+
+// 이 저장소의 긴 대화(755MB)에서 offline 이 "Cannot create a string longer than 0x1fffffe8 characters" 로 끝났음
+test("offline: 세션 기록이 512MB 를 넘어도 끝 부분을 읽어 대조함", () => inFolder((dir) => {
+  const calls = [...SEARCHED, DOWN], go = offlineWith(dir, "claude", calls), log = join(dir, "home", "projects", "p", "s-1.jsonl"), rows = readFileSync(log, "utf8");
+  writeFileSync(log, "");
+  truncateSync(log, 540 * 1024 * 1024);
+  appendFileSync(log, `\n${rows}`);
+  const { status, out } = go("도구 없음", { tool: "ToolSearch", error: `${NO_TOOL} (query: web search fetch)` });
+  assert.equal(status, 0, out);
+  assert.match(out, /^아래 글에서 뺀 것:\n- tried 1번째: 세션 기록에 없는 오류임/);
+}));
+
+test("new: Claude Code 에는 웹 도구가 없을 때 셸로 열지 않고 적을 것을 그대로 알림. Codex 에는 알리지 않음", () => {
+  const { CODEX_THREAD_ID, CLAUDECODE, ...env } = process.env;
+  const made = (own) => { const { stdout } = spawnSync(process.execPath, [script, "new"], { encoding: "utf8", env: { ...env, ...own } }); rmSync(dirname(/^(?:.*) (\S*research\.json) 에 /m.exec(stdout)[1]), { recursive: true }); return stdout; };
+  const claude = made({ CLAUDECODE: "1" });
+  assert.match(claude, /\[다음 할 일\]\n검색하고 쪽을 열어[^\n]*\nClaude Code 에 WebSearch 와 WebFetch 가 둘 다 없으면[^\n]*셸로 쪽을 열지 않고 (\S+offline\.json) 에 이것만 적어 바로 실행함: node "[^"]+" offline "\1"\n\{ "cause": "도구 없음"[^\n]*\n셸로 쪽을 열 때는/);
+  assert.doesNotMatch(made({ CODEX_THREAD_ID: "t" }), /둘 다 없으면/);
 });
 
 // ---------- 열지 않은 자료 ----------

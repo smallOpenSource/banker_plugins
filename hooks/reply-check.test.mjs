@@ -496,7 +496,7 @@ const rsc = (name, at) => `node "${RSC}" ${name} "${at}"`;
 const researchStop = (items, more = {}, answer = BY_HAND) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "research-report.mjs", () => lines(...items))?.reason ?? "";
 /** 진짜 스크립트로 조사 하나를 엶. 웹을 여는 데까지 가지 않는 것만 부름 */
 function research() {
-  const home = mkdtempSync(join(tmp, "리서치 ")), env = { ...process.env, CLAUDECODE: "1", CODEX_THREAD_ID: undefined, TMPDIR: home, TMP: home, TEMP: home };
+  const home = mkdtempSync(join(tmp, "리서치 ")), env = { ...process.env, CLAUDECODE: "1", CODEX_THREAD_ID: undefined, CLAUDE_CODE_SESSION_ID: undefined, TMPDIR: home, TMP: home, TEMP: home };
   const call = (name, at) => { const r = spawnSync(process.execPath, [RSC, name, ...(at ? [at] : [])], { cwd: home, encoding: "utf8", env }); return tool({ command: `${at ? rsc(name, at) : `node "${RSC}" ${name}`}; echo "exit=$?"` }, `${r.stdout}${r.stderr}exit=${r.status}`); };
   const begun = call("new"), file = / check "([^"\n]+)"/.exec(outOf(begun))[1], none = join(dirname(file), "offline.json");
   const put = (at, data) => { writeFileSync(at, JSON.stringify(data)); return at; };
