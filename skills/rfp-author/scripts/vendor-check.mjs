@@ -1,17 +1,22 @@
 #!/usr/bin/env node
-// vendor-check.mjs: 업체에 보낼 제안요청서(.md)에 절이 다 있는지, 내부 말이 남았는지, 검수 표가 채워졌는지 본다.
-//   node vendor-check.mjs [--public] [--findings <지적.json>] [--decisions <정할 것.md>] <발송본.md>
-//   --public: 공공 입찰의 절 구성
-//   --findings: 검수 지적마다의 처리를 원고와 견줌. {"total": 2, "items": [
-//     {"no": 1, "what": "지적", "done": true, "before": "없어져야 할 글", "after": "고친 글"}, {"no": 2, "what": "지적", "done": false, "why": "까닭"}]}
-//     before 와 after 는 여러 곳이면 배열. 더하기만 했으면 before 를, 지우기만 했으면 after 를 뺌
-//   --decisions: 원고의 〈OPEN〉 을 모아 발주자만 볼 목록 파일을 씀. 이 스크립트가 쓴 파일만 덮어씀
-//   〈OPEN〉 의 수와 목록, 예산과 개인정보 조항의 상태, 지적의 처리는 "답에 그대로 옮길 줄" 로 냄
+// vendor-check.mjs: 업체에 보낼 제안요청서(.md)를 보고, 검수를 맡기고, 마지막 답을 낸다. 공공 입찰이면 어느 명령에든 --public 을 더함.
+//   node vendor-check.mjs <발송본.md>
+//     절이 다 있는지, 내부 말이 남았는지, 검수 표가 채워졌는지 본다
+//   node vendor-check.mjs review <발송본.md> [<입력 자료>...]
+//     검수 때의 원고 사본과 검수 요청 파일을 남기고, 하위 에이전트에게 줄 글을 낸다(review-rounds.mjs)
+//   node vendor-check.mjs findings <발송본.md> [--answer <답 파일>]
+//     검수 답을 하위 에이전트의 기록에서 읽어 지적마다의 자리와, 처리를 적을 findings.json 을 낸다. --answer 는 기록이 없는 실행에서만 씀
+//   node vendor-check.mjs final <발송본.md> [--file <변환본>] [--skipped "<단계>: <까닭>"]... [--no-review "<까닭>"] [--decisions <정할 것.md>]
+//     사용자에게 보낼 글을 [보낼 글] 과 [보낼 글 끝] 사이에 낸다. 〈OPEN〉 은 발주자만 볼 목록 파일(기본은 원고 옆 references/open-items.md)로도
+//     쓴다. 이 스크립트가 쓴 파일만 덮어씀
+//   findings.json 의 지적마다: "done" 고쳤으면 true, "why" false 인 까닭, "kept" 그대로 둔 자리마다의 까닭(모두 같으면 글 하나로),
+//     "before" 없어져야 할 글, "after" 고친 글(자리를 가리지 못한 지적에만 꼭 있어야 함. 여러 곳이면 배열)
 //   종료 코드: 0 걸린 줄 없음, 1 고치거나 볼 줄이 있음, 2 확인하지 못함
-// 글자로 알 수 있는 것만 본다. 합격 조건이 말이 되는지, 요구사항에 결과가 있는지는 검수하는 쪽이 읽고 정한다.
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+// 글자로 알 수 있는 것만 본다. 합격 조건이 말이 되는지, 지적대로 고쳐졌는지는 읽는 쪽이 정한다.
+import { existsSync, fstatSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { answerOf, openRound, readUtf8, reviewed, roundsOf, writeFindings } from "./review-rounds.mjs";
 
 const RULES = [
   [/메모(?:의|에|상|에서|\s*기준)(?![가-힣])/, "내부 메모를 가리키는 말"],
@@ -133,12 +138,11 @@ export function openItems(markdown) {
 }
 
 const DECISIONS = "<!-- vendor-check.mjs 가 만든 파일. 다시 돌리면 새로 쓰므로 손으로 고치지 않음 -->";
-/** 정할 것의 목록을 답에 옮길 줄로. file 이 있으면 발주자만 볼 파일에도 쓰고 그 절대 경로를 적는다. */
+/** 정할 것의 목록을 답에 옮길 줄로. 발주자만 볼 파일에도 쓰고 그 절대 경로를 적는다. */
 export function decisionLines(markdown, file, doc, extra = []) {
   const items = openItems(markdown), sections = [...new Set(items.map((i) => i.section))];
   const list = sections.map((s) => `- ${s}: ${[...new Set(items.filter((i) => i.section === s).map((i) => i.name))].join(", ")}`);
   const head = items.length ? "보내기 전에 정할 것(원고에 〈OPEN〉 으로 남은 것):" : "보내기 전에 정할 것: 원고에 〈OPEN〉 으로 남은 것이 없음";
-  if (!file) return [head, ...list, "정할 것의 목록 파일: 쓰지 않음(`--decisions` 없이 돌림)"];
   const path = resolve(file);
   if (path === resolve(doc)) throw new Error("발송본과 같은 파일에는 쓰지 않음");
   if (existsSync(path) && !readUtf8(path).startsWith(DECISIONS)) throw new Error(`이 스크립트가 만든 파일이 아니라 덮어쓰지 않음: ${path}`);
@@ -177,17 +181,14 @@ export function privacyLine(markdown) {
   if (hits.length) return `개인정보 처리 위탁: 원고 ${rows(hits)}에 적혀 있습니다. 계약서의 조항과 맞는지 발주자가 확인해야 합니다.`;
   return "개인정보 처리 위탁: 원고에서 위탁 조항을 찾지 못했습니다. 업체가 개인정보를 다루는지 발주자가 확인하고, 다루면 조항을 넣어야 합니다.";
 }
-const textsOf = (value) => [value ?? []].flat().map((t) => flat(String(t))).filter(Boolean);
+const textsOf = (value) => [value ?? []].flat(2).filter((t) => t != null).map((t) => flat(String(t))).filter(Boolean);
 
-/** 지적 하나의 기록이 원고와 맞지 않는 까닭. 맞으면 빈 배열. text 는 빈칸을 줄인 원고. */
-function findingProblems(item, text) {
-  if (!item?.what || typeof item.done !== "boolean") return ["`what` 과 `done`(true 나 false)이 있어야 함"];
-  if (!item.done) return flat(String(item.why ?? "")) ? [] : ["반영하지 않은 까닭(`why`)이 없음"];
+/** 저자가 적은 before 와 after 가 원고와 맞지 않는 까닭. 맞거나 적지 않았으면 빈 배열. text 는 빈칸을 줄인 원고. */
+function wordProblems(item, brief, text) {
   const before = textsOf(item.before), after = textsOf(item.after), isTitle = (t) => /^#{1,6} /.test(t);
-  if (before.length && after.length && [...before, ...after].every(isTitle) && (before.some((b) => DECIDING.test(b) || /부록/.test(b)) || /넣지|빼|삭제|지우|지워|제거/.test(item.what))) return ["제목만 바꾼 것은 반영이 아님. 그 절의 글을 지우거나, `done: false` 와 까닭으로 적음"];
-  if (!before.length && !after.length) return ["`before` 나 `after` 가 있어야 반영을 확인함"];
+  if (before.length && after.length && [...before, ...after].every(isTitle) && (before.some((b) => DECIDING.test(b) || /부록/.test(b)) || /넣지|빼|삭제|지우|지워|제거/.test(brief))) return ["제목만 바꾼 것은 반영이 아님. 그 절의 글을 지우거나, `done: false` 와 까닭으로 적음"];
   // 원래 글에 덧붙여 고친 것은 고친 글 안에 원래 글이 들어 있다. 긴 것부터 뺀다.
-  const left = [...after].sort((a, b) => b.length - a.length).reduce((t, a) => t.replaceAll(a, "\n"), text);
+  const left = [...after].sort((a, b) => b.length - a.length).reduce((t, a) => t.split(a).join("\n"), text);
   return [
     ...before.filter((b) => after.includes(b)).map((b) => `고치기 전과 뒤가 같음 "${b.slice(0, 60)}"`),
     ...after.filter((a) => !text.includes(a)).map((a) => `고친 글이 원고에 없음 "${a.slice(0, 60)}"`),
@@ -195,54 +196,159 @@ function findingProblems(item, text) {
   ];
 }
 
-/** 검수 지적의 처리: { bad: 고칠 줄, lines: 답에 옮길 줄 }. 기록이 원고와 맞지 않으면 수를 내지 않는다. */
-export function findingsOf({ total, items }, markdown) {
-  if (!Number.isInteger(total) || !Array.isArray(items)) throw new Error("`total`(검수 답의 지적 수)과 `items` 배열이 있어야 함");
-  const text = flat(markdown), numbers = items.map((i) => i?.no);
-  const missing = Array.from({ length: total }, (_, i) => i + 1).filter((no) => !numbers.includes(no));
-  const extra = numbers.filter((no, i) => !Number.isInteger(no) || no < 1 || no > total || numbers.indexOf(no) !== i);
-  const bad = [
-    ...missing.map((no) => `검수 지적 ${no}: 기록이 없음`),
-    ...extra.map((no) => `검수 지적 ${no}: 번호가 겹치거나 1부터 ${total} 사이가 아님`),
-    ...items.flatMap((item) => findingProblems(item, text).map((why) => `검수 지적 ${item?.no}: ${why}`)),
-  ];
-  if (bad.length) return { bad, lines: ["검수 지적의 반영: 기록이 원고와 맞지 않아 세지 않음"] };
-  const kept = items.filter((i) => !i.done);
-  return { bad, lines: [`검수 지적 ${total}건: 반영 ${total - kept.length}건, 반영 안 함 ${kept.length}건`, ...kept.map((i) => `반영하지 않은 지적 ${i.no}: ${flat(String(i.what))} (까닭: ${flat(String(i.why))})`)] };
+const said = (value) => flat(typeof value === "string" ? value : "");
+const keptFor = (item, name) => said(typeof item.kept === "object" ? item.kept?.[name] : item.kept);
+
+const namesOf = (list) => list.map((p) => p.name).join(", ");
+/** 자리마다 잰 것을 적은 글. 앞에 빈칸이 있다. */
+function movedText(places) {
+  const [changed, same] = [false, true].map((x) => places.filter((p) => p.same === x));
+  return `${changed.length ? ` 바뀐 자리 ${namesOf(changed)}.` : ""}${same.length ? ` 그대로인 자리 ${namesOf(same)}.` : ""}`;
 }
 
-/** { kind, file, findings }. 모르는 옵션이나 남는 인자가 있으면 null. */
-function optionsOf(args) {
-  const left = [...args], options = { kind: "direct" };
-  while (left[0]?.startsWith("--")) {
-    const name = left.shift();
-    if (name === "--public") options.kind = "public";
-    else if (name === "--findings" && left[0] && !left[0].startsWith("--")) options.findings = left.shift();
-    else if (name === "--decisions" && left[0] && !left[0].startsWith("--")) options.decisions = left.shift();
-    else return null;
+/** 고쳤다고 적은 지적 하나: { bad, line }. */
+function judgeDone(head, { brief, places, item }, text) {
+  const words = wordProblems(item, brief, text), same = places.filter((p) => p.same), bare = same.filter((p) => !keptFor(item, p.name));
+  if (words.length) return { bad: words, line: `${head} 고쳤다고 적었으나 적은 글이 원고와 맞지 않음.${movedText(places)}` };
+  if (!places.length && !textsOf([item.before, item.after]).length) return { bad: ["원고의 어디인지 가리지 못함. `before` 나 `after` 에 원고의 글자 그대로 적음"], line: `${head} 고쳤다고 적었으나 원고의 어디인지 확인하지 못함` };
+  if (!places.length) return { bad: [], line: `${head} 자리를 가리지 못해, 고쳤다고 적은 글이 원고와 맞는 것만 확인함` };
+  if (!same.length) return { bad: [], line: "" };
+  const whys = [...new Set(same.map((p) => keptFor(item, p.name)))];
+  return {
+    bad: !bare.length ? [] : [`검수 때와 글이 같은 자리 ${namesOf(bare)}. 고치거나, 다른 자리에서 풀었거나 두기로 했으면 \`kept\` 에 그 까닭을 적음`],
+    line: `${head}${movedText(places.filter((p) => !p.same))} 그대로인 자리 ${whys.map((why) => `${namesOf(same.filter((p) => keptFor(item, p.name) === why))}(까닭: ${why || "적지 않음"})`).join(", ")}`,
+  };
+}
+
+/** 지적 하나의 처리: { bad: 저자가 고칠 것, line: 답에 적을 글 }. line 이 없으면 지적한 자리의 글이 모두 바뀐 것. */
+export function judge(finding, text) {
+  const { no, brief, places, item } = finding, head = `- 지적 ${no} 「${brief}」:`;
+  if (typeof item?.done !== "boolean") return { bad: ["`done` 을 true 나 false 로 적지 않음"], line: `${head} 처리를 적지 않음.${movedText(places)}` };
+  if (item.done) return judgeDone(head, finding, text);
+  return { bad: said(item.why) ? [] : ["반영하지 않은 까닭(`why`)이 없음"], line: `${head} 반영하지 않음(까닭: ${said(item.why) || "적지 않음"}).${movedText(places.filter((p) => !p.same))}` };
+}
+
+/** 검수 한 번: { bad, lines }. */
+function roundReport(round, given, markdown) {
+  const answer = answerOf(round, given);
+  if (!answer || answer.running) return { running: Boolean(answer), bad: [answer ? "검수하는 하위 에이전트가 아직 끝나지 않음. 끝난 뒤 다시 돌림" : `검수 요청 ${round.dir} 를 읽은 하위 에이전트의 답을 찾지 못함. \`review\` 가 낸 글로 맡김`], lines: [] };
+  const findings = reviewed(round, answer, markdown), text = flat(markdown), judged = findings.map((f) => ({ no: f.no, ...judge(f, text) })), clean = judged.filter((j) => !j.line);
+  return {
+    bad: judged.flatMap((j) => j.bad.map((why) => `검수 지적 ${j.no}: ${why}`)),
+    lines: [
+      `별도 검수: 지적 ${findings.length}건. 아래는 지적한 자리의 글이 검수 뒤에 바뀌었는지만 잰 것이고, 지적대로 고쳐졌는지는 재지 않았습니다. 지적의 원문: ${resolve(round.dir, "answer.md")}`,
+      ...(answer.from === "파일" ? ["- 검수한 에이전트의 기록을 찾지 못해, 저장된 답 파일이 원문 그대로인지 확인하지 못했습니다."] : []),
+      ...(answer.more ? [`- 검수한 쪽이 뒤에 더 보낸 답 ${answer.more}개는 견주지 않았습니다.`] : []),
+      ...(clean.length ? [`- 지적한 자리의 글이 모두 바뀐 지적 ${clean.length}건: ${clean.map((j) => j.no).join(", ")}`] : []),
+      ...judged.map((j) => j.line).filter(Boolean),
+    ],
+  };
+}
+
+/** 검수의 상태: { bad: 고칠 것, lines: 답에 적을 글 }. 답이 없는 요청은 다른 검수의 답이 있으면 넘어간다. */
+export function reviewReport(options, markdown) {
+  const rounds = roundsOf(options.file), reports = rounds.map((r) => roundReport(r, options.answer, markdown)), done = reports.filter((r) => r.lines.length);
+  const running = reports.filter((r) => r.running);
+  if (done.length) return { bad: [...done, ...running].flatMap((r) => r.bad), lines: [...done.flatMap((r) => r.lines), ...(running.length ? ["아직 끝나지 않은 검수가 하나 더 있습니다."] : [])] };
+  const why = said(options.noReview);
+  if (why) return { bad: [], lines: [`별도 검수를 하지 않았습니다(까닭: ${why}).`] };
+  return { bad: rounds.length ? reports.flatMap((r) => r.bad) : ["검수를 맡긴 기록이 없음. `review` 부터 함. 맡길 도구가 없거나 부름이 실패했으면 `--no-review \"<까닭>\"`"], lines: ["별도 검수: 다른 에이전트가 검수한 답을 확인하지 못했습니다."] };
+}
+
+const STEPS = { 0: "전문가 작업 방식 조사", 1: "과업내용 추출", 2: "구조와 배점의 합의 검토", 3: "절별로 나눠 쓰기", 4: "미검증 항목의 추가 조사" };
+/** 건너뛴 단계: { bad, lines }. 웹 조사는 0단계와 4단계에만 있어, 다른 단계의 까닭이 되지 못한다. */
+export function skippedReport(entries) {
+  const bad = [], lines = [];
+  for (const entry of entries) {
+    const [, no, why] = /^\s*(\d)\s*(?:단계)?\s*[::=]\s*(\S.*)$/.exec(entry) ?? [], name = STEPS[no], wrong = /[123]/.test(no) && /웹|인터넷|\bweb\b/i.test(why);
+    if (!name) { bad.push(`--skipped "${entry}": "<0에서 4까지의 단계>: <까닭>" 꼴이 아님`); continue; }
+    if (wrong) bad.push(`--skipped "${entry}": ${no}단계는 웹 조사가 아니라 그 까닭으로 건너뛸 수 없음. 지금 하거나, 실제 까닭을 적음`);
+    lines.push(`- ${name}: ${wrong ? "까닭을 확인하지 못함" : flat(why)}`);
   }
-  return left.length === 1 ? { ...options, file: left[0] } : null;
+  return { bad, lines: lines.length ? ["건너뛴 단계:", ...lines] : [] };
 }
 
-const readUtf8 = (file) => new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(file));
+/** 업체에 보낼 파일: { bad, lines }. 원고보다 먼저 만든 변환본은 받지 않는다. */
+function fileReport({ file, sent }) {
+  const inner = "`references` 폴더는 내부 자료라 보내지 않습니다";
+  if (!sent) return { bad: [], lines: [`업체에 보낼 파일: 아직 변환하지 않았습니다. 원고는 ${resolve(file)} 입니다(${inner}).`] };
+  const path = resolve(sent), at = existsSync(path) ? statSync(path).mtimeMs : null;
+  if (at === null) return { bad: [`변환본이 없음: ${path}`], lines: [`업체에 보낼 파일: 만들지 못했습니다. 원고는 ${resolve(file)} 입니다(${inner}).`] };
+  if (at < statSync(file).mtimeMs) return { bad: [`변환본이 원고보다 오래됨: ${path}. 다시 변환함`], lines: [`업체에 보낼 파일: ${path} 는 원고를 마지막으로 고치기 전의 것입니다. 다시 변환해야 합니다(${inner}).`] };
+  return { bad: [], lines: [`업체에 보낼 파일: ${path} (${inner})`] };
+}
+
+const COMMANDS = ["review", "findings", "final"];
+const VALUED = { "--decisions": "decisions", "--answer": "answer", "--file": "sent", "--no-review": "noReview", "--skipped": "skipped" };
+/** { command, kind, file, inputs, ... }. 모르는 옵션이나 남는 인자가 있으면 null. */
+function optionsOf(args) {
+  const left = [...args], options = { command: COMMANDS.includes(left[0]) ? left.shift() : "check", kind: "direct", skipped: [], inputs: [] };
+  while (left.length) if (!takeOption(options, left)) return null;
+  options.file = options.inputs.shift();
+  return options.file && (options.command === "review" || !options.inputs.length) ? options : null;
+}
+/** 앞의 인자 하나를 options 에 넣는다. 모르는 옵션이거나 값이 없으면 false. */
+function takeOption(options, left) {
+  const word = left.shift(), name = VALUED[word];
+  if (word === "--public") options.kind = "public";
+  else if (!word.startsWith("--")) options.inputs.push(word);
+  else if (!name || !left.length || left[0].startsWith("--")) return false;
+  else options[name] = name === "skipped" ? [...options.skipped, left.shift()] : left.shift();
+  return true;
+}
+
+const problemText = ({ line, why, text }) => `${line ? `${line}행` : "문서"}: ${why}${text ? ` | ${text.trim().slice(0, 100)}` : ""}`;
+
+function check({ kind }, markdown, say) {
+  const found = problemsOf(markdown, kind);
+  found.forEach((p) => say(problemText(p)));
+  say(found.length ? `${found.length}건. 고치거나 지운다. 그 말이 사업의 요건 자체라서 업체가 봐도 되면 둔다. 둔 줄은 \`review\` 가 검수하는 쪽에 넘긴다` : "걸린 줄 없음. 합격 조건과 요구사항의 내용은 검수에서 읽고 판정");
+  return found.length ? 1 : 0;
+}
+
+function review({ kind, file, inputs }, markdown, say) {
+  const lost = inputs.filter((i) => !existsSync(i));
+  if (lost.length) { say(`확인하지 못함(입력 자료가 없음): ${lost.join(", ")}`); return 2; }
+  const { request } = openRound({ doc: file, kind, inputs, left: problemsOf(markdown, kind).map(problemText) });
+  say(["새 하위 에이전트에게 아래 한 줄만 글자 그대로 준다. 답은 `findings` 가 그 에이전트의 기록에서 읽으므로 옮겨 적지 않는다", "", `${request} 를 끝까지 읽고 그대로 하라.`].join("\n"));
+  return 0;
+}
+
+function findings({ file, answer: given }, markdown, say) {
+  const round = roundsOf(file).pop(), answer = round && answerOf(round, given);
+  if (!answer || answer.running) { say(!round ? "맡긴 검수가 없음. `review` 부터 함" : answer ? "검수하는 하위 에이전트가 아직 끝나지 않음. 끝난 뒤 다시 돌림" : "검수 요청을 읽은 하위 에이전트의 답을 찾지 못함. `review` 가 낸 글로 맡김. 하위 에이전트의 기록이 남지 않는 실행이면 답의 원문을 파일로 저장해 `--answer` 로 줌"); return 2; }
+  const list = reviewed(round, answer, markdown);
+  for (const { no, brief, places } of list) say(`지적 ${no}: ${brief}\n  자리: ${places.map((p) => `${p.name}${p.same ? "" : "(바뀜)"}`).join(", ") || "가리지 못함. `before` 나 `after` 를 적음"}`);
+  say([`지적 ${list.length}건. 원문: ${resolve(round.dir, "answer.md")}`, `처리를 적을 파일: ${writeFindings(round, list)}`].join("\n"));
+  return 0;
+}
+
+/** 보낼 글을 낸다. 출력을 파일이나 다른 명령으로 돌려도 Claude Code 의 도구 결과에는 글이 남게, 그때는 표준 오류에도 낸다. */
+function send(text, say) {
+  say(text);
+  const target = (fd) => { const s = fstatSync(fd, { bigint: true }); return `${s.dev}:${s.ino}`; };
+  try { if (process.env.CLAUDECODE && say === console.log && target(1) !== target(2)) console.error(text); } catch { /* 닫힌 출력 */ }
+}
+
+function final(options, markdown, say) {
+  const { kind, file } = options, state = [budgetLine(markdown, kind), privacyLine(markdown)];
+  const parts = [fileReport(options), reviewReport(options, markdown), skippedReport(options.skipped)], found = problemsOf(markdown, kind).map(problemText);
+  const decisions = decisionLines(markdown, options.decisions ?? join(dirname(resolve(file)), "references", "open-items.md"), file, state), bad = [...found, ...parts.flatMap((p) => p.bad)];
+  bad.forEach((line) => say(line));
+  if (bad.length) say(`${bad.length}건. 고칠 수 있는 것은 고치고(원고를 고치면 다시 변환) 다시 돌린다. 사실과 다르게 적어 지나가지 않는다. 두 번 다시 돌려도 남은 것은 그대로 두고 아래 글을 보낸다`);
+  const [sent, checked, skipped] = parts.map((p) => p.lines);
+  send(["[보낼 글]", ...sent, "", openLine(markdown), ...decisions, "", ...state, "", ...checked, ...(skipped.length ? ["", ...skipped] : []), "[보낼 글 끝]"].join("\n"), say);
+  say("[지금 할 일] 표지 사이의 글을 줄이거나 고치지 않고 답의 처음에 그대로 넣는다. 코드 블록에 넣지 않는다. 더할 말은 그 아래에 짧게 쓰고, 지적을 모두 고쳤다거나 이 글에 없는 건너뛴 단계의 까닭을 적지 않는다");
+  return bad.length ? 1 : 0;
+}
 
 export function main(args, say = console.log) {
   const options = optionsOf(args);
-  if (!options) { say("사용법: node vendor-check.mjs [--public] [--findings <지적.json>] [--decisions <정할 것.md>] <발송본.md>"); return 2; }
-  let markdown, review = { bad: [], lines: ["검수 지적의 반영: 확인하지 않음(`--findings` 없이 돌림)"] };
+  if (!options) { say("사용법: node vendor-check.mjs [review|findings|final] [--public] <발송본.md> ... (이 파일의 머리말에 명령마다의 인자가 있음)"); return 2; }
+  let markdown;
   try { markdown = readUtf8(options.file); } catch (e) { say(`확인하지 못함(UTF-8 마크다운만 읽음): ${e.message}`); return 2; }
   if (!markdown.trim()) { say("확인하지 못함: 빈 파일"); return 2; }
-  try { if (options.findings) review = findingsOf(JSON.parse(readUtf8(options.findings)) ?? {}, markdown); } catch (e) { say(`확인하지 못함(검수 지적 파일): ${e.message}`); return 2; }
-  const state = [budgetLine(markdown, options.kind), privacyLine(markdown)];
-  let decisions;
-  try { decisions = decisionLines(markdown, options.decisions, options.file, state); } catch (e) { say(`확인하지 못함(정할 것의 목록 파일): ${e.message}`); return 2; }
-  const found = problemsOf(markdown, options.kind);
-  for (const { line, why, text } of found) say(`${line ? `${line}행` : "문서"}: ${why}${text ? ` | ${text.trim().slice(0, 100)}` : ""}`);
-  say(found.length ? `${found.length}건. 고치거나 지운다. 그 말이 사업의 요건 자체라서 업체가 봐도 되면 두고, 둔 줄과 까닭을 검수하는 쪽에 넘긴다` : "걸린 줄 없음. 합격 조건과 요구사항의 내용은 검수에서 읽고 판정");
-  for (const line of review.bad) say(line);
-  if (review.bad.length) say("원고를 고치거나, 그 지적을 `done: false` 와 까닭으로 바꾼 뒤 다시 돌린다");
-  say(["", "답에 그대로 옮길 줄:", openLine(markdown), ...decisions, ...state, ...review.lines, "", "[마지막 답] 보낼 파일을 알린 뒤 위의 줄을 글자 그대로 모두 넣음. 정할 것이 발송본의 부록 같은 다른 곳에도 있다고 적지 않음"].join("\n"));
-  return found.length || review.bad.length ? 1 : 0;
+  try { return { check, review, findings, final }[options.command](options, markdown, say); } catch (e) { say(`확인하지 못함: ${e.message}`); return 2; }
 }
 
 // realpath 가 못 읽는 경로에서도 말없이 종료 0 으로 끝나지 않게 resolve 로 견준다.
