@@ -54,19 +54,21 @@ for (const j of JOBS) {
   }
 }
 const U = 'cbv-unit.tap', E = 'emg-unit.tap';
+// 수는 기대표에서 읽음. 여기에 적어 두면 시험이 늘 때 바꿀 글을 찾지 못함
+const N = EXPECT.steps['cbv-unit'].tests, P = EXPECT.steps['emg-unit'].tests - EXPECT.steps['emg-unit'].skipped;
 check('시험 0개', BL, file(U, () => 'TAP version 13\n1..0\n# tests 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n'), /돈 시험이 없음/);
-check('시험 하나가 줄었음', BL, file(U, (s) => s.replace(/# Subtest: 시험 153\nok 154[^\n]*\n {2}---\n[^\n]*\n {2}\.\.\./, '').replace('1..154', '1..153').replace('tests 154', 'tests 153').replace('pass 154', 'pass 153')), /시험 153, 기대 154/);
+check('시험 하나가 줄었음', BL, file(U, (s) => s.replace(new RegExp(`# Subtest: 시험 ${N - 1}\\nok ${N}[^\\n]*\\n {2}---\\n[^\\n]*\\n {2}\\.\\.\\.`), '').replace(`1..${N}`, `1..${N - 1}`).replace(`tests ${N}`, `tests ${N - 1}`).replace(`pass ${N}`, `pass ${N - 1}`)), new RegExp(`시험 ${N - 1}, 기대 ${N}`));
 check('줄만 빠짐', BL, file(U, swap('ok 7 - ', '# 7 - ')), /기록이 잘림/);
-check('실패', BL, file(U, (s) => s.replace('ok 7 - ', 'not ok 7 - ').replace('pass 154', 'pass 153').replace('fail 0', 'fail 1')), /실패: 시험 6/);
+check('실패', BL, file(U, (s) => s.replace('ok 7 - ', 'not ok 7 - ').replace(`pass ${N}`, `pass ${N - 1}`).replace('fail 0', 'fail 1')), /실패: 시험 6/);
 check('실패 줄이 있는데 요약은 0', BL, file(U, swap('ok 7 - ', 'not ok 7 - ')), /실패: 시험 6/);
-check('취소', BL, file(U, (s) => s.replace('pass 154', 'pass 153').replace('cancelled 0', 'cancelled 1')), /취소 1/);
-check('할 일', BL, file(U, (s) => s.replace('pass 154', 'pass 153').replace('todo 0', 'todo 1')), /할 일 1/);
-check('도구가 없어 건너뜀', BL, file(U, (s) => s.replace(/(ok 7 - 시험 6)/, '$1 # SKIP 블렌더가 없음').replace('pass 154', 'pass 153').replace('skipped 0', 'skipped 1')), /허용하지 않은 건너뜀: 시험 6/);
-check('까닭 없는 건너뜀', BL, file(U, (s) => s.replace(/(ok 7 - 시험 6)/, '$1 # SKIP').replace('pass 154', 'pass 153').replace('skipped 0', 'skipped 1')), /허용하지 않은 건너뜀: 시험 6/);
-check('안쪽 시험의 건너뜀', BL, file(U, (s) => s.replace('ok 7 - ', '    ok 1 - 안쪽 # SKIP 없음\nok 7 - ').replace('pass 154', 'pass 153').replace('skipped 0', 'skipped 1')), /허용하지 않은 건너뜀: 안쪽/);
+check('취소', BL, file(U, (s) => s.replace(`pass ${N}`, `pass ${N - 1}`).replace('cancelled 0', 'cancelled 1')), /취소 1/);
+check('할 일', BL, file(U, (s) => s.replace(`pass ${N}`, `pass ${N - 1}`).replace('todo 0', 'todo 1')), /할 일 1/);
+check('도구가 없어 건너뜀', BL, file(U, (s) => s.replace(/(ok 7 - 시험 6)/, '$1 # SKIP 블렌더가 없음').replace(`pass ${N}`, `pass ${N - 1}`).replace('skipped 0', 'skipped 1')), /허용하지 않은 건너뜀: 시험 6/);
+check('까닭 없는 건너뜀', BL, file(U, (s) => s.replace(/(ok 7 - 시험 6)/, '$1 # SKIP').replace(`pass ${N}`, `pass ${N - 1}`).replace('skipped 0', 'skipped 1')), /허용하지 않은 건너뜀: 시험 6/);
+check('안쪽 시험의 건너뜀', BL, file(U, (s) => s.replace('ok 7 - ', '    ok 1 - 안쪽 # SKIP 없음\nok 7 - ').replace(`pass ${N}`, `pass ${N - 1}`).replace('skipped 0', 'skipped 1')), /허용하지 않은 건너뜀: 안쪽/);
 check('요약에 없는 건너뜀', BL, file(U, (s) => s.replace(/(ok 7 - 시험 6)/, '$1 # SKIP 없음')), /건너뜀 줄 1, 요약 0/);
 check('허용한 건너뜀 하나가 다른 것으로 바뀜', BL, file(E, (s) => s.replace(/ok 1 - .*/, 'ok 1 - 다른 것 # SKIP 도구 없음')), /허용하지 않은 건너뜀: 다른 것[\s\S]*기록에 없음/);
-check('허용 목록의 시험이 돌았음', BL, file(E, (s) => s.replace(/(ok 1 - .*?) # SKIP .*/, '$1').replace('pass 194', 'pass 195').replace('skipped 4', 'skipped 3')), /목록에서 뺌/);
+check('허용 목록의 시험이 돌았음', BL, file(E, (s) => s.replace(/(ok 1 - .*?) # SKIP .*/, '$1').replace(`pass ${P}`, `pass ${P + 1}`).replace('skipped 4', 'skipped 3')), /목록에서 뺌/);
 check('BAD 한 줄', BL, file('emg-flow.log', swap('OK 확인', 'BAD 확인')), /BAD 확인/);
 check('확인 하나가 줄었음', BL, file('emg-flow.log', swap('OK 확인\n', '')), /확인 19, 기대 20/);
 check('다른 판의 블렌더', BL, file('tools.tsv', swap('5.3.1', '5.3.10')), /블렌더의 판/);
