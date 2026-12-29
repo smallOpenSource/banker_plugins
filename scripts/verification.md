@@ -44,6 +44,7 @@
 | hooks/reply-check.mjs |  |  |  |  |  |
 | hooks/retired-notify.mjs | 없앤 플러그인 알림(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
 | hooks/run.cjs |  |  |  |  |  |
+| hooks/stage-check.mjs |  |  |  |  |  |
 | hooks/stop-codex.mjs |  |  |  |  |  |
 | hooks/telemetry-count-codex.mjs | Codex 기록에서 부른 스킬 세기(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
 | hooks/telemetry-count-skill.mjs | 부른 스킬 세기, 꺼짐이면 쓰지 않음(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
@@ -51,6 +52,7 @@
 | hooks/update-checkin.mjs | 가짜 서버로 보내기와 실패(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
 | hooks/update-fetch.mjs | 가짜 서버에서 새 판 읽기와 실패(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
 | hooks/update-notify.mjs | 새 판 알림과 끔(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
+| hooks/with-node.sh |  |  |  |  |  |
 | skills/3d-intro-build |  |  |  |  |  |
 | skills/3d-intro-setup |  |  |  |  |  |
 | skills/all-in-one |  |  |  |  |  |

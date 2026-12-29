@@ -75,12 +75,12 @@ const VISUAL = 'visual-loop.mjs';
 const PLAY = 'play-qa.mjs';
 const VENDOR = 'vendor-check.mjs';
 const MOCKUP = 'handoff.mjs'; // 명령 이름이 없음
-const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 꼴(Claude Code 2.1.353)
+export const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 꼴(Claude Code 2.1.353)
 const UNSENT_REPLY = '마지막 답에 스크립트가 낸 보낼 글이 없습니다.';
 const EXTRA_REPLY = '마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다.';
 const MADE_REPLY = '마지막 답의 보낼 글이 스크립트의 출력에 없습니다.';
 
-function readTail(file) {
+export function readTail(file) {
   const size = statSync(file).size;
   const start = Math.max(0, size - TAIL);
   const buf = Buffer.alloc(size - start);
@@ -93,7 +93,7 @@ function readTail(file) {
   return buf.toString('utf8');
 }
 
-function parsed(line) {
+export function parsed(line) {
   try {
     return JSON.parse(line);
   } catch {
@@ -101,17 +101,17 @@ function parsed(line) {
   }
 }
 
-const itemsOf = (e, type) => (Array.isArray(e.message?.content) ? e.message.content.filter((c) => c?.type === type) : []);
+export const itemsOf = (e, type) => (Array.isArray(e.message?.content) ? e.message.content.filter((c) => c?.type === type) : []);
 
 /** 사용자가 새로 한 말인지. 도구 결과, 스킬 글과 훅의 말(isMeta), 줄인 대화의 요약은 아님. 도는 동안 넣은 말은 queued_command 로 남음. */
-function isNewWord(e) {
+export function isNewWord(e) {
   if (e.type === 'attachment') return e.attachment?.type === 'queued_command' && e.attachment.commandMode !== 'task-notification';
   return e.type === 'user' && !e.isMeta && !e.isCompactSummary && !itemsOf(e, 'tool_result').length;
 }
 
-const isNotice = (e) => textOf(e.message?.content).startsWith('<task-notification>'); // 뒤에서 끝난 일의 알림
+export const isNotice = (e) => textOf(e.message?.content).startsWith('<task-notification>'); // 뒤에서 끝난 일의 알림
 
-const textOf = (content) => (typeof content === 'string' ? content : (Array.isArray(content) ? content : []).filter((c) => c?.type === 'text').map((c) => c.text).join('\n'));
+export const textOf = (content) => (typeof content === 'string' ? content : (Array.isArray(content) ? content : []).filter((c) => c?.type === 'text').map((c) => c.text).join('\n'));
 
 /** 도구 결과 하나가 정한 것: 보낼 글, 없음(''), 또는 정한 것이 없음(null). 표지는 줄 하나를 다 차지한 것만. 파일로 읽은 것은 줄 번호를 뗌. */
 export function replyIn(text) {
@@ -289,7 +289,7 @@ const STARTED = /^\s*(\S.*banker-interview-[^\\/\n]+[\\/]items\.json)\s*$/m; // 
 const REFUSED = /^(?:고칠 것 \d+건\. 보낼 글을|꼴은 모두 맞음\. 보낼 글은|항목은 모두 맞고 [^\n]*보낼 글은)/m;
 const GO_ON = /^\[다음 할 일\] /m; // 끝만 잘라 본 출력(tail)
 const COMMAND = /node "[^"\n]*interview\.mjs" (?:ask|final)(?: (?:"[^"\n]*"|--[\w-]+|[\d.]+%?))+/g;
-const QUIT = /^\s*(?:그만|멈춰|중단|취소|stop\b|cancel\b|\[Request interrupted)|(?:그만(?:\s*(?:해|하자|할래|두자|둘래|둬))?|멈춰|(?:중단|취소)(?:해|하자)?)\s*(?:줘|주세요|요)?\s*[.!]*\s*$/im;
+export const QUIT = /^\s*(?:그만|멈춰|중단|취소|stop\b|cancel\b|\[Request interrupted)|(?:그만(?:\s*(?:해|하자|할래|두자|둘래|둬))?|멈춰|(?:중단|취소)(?:해|하자)?)\s*(?:줘|주세요|요)?\s*[.!]*\s*$/im;
 
 /**
  * 스크립트마다 다른 것. mark 는 이 훅이 막은 말의 첫 문장, started 는 new 가 낸 자리(1번 묶음), refused 와 command 는 돌려보낸 출력의 첫머리와
@@ -366,7 +366,7 @@ function sentFromFile(command, answer) {
   });
 }
 
-const running = (input) => (Array.isArray(input.background_tasks) ? input.background_tasks : []).some((t) => t?.status === 'running');
+export const running = (input) => (Array.isArray(input.background_tasks) ? input.background_tasks : []).some((t) => t?.status === 'running');
 
 function unfinishedInterview(answer, state) {
   return sentFromFile(state.open, answer) ? '' : unfinished(state.open);
@@ -524,7 +524,7 @@ const VISUAL_OWN = /(?:^|:)(?:visual-ralph|visual-verdict|ralph|ai-slop-cleaner|
 const LEADER = /(?:^|:)(?:ultra-chain|all-in-one)$/; // 다른 스킬을 불러 제 글로 끝내는 스킬
 
 /** 기록 한 줄에서 부른 스킬들 {name, args}. */
-function skillsIn(e) {
+export function skillsIn(e) {
   const text = isNewWord(e) ? textOf(e.attachment ? e.attachment.prompt : e.message?.content) : '';
   const typed = [...text.matchAll(/<command-name>\/?([^<]+)</g)].map((m) => ({ name: m[1].trim(), args: text }));
   return [...typed, ...itemsOf(e, 'tool_use').filter((c) => c.name === 'Skill').map((c) => ({ name: String(c.input?.skill), args: String(c.input?.args) }))];
@@ -658,7 +658,7 @@ const isPlay = (called) => /(?:^|:)play-qa$/.test(called.name);
 const PLAY_OWN = /(?:^|:)(?:play-qa|setup|setup-playwright)$/; // 브라우저가 없으면 play-qa 가 설치 스킬을 부름
 const PLAY_RUN = /play-qa\.mjs["']?\s+["']?(?:run|report)\b["']?(?:[ \t]+(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"';|&<>()]+)))?/g;
 const PLAY_FILE = /((?:[A-Za-z]:|[\\/])[^"\n]*?)[\\/](?:plan\.json|title-\w+\.jpg)/g;
-const ASKING = /\?[\s*_`"')]*(?:\n\s*(?:[-*]|\d+[.)])\s[^\n]*)*\s*$/; // 물음 뒤에 고를 것의 목록이 올 수 있음
+export const ASKING = /\?[\s*_`"')]*(?:\n\s*(?:[-*]|\d+[.)])\s[^\n]*)*\s*$/; // 물음 뒤에 고를 것의 목록이 올 수 있음
 
 /** 게임 폴더의 기록. report 는 나온 보고 글이고, 없거나 그 뒤에 run 을 더 했으면 ''. open 이 끝나지 않았거나 지운 폴더면 null. */
 function gameIn(dir) {
@@ -809,7 +809,7 @@ export function decide(input, script, read = readTail) {
   return reason ? { decision: 'block', reason } : null;
 }
 
-const ascii = (json) => json.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+export const ascii = (json) => json.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /** 훅 입력 글로 낼 출력 줄. 막지 않거나 오류면 ''. */
 export function run(script, raw, read) {
@@ -826,7 +826,7 @@ const invokedDirectly = () => {
   return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
 };
 
-async function readStdin() {
+export async function readStdin() {
   let raw = '';
   process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) raw += chunk;
