@@ -183,6 +183,23 @@ test("막지 않음: ralph 앞의 STOPPED 는 한 번 막은 뒤에 받음. 작�
   for (const why of ["ralplan 건너뜀", "작업이 작아서 파이프라인이 필요 없음", "비용이 많이 듦", "the task is too small"]) assert.ok(stop([...items, told], `STOPPED(${why})`, active), why);
 });
 
+// 2026-12-30, Windows 의 ultra-chain: 계획 합의 뒤 비용을 까닭으로 ralph-qa 를 부르지 않고 멈춤. 같은 말이 이 훅을 지나가지 않는지 봄
+test("막음: 다음 스킬을 한 번도 부르지 않고 비용이나 사용자의 선택을 까닭으로 댄 STOPPED. 같은 단계의 세 번까지 막고, 부르지 않은 스킬을 적게 함", () => {
+  const cost3 = "STOPPED(ralph-qa 검토(3명, 최대 5회)는 여러 에이전트를 띄우는 큰 비용이라 사용자가 진행 방식을 고른 뒤에 하기로 함)", choice = "STOPPED(사용자가 진행 방식을 고른 뒤에 이어 가기로 함)";
+  const planned = [TYPED, omc, cost], built = [...planned, ralplan, base, ralph], active = { at: good, input: { stop_hook_active: true } };
+  for (const [items, name, left] of [[planned, "ralplan", "ralplan, ralph, ralph-qa"], [[...planned, ralplan, base], "ralph", "ralph, ralph-qa"], [built, "ralph-qa", "ralph-qa"]]) {
+    for (const why of [cost3, choice]) {
+      const first = stop(items, why, { at: good });
+      assert.equal(todo(first), name, why);
+      assert.ok(first.includes(`\`부르지 않은 스킬: ${left}\``), first);
+      assert.ok(stop([...items, fed(first), fed(first)], why, active), `${name}: ${why}`);
+      assert.equal(stop([...items, fed(first), fed(first), fed(first)], why, active), "", "끝이 있음");
+    }
+  }
+  assert.equal(stop([...built, ralphQa], "STOPPED(하위 에이전트를 띄우는 도구가 없음)", { at: good }), "", "부른 뒤에 막힘");
+  assert.doesNotMatch(stop([...built, ralphQa], "끝", { at: good }), /부르지 않은 스킬/);
+});
+
 test("막지 않음: 훅 가드나 Skill 도구의 오류가 되풀이됨. 한 번은 막음", () => {
   assert.equal(todo(stop([TYPED, omc, guard], "STOPPED(EFFECT GUARD 차단)")), "비용 한도");
   assert.equal(stop([TYPED, omc, guard, guard], "훅이 막았습니다."), "");

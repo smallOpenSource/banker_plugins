@@ -158,12 +158,22 @@ function droppedFindings(docs) {
   if (!excluded && run.phases.items.status === 'done') return []; // an older version closed the step before there was such a list
   const done = run.phases.items.status === 'done', told = new Set([...items.flatMap(sourcesIn), ...(excluded ?? []).filter((x) => done || filledIn(x.why)).flatMap((x) => x.sources)]);
   const lost = [...sourcesOf(plan, opinions)].filter(([id, s]) => s.finding && !told.has(id));
-  return lost.length ? [`항목에도 excluded 에도 없는 지적 ${lost.length}건. 같은 문제의 항목에 번호를 넣거나 항목을 만들고, 만들지 않으면 items.json 의 excluded 에 번호와 까닭을 적음. ${NO_REASON}\n${lost.map(([id, s]) => `  ${id}\t${s.text}`).join('\n')}`] : [];
+  return lost.length ? [`항목에도 excluded 에도 없는 지적 ${lost.length}건. 같은 문제의 항목에 번호를 넣거나 항목을 만들고, 만들지 않으면 items.json 의 excluded 에 번호, 까닭, coveredBy 를 적음. ${NO_REASON}\n${lost.map(([id, s]) => `  ${id}\t${s.text}`).join('\n')}`] : [];
+}
+
+/** A finding that another item mends belongs to that item: left out, it is told as not mended in the reports and slides. */
+function coveredFindings(docs) {
+  const { items, excluded = [] } = valueOf(docs, 'items.json'), known = items.map((x) => x.id), names = (list) => list.flatMap((x) => x.sources).join(', ');
+  if (valueOf(docs, 'run.json').phases.items.status === 'done') return []; // closed before this was asked
+  const silent = excluded.filter((x) => x.coveredBy === undefined), odd = excluded.filter((x) => x.coveredBy && !known.includes(x.coveredBy)), covered = excluded.filter((x) => known.includes(x.coveredBy));
+  return [...(silent.length ? [`excluded 의 coveredBy 가 없음: ${names(silent)}. 그 지적을 함께 고치는 항목이 있으면 그 번호(예: "${known[0] ?? 'S01-1'}"), 없으면 "" 을 적음`] : []),
+    ...odd.map((x) => `excluded 의 coveredBy 에 적은 항목이 없음: ${x.coveredBy}(${x.sources.join(', ')})`),
+    ...covered.map((x) => `${x.coveredBy} 이 함께 고치는 지적이 excluded 에 있음: ${x.sources.join(', ')}. ${x.coveredBy} 의 opinions(관찰은 userObservations, 조사에서 본 것은 observed)에 번호를 넣고 excluded 에서 뺌. 다른 화면의 지적도 넣을 수 있음`)];
 }
 
 const ASK_CANDIDATES = 3;
 export function itemProblems(docs) {
-  const out = [...droppedFindings(docs), ...countedVoices(docs)];
+  const out = [...droppedFindings(docs), ...coveredFindings(docs), ...countedVoices(docs)];
   if (!valueOf(docs, 'opinions.json').frozenSha256) out.push('의견을 동결하지 않음. opinions check --freeze 를 먼저 실행');
   const asked = valueOf(docs, 'decisions-2.json').decisions.filter((d) => d.askCandidate).length;
   if (asked > ASK_CANDIDATES) out.push(`질문 후보는 ${ASK_CANDIDATES}개까지임: ${asked}개`);

@@ -268,10 +268,10 @@
     "selectors": ["#name", "#birth"], "problem": ["틀린 칸이 아래에 있는데 이름부터 다시 봄"], "fix": ["생년월일을 먼저 받음"],
     "decisionId": "D03", "irreversible": false, "dependsOn": [],
     "display": { "declared": "visual", "final": null, "reason": "", "promoted": false }, "wording": [] }],
-  "excluded": [{ "sources": ["S01:observed1"], "why": "남은 자리가 없는 강좌도 상세 화면은 볼 수 있어야 하므로 그대로 둠" }] }
+  "excluded": [{ "sources": ["S01:observed1"], "why": "남은 자리가 없는 강좌도 상세 화면은 볼 수 있어야 하므로 그대로 둠", "coveredBy": "" }] }
 ```
 
-- `excluded` 에는 항목으로 만들지 않은 지적의 번호와 까닭을 적는다. 까닭이 같으면 번호를 한 줄에 모은다. 없으면 `[]` 다.
+- `excluded` 에는 항목으로 만들지 않은 지적의 번호와 까닭을 적는다. 까닭이 같으면 번호를 한 줄에 모은다. 없으면 `[]` 다. `coveredBy` 에는 그 지적을 함께 고치는 항목의 번호를, 없으면 `""` 을 적는다. 번호를 적으면 `items check` 가 그 항목에 넣으라고 돌려보낸다.
 - `observed` 의 번호는 화면과 순서다. `S01:observed1` 은 `screen-plan.json` 의 S01 에 적은 첫 번째 글이다. 항목에 넣을 때는 그 항목에 `"observed": ["S01:observed1"]` 을 더한다.
 - `display.declared` 만 적는다. `final`, `reason`, `promoted` 는 `preview build` 가 채운다.
 - `wording` 의 `kind`: `text`, `placeholder`, `aria-label`, `title`, `alt`.
@@ -360,6 +360,7 @@
 | `copyIds` | 이 편집이 넣는 새 문구의 번호 |
 | `stateSteps` | 이 변경 때문에 진입 동작이 달라지는 상태마다 `{ "screen", "state", "steps", "ready" }` |
 | `probes` | 항목마다 3개까지. 없으면 `probeSkipReason` 에 까닭 |
+| `removes` | 이 변경으로 화면에서 사라지는데 항목의 `fix` 와 `wording` 에 없는 글자마다 `{ "text", "why" }`. 없으면 적지 않음 |
 
 ## 10, 11단계: cross-probes.json
 
@@ -411,7 +412,7 @@
 - 그림마다 그 그림에서만 보이는 것을 적는다. 빈 칸과 여러 그림에 똑같이 적은 글(예: `이상 없음`)은 보지 않은 것으로 센다.
 - `fix` 에는 고칠 점을 적고, 없으면 `없음` 이라고 적는다. 확인 2의 글과 결과 보고에 고치지 않은 점으로 나온다.
 - 그림이 바뀌면 그 줄의 `saw` 와 `fix` 가 비워진다. 그 그림만 다시 본다.
-- 브리핑은 `agents/briefing-look-<화면>.json` 에 장마다 한 줄이 있다. `saw` 와 `fix` 를 채운다. 장이나 그림이 바뀌면 비워진다. 문안 합의로 바뀐 글은 비우지 않는다.
+- 브리핑은 `agents/briefing-look-<화면>.json` 에 장마다 한 줄이 있다. `saw`, `fits`, `fix` 를 채운다. `slide` 는 프로그램이 적은 장의 글, 결과 표시, 바뀐 값이다. `fits` 는 그것이 그림과 맞으면 `맞음`, 아니면 `다름: <까닭>` 이다. 장이나 그림이 바뀌면 비워진다. 문안 합의로 바뀐 글은 비우지 않는다. 장마다 어떤 모습에서 `다름` 이었는지는 프로그램이 `agents/briefing-wrong.json` 에 센다.
 
 ## 11단계: 보완 기록
 

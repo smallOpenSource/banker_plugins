@@ -7,14 +7,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { has, hasNot, Kit, lacks, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
 import { pwshEnv } from "../../../scripts/test-fixtures/pwsh-env.mjs";
 
 const SKILLS = fileURLToPath(new URL("../../", import.meta.url)), LIB = join(SKILLS, "setup-python/scripts/rc-lines.sh");
 const read = (...parts) => readFileSync(join(SKILLS, ...parts), "utf8").replace(/\r\n/g, "\n");
 const root = mkdtempSync(join(tmpdir(), "banker rc lines-"));
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
-const SHELLS = WIN ? [] : ["/bin/bash", "/bin/zsh"].filter(existsSync);
+const SHELLS = WIN ? [] : ["/bin/bash", "/bin/zsh"];
 const SECRET = "export TOKEN=s3cret\n", SAID = "답에 그대로 옮길 줄: ", UNDO = ". 되돌리려면 이 파일에서 이것을 모두 지움";
 const UNREAD = "셸 설정 파일: 설치가 더한 줄이 있는지 재지 못함(오류는 이 명령 출력의 앞줄). 바뀐 것이 없다는 뜻이 아님. ~/.profile, ~/.bashrc, ~/.zshrc 등을 직접 봐야 함";
 // 진짜 sudo, dnf, python, node 에 닿지 않게, 이 도구들만 든 폴더를 PATH 로 씀
@@ -38,7 +38,7 @@ function run(sh, home, script, env = {}) {
 const compare = (sh, files, change, env) => { const home = newHome(files), r = run(sh, home, `. "${LIB}"\nrc_save\n${change}\nrc_added`, env); assert.deepEqual([r.status, r.stderr], [0, ""]); return r.said; };
 
 for (const sh of SHELLS) {
-  test(`${sh}: 더해진 줄만 파일마다 한 줄로 내고, 있던 줄과 주석은 내지 않음`, () => {
+  test(`${sh}: 더해진 줄만 파일마다 한 줄로 내고, 있던 줄과 주석은 내지 않음`, lacks(sh), () => {
     assert.deepEqual(compare(sh, { ".bashrc": SECRET }, ":"), [], "바뀐 것이 없으면 내지 않음");
     assert.deepEqual(compare(sh, { ".bashrc": SECRET, ".profile": "umask 022\n" }, `printf '\\n# Created by \`pipx\`\\nexport PATH="$PATH:/root/.local/bin"\\n' >> ~/.bashrc; printf '. "$HOME/.cargo/env"\\n' | tee -a ~/.profile > ~/.zshenv`), [
       `~/.profile: 이번에 더해진 줄: \`. "$HOME/.cargo/env"\`${UNDO}`,
@@ -49,12 +49,12 @@ for (const sh of SHELLS) {
     assert.deepEqual(compare(sh, { ".bashrc": ". x\n" }, "echo '. x' >> ~/.bashrc"), [`~/.bashrc: 이번에 더해진 줄: \`. x\`${UNDO}`]);
     assert.deepEqual(compare(sh, {}, "mkdir -p ~/z ~/.config/fish/conf.d; echo '. a' > ~/z/.zshrc; echo 'source b' > ~/.config/fish/conf.d/rustup.fish", { ZDOTDIR: join(root, `home${made + 1}`, "z") }).map((l) => l.split(":")[0]), ["~/.config/fish/conf.d/rustup.fish", "~/z/.zshrc"]);
   });
-  test(`${sh}: 있던 줄이 고쳐졌거나 앞의 것을 저장하지 못했으면 내용을 내지 않음`, () => {
+  test(`${sh}: 있던 줄이 고쳐졌거나 앞의 것을 저장하지 못했으면 내용을 내지 않음`, lacks(sh), () => {
     assert.deepEqual(compare(sh, { ".bashrc": SECRET.trimEnd() }, "printf '. x\\n' >> ~/.bashrc"), ["~/.bashrc: 이번에 있던 줄 1개가 고쳐지거나 없어지고 1개가 더해짐(비밀이 들 수 있어 내용은 적지 않음)"]);
     assert.deepEqual(run(sh, newHome({ ".bashrc": SECRET }), `. "${LIB}"; rc_added`).said, [UNREAD]);
   });
   // macOS 의 awk 가 견주는 프로그램을 읽지 못해, 더해진 줄이 있는데도 아무 말이 없었다(2026-12-29)
-  test(`${sh}: awk 가 실패하면 조용히 넘어가지 않고 재지 못했다고 냄`, () => {
+  test(`${sh}: awk 가 실패하면 조용히 넘어가지 않고 재지 못했다고 냄`, lacks(sh), () => {
     const awk = realpathSync(join(CORE, "awk")), add = "echo '. x' >> ~/.bashrc";
     for (const [name, body] of [["늘 실패", "exit 2"], ["견줄 때만 실패", `case "$*" in *@now*) exit 2 ;; esac\nexec ${awk} "$@"`]])
       assert.deepEqual(compare(sh, { ".bashrc": SECRET, "bin/awk": `#!/bin/sh\n${body}\n` }, add), [UNREAD], name);
@@ -68,7 +68,7 @@ for (const sh of SHELLS) {
   const FAKES = { "bin/sudo": "#!/bin/sh\nexit 1\n", "bin/uname": "#!/bin/sh\necho Linux\n", ".bashrc": SECRET };
   const curl = (body) => `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n[ -n "$out" ] || { echo '"tag_name": "v9.9.9"'; exit; }\ncat > "$out" <<'END'\n${body}\nEND\n`;
   const block = (skill, heading) => /```bash\n([\s\S]*?)```/.exec(read(skill, "SKILL.md").split(`\n${heading}`)[1])[1].replaceAll("<S>", join(SKILLS, skill));
-  test(`${sh}: setup-python 의 공통 설치가 pipx 와 uv 의 설치가 더한 줄을 블록과 함께 냄`, () => {
+  test(`${sh}: setup-python 의 공통 설치가 pipx 와 uv 의 설치가 더한 줄을 블록과 함께 냄`, lacks(sh), () => {
     const python = `#!/bin/sh\ncase "$*" in *ensurepath*) echo 'export PATH="$PATH:/h/.local/bin"' >> "$HOME/.profile" ;; esac\n`;
     const home = newHome({ ...FAKES, "bin/python3.11": python, "bin/python3": python, "bin/pipx": "#!/bin/sh\nexit 1\n", "bin/uv": "#!/bin/sh\nexit 1\n", "bin/curl": curl(`echo '. "$HOME/.local/bin/env"' >> "$HOME/.bashrc"`) });
     writeFileSync(join(home, "bin/pipx"), `#!/bin/sh\n[ "$1" = ensurepath ] && exec "$HOME/bin/python3.11" -m pipx ensurepath\nexit 1\n`, { mode: 0o755 });
@@ -79,7 +79,7 @@ for (const sh of SHELLS) {
     const plain = newHome({ ...FAKES, "bin/curl": curl(`mkdir -p "$HOME/.local/bin"; printf '#!/bin/sh\\n' > "$HOME/.local/bin/uv"; chmod +x "$HOME/.local/bin/uv"; echo '. "$HOME/.local/bin/env"' >> "$HOME/.bashrc"`) });
     assert.deepEqual(run(sh, plain, `command() { [ "$2" != uv ] && builtin command "$@"; }\n${block("setup-python", "## sudo 를 쓸 수 없을 때").replace(/^\(cd ~ && uv [^\n]*$/gm, ":")}`).said, [`~/.bashrc: 이번에 더해진 줄: \`. "$HOME/.local/bin/env"\`${UNDO}`]);
   });
-  test(`${sh}: setup-node 의 공통 설치가 nvm 의 설치 스크립트가 더한 줄을 블록과 함께 냄`, () => {
+  test(`${sh}: setup-node 의 공통 설치가 nvm 의 설치 스크립트가 더한 줄을 블록과 함께 냄`, lacks(sh), () => {
     const add = `mkdir -p "$HOME/.nvm"; echo 'nvm() { :; }' > "$HOME/.nvm/nvm.sh"; printf '\\nexport NVM_DIR="$HOME/.nvm"\\n' >> "$HOME/.bashrc"`;
     const home = newHome({ ...FAKES, "bin/curl": curl(add), "bin/node": "#!/bin/sh\necho v24.0.0\n", "bin/npm": "#!/bin/sh\necho 11.0.0\n" });
     assert.deepEqual(run(sh, home, block("setup-node", "## nvm 공통 설치")).said, [`${rc}: 이번에 nvm 을 읽는 블록을 더함`, ...added('export NVM_DIR="$HOME/.nvm"', "BANKER_NODE_BEGIN 줄부터 BANKER_NODE_END 줄까지")]);
@@ -93,7 +93,7 @@ const LINES = {
   "setup-java": ['export JAVA_HOME="/opt/jdk"', null, "JAVA_HOME 을 정하는", "JAVA", 'export JAVA_HOME="/opt/jdk"\nexport PATH="$JAVA_HOME/bin:$PATH"'],
   "setup-sandbox": ['. "$HOME/.cargo/env"', null, "cargo 를 PATH 에 넣는"],
 };
-for (const [skill, [one, two, what, mark, inner]] of Object.entries(LINES)) for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${skill}(${shell}): 새 터미널 확인의 글이 설정 파일에 든 줄을 적음`, () => {
+for (const [skill, [one, two, what, mark, inner]] of Object.entries(LINES)) for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${skill}(${shell}): 새 터미널 확인의 글이 설정 파일에 든 줄을 적음`, lacks(shell), () => {
   const kit = new Kit(join(SKILLS, skill, "scripts"), { after: /[\s\S]*/ });
   try {
     const seen = (rc) => kit.check(shell, { fresh: [kit.bin([], {})], rc });

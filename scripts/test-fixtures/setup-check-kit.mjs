@@ -10,8 +10,13 @@ import { pwshEnv } from "./pwsh-env.mjs";
 export const WIN = process.platform === "win32";
 const onPath = (name) => (process.env.PATH ?? "").split(delimiter).map((d) => join(d, name)).find(existsSync);
 export const PS = WIN ? join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : onPath("pwsh");
-/** 이 PC 에서 시험할 수 있는 것: Windows 는 PowerShell 5.1, 다른 OS 는 bash 와 (있으면) zsh, pwsh */
-export const RUNNERS = WIN ? ["powershell"] : ["bash", onPath("zsh") && "zsh", PS && "powershell"].filter(Boolean);
+/** 이 OS 에서 시험할 셸: Windows 는 PowerShell 5.1, 다른 OS 는 bash, zsh, pwsh. 이 PC 에 없는 것도 두고 lacks 로 건너뜀 */
+export const RUNNERS = WIN ? ["powershell"] : ["bash", "zsh", "powershell"];
+/** 셸(이름이나 전체 경로)이 이 PC 에 없으면 까닭을 남기고 건너뛰는 시험 옵션. 목록에서 빼면 시험의 이름이 사라져, 어디서도 돌지 않은 것을 모름 */
+export const lacks = (shell) => {
+  const has = shell === "powershell" ? PS : shell.startsWith("/") ? existsSync(shell) : onPath(shell);
+  return { skip: !has && `${shell === "powershell" ? "pwsh" : shell} 가 없음` };
+};
 const LIMIT = 8;
 const CORE = ["sh", "bash", "env", "mktemp", "uname", "sed", "tail", "head", "tr", "sleep", "rm", "grep", "cut", "date", "ls", "cat", "cp", "dirname", "awk", "find", "perl", "setsid"];
 

@@ -122,12 +122,12 @@ test('the file mode is kept (POSIX)', { skip: process.platform === 'win32' && 'W
   assert.equal(statSync(join(root, 'deck.md')).mode & 0o777, 0o640);
 });
 
-test('a file that is a link is not changed and not replaced by a plain file', () => {
+test('a file that is a link is not changed and not replaced by a plain file', (t) => {
   const root = fixture('link');
   try {
     symlinkSync(join(root, 'deck.md'), join(root, 'alias.md'));
   } catch (e) {
-    if (process.platform === 'win32' && e.code === 'EPERM') return; // Windows without the right to make links
+    if (process.platform === 'win32' && e.code === 'EPERM') return t.skip('Windows without the right to make links');
     throw e;
   }
   const before = readFileSync(join(root, 'deck.md'));

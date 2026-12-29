@@ -13,10 +13,17 @@
 //     input    the hash that shots/briefing/index.json records. It changes when the picture has to be taken again
 //   itemsOf(data, slide)            numbers of the items linked to its opinion and of those it names itself
 //   resultOf(data, slide)           null, 'kept', 'left', 'open', 'fixed' or 'partly'
+//   slidesTold(data, taken)         { S01: [slide, ...] }, what each slide says for the one who holds it against the pictures:
+//                                   { now, head, body, result, changed, texts }. changed: the values of the page that the items
+//                                   of the slide replaced, then those of the other items of its screen. texts: what the
+//                                   same boxes of both pictures show differently, not there when they show the same or
+//                                   when `taken`, the records of the pictures by name, are of an older version
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { PROBED, besideNew, improvedJobs, jobsOf, probedJobs } from './capture.mjs';
 import { PfError, hashInputs, hashJson, readJson } from './run-state.mjs';
+import { changedHere, textDiff } from './changed-values.mjs';
+import { wordsIn } from './look.mjs';
 import { checkDocs, loadRun } from './schema.mjs';
 
 const slideFile = (screen) => `briefing/${screen}.json`;
@@ -48,7 +55,7 @@ export function readBriefing(runDir, { screens = null } = {}) {
   if (run.base?.sha256 !== cur) throw new PfError('base.html 이 준비 단계 뒤에 바뀜');
   const improved = improvedJobs(run, plan, after);
   return {
-    runDir, run, of, format: run.imageFormat ?? 'webp', source: { cur, aft }, screens: plan.screens, opinions: of('opinions.json').opinions, items, status: of('status.json').items, checks: of('recheck.json').checks,
+    runDir, run, docs, of, format: run.imageFormat ?? 'webp', source: { cur, aft }, screens: plan.screens, opinions: of('opinions.json').opinions, items, status: of('status.json').items, checks: of('recheck.json').checks,
     current: jobsOf(run, plan), improved, probed: probedJobs({ runDir, run, plan, items, approval: of('approval-2.json'), jobs: improved }),
     slides: wanted.flatMap((screen) => of(slideFile(screen)).slides.map((s, i) => ({ ...s, screen, at: `${slideFile(screen)} ${i + 1}번째 장` }))),
   };
@@ -106,4 +113,20 @@ export function resultOf(data, slide) {
   if (data.opinions.find((o) => o.id === slide.opinion)?.stance === 'no-issue') return 'kept';
   if (!made.length) return withStatus('unresolved').length ? 'open' : 'left';
   return made.length === ids.length && !made.some((id) => has(id, 'partly')) ? 'fixed' : 'partly';
+}
+
+const RESULT = { fixed: '고침', partly: '일부 고침', kept: '그대로 둠', left: '고치지 않음', open: '미해소' }; // the words of assets/viewer/briefing.js
+function textsOf(data, slide, taken) {
+  const [cur, aft] = ['cur', 'aft'].map((side) => taken.get(shotOf(data, slide, side)?.name)?.texts), both = [...new Set(slide.cur.flat())].filter((s) => cur?.[s] && aft?.[s] && slide.aft.flat().includes(s));
+  return textDiff(both.flatMap((s) => cur[s]), both.flatMap((s) => aft[s]));
+}
+export function slidesTold(data, taken) {
+  const changes = changedHere(data.runDir, data.docs), told = {}, has = (c, ids) => c.items.some((id) => ids.includes(id));
+  for (const slide of data.slides) {
+    const own = itemsOf(data, slide), near = data.items.filter((x) => x.screen === slide.screen).map((x) => x.id);
+    const changed = [...changes.filter((c) => has(c, own)), ...changes.filter((c) => !has(c, own) && has(c, near))].map((c) => `${c.items.join(', ')} ${c.line}`);
+    const texts = textsOf(data, slide, taken);
+    (told[slide.screen] ??= []).push({ ...wordsIn(slide), result: RESULT[resultOf(data, slide)] ?? '', changed, ...(texts ? { texts } : {}) });
+  }
+  return told;
 }

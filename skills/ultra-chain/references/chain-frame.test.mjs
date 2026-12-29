@@ -4,7 +4,7 @@ import { strict as assert } from "node:assert";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { framesOf, viewsOf, writeFrames } from "./chain-frame.mjs";
+import { framesOf, gapWords, viewsOf, writeFrames } from "./chain-frame.mjs";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "chain-frame-test-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -59,4 +59,49 @@ test("a page that is itself an expected output is not written over, and the list
   writeFrames(alone.dir, alone.frames);
   assert.equal(readFileSync(join(alone.dir, "actual", "index.html"), "utf8"), "<pre>다름</pre>");
   assert.deepEqual(viewsOf(join(tmp, "nowhere")), []);
+});
+
+const linesIn = (pages, expected) => {
+  const { extra, hidden } = framed(pages, expected, {});
+  return [extra.map((e) => e.line), hidden];
+};
+const DUE = { "due.stdout": "[ ] 1 우유 사기 (마감: 2026-04-03)\n", "bad.stderr": "잘못된 마감일: 2026-02-30\n" };
+
+test("the mock of 2026-12-30 (254rx): the two lines of the list no expected file has, and the file it does not show", () => {
+  const html = `<title>할 일</title><main class="terminal"><header class="bar"><i class="dot"></i><span>todo 미리보기</span></header><section class="body"><div class="eyebrow">할 일 목록</div>
+<div class="command"><span class="prompt">$</span> todo add --due 2026-04-03 우유 사기</div><div class="command"><span class="prompt">$</span> todo list</div><div class="output">[ ] 1 우유 사기 <span class="due">(마감: 2026-04-03)</span></div><div class="output">[ ] 2 세탁물 맡기기</div><div class="output">[x] 3 도서관 책 반납 <span class="due">(마감: 2026-04-04)</span></div><hr class="rule"><div class="command"><span class="prompt">$</span> todo add --due 2026-02-30 생일 카드</div><div class="output error">잘못된 마감일: 2026-02-30</div><div class="muted">명령은 오류 코드 2로 끝나고 목록은 바뀌지 않습니다.</div></section></main>`;
+  const { extra, hidden, frames } = framed({ "index.html": html }, { ...DUE, "no-due.stdout": "[ ] 1 세탁물 맡기기\n", "due.stderr": "", "due.code": "0\n" }, {});
+  assert.deepEqual([extra.map((e) => e.line), hidden], [["[ ] 2 세탁물 맡기기", "[x] 3 도서관 책 반납 (마감: 2026-04-04)"], ["no-due.stdout"]]);
+  assert.equal(frames[0].shown.length, 2);
+  assert.equal(gapWords({ extra, hidden }), '기대 파일 어디에도 없는 글이 목업의 출력 자리에 있음: mock/index.html 의 "[ ] 2 세탁물 맡기기", mock/index.html 의 "[x] 3 도서관 책 반납 (마감: 2026-04-04)". 목업에 그대로 보이지 않는 기대 출력: mock/expected/no-due.stdout');
+  assert.equal(gapWords({ extra: [], hidden: [] }), "");
+});
+
+test("what stands below a command is output unless it is told of it; a page of commands with no expected file is held to the same", () => {
+  assert.deepEqual(linesIn({ "a.html": "<pre>$ todo list\n[ ] 1 우유\n</pre><pre>PS C:\\x> todo add 빵\n저장함</pre>" }, {}), [["[ ] 1 우유", "저장함"], []]);
+  assert.deepEqual(linesIn({ "a.html": "<div>$ todo add --due x</div><div>날짜가 틀림</div>" }, DUE), [["날짜가 틀림"], ["due.stdout", "bad.stderr"]]);
+  assert.deepEqual(linesIn({ "a.html": "<pre>[ ] 1 우유 사기 (마감: 2026-04-03)\n끝</pre><p class='error'>잘못된 마감일: 2026-02-31</p><pre>잘못된 마감일: 2026-02-30</pre>" }, DUE), [["끝", "잘못된 마감일: 2026-02-31"], []]);
+});
+
+test("nothing of the pages of earlier runs is taken for output that is none", () => {
+  const whole = "[ ] 1 우유 사기 (마감: 2026-04-03)", bad = "잘못된 마감일: 2026-02-30";
+  for (const html of [
+    `<h1>목업</h1><p>날짜가 있으면 끝에 붙습니다.</p><pre>$ todo add 우유 사기 --due 2026-04-03\ntodo list</pre><pre>${whole}\n</pre><p>종료 코드: 0</p><pre>$ todo add x\n${bad}\n(종료 코드 2, 저장 안 함)</pre>`,
+    `<section><header>목록 · AC-1</header><div class="cmd">$ todo list</div><div class="out">${whole}</div><div class="code">exit 0</div></section><section><div class="label">틀린 날짜</div><div class="cmd">$node todo.mjs add</div><div class="err">${bad}</div><div class="label">저장하지 않습니다 · exit 2</div></section><div class="x">날짜 형식: YYYY-MM-DD</div>`,
+    `<section><small>todo add 우유\ntodo list</small><pre>${whole}\n</pre><small>종료 코드 0</small></section><section><h2>stderr</h2><pre>${bad}\n</pre></section>`,
+    `<div class="window"><div class="bar">todo</div><div class="screen">$ todo add \\\n  --due 2026-04-03 우유\n$ todo list\n${whole}</div></div><div class="window"><div class="bar">todo - ~/project</div><div class="screen">$ todo add x\n${bad}</div></div>`,
+  ]) assert.deepEqual(linesIn({ "a.html": html }, DUE), [[], []], html);
+  assert.deepEqual(linesIn({ "a.html": "<pre>add(1, 2)\n3\nadd(2, 3)\n5</pre>" }, { "one.json": "3\n" }), [[], []], "the calls of a library");
+  assert.deepEqual(linesIn({ "a.html": "<h1>안내</h1><pre>$ npm install todo</pre><div>그 뒤에 켭니다.</div>" }, {}), [["그 뒤에 켭니다."], []], "a line right below a command: told of it only in <p>");
+});
+
+test("only what a command prints has to be on a page: a page that is the output itself, and the files a command writes, are not asked for", () => {
+  const site = { "index.html": "<ul><li>home</li></ul>", "home.html": "<h1>안녕</h1><p>첫 글</p>", "cli.html": "<pre>$ site build\n1개 만듦</pre>" };
+  const files = { "home.html": "<h1>안녕</h1><p>첫 글</p>", "logo.svg": "<svg/>", "site.css": "h1 { color: red }\n", "posts.csv": "id,title\n1,첫 글\n", "feed.xml": "<rss/>\n", "a.md": "# 안녕\n", "build.stdout": "1개 만듦\n" };
+  const { hidden, extra, notShown } = framed(site, files, files);
+  assert.deepEqual([hidden, extra], [[], []]);
+  assert.deepEqual(notShown, ["site.css", "posts.csv", "feed.xml", "a.md"], "still named as what no picture shows");
+  assert.deepEqual(linesIn({ "cli.html": "<pre>$ site build</pre>", "index.html": "x", "home.html": "y" }, files), [[], ["build.stdout"]]);
+  assert.deepEqual(linesIn({ "cli.html": "<pre>$ site build\n1개 만듦</pre><pre>id,title\n1,첫 글</pre><pre>h1 { color: red }</pre>", "b.html": "<pre>$ site build\n1개 만듦\n1,첫 글</pre>" }, files), [[], []], "a written file shown, whole or a line of it");
+  assert.deepEqual(linesIn({ "cli.html": "<pre>$ site build\n1개 만듦\n2,둘째 글</pre>" }, files), [["2,둘째 글"], []], "a line of no file is still told");
 });

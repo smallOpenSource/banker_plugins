@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises'; // rmSync ends Node 24 on Windows without a message when the path is not ASCII
 import { basename, join, win32 } from 'node:path';
+import { changedHere } from './changed-values.mjs';
 import { PREVIEWS, lookAt, toLook } from './look.mjs';
 import { exposures } from './names.mjs';
 import { badge, captionOf, compare, esc, frame, groupsOf, imagesIn, legendOf, list, newPage, opinionLine, pageProblems, pairProblems, partsOf, pieceOf, pngSize, row, table, tellProblems, textsIn, wordingTable } from './report-kit.mjs';
@@ -31,7 +32,7 @@ function readMaterial(runDir) {
   const targets = targetsOf(decisions);
   const entryOf = (id, option) => previews.entries.find((e) => e.kind !== 'combined' && e.items[0] === id && e.option === option);
   const recommended = (id) => entryOf(id, targets.get(id).decision.pick);
-  return { run: readRun(runDir), plan: of('screen-plan.json'), docOf: of, items, decisions, previews, targets, entryOf, recommended, copy: of('copy.json').entries,
+  return { run: readRun(runDir), plan: of('screen-plan.json'), docOf: of, items, decisions, previews, targets, entryOf, recommended, changed: changedHere(runDir, docs), copy: of('copy.json').entries,
     opinions: new Map(of('opinions.json').opinions.map((o) => [o.id, o])), observations: new Map(of('opinions.json').userObservations.map((o) => [o.id, o])),
     // a visual item that is to be changed and has no picture of it
     missing: items.filter((x) => x.display.final === 'visual' && targets.get(x.id).defaultAction !== 'none' && (recommended(x.id)?.status ?? 'missing') === 'missing') };
@@ -109,6 +110,12 @@ function previewWord(m, x, o) {
   return `${d.ask || d.askCandidate ? '시안 없음(대안)' : '시안을 만들지 않은 대안'}${o.noPreviewReason && !FIXED.includes(o.noPreviewReason) ? `. ${esc(o.noPreviewReason)}` : ''}`;
 }
 
+/** The values of the page that an item replaces, or ''. */
+function replacedBy(m, id) {
+  const own = m.changed.filter((c) => c.items.includes(id));
+  return own.length ? `<p class="note" data-changed>승인하면 바뀌는 기존 값: ${own.map((c) => esc(c.line)).join('. ')}</p>` : '';
+}
+
 /** Names the made-up values of an item or of the whole document, or ''. */
 function examplesOf(m, id) {
   const shown = m.copy.filter((c) => c.example && c.item === id);
@@ -135,7 +142,7 @@ function details(m, x) {
 function card(m, page, x) {
   const t = m.targets.get(x.id), d = t.decision, about = `, 항목 ${x.id}`, wide = m.plan.screens.find((s) => s.id === x.screen).scope === 'wide';
   const others = d.options.filter((o) => o.id !== d.pick).map((o) => [o, m.entryOf(x.id, o.id)]).filter(([, e]) => e?.status === 'ready');
-  return `<article class="item" id="item-${x.id}"><h3><span class="idb">${x.id}</span>${esc(x.title)}</h3><p>${labelOf(m, x)}${badge(actionOf(t), t.defaultAction === 'hold' ? 'bad' : '')}${pickNumber(m, x)}${x.irreversible ? badge('되돌리기 어려움', 'bad') : ''}${wide ? badge('화면 전체에 걸친 항목. 대표 상태의 그림') : ''}<span class="note">결정 ${esc(d.id)}${x.dependsOn.length ? `, 먼저 필요한 항목 ${x.dependsOn.join(', ')}` : ''}</span></p>${list(x.fix.map(esc))}`
+  return `<article class="item" id="item-${x.id}"><h3><span class="idb">${x.id}</span>${esc(x.title)}</h3><p>${labelOf(m, x)}${badge(actionOf(t), t.defaultAction === 'hold' ? 'bad' : '')}${pickNumber(m, x)}${x.irreversible ? badge('되돌리기 어려움', 'bad') : ''}${wide ? badge('화면 전체에 걸친 항목. 대표 상태의 그림') : ''}<span class="note">결정 ${esc(d.id)}${x.dependsOn.length ? `, 먼저 필요한 항목 ${x.dependsOn.join(', ')}` : ''}</span></p>${list(x.fix.map(esc))}${replacedBy(m, x.id)}`
     + `${x.wording.length ? wordingTable(x, m.plan) : ''}${examplesOf(m, x.id)}${shownFor(m, page, x, about)}${d.openQuestion ? `<div class="ask"><b>남은 질문</b> ${openWords(d)}</div>` : ''}`
     + others.map(([o, e]) => `<h4>다른 안 ${esc(o.id)}: ${esc(o.text)} ${badge('시안', 'new')}</h4>${otherState(m, x, e)}${pair(m, page, e, { only: x.id, about: `${about}, 다른 안 ${o.id}` })}`).join('')
     + `${details(m, x)}</article>`;

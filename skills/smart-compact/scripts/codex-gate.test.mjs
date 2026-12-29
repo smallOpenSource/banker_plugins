@@ -64,9 +64,9 @@ test("reading stops at the cap instead of the whole file", () => {
   assert.equal(full.used, 7000, "the default cap reaches it");
 });
 
-test("a FIFO in place of the rollout is not opened", { ...posix, timeout: 10000 }, () => {
+test("a FIFO in place of the rollout is not opened", { ...posix, timeout: 10000 }, (t) => {
   const f = join(root, `fifo${n++}`);
-  if (spawnSync("mkfifo", [f]).status !== 0) return;
+  if (spawnSync("mkfifo", [f]).status !== 0) return t.skip("no mkfifo here");
   const t0 = Date.now();
   assert.equal(lastUsage(f), null);
   assert.ok(Date.now() - t0 < 2000);

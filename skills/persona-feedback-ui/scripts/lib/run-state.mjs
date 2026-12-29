@@ -15,7 +15,11 @@ import { isUtf8 } from 'node:buffer';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { removeFile } from '../remove-tree.mjs';
+
+/** The program itself, for a command that is to be copied. */
+export const PF = join(dirname(dirname(fileURLToPath(import.meta.url))), 'pf.mjs');
 
 /** An error whose message is for the user. pf.mjs ends with its exit code. */
 export class PfError extends Error {
