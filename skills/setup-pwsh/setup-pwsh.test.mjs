@@ -98,6 +98,20 @@ class Profile {
     writeFileSync(join(dir, name + (WIN ? ".cmd" : "")), WIN ? "@echo " + said + "\r\n@exit /b " + code + "\r\n" : "#!/bin/sh\necho '" + said + "'\nexit " + code + "\n", { mode: 0o755 });
     return dir;
   }
+  /** 답하지 않고 남는 가짜 명령. 셸의 자식이 제 pid 를 적음 */
+  stuck(dir, name) {
+    const js = join(this.home, "stuck.mjs"), pids = join(this.home, "pids");
+    writeFileSync(js, 'import { appendFileSync } from "node:fs"; appendFileSync(process.argv[2], process.pid + "\\n"); setTimeout(() => {}, 120_000);');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name + (WIN ? ".cmd" : "")), WIN ? '@"' + process.execPath + '" "' + js + '" "' + pids + '"\r\n' : '#!/bin/sh\n"' + process.execPath + '" "' + js + '" "' + pids + '"\necho end\n', { mode: 0o755 });
+    return dir;
+  }
+  /** 띄운 답하지 않는 명령의 수. 하나라도 살아 있으면 실패 */
+  stuckRuns() {
+    const pids = existsSync(join(this.home, "pids")) ? readFileSync(join(this.home, "pids"), "utf8").trim().split("\n") : [];
+    for (const pid of pids) assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" }, "자식 프로세스가 남음: " + pid);
+    return pids.length;
+  }
   go({ text = swap(this.text, FROM_PWSH, "$file = $env:T_PROFILE"), args = [], env = {} } = {}) {
     const file = join(mkdtempSync(join(root, "p-")), "profile.ps1");
     writeFileSync(file, BOM + text);
@@ -199,6 +213,50 @@ for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) 
     const lost = p.go({ text: swap(as51, FROM_PWSH, "$PROFILE = ''\n" + FROM_PWSH), env: { T_TOOLS: none + sys } });
     assert.equal(lost.status, 1);
     assert.match(lost.lines[0], /^답에 그대로 옮길 줄: pwsh 7 의 프로필: 쓰지 못함\. 자리를 알 수 없음/);
+  });
+}
+
+for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) {
+  const on = { skip: exe ? false : name + " 이 없음" };
+  const quick = (text) => swap(swap(swap(text, "$script:Each = 10 ", "$script:Each = 4 "), "$script:All = 30 ", "$script:All = 9 "), "$script:Slow = 60 ", "$script:Slow = 4 ");
+  test("프로필: 답하지 않는 java, python 은 건너뛰어 다음 것을 보고, 없다고 적지 않으며, 자식을 남기지 않음(" + name + ")", on, () => {
+    const p = new Profile(exe), text = quick(swap(p.text, FROM_PWSH, "$file = $env:T_PROFILE")), ext = WIN ? ".cmd" : "";
+    const bad = p.stuck(join(p.home, "jh", "bin"), "java"), good = p.tool(join(p.home, "j21"), "java", 'openjdk version "21.0.1"'), py = p.stuck(join(p.home, "py"), "python");
+    p.javaHome = dirname(bad);
+    p.path = [good, py];
+    const r = p.go({ text });
+    assert.equal(r.status, 0);
+    assert.equal(r.put, "프로필 블록에 넣은 것: Java 21(" + good + "), ~/.local/bin, ~/.local/jdtls/bin. 없어서 뺀 것: 없음");
+    assert.equal(r.lines[2], "답에 그대로 옮길 줄: 제한 시간 안에 답하지 않아 건너뛴 후보: " + join(bad, "java" + ext) + ", " + join(py, "python" + ext) + ". 그래서 Python 은 있는지 없는지 확인하지 못함");
+    assert.equal(p.stuckRuns(), 2);
+    // 넣어 둔 Java 가 이번에만 답하지 않으면 그 줄을 빼지 않음
+    const was = p.now();
+    p.path = [py];
+    assert.match(p.go({ text }).did, /^답하지 않은 후보가 있어, 있던 BANKER_PWSH 블록의 줄을 빼지 않고 그대로 둠/);
+    assert.equal(p.now(), was);
+    p.stuckRuns();
+  });
+
+  test("프로필: 답하지 않는 후보가 많아도 전체 시간에 끝이 있고, 보지 못한 자리가 있다고 알림(" + name + ")", on, () => {
+    const p = new Profile(exe), text = quick(swap(p.text, FROM_PWSH, "$file = $env:T_PROFILE"));
+    p.path = Array.from({ length: 12 }, (_, i) => p.stuck(join(p.home, "p" + i), "python"));
+    const r = p.go({ text });
+    assert.match(r.put, /없어서 뺀 것: Java 21\([^)]*\)\. 깐 뒤/);
+    assert.match(r.lines[2], /, 그 뒤의 자리\(모두 9초까지만 봄\)\. 그래서 Python 은 있는지 없는지 확인하지 못함$/);
+    assert.ok(p.stuckRuns() <= 3, "4초씩 9초까지");
+    assert.equal(p.loaded(), "START" + END(p.home));
+  });
+
+  test("프로필: pwsh 7 이 답하지 않아도 끝나고, 찾지 못했다고 적지 않음(" + name + ")", on, () => {
+    const p = new Profile(exe), as51 = quick(swap(p.text.replaceAll(IS7, "$false"), "param([switch]$Check)\n", "param([switch]$Check)\n$env:PATH = $env:T_TOOLS\n"));
+    const env = { T_TOOLS: p.stuck(join(p.home, "pw"), "pwsh") + (WIN ? delimiter + join(process.env.SystemRoot, "System32") : "") };
+    const lost = p.go({ text: swap(as51, FROM_PWSH, "$PROFILE = ''\n" + FROM_PWSH), env });
+    assert.equal(lost.status, 1);
+    assert.match(lost.lines[0], /쓰지 못함\. 자리를 알 수 없음\(pwsh 7 이 4초 안에 답하지 않음\)/);
+    p.go();
+    const check = p.go({ text: swap(as51, FROM_PWSH, "$file = $env:T_PROFILE"), args: ["-Check"], env });
+    assert.deepEqual([check.status, check.lines.at(-1)], [1, "프로필이 읽히는지 확인하지 못함: pwsh 7 이 4초 안에 끝나지 않음"]);
+    assert.equal(p.stuckRuns(), 2);
   });
 }
 
