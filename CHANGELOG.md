@@ -880,6 +880,7 @@
 - `persona-feedback-ui`: 브리핑의 "그대로 둠" 장인데 두 화면의 상자 안 글자가 다른 것. 이제 `briefing shoot` 가 상자 안 글자를 기록하고, 다른데 장의 글에 새 글자가 없으면 `briefing build` 까지 멈추고 두 글자를 보인다.
 - `persona-feedback-ui`: 다른 항목이 함께 고친 의견이 보고서와 브리핑에 "고치지 않음" 으로 나오던 것. 이제 `items.json` 의 `excluded` 에 함께 고치는 항목의 번호(`coveredBy`)를 적게 하고, 번호가 있으면 `items check` 가 그 항목에 의견을 넣으라고 돌려보낸다.
 - `setup-lsp`: Git Bash 없이 PowerShell 만 쓰는 Windows 의 Claude Code 에서, 깐 언어 서버가 답하는지 잴 명령이 없던 것. 이제 `scripts/server-check.sh`, `server-check.ps1` 이 깔린 서버를 하나씩 띄워 재고 까닭을 낸다. 답하지 않는 서버는 제한 시간에 끝내고 프로세스를 남기지 않는다.
+- `audit-security`: 한 도구만 찾은 지적이 있는데 보고서가 "모든 finding 이 2개 이상 도구로 합의" 라고 적던 것. 이제 지적 표가 심각도와 찾은 도구를 다른 칸에 두고, 도구가 하나면 그 행에 `needs-review` 를 적는다. 소스를 직접 읽은 것은 도구로 세지 않는다. 프로젝트를 훑다가 키가 든 파일을 출력하지 않도록, 본문은 시크릿 검사 뒤에 걸리지 않은 파일만 읽는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

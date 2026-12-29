@@ -1185,6 +1185,24 @@ test("audit-security 가 소스를 직접 읽을 때 쓰는 명령이 줄 번호
   assert.match(section(AUDIT, "## 불변 원칙"), /`LINE` 은 도구의 JSON 이나 `-n` 출력에 찍힌 번호를 옮긴다/);
 });
 
+// 한 도구만 찾은 HIGH 가 심각도 절에 들어가 needs-review 절이 비자 "모든 finding 이 2개 이상 도구로 합의" 라고 적었다(2026-12-30)
+test("audit-security 의 지적 표가 심각도와 찾은 도구를 다른 칸에 두고, 직접 읽은 것은 도구로 세지 않음", () => {
+  const report = section(AUDIT, "## 산출물"), matrix = section(AUDIT, "## 교차검증 매트릭스");
+  const [head, , row] = report.split("\n").filter((l) => l.startsWith("  |")).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
+  assert.deepEqual(head, ["심각도", "지적(CVE-ID/RuleID)", "위치", "찾은 도구", "판정"]);
+  assert.deepEqual([row[0], row[3], row[4]], ["HIGH", "semgrep", "`needs-review`"]);
+  assert.doesNotMatch(report, /→ 🟡 needs-review/);
+  assert.match(report, /리포트와 마지막 답에 같은 칸[^\n]*하나라도 있으면 "모두 합의" 류의 문장을 쓰지 않는다/);
+  assert.match(matrix, /JSON 에 낸 도구만 세고, 소스를 직접 읽어 확인한 것은 세지 않는다/);
+});
+
+// 도구를 돌리기 전에 프로젝트를 훑으며 키가 든 설정 파일을 cat 했다(2026-12-30)
+test("audit-security 는 본문을 Secrets 축 뒤에, 걸리지 않은 파일만 읽음", () => {
+  assert.match(section(AUDIT, "## 불변 원칙"), /먼저 파일 이름만 보고, 본문은 Secrets 축을 돌린 뒤 걸리지 않은 파일만 읽는다/);
+  assert.match(section(AUDIT, "### SAST"), /시크릿이 걸린 파일은 경로에서 뺀다/);
+  assert.match(section(AUDIT, "## 교차검증 매트릭스"), /직접 read 보강\(시크릿 지적은 제외\)/);
+});
+
 // Rocky 8 의 python3(3.6)에서 pymupdf 는 소스 빌드로 실패하고, pymupdf4llm 은 빈 2.0 이 종료 0 으로 깔렸다(2026-12-30 실측).
 const PDF = "skills/pdf-vision-extract/SKILL.md", PDF_PY = join(ROOT, "skills/pdf-vision-extract/scripts/pdf_pages.py");
 const { bin: ANY_PYTHON, skip: NO_PYTHON } = findPython("import sys; sys.exit(sys.version_info < (3, 6))", "3.6 이상", ["py"]);

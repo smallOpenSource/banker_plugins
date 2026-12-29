@@ -21,7 +21,7 @@ consensus는 고신뢰, 단일툴은 needs-review. 산출물은 방안·권고 �
 
 ## 불변 원칙
 1. **read-only**: 소스·`pom.xml`/`package.json`/`requirements.txt`/CI **일절 무변경**. 도구·러너·결과는 감사 대상 저장소 밖의 작업 폴더(`$RESEARCH_DIR`, 없으면 `mktemp -d` 로 만든 개인 폴더)에 격리. 저장소 안의 폴더(예: `.audit/`)는 쓰지 않는다. 저장소가 그 자리에 링크를 심어 두면 결과 쓰기가 링크 너머 파일을 덮는다. 만든 폴더의 경로는 리포트 Evidence 에 적는다. 다시 돌릴 러너와 결과를 오래 두려면 `RESEARCH_DIR` 로 저장소 밖 폴더를 준다(`/tmp` 는 OS 가 비울 수 있다). 도구는 advisory DB만 조회(소스 미수정).
-2. **시크릿 값 비노출**: 리포트·로그에 **secret value 절대 미기입**. `RuleID + file:LINE`만. 값 확인이 필요하면 사용자에게 "해당 file:LINE 직접 확인" 안내(cat/grep로 값 출력 금지).
+2. **시크릿 값 비노출**: 리포트·로그에 **secret value 절대 미기입**. `RuleID + file:LINE`만. 값 확인이 필요하면 사용자에게 "해당 file:LINE 직접 확인" 안내(cat/grep로 값 출력 금지). 프로젝트를 훑을 때도 같다. 먼저 파일 이름만 보고, 본문은 Secrets 축을 돌린 뒤 걸리지 않은 파일만 읽는다(Secrets 축이 미커버면 소스 파일만).
 3. **local-first + 온라인 교차검증**: advisory DB는 로컬/공개(OSV·deps.dev·trivy-db)를 1차로, 온라인은 recall 보강용 교차검증만. **active-verify 금지** — 시크릿을 **실 엔드포인트에 인증 시도**하는 egress는 금지(특히 규제·민감 환경에선 절대 불가).
 4. **verify-before-claim**: 모든 finding은 `CVE-ID`/`RuleID` + `file:LINE` 동반. `LINE` 은 도구의 JSON 이나 `-n` 출력에 찍힌 번호를 옮긴다(`cat` 출력에서 눈으로 세지 않는다). "0건 = 안전 보증" **금지**(semgrep CE는 intraprocedural — 함수 경계 taint 미추적; parse 실패 파일 = 미커버). 완료 전 4-field(① 변경 ② Evidence ③ 검증 ④ Unknown), ⏳=0일 때만 "완료".
 5. **remediation은 사용자 게이트**: 의존성 version bump(`pom.xml`/`package.json`/`requirements.txt` 편집)·secret rotate는 **기능 리스크 있는 실변경 → 자율 X, 사용자 confirm**. 스캔·재빌드-검증은 자율 OK이나 **버전 편집 자체는 게이트**.
@@ -182,7 +182,7 @@ SCA 도구는 advisory DB 나 레지스트리를 네트워크에서 받는다. �
 ```
 ⚠️ CE = **intraprocedural**(함수 간 taint 미추적), parse 실패 파일은 미커버 → "1건만 나옴 = 안전" 결론 금지.
 
-semgrep 이 미커버라 소스를 직접 읽을 때도 줄 번호가 찍히는 명령으로 읽는다(저장소가 아니면 `--untracked` 대신 `--no-index`):
+semgrep 이 미커버라 소스를 직접 읽을 때도 줄 번호가 찍히는 명령으로 읽는다(저장소가 아니면 `--untracked` 대신 `--no-index`. 시크릿이 걸린 파일은 경로에서 뺀다):
 ```
 git -C "$ROOT" grep --untracked -nE -C 3 '(exec|execSync|spawn|eval|system|popen|query|execute|loads|readObject)\(|ProcessBuilder|innerHTML|dangerouslySetInnerHTML|shell=True' -- <소스 경로들>
 git -C "$ROOT" grep --untracked -n '^' -- <더 읽을 파일>
@@ -193,9 +193,10 @@ git -C "$ROOT" grep --untracked -n '^' -- <더 읽을 파일>
 - `(cd $ROOT && detect-secrets scan)` (git-tracked, 플러그인 기반) — 교차검증용
 
 ## 교차검증 매트릭스 (consensus logic)
-- **2+ 도구 합의** → 고신뢰(confirmed).
-- **단일 도구** → `needs-review` 플래그(예: pip-audit 실패 시 Python은 osv 단독 → needs-review 명시).
-- 집계는 transcript trust 금지 — 결과 `*.json`을 **jq로 직접** 카운트(CVE-ID·패키지·심각도). semgrep `lines`가 "requires login"으로 가려지면 file 직접 read 보강.
+- 심각도와 따로, 지적마다 **찾은 도구**를 센다. 같은 지적(같은 CVE 와 패키지, 같은 `file:LINE`)을 결과 JSON 에 낸 도구만 세고, 소스를 직접 읽어 확인한 것은 세지 않는다.
+- **2+ 도구 합의** → 고신뢰(`confirmed`).
+- **단일 도구** → 심각도가 HIGH 여도 `needs-review`(예: pip-audit 실패 시 Python은 osv 단독 → needs-review 명시).
+- 집계는 transcript trust 금지 — 결과 `*.json`을 **jq로 직접** 카운트(CVE-ID·패키지·심각도). semgrep `lines`가 "requires login"으로 가려지면 file 직접 read 보강(시크릿 지적은 제외).
 - CVE 와 GHSA 의 짝은 도구 JSON 의 같은 항목에서만 읽는다(osv-scanner 는 `results[].packages[].vulnerabilities[]` 한 항목의 `id` 와 `aliases`). 나열 순서나 기억으로 짝짓지 않는다. 짝을 읽지 못했으면 한쪽만 적는다.
 
 ## Secret triage — **git-tracked vs gitignored가 심각도를 가른다** (핵심)
@@ -214,7 +215,12 @@ git check-ignore <path>               # exit 0 = gitignored(로컬 전용, repo 
 
 ## 산출물 / 리포트 컨벤션
 - **방안·권고** 리포트: no-root 스택, 현 갭, 설치/실행 플랜, local-first 정책.
-- **실 findings** 리포트(point-in-time): TL;DR 심각도표 → 🔴 CRITICAL/HIGH(CVE-ID+pkg+버전) → 🟡 needs-review → 🟢 정상/수용 → 🔑 secret 트리아지(커밋/로컬/FP) → 교차검증 매트릭스 → remediation 우선순위 → 한계/Unknown.
+- **실 findings** 리포트(point-in-time): TL;DR 지적 표 → 🔴 CRITICAL/HIGH(CVE-ID+pkg+버전) → 🟡 MEDIUM 이하 → 🟢 정상/수용 → 🔑 secret 트리아지(커밋/로컬/FP) → 교차검증 매트릭스 → remediation 우선순위 → 한계/Unknown.
+- 지적 표는 리포트와 마지막 답에 같은 칸으로 쓴다. `needs-review` 행이 하나라도 있으면 "모두 합의" 류의 문장을 쓰지 않는다.
+
+  | 심각도 | 지적(CVE-ID/RuleID) | 위치 | 찾은 도구 | 판정 |
+  |---|---|---|---|---|
+  | HIGH | <RuleID> | `file:LINE` | semgrep | `needs-review` |
 
 ## 함정 (학습됨 — 반드시 확인)
 - **pip-audit ephemeral venv 실패**: 특정 패키지 "from versions: none"(env 한정) → Python SCA는 **osv-scanner가 requirements.txt 직접 파싱**으로 커버. pip-audit 결과 없음 ≠ Python 무취약.
