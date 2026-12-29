@@ -1,7 +1,7 @@
 // research-report.mjs: 다음 할 일을 알리고, 검증자의 답 파일에서 표를 세고, 완성된 보고서를 냄
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -10,6 +10,8 @@ import { gzipSync } from "node:zlib";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
 import { parseVotes, render, renderOffline, reviewClaims, reviewFinish, reviewOffline } from "./research-report.mjs";
 
+for (const k of ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]) delete process.env[k]; // 시험을 돌리는 세션의 기록이 섞이지 않게
+const { neverRead } = await import("./open-log.mjs");
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "research-report.mjs");
 const run = (...args) => { const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" }); return { status: r.status, out: r.stdout, err: r.stderr }; };
@@ -436,6 +438,86 @@ test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남�
     for (const args of [[], ["x"], ["x", "file:///etc/hosts"], ["x", site, "--find"]]) assert.equal(go(...args).status, 2, args.join(" "));
   } finally { server.kill(); }
 });
+
+// 저자가 pages 에 적지 않은 주소를 받다가 실패했는데 "없음. 적은 각도와 연 쪽을 모두 읽음" 이라고 나가던 것
+const ALL_READ = "- 조사 못 한 각도와 열지 못한 자료: 없음. 적은 각도와 연 쪽을 모두 읽음\n";
+const missedLine = (out) => /^- 조사 못 한 각도와 열지 못한 자료: .*\n/m.exec(out)?.[0] ?? out;
+async function served(use) {
+  const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (/gone|search/.test(q.url)) { r.statusCode = 404; return r.end("no"); } r.end("body text ".repeat(100)); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); })`], { stdio: ["ignore", "pipe", "inherit"] });
+  Object.assign(process.env, { NO_PROXY: "*", no_proxy: "*" });
+  try { use(`http://127.0.0.1:${await new Promise((done) => server.stdout.once("data", (b) => done(String(b).trim())))}`); } finally { server.kill(); }
+}
+// 주장 셋과 표 셋이 있는 조사를 보고서 앞까지. 열지 못한 쪽은 pages 에 적지 않음
+function untilVotes({ dir, put, check, votes }, fin = {}) {
+  const d = research();
+  pages(dir);
+  put("research.json", { ...d, pages: d.pages.filter((p) => p.read === true) });
+  assert.match(check().out, /검증자 3명을 한꺼번에/);
+  votes(ANSWERS);
+  put("finish.json", { ...finish(), missed: [], ...fin });
+}
+
+test("받지 못한 주소를 적지 않았으면 받기 기록에서 보고서에 적음. 검증자의 것도 적고, 돌려보내지 않음", () => served((site) => session((s) => {
+  untilVotes(s);
+  assert.equal(missedLine(s.check().out), ALL_READ, "받기 기록이 없으면 그대로");
+  run("fetch", s.file, `${site}/ok`);
+  assert.equal(missedLine(s.check().out), ALL_READ, "모두 받았으면 그대로");
+  run("fetch", s.file, `${site}/gone/a?token=abc#x`, `${site}/w/api?srsearch=search`, `${site}/v1/gone-moved-page`, `${site}/v2/gone-told`);
+  run("fetch", join(s.round(), "vote-2.md"), `${site}/gone/b`);
+  run("fetch", s.file, ...[1, 2, 3, 4].map((n) => `http://127.0.0.1:${n}/`));
+  const r = s.check(), line = missedLine(r.out);
+  assert.equal(r.status, 0, r.out);
+  assert.ok(line.includes(`${site}/gone/a (물음표 뒤는 뺌, HTTP 404)`), line);
+  for (const u of ["v1/gone-moved-page", "v2/gone-told", "gone/b"]) assert.ok(line.includes(`${site}/${u} (HTTP 404)`), line);
+  assert.equal(line.split("/gone/a").length, 2, line);
+  assert.doesNotMatch(line, /없음|token|srsearch|w\/api|127\.0\.0\.1:4\//);
+  assert.equal(missedLine(s.check().out), line, "되풀이해도 같음");
+  // 저자가 적은 것은 다시 적지 않고, 옮긴 자리에서 읽은 것과 검증자가 읽은 것은 뺌
+  const d = JSON.parse(readFileSync(s.file, "utf8"));
+  s.put("research.json", { ...d, pages: [...d.pages, { url: `${site}/gone/a?token=abc`, read: "404 라 못 읽음" }, { url: `${site}/v2/gone-told`, read: "404 라 못 읽음" }, { url: `${site}/latest/gone-moved-page.html`, read: true }] });
+  writeFileSync(join(s.round(), "vote-1.md"), ANSWERS[0].replace(DOC, `${DOC}, ${site}/gone/b`));
+  const told = missedLine(s.check().out);
+  assert.match(told, /자료: http\S*\/gone\/a\?token=abc \(404 라 못 읽음\)\. http\S*\/v2\/gone-told \(404 라 못 읽음\)\. /);
+  assert.ok(!told.includes("gone/a (") && !told.includes("gone-told (HTTP") && !told.includes("gone-moved-page") && !told.includes("gone/b"), told);
+})));
+
+test("물음표 주소만 받지 못한 조사도 없음이라 하지 않고, 물음표 뒤의 값은 내지 않으며, 검색 주소는 적지 않음", () => served((site) => session((s) => {
+  untilVotes(s);
+  run("fetch", s.file, `${site}/w/api?srsearch=search`, `${site}/gone-s?q=word`);
+  assert.equal(missedLine(s.check().out), ALL_READ, "검색 주소뿐이면 그대로");
+  run("fetch", s.file, `${site}/doc?id=13`, `${site}/doc?id=gone12&token=sEcret`);
+  const { status, out } = s.check();
+  assert.equal(status, 0, out);
+  assert.equal(missedLine(out), `- 조사 못 한 각도와 열지 못한 자료: ${site}/doc (물음표 뒤는 뺌, HTTP 404)\n`);
+  assert.doesNotMatch(out, /sEcret|gone12/);
+})));
+
+test("neverRead: 물음표 뒤, 한글 경로, 판 번호가 다르면 다른 글. 같은 경로는 한 줄로 묶고 이미 적은 것은 뺌", () => {
+  const at = "https://a.example/doc", law = "https://www.law.go.kr", ko = (s) => `${law}/${encodeURI(s)}`;
+  const left = (bad, read = [], told = []) => neverRead([...[bad].flat().map((url) => ({ url, result: "HTTP 404" })), ...read.map((url) => ({ url, result: "본문을 받음" }))], told);
+  assert.deepEqual(left([`${at}?id=1`, `${at}?id=2`, `${at}?id=2`, at]), [`${at} (물음표 뒤는 뺌, 2곳, HTTP 404)`, `${at} (HTTP 404)`]);
+  assert.deepEqual(left(`${law}/LSW/lsLinkProc.do;jsessionid=AB12?lsNm=%EB%B2%95&joNo=1`), [`${law}/LSW/lsLinkProc.do (물음표 뒤는 뺌, HTTP 404)`]);
+  assert.deepEqual(left(ko("법령/개인정보보호법"), [ko("법령/상법")]), [`${ko("법령/개인정보보호법")} (HTTP 404)`]);
+  assert.equal(left("https://a.example/v20/file-system.html", ["https://a.example/v24/file-system.html"]).length, 1);
+  assert.equal(left(`${at}?id=1`, [], [`${at}?id=2`]).length, 1, "다른 번호를 적은 것은 이 쪽을 적은 것이 아님");
+  const same = [[`${at}?b=2&a=1`, [`${at}?a=1&b=2`]], [`${at}?hl=ko`, [at]], [ko("법령/상법"), [`${law}/법령/상법`]], ["https://a.example/v20/file-system.html", ["https://a.example/latest/file-system.html"]]];
+  for (const [bad, read] of same) assert.deepEqual(left(bad, read), [], bad);
+  for (const [bad, told] of [[`${at}?id=1`, `${at}?id=1.`], [`${at}?id=1`, at], [`${at}.html`, `${at}.html에서`], [ko("법령/상법"), `${law}/법령/상법`]]) assert.deepEqual(left(bad, [], [told]), [], told);
+});
+
+test("WebFetch 로만 열다 실패한 주소도 세션 기록에서 적고, 다른 조사의 것과 받은 것은 적지 않음", () => session((s) => {
+  untilVotes(s);
+  const home = join(s.dir, "claude"), sub = join(home, "projects", "p", "s1", "subagents"), said = (content) => JSON.stringify({ message: { content } });
+  const visit = (id, url, code) => `${said([{ type: "tool_use", id, name: "WebFetch", input: { url } }])}\n${JSON.stringify({ message: { content: [{ type: "tool_result", tool_use_id: id, is_error: !code }] }, toolUseResult: code ? { code } : "Error" })}\n`;
+  const mine = `${said([{ type: "text", text: s.file }])}\n`, at = "https://web.example";
+  mkdirSync(sub, { recursive: true });
+  writeFileSync(join(home, "projects", "p", "s1.jsonl"), `${visit("a", `${at}/before`, 404)}${mine}${visit("b", `${at}/lost`, 404)}${visit("c", `${at}/slow`, 0)}${visit("d", `${at}/slow`, 200)}${visit("e", `https://api.github.com/search/issues?per_page=10%26q=x`, 422)}`);
+  writeFileSync(join(sub, "one.jsonl"), `${mine}${visit("f", `${at}/verifier`, 403)}`);
+  writeFileSync(join(sub, "two.jsonl"), visit("g", `${at}/other`, 404));
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: "s1" }, r = spawnSync(process.execPath, [script, "check", s.file], { encoding: "utf8", env });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(missedLine(r.stdout), `- 조사 못 한 각도와 열지 못한 자료: ${at}/lost (HTTP 404). ${at}/verifier (HTTP 403)\n`);
+}));
 
 test("fetch: curl 이 줄 끝에 CR 을 붙여도 상태와 까닭에 남지 않음", () => {
   if (process.platform === "win32") return; // Windows 는 위의 시험이 진짜 curl.exe 로 봄

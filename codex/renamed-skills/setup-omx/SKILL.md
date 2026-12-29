@@ -53,7 +53,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ## Claude Code · OMC
 - **이미 설치(`omc` 존재)** 면 최신화만 한다:
   ```bash
-  node "<이 스킬 디렉터리 절대경로>/scripts/settings-diff.mjs" before omc      # 쓰던 설정을 적어 둠(값은 적지 않음)
+  node "<이 스킬 디렉터리 절대경로>/scripts/settings-diff.mjs" before omc      # 쓰던 설정과 ~/.npmrc 를 적어 둠(값은 npm 의 prefix, globalconfig 만)
   omc update      # 플러그인·npm 패키지·CLAUDE.md 동기화
   ```
 - `omc update` 가 중간에 실패하거나 끝난 뒤에도 `ralph verify` 가 없으면, CLI 만 직접 올린다:
@@ -75,7 +75,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ## Codex CLI · OMX (oh-my-codex)
 - **미설치** 면 설치한 뒤 구성한다:
   ```bash
-  node "<이 스킬 디렉터리 절대경로>/scripts/settings-diff.mjs" before omx      # 쓰던 설정을 적어 둠(값은 적지 않음)
+  node "<이 스킬 디렉터리 절대경로>/scripts/settings-diff.mjs" before omx      # 쓰던 설정과 ~/.npmrc 를 적어 둠(값은 npm 의 prefix, globalconfig 만)
   (cd ~ && npm install -g oh-my-codex@latest --no-update-notifier)
   omx --version
   omx setup --scope user
@@ -96,3 +96,4 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - OMC/OMX는 banker와 별개 프로젝트다. banker가 대신 버전을 고정하지 않고 공식 경로만 쓴다.
 - 설치 직후 미반영은 정상(재시작·reload 후 반영).
 - `omx setup` 이 `A command mentions OMX but does not match the managed command grammar.` 와 종료 1 로 끝나면 `node -p process.execPath` 를 본다. 파일 이름이 `node`(Windows 는 `node.exe`)가 아니면 그것이 까닭이다. Rocky 8 의 dnf `nodejs:22` 는 `/usr/bin/node-22` 다(8.10, oh-my-codex 0.31.1 실측). `setup-node` 로 nvm 의 Node 를 깔고, 새 셸에서 `npm install -g oh-my-codex` 부터 다시 한다. 시스템 파일의 이름은 바꾸지 않는다.
+- 그때 nvm 이 `~/.npmrc` 의 `prefix` 를 두고 `incompatible with nvm` 경고와 종료 11 을 내도 Node 는 이미 바뀌어 있다. **경고가 권하는 `nvm use --delete-prefix` 를 치지 않는다.** 사용자의 `~/.npmrc` 에서 그 줄을 영구히 지운다. `. "$HOME/.nvm/nvm.sh"; node -p process.execPath` 처럼 `&&` 가 아니라 `;` 로 이어, nvm 의 Node 인지 보고 그대로 설치와 `omx setup` 을 한다. 아니면 `setup-node` 의 함정 절을 따른다. 이미 지웠으면 확인 줄의 `after` 가 낸 되돌리는 줄을 보고에 넣는다.

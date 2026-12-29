@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { keep } from './page-text.mjs';
-import { addressKey, bodilessPages, lfmPages, openedPages, searchesIn, seenAddresses, unsavedIn } from './web-log.mjs';
+import { addressKey, bodilessPages, lfmPages, openedPages, searchesIn, seenAddresses, unsavedIn, webFetched } from './web-log.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.join(HERE, 'interview.mjs');
@@ -1106,6 +1106,16 @@ test('lfm 이 연 쪽은 폴더를 만든 줄부터 지운 줄까지, 하위 에
   logged(rows, sub, (env) => assert.deepEqual(lfmPages(env).map((p) => [p.url, p.ok]), [['https://in.example/a', true], ['https://sub-in.example/', false]]));
   logged(visit(1, 'a', 'https://a.example/'), sub, (env) => assert.deepEqual(lfmPages(env), []));
   assert.equal(lfmPages({}), null);
+});
+
+test('WebFetch 로 연 쪽: 표시가 나온 기록에서 그 줄부터만, 받은 결과를 차례대로 셈', () => {
+  const mark = { message: { content: [{ type: 'text', text: '/tmp/banker-research-ab12CD/research.json' }] } }, name = 'banker-research-ab12CD';
+  const rows = visit(1, 'a', 'https://before.example/', 404).concat(mark, visit(2, 'b', 'https://in.example/a?x=1', 404), visit(3, 'c', 'https://in.example/a?x=1')), sub = visit(4, 'd', 'https://sub.example/', 403);
+  const seen = (list, mine = []) => logged(list, mine.concat(sub), (env) => webFetched(env, name).map((p) => [p.url, p.result]));
+  const main = [['https://in.example/a?x=1', 'HTTP 404'], ['https://in.example/a?x=1', '본문을 받음']];
+  assert.deepEqual(seen(rows), main);
+  assert.deepEqual(seen(rows, [mark]), main.concat([['https://sub.example/', 'HTTP 403']]));
+  assert.deepEqual(webFetched({}, name), []);
 });
 
 // 2026-12-28 macOS Codex 세션: "curl ... | head -c 1500" 으로 <head> 만 받고 "양식 구조 안내 페이지 본문을 열어 확인" 이라고 적었는데 그대로 나감

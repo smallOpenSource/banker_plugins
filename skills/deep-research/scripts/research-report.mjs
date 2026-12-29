@@ -22,7 +22,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matters, untold } from './default-values.mjs';
+import { BODY, fetched, isSearchPage, neverRead, noteOpened, parsed } from './open-log.mjs';
 import { answerOf, compare, fetchPages, textOf, titleFor } from './page-text.mjs';
+import { webFetched } from './web-log.mjs';
 
 const USAGE = '쓰기: node research-report.mjs new | check <research.json> | offline <offline.json> | vote <표 파일> | fetch <파일> <주소>... [--find <찾을 말>]';
 const LEVELS = ['낮음', '보통', '높음'];
@@ -30,13 +32,13 @@ const METHOD = /^(?:독립 검증자 3명|독립 검증 아님[ .,:(-]+[^\s.,:(-
 const UNSURE = '확인 못함';
 const LENSES = ['정확성: 출처로 적은 쪽에 그 말이 정말 있는가', '출처 신뢰: 1차 자료인가, 지금도 맞는가', '반례: 반대되는 자료가 있는가'];
 const SEARCH = /^(?:됨|(?:일부 )?못 함[ .,:(-]+[^\s.,:(-])/;
-const ENGINE = /^(?:(?:www|m|html|lite|search|[a-z]{2})\.)?(?:google\.[a-z.]+|bing\.com|duckduckgo\.com|yahoo\.com|naver\.com|daum\.net|yandex\.[a-z.]+|baidu\.com|ecosia\.org|startpage\.com|brave\.com|kagi\.com)$/;
 const UNREAD = /검색 (?:결과|요약)(?:에만|에서만|만)|원문[^.]{0,8}(?:미확인|확인하지 못|열지 못|못 열)/;
 // 자료가 있는 줄 알면서 열지 않았다는 말. 본문이 잘린 것과 받은 오류는 들지 않는다
 const UNOPENED = /검색 (?:결과|요약)(?:(?:에|에서|로|으로)?만|에 따르면)|검색 요약의 |원문[^.]{0,12}(?:미확인|확인하지 (?:못|않))|(?:열지|열어 ?보지|열람하지)(?:는|도)? ?(?:않|못)|미열람|\b(?:not|never) open(?:ed)?\b|\bsearch (?:snippet|summary|result)s? only\b|\bonly (?:in|from|seen in) (?:the )?search\b/i;
 // 표 수와 검증자가 한 일을 옮긴 말. 틀리게 옮긴 세션이 있어 스크립트가 센 것만 싣는다
 const TALLIES = [/검증자|\bverifiers?\b/i, /(?<![\d.])(?:[0-3]|한|두|세) ?표(?![준면시본기현범류결식정지적])|(?:유지|반증|확인 ?못함) ?[0-3](?![\d.%]| ?[가-힣])|\bC-\d+\b[^.\n]{0,20}(?<!\d)[0-3]:[0-3](?!\d)/];
 const ASKS = 3; // 열어 보라고 되돌려 보내는 횟수의 끝
+const PREFIX = 'banker-research-'; // new 가 만드는 폴더의 이름
 const DEFAULT_ASKS = 2; // 빠진 기본값을 적으라고 되돌려 보내는 횟수의 끝
 
 // 다른 주장을 가리키는 말. 그 주장이 폐기되면 읽는 사람이 뜻을 알 수 없다
@@ -53,16 +55,6 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const short = (s) => (s.length > 60 ? `${s.slice(0, 60)}...` : s);
 const bare = (url) => url.replace(/#.*$/, '').replace(/\/$/, '');
 const urlsIn = (s) => (s.match(/https?:\/\/[^\s|)>\]"'`,]+/g) ?? []).map((u) => u.replace(/[.;:]+$/, ''));
-
-function parsed(url) {
-  try { return /^https?:\/\/\S+$/.test(url) ? new URL(url) : null; } catch { return null; }
-}
-
-// 검색 엔진의 첫 화면이나 결과 쪽, 또는 사이트 안의 검색 결과 쪽
-function isSearchPage(u) {
-  if (['q', 'query', 'search_query', 'srsearch'].some((k) => u.searchParams.get(k))) return true;
-  return ENGINE.test(u.hostname) && /^\/(?:(?:search|html|web)\/?)?$/.test(u.pathname);
-}
 
 // claim.votes 는 readVotes 가 넣은 { verdict, why, urls, by } 의 배열
 function votesOf(claim) {
@@ -338,13 +330,18 @@ function summaryLines(data, kept) {
   return data.summary.map((id) => kept.find((c) => text(c.id) === id)).map((c) => `- ${text(c.claim)} (확신: ${text(c.confidence)}, ${text(c.id)})`);
 }
 
+// 열었으나 읽지 못했다고 이 세션이 적은 쪽
+const failedPages = (data) => data.pages.filter((p) => !wasRead(pageOf(data, text(p.url))) && !data.opened.has(bare(text(p.url))));
+// 검증자가 열어 판정한 쪽. 본문을 못 읽은 표의 쪽은 뺌
+const judgedPages = (data) => new Set(data.claims.flatMap((c) => c.votes.filter((v) => v.verdict !== UNSURE).flatMap((v) => v.urls.map(bare))));
+
 const defaultLine = (m) => `${m.name} 의 기본값 ${m.value}. 원문 "${m.quote}" ${m.url}`;
 
 export function render(data) {
   const kept = data.claims.filter((c) => !isDropped(c)).sort((a, b) => LEVELS.indexOf(text(b.confidence)) - LEVELS.indexOf(text(a.confidence)));
   const dropped = data.claims.filter((c) => isDropped(c) && !isUnsure(c)), unread = data.claims.filter(isUnsure);
   const used = new Set(data.claims.flatMap((c) => list(c.sources).map((s) => pageOf(data, text(s.url)))));
-  const failed = data.pages.filter((p) => !wasRead(pageOf(data, text(p.url))) && !data.opened.has(bare(text(p.url)))).map((p) => `${text(p.title) ? `${text(p.title)} ` : ''}${text(p.url)} (${text(p.read)})`);
+  const failed = [...failedPages(data).map((p) => `${text(p.title) ? `${text(p.title)} ` : ''}${text(p.url)} (${text(p.read)})`), ...list(data.unread)];
   const masters = mastersOf(data);
   const texts = (v) => list(v).map(text).filter(Boolean);
   return [
@@ -403,7 +400,7 @@ function todo(why, what) {
 const listOf = (problems) => problems.map((p) => `- ${p}`).join('\n');
 
 function start() {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'banker-research-')), 'research.json');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), PREFIX)), 'research.json');
   todo('', `검색하고 쪽을 열어(SKILL.md 의 1~3단계), 읽은 대목이 있는 주장을 ${file} 에 아래 꼴로 적은 뒤 실행함: ${command('check', file)}\n셸로 쪽을 열 때는 curl 을 직접 쓰지 않고 이것으로 받음(여러 주소를 한 번에 줄 수 있고, 저장할 자리는 스크립트가 정함): ${command('fetch', file)} "<주소>" --find "<찾을 말>"\n웹 도구의 답이 잘려 필요한 절이 오지 않았거나 원문의 글자가 필요할 때도 같은 명령임.\n${searchLine(file)}\n본문을 읽은 쪽이 하나도 없어 끝낼 때는(SKILL.md 의 웹 관문) 대신 실행함: ${command('offline', path.join(path.dirname(file), 'offline.json'))}\n${CLAIMS_SHAPE}`);
   return 0;
 }
@@ -470,7 +467,7 @@ function merge(data, votes, finish) {
 function askForFinish(whole, problems, left, { file, end, again }) {
   const all = [...(fs.existsSync(end) ? problems : []), ...left.map((l) => l.say)], wrong = all.length ? `\n마무리에 고칠 것 ${all.length}개:\n${listOf(all)}` : '';
   const open = left.length ? `먼저 열지 않은 자료를 엶: ${command('fetch', file)} "<주소>" --find "<찾을 말>"\n${searchLine(file)}\n${AFTER_OPEN}\n연 쪽은 ${file} 의 "pages" 에도 적음("pages" 만 고치면 표는 그대로임).\n` : '';
-  const judged = new Set(whole.claims.flatMap((c) => c.votes.filter((v) => v.verdict !== UNSURE).flatMap((v) => v.urls.map(bare)))); // 본문을 못 읽은 표의 쪽은 뺌
+  const judged = judgedPages(whole);
   const theirs = [...whole.opened].filter(([url]) => judged.has(url) && !wasRead(pageOf(whole, url))).map(([url, by]) => `${url} (검증자 ${[...by].join(', ')})`);
   return todo(`표를 셈(유지:반증. ${UNSURE} 은 반증으로 셈. 그것만으로 떨어진 주장은 "확인하지 못한 것" 에 실림):\n${whole.claims.map(tally).join('\n') || '- 검증할 주장이 없음'}${wrong}`,
     `${open}${end} 에 아래 꼴로 적은 뒤 실행함: ${again}\n"summary" 에는 살아남은 주장의 번호만 읽을 차례로 적음(직접 답부터, 3~5개). 글은 스크립트가 주장 그대로 냄.\n${theirs.length ? `이 세션은 읽지 않았으나 검증자가 열어 판정한 쪽: ${theirs.join(', ')}. 한계에 이 쪽을 아무도 열지 않은 것처럼 적지 않음.\n` : ''}표에 나온 반대 자료는 "conflicts" 에 번호, 주소, 읽은 것으로 적음. 표 수와 검증자가 한 일은 스크립트가 실으므로 적지 않음. 확신 "높음" 은 서로 독립인 출처가 둘 이상일 때만임.\n${finishShape(whole, [...new Set(left.map((l) => l.id).filter(Boolean))])}`);
@@ -576,11 +573,20 @@ function askForDefaults(dir, data, file, again) {
     `옵션을 주지 않으면 어떻게 되는지를 그 이름과 기본값을 넣어 주장 하나로 더하고, 그 번호를 "answer" 에도 적음. "sources" 에는 위의 주소와 원문을 글자 그대로 옮김.\n${file} 를 고친 뒤 실행함: ${again}`);
 }
 
+// 이 세션이나 검증자가 받지 못했는데 보고서에 적지 않은 주소들. 검증자의 fetch 기록은 표의 폴더(verify-*)에 있다
+// 받기 기록에 없고 WebFetch 로만 연 것은 세션 기록에서 본다. new 가 만든 폴더의 이름으로 이 조사의 것만 고른다
+function unreadIn(dir, data) {
+  const dirs = [dir, ...fs.readdirSync(dir).filter((n) => n.startsWith('verify-')).map((n) => path.join(dir, n))], mark = path.basename(dir);
+  const opened = [...dirs.flatMap(fetched), ...(mark.startsWith(PREFIX) ? webFetched(process.env, mark) : [])];
+  const read = [...data.pages.filter(wasRead).map((p) => text(p.url)), ...judgedPages(data)].map((url) => ({ url, result: BODY }));
+  return neverRead([...opened, ...read], [...failedPages(data).map((p) => text(p.url)), ...urlsIn(list(data.missed).map(text).join(' '))]);
+}
+
 // 표를 센 뒤: 마무리를 보고, 모두 되면 보고서를 낸다
 function close(whole, dir, at) {
   const problems = reviewFinish(whole), left = leftUnopened(dir, whole), ask = left.length && mayAsk(dir, 'finish') ? left : [];
   if (problems.length || ask.length) return askForFinish(whole, problems, ask, at);
-  const report = render({ ...whole, unopened: left.length + unopenedClaims(dir, whole).length, defaults: missingDefaults(dir, whole, whole.claims.filter((c) => !isDropped(c))).missing });
+  const report = render({ ...whole, unread: unreadIn(dir, whole), unopened: left.length + unopenedClaims(dir, whole).length, defaults: missingDefaults(dir, whole, whole.claims.filter((c) => !isDropped(c))).missing });
   fs.writeFileSync(at.out, `${report}\n`);
   console.log(`같은 글이 ${at.out} 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음\n\n[보낼 글]\n${report}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 결론, 요약, 참고 사항, 권장을 붙이지 않음. 줄이거나 다시 쓰면 폐기된 주장과 출처 목록이 빠짐\n${wholeText(report)}`);
   return 0;
@@ -714,7 +720,8 @@ function get([file, ...rest]) {
   if (!file || !urls.length || (at >= 0 && !find)) throw new Error(USAGE);
   const odd = urls.find((u) => !parsed(u));
   if (odd) throw new Error(`주소가 아님: ${odd}`);
-  const { out, late, got } = fetchPages(path.dirname(path.resolve(file)), urls, find);
+  const dir = path.dirname(path.resolve(file)), { out, late, got } = fetchPages(dir, urls, find);
+  out.forEach((line) => noteOpened(dir, line));
   console.log(out.join('\n'));
   if (late.length) console.log(`[다음 할 일] 시간이 다 되어 남은 주소를 이어서 받음: ${command('fetch', file)} ${late.map((u) => `"${u}"`).join(' ')}`);
   return got && !late.length ? 0 : 1;
