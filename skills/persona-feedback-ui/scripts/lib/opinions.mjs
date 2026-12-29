@@ -1,7 +1,7 @@
 // opinions.mjs: pf.mjs opinions assign, opinions check and items check. The contracts and the rules between them are in
 // schema.mjs; here is what the two steps of a run ask for on top: who was asked about what, one new attempt for a wrong
-// opinion, not everybody about the same element, no names in what the agents wrote, frozen opinions before items. A check
-// that passes closes its phases.
+// opinion, not everybody about the same element, no names in what the agents wrote, no numbers of screens or selectors in
+// the reason of a verdict, frozen opinions before items. A check that passes closes its phases.
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { commands as contract, groupBy, loadRun, sourcesIn, sourcesOf, validate } from './schema.mjs';
@@ -10,6 +10,7 @@ import { againBriefs, handOver, opinionBriefs } from './briefs.mjs';
 import { countedVoices } from './counted-voices.mjs';
 import { exposures } from './names.mjs';
 import { NO_REASON, PfError, beginPhase, canSkip, filledIn, finishPhase, hashInputs, hashJson, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
+import { unquoted } from './wording.mjs';
 
 const valueOf = (docs, path) => docs.get(path)?.value;
 const MISSED = ['route-mismatch', 'not-found'];
@@ -107,6 +108,37 @@ function repeated(runDir, docs) {
   }
   if (out.problems.length) writeJson(file, again);
   return out;
+}
+
+const REASONS_MAX = 2;
+/**
+ * The names of this run that a text uses and no reader can see: numbers of screens, keys of states, ids, classes and tags.
+ * A word that a screen shows, or that is quoted, is a word of the reader, and #notes may be an address. A key or tag of one
+ * letter is a name only beside the word that says so.
+ */
+function unseenNames(docs) {
+  const { screens } = valueOf(docs, 'screen-plan.json'), { items } = valueOf(docs, 'elements.json'), keys = new Set(screens.flatMap((s) => s.states.map((x) => x.key))), tags = new Set(['html', 'body', ...items.map((e) => e.dom.tag)]);
+  const known = new Set([...screens.map((s) => s.id), ...keys, ...tags, ...items.flatMap((e) => [e.dom.id && `#${e.dom.id}`, ...e.dom.classes.map((c) => `.${c}`)])]), routes = screens.map((s) => s.route);
+  const wordsIn = (text) => text.match(/[#.][A-Za-z_][\w-]*|(?<![\w./#-])[A-Za-z][\w-]*/g) ?? [], shown = new Set([...items.flatMap((e) => [e.text, ...Object.values(e.attrs)]), ...screens.flatMap((s) => [s.title, ...s.states.map((x) => x.caption)])].filter((v) => typeof v === 'string').flatMap((v) => wordsIn(v.toLowerCase())));
+  const single = (text) => [...text.matchAll(/(?<![\w-])([A-Za-z]) (상태|태그)/g)].filter(([, name, what]) => (what === '상태' ? keys : tags).has(name)).map(([all]) => all);
+  return (text) => { const t = unquoted(text); return [...new Set([...wordsIn(t).filter((w) => w.length > 1 && known.has(w) && !shown.has(w.toLowerCase()) && !routes.includes(w)), ...single(t)])]; };
+}
+/**
+ * The reasons of verdicts that stand in the reports and the briefing with such names, all in one problem. ASKED keeps by the
+ * number of the opinion which words were sent back. After REASONS_MAX of them the next ones are kept, whatever they name.
+ */
+function unseenReasons(runDir, docs, freeze) {
+  const { opinions, frozenSha256 } = valueOf(docs, 'opinions.json');
+  if (!freeze || frozenSha256) return [];
+  const file = join(runDir, ASKED), asked = existsSync(file) ? readJson(file) : {}, was = hashJson(asked), namesIn = unseenNames(docs), back = [];
+  for (const o of opinions.filter((x) => x.verdictReason && !missed(x))) {
+    const names = namesIn(o.verdictReason), sent = asked[o.id] ?? [], now = hashJson(o.verdictReason);
+    if (!names.length || (sent.length >= REASONS_MAX && sent.at(-1) !== now)) continue;
+    if (sent.at(-1) !== now) asked[o.id] = [...sent, now];
+    back.push(`${o.id}(${names.join(', ')})`);
+  }
+  if (hashJson(asked) !== was) writeJson(file, asked);
+  return back.length ? [`판정의 까닭에 화면에서 볼 수 없는 이름이 있음: ${back.join(', ')}. verdictReason 은 보고서와 브리핑에 그대로 나옴. 검토 에이전트에 그 의견만 다시 맡겨 상태는 caption 으로, 요소는 화면에 보이는 말로 바꿔 받고 verdictReason 만 옮김. verdict 는 그대로 둠. confirmed 의 까닭은 "" 로 비워도 됨. 화면에 실제로 적힌 말이면 따옴표로 묶음`] : [];
 }
 
 /** The opinion before this one with the same words. Two people may both say that nothing is in the way; texts that were frozen cannot be made again. */
@@ -220,7 +252,7 @@ export const commands = {
   'opinions check': {
     ...contract['opinions check'],
     run: check('opinions check', {
-      more: (docs, { freeze }, runDir) => [...opinionProblems(docs, { freeze }), ...repeated(runDir, docs).problems, ...byAgents(runDir, docs, freeze)], tell: (docs, runDir) => [...repeated(runDir, docs).kept, ...writers(runDir, docs)], todo: askAgain, scanned: ['panel.json', ...WRITTEN],
+      more: (docs, { freeze }, runDir) => [...opinionProblems(docs, { freeze }), ...repeated(runDir, docs).problems, ...unseenReasons(runDir, docs, freeze), ...byAgents(runDir, docs, freeze)], tell: (docs, runDir) => [...repeated(runDir, docs).kept, ...writers(runDir, docs)], todo: askAgain, scanned: ['panel.json', ...WRITTEN],
       phases: ({ freeze }) => [['opinions', ['panel.json', 'screen-plan.json', 'elements.json'], WRITTEN], ...(freeze ? [['verdicts', WRITTEN, ['opinions.json']]] : [])],
     }),
   },

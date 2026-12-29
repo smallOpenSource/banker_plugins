@@ -333,3 +333,27 @@ test('only what counts opinions or speakers is refused; what the page makes some
   for (const text of ['같은 화면을 여러 번 눌러야 함', '회원 2명까지만 예약됨', '여러 명이 함께 쓰는 화면이라 이름이 헷갈림', '반응이 많이 늦음', '같은 말을 여러 번 적어야 함', '의견 수를 근거로 쓰지 않음', '올린 요인: 화면에서 확인함. 낮춘 요인: 합성 의견 두 건', '실제 사용자 관찰 없이 합성 의견만 있음', '두 의견은 완료 화면을 가리킴']) assert.equal(found(text), 0, text);
   assert.equal(found('의견이 여러 개면 목록이 화면을 넘음', '의견 남기기'), 0, 'the page is about opinions');
 });
+
+test('a reason that names a state, a screen, a selector or a tag of the run goes back with the words, and not for ever', async (t) => {
+  const dir = proposalRun(t, (f) => {
+    open(f);
+    const [s] = f['screen-plan.json'].screens, [e] = f['elements.json'].items;
+    s.states[0].caption = '빈 목록';
+    Object.assign(f['elements.json'].items[0], { text: '저장 Save the body', dom: { ...e.dom, id: 'save', tag: 'button', classes: ['wide'] } });
+  });
+  const say = (...reasons) => change(dir, 'opinions.json', (d) => { reasons.forEach((r, i) => { d.opinions[i].verdictReason = r; }); }), freeze = () => pf(dir, 'opinions', 'check', '--freeze'), told = (r) => /이름이 있음: (.*?)\. verdictReason 은/.exec(r.err)?.[1];
+  say('S01 a 상태의 #save 와 button.wide 를 가리킴', '값이 S01:a 에 있음');
+  assert.equal((await pf(dir, 'opinions', 'check')).code, 0, 'only before the freeze');
+  const first = await freeze();
+  assert.deepEqual([first.code, told(first), opinionsOf(dir).frozenSha256], [1, 'O01(S01, #save, button, .wide, a 상태), O02(S01)', '']);
+  assert.match(first.err, /검토 에이전트에 그 의견만 다시 맡겨[^\n]*verdictReason 만 옮김\. verdict 는 그대로 둠/);
+  assert.equal(told(await freeze()), told(first), 'the same words are not another try');
+  // what the screen shows or a quotation holds, an address of a file, a plan "a" and a name of no element
+  say('"S01 a 상태" 라는 말과 body, save 라는 글자가 있고 a.button 과 #news, .pdf 도 있음', '값이 S01 에 있음');
+  const second = await freeze();
+  assert.equal(told(second), 'O02(S01)');
+  say('빈 목록에서 저장이 보임', '아직도 S01 에 있음');
+  const last = await freeze();
+  assert.equal(last.code, 0, last.err);
+  assert.match(last.out, /의견 동결/);
+});
