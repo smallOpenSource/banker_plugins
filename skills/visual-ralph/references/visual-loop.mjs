@@ -490,10 +490,10 @@ const madeLines = (dir, o, seen) => [
 ];
 
 // The answers of the reviewers since the approval, oldest first, from the runtime's record of them. None when there is no
-// record, or when another sub-agent started the reviewer (Codex).
+// record. In Codex a sub-agent often runs ralph and starts the reviewer itself, so those of sub-agents count (nested).
 function reviewsOf(dir) {
   const since = changedAt(join(dir, "approval.md"));
-  return since ? readReviews({ codex: codex(dir), since, env: process.env, planned: false })?.after ?? [] : [];
+  return since ? readReviews({ codex: codex(dir), since, env: process.env, planned: false, nested: true })?.after ?? [] : [];
 }
 
 const reviewLines = (o, seen) => (seen.length

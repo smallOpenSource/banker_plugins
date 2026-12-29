@@ -592,14 +592,16 @@ test("ralph's reviewer is told that the approved picture is no ground to reject,
 });
 
 // The record of the reviewers a run started, as either runtime keeps it: [name, role, seconds from now, answers...].
-function reviewed(home, codex, seats) {
+// In Codex a name with a folder (`impl/reviewer`) is of a reviewer that sub-agent `impl` started. `other`: seats of another session.
+function reviewed(home, codex, seats, other = []) {
   const root = join(home, codex ? ".codex-test" : ".claude-test"), at = (s) => new Date(Date.now() + s * 1000).toISOString();
   const dir = join(root, codex ? "sessions/2026/12/30" : "projects/p/session-1/subagents");
   rmSync(root, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  seats.forEach(([name, role, s, ...answers], i) => {
+  [...seats, ...other].forEach(([name, role, s, ...answers], i) => {
+    const session_id = i < seats.length ? "main-1" : "main-2", parent = name.includes("/") ? `${name.split("/")[0]}-id` : session_id;
     const rows = codex
-      ? [{ type: "session_meta", timestamp: at(s), payload: { id: `t${i}`, parent_thread_id: "main-1", agent_path: `/root/${name}` } }, ...answers.map((text, k) => ({ type: "event_msg", timestamp: at(s + 1 + k), payload: { type: "task_complete", last_agent_message: text } }))]
+      ? [{ type: "session_meta", timestamp: at(s), payload: { id: `t${i}`, session_id, parent_thread_id: parent, agent_path: `/root/${name}` } }, ...answers.map((text, k) => ({ type: "event_msg", timestamp: at(s + 1 + k), payload: { type: "task_complete", last_agent_message: text } }))]
       : [{ type: "user", timestamp: at(s), message: { content: "검토" } }, ...answers.map((text, k) => ({ type: "assistant", timestamp: at(s + 1 + k), message: { id: `m${i}-${k}`, content: [{ type: "text", text }] } }))];
     if (!codex) writeFileSync(join(dir, `agent-${i}.meta.json`), JSON.stringify({ agentType: role, description: name }));
     writeFileSync(join(dir, `${codex ? "rollout" : "agent"}-${i}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n"));
@@ -646,6 +648,26 @@ for (const codex of [false, true]) test(`an approval against the last verdict li
   assert.ok(mute === 0 && /\n2\. code_review[^\n]*: 판정 줄 없음\n/.test(said), said);
   const [other, seen] = report(["ralph_reviewer", role, 5, "VERDICT: APPROVE"], ["slop_check", "oh-my-claudecode:code-reviewer", 10, "VERDICT: REJECT"]);
   assert.ok(other === 0 && /\n남은 것: 마지막 판정 줄이 승인이 아님\(slop_check[^\n]*: VERDICT: REJECT\)\. [^\n]*가리지 못함\n/.test(seen), seen);
+});
+
+// In four of the six Codex runs on record a sub-agent ran ralph and started the reviewer: the report said it had found none, and
+// left out what that reviewer wanted looked after.
+test("Codex: a reviewer that a sub-agent started is in the report, one of another session is not, and a sub-agent's own report has it", (t) => {
+  const { home, dir } = repoRun(t, { folder: ".omx" });
+  const report = (seats, other = [], more = {}) => {
+    const r = spawnSync(process.execPath, [SCRIPT, "report", dir, ...DONE], { encoding: "utf8", env: { ...process.env, ...reviewed(home, true, seats, other), ...more } });
+    return [r.status, sent(r.stdout)];
+  };
+  const inner = [["impl", "", 1, "구현함"], ["impl/ralph_reviewer", "", 5, "VERDICT: REJECT", "남길 것: 진행 막대에 접근성 이름이 없음\n\nVERDICT: APPROVE"]];
+  const lines = /:\n1\. impl\/ralph_reviewer: VERDICT: REJECT\n2\. impl\/ralph_reviewer: VERDICT: APPROVE\n빌드와[^]*\n남은 것: [^\n]*\(impl\/ralph_reviewer\): 진행 막대에 접근성 이름이 없음\n/;
+  for (const more of [{}, { CODEX_THREAD_ID: "impl-id" }]) {
+    const [code, text] = report(inner, [["ralph_reviewer", "", 9, "VERDICT: REJECT"], ["other/ralph_reviewer", "", 10, "VERDICT: REJECT"]], more);
+    assert.equal(code, 0, text);
+    assert.match(text, lines);
+  }
+  const [code, text] = report([["impl/ralph_reviewer", "", 5, "VERDICT: APPROVE", "VERDICT: REJECT"]]);
+  assert.ok(code === 1 && /어긋남\(impl\/ralph_reviewer: VERDICT: REJECT\)/.test(text), text);
+  assert.match(report([], [["other/ralph_reviewer", "", 10, "VERDICT: APPROVE"]])[1], /검토 기록을 읽지 못함/);
 });
 
 // The record Claude Code keeps of a session, in a config folder of its own: [type, text or rows of a sub-agent].

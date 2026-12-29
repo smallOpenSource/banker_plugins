@@ -5,12 +5,14 @@
  *   Claude Code  <config>/projects/<project>/<session>/subagents/agent-<id>.jsonl and its .meta.json (CLAUDE_CODE_SESSION_ID)
  *   Codex        $CODEX_HOME/sessions/<y>/<m>/<d>/rollout-*.jsonl whose parent thread is CODEX_THREAD_ID
  *
- *   readReviews({ codex, since, env, planned, built })  { rounds, architect, critic, own, unseen, after, lines, stories, work, mute }, or null when nothing can be read:
+ *   readReviews({ codex, since, env, planned, built, nested })  { rounds, architect, critic, own, unseen, after, lines, stories, work, mute }, or null when nothing can be read:
  *     the plan's last verdict line of each reviewer, the rounds that ended with a Critic's verdict, and the verdicts
  *     after the plan as { label, line, silent, at, watch, lost, role, start, file }. A reviewer of the code that never gave a verdict line is there too, with
  *     line null, and silent when it left no answer at all. `watch`: what its answer lets pass but wants looked after. `lost`: the record of an answer whose `남길 것` cannot be read. `since` (ms) leaves out an earlier run of the same session.
  *     With `planned: false` nobody since then reviewed a plan (OMC's ralph starts after it), so everyone is in `after`.
  *     With `built: false` nothing has been built yet, so every Architect and Critic reviewed the plan. `work`: when the first executor started, or null.
+ *     With `nested: true` a Codex reviewer that another sub-agent of the session started counts too. Off unless asked for: the seats of a
+ *     ralph-qa or a ralph run in a sub-agent are no verdict on the plan.
  *     `mute`: the reviewers named by Codex's plan procedure that left no verdict line, in the form of `after`.
  *     `own`: the plan was reviewed by Codex's own procedure (ralph-qa's codex-plan.md, which names its seats), whose consent is both
  *     reviewers'. `unseen`: there, no round has the approval of both, so what the Critic approved the Architect did not.
@@ -175,7 +177,8 @@ function codexSeat(file, head) {
   return seatOf(seat, all, finals);
 }
 
-function codexSeats(env) {
+// `session_id` is the thread the session began with, whatever the depth. A sub-agent that asks finds its own by their parent.
+function codexSeats(env, nested) {
   const id = env.CODEX_THREAD_ID;
   if (!id) return [];
   const root = join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
@@ -183,7 +186,8 @@ function codexSeats(env) {
   const days = dated(root).flatMap((y) => dated(join(root, y)).flatMap((m) => dated(join(root, y, m)).map((d) => join(root, y, m, d)))).slice(0, DAYS);
   return days.flatMap((d) => listDir(d).filter((n) => /^rollout-.*\.jsonl$/.test(n)).map((n) => join(d, n))).flatMap((file) => {
     const head = firstRow(file);
-    return (head.parent_thread_id || head.source?.subagent?.thread_spawn?.parent_thread_id) === id ? [codexSeat(file, head)] : [];
+    const parent = head.parent_thread_id || head.source?.subagent?.thread_spawn?.parent_thread_id;
+    return parent === id || (nested && parent && head.session_id === id) ? [codexSeat(file, head)] : [];
   });
 }
 
@@ -220,8 +224,8 @@ function heldOf(seats, answers, end) {
   return seats.filter((s) => s.held && s.round === null && s.start >= from && reviews(s)).map((s) => s.held);
 }
 
-export function readReviews({ codex, since = 0, env, planned = true, built = true }) {
-  const seats = (codex ? codexSeats(env) : claudeSeats(env)).filter((s) => s.start >= since);
+export function readReviews({ codex, since = 0, env, planned = true, built = true, nested = false }) {
+  const seats = (codex ? codexSeats(env, nested) : claudeSeats(env)).filter((s) => s.start >= since);
   const answers = seats.flatMap((s) => s.answers).sort((a, b) => a.at - b.at);
   const end = !planned ? since - 1 : built ? planEnd(seats, answers) : Infinity;
   if (end === null) return null;

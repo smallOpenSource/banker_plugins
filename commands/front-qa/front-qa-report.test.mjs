@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { NO_GIT_BASH, gitBash } from "../../scripts/test-fixtures/git-bash.mjs";
 import { COMPARED } from "./front-qa-report.mjs";
 import { holdAnswer } from "./ralph-signoff.mjs";
-import { approved, blocked, laterOf, verdictOf, watchLines, watchOf } from "./review-records.mjs";
+import { approved, blocked, laterOf, readReviews, verdictOf, watchLines, watchOf } from "./review-records.mjs";
 import { FILES_ONLY } from "./test-summary.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./front-qa-report.mjs", import.meta.url));
@@ -342,6 +342,25 @@ test("Codex 는 이름 붙은 계획 검토자와 ralph 의 끝 줄로 봄", () 
   assert.match(r.out, /실제로 돌린 회차 2\. 1회차는 Architect 만, Critic 판정 없음\)[^]*아래가 전부임\n- implementation_reviewer_1 의 판정 줄: `VERDICT: APPROVE`\n- ralph 의 끝 줄: `RALPH COMPLETE iter=1`\n/);
   assert.ok(r.out.includes("`.omx/plans/page-plan.md`"));
   assert.doesNotMatch(r.out, /비용 한도/, "Codex 의 ralph 에는 없음");
+});
+
+// 하위 에이전트가 띄운 검토자(ralph-qa 의 좌석, ralph 의 검토자)는 visual-ralph 의 보고만 청해서 읽음.
+test("Codex 의 하위 에이전트가 띄운 검토자는 청하지 않으면 전과 같이 세지 않음", async () => {
+  const seats = [["plan_architect_r1", 0, [5, "VERDICT: APPROVE"]], ["plan_critic_r1", 6, [9, "VERDICT: APPROVE"]], ["build_ralph", 25, [45, "끝"]], ["implementation_reviewer_1", 50, [60, "VERDICT: APPROVE"]]];
+  const p = project({ codex: true, seats }), day = join(p.repo, "..", "codex/sessions/2026/12/28"), env = { CODEX_HOME: join(p.repo, "..", "codex") };
+  const [{ payload }] = readFileSync(join(day, "rollout-0.jsonl"), "utf8").split("\n").map((l) => JSON.parse(l || "{}"));
+  env.CODEX_THREAD_ID = payload.parent_thread_id;
+  const copies = await Promise.all(["./", "../../codex/command-skills/front-qa/", ...["ralph-qa", "ultra-chain", "visual-ralph"].map((s) => `../../skills/${s}/references/`)].map((d) => import(new URL(`${d}review-records.mjs`, import.meta.url))));
+  const asks = [{}, { built: false }, { planned: false }].map((more) => ({ codex: true, env, ...more })), read = () => copies.map((m) => asks.map((ask) => m.readReviews(ask)));
+  const [seen, text] = [read(), p.fill((d) => { d.ralph = "RALPH COMPLETE iter=1"; })];
+  assert.equal(text.rc, 0, text.out);
+  assert.ok(seen.every((x) => x[2].after.length === 3), "기록을 읽음");
+  [["ralph/plan_critic_r1", 10, "ITERATE"], ["build_ralph/reviewer", 30, "REJECT"], ["result_qa/seat1", 70, "ITERATE"]].forEach(([name, s, word], i) => put(join(day, `rollout-in${i}.jsonl`), jsonl([
+    { type: "session_meta", timestamp: at(s), payload: { id: `in${i}`, session_id: env.CODEX_THREAD_ID, parent_thread_id: "child", agent_path: `/root/${name}` } },
+    { type: "event_msg", timestamp: at(s + 5), payload: { type: "task_complete", last_agent_message: `VERDICT: ${word}` } }])));
+  assert.deepEqual(read(), seen);
+  assert.equal(p.run().out, text.out, "front-qa 의 보고도 그대로");
+  assert.deepEqual(readReviews({ ...asks[2], nested: true }).after.map((x) => x.label), ["plan_architect_r1", "plan_critic_r1", "ralph/plan_critic_r1", "build_ralph/reviewer", "implementation_reviewer_1", "result_qa/seat1"]);
 });
 
 // 실제 세션. Architect 가 막은 3회차 뒤에 계획을 고쳐 Critic 에게만 다시 보이고 "둘 다 승인" 이라며 구현했다.

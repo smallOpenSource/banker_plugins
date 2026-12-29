@@ -190,6 +190,20 @@ test("the plan and the qa: a ralplan or ralph-qa already called is gone on with,
   assert.match(qa.now(), /보고까지 냈으니 다시 부르지 않음\.[^\n]*--stage qa --status note --round <k> --report "<v>\/report\.md"`/);
 });
 
+// The plan was agreed on; the seats of ralph-qa, run in a sub-agent, say nothing of that agreement.
+test("Codex: a verdict given to a sub-agent does not change what the plan stage says next", () => {
+  const c = chain("plan", { codex: true }), later = (s) => new Date(Date.now() + s * 1000).toISOString();
+  const seat = (name, parent, s, line) => writeFileSync(join(c.record, "..", `rollout-${name.replace("/", "-")}.jsonl`), [{ type: "session_meta", timestamp: later(s), payload: { id: name, session_id: ME, parent_thread_id: parent, agent_path: `/root/${name}` } },
+    { type: "event_msg", timestamp: later(s + 1), payload: { type: "task_complete", last_agent_message: `VERDICT: ${line}` } }].map((r) => `${JSON.stringify(r)}\n`).join(""));
+  told(c, "", { command: "cat /x/ultra-chain/SKILL.md /x/ralph-qa/references/codex-plan.md" }, "# x");
+  seat("plan_architect_r1", ME, 1, "APPROVE");
+  seat("plan_critic_r1", ME, 3, "APPROVE");
+  const now = c.now();
+  assert.match(now, /Critic 이 승인했음\(plan_critic_r1\)/);
+  seat("plan_qa/seat1", "child", 6, "ITERATE");
+  assert.equal(c.now(), now);
+});
+
 test("a call before the stage began, of a sub-agent, or in a record nobody can read is no call of this stage", () => {
   const c = chain("interview");
   const call = { type: "assistant", message: { content: [{ type: "tool_use", id: "a", name: "Skill", input: { skill: "banker:ultra-interview" } }] } };
