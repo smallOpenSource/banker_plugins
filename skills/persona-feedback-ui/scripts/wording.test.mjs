@@ -55,7 +55,7 @@ test('agreed texts come back to every place, and the opinions and the words of t
   assert.match(await fine(dir, 'extract'), /새로 합의할 문안이 없음/);
 });
 test('extract ends with how to pick the small models of the seats, also when a pass goes on, and not when nothing is left', async (t) => {
-  const dir = start(t), line = /\n좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 [^\n]*luna[^\n]*맨 앞의 큰 모델이 아님[^\n]*references\/wording-loop\.md 의 "좌석"\n$/;
+  const dir = start(t), line = /\n좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 [^\n]*luna[^\n]*맨 앞의 큰 모델이 아님[^\n]*답에 적은 모델 이름은 실제와 다를 수 있음\. 그 이름으로 seats\.json 을 고치거나 다시 띄우지 않음[^\n]*references\/wording-loop\.md 의 "좌석"\n$/;
   assert.match(await fine(dir, 'extract'), line);
   assert.match(await fine(dir, 'extract'), new RegExp(`^진행 중인 문안 합의를 이어감: wording${line.source}`));
   round(dir, 1, []);

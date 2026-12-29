@@ -48,7 +48,7 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 ```
 
 - `merge` 나 `tally` 의 종료 1은 센 좌석이 모자란 것이다. 알려 준 좌석만 같은 모델과 노력으로 다시 띄운다.
-- 다시 띄운 좌석도 `reply names <다른 모델>` 로 빠지면 이 PC 의 설정이 하위 에이전트의 모델을 정한 것이다(`CLAUDE_CODE_SUBAGENT_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` 등). 더 띄우지 않는다. `seats.json` 에서 그 모델로 적은 제안, 투표 좌석의 `model` 을 좌석이 밝힌 모델로 고치고 같은 명령을 다시 실행한다. 좌석이 모두 같은 모델이어도 된다. 바꾼 것은 보고에 적는다.
+- Claude Code 에서 다시 띄운 좌석도 `reply names <다른 모델>` 로 빠지면 이 PC 의 설정이 하위 에이전트의 모델을 정한 것이다(`CLAUDE_CODE_SUBAGENT_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` 등). 더 띄우지 않는다. `seats.json` 에서 그 모델로 적은 제안, 투표 좌석의 `model` 을 좌석이 밝힌 모델로 고치고 같은 명령을 다시 실행한다. 좌석이 모두 같은 모델이어도 된다. 바꾼 것은 보고에 적는다.
 - 틀린 사실에 바탕을 둔 합의만 `--exclude <id>` 로 빼고 까닭을 보고한다. 그 밖의 합의를 뒤집지 않는다.
 - `text.md` 를 손으로 고치지 않는다. 번호 줄(예: `` `3 S01-1 제목` ``)은 바꾸지 않는다. 어긋나면 `wording apply` 가 거부한다.
 - 합의하는 동안 `items.json`, `decisions-2.json`, `copy.json` 을 고치지 않는다. 고쳐야 하면 `W` 폴더를 지우고 처음부터 한다.
@@ -71,7 +71,7 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
   - luna 가 하나도 없을 때만 세션 모델에 노력 `low` 로 하고 보고에 적는다.
   - 세션과 같은 모델이면 `model` 인자를 주지 않고, 이름을 짐작하지 않는다.
   - `seats.json` 의 `model` 에는 띄운 모델의 실제 이름을 적는다. 세션 모델이면 세션 기록(`<CODEX_HOME>/sessions/` 아래, 이름이 `CODEX_THREAD_ID` 값으로 끝나는 `rollout-*.jsonl`)의 마지막 `turn_context` 줄에 있는 `model` 이다. 읽지 못하면 `모름` 으로 적는다.
-- Codex 의 하위 에이전트는 부모 세션의 모델 이름을 밝힌다. 그래서 `seats.json` 맨 앞에 `"modelCheck": "none"` 을 넣는다.
+- Codex 의 하위 에이전트는 자기 모델을 모른다. 답에 적은 모델 이름은 서로 달라도 실제 모델이 아니다. 그 이름으로 `seats.json` 을 고치거나 좌석을 다시 띄우지 않는다. 띄운 적 없는 큰 모델이 쓰인다. `seats.json` 맨 앞에 `"modelCheck": "none"` 을 넣는다.
 - 좌석은 서로의 답과 이 대화를 보지 않는다. 경로와 지시만 받는다.
 
 `W/seats.json`(Claude Code):
@@ -109,6 +109,7 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 
 - 보고서 문장은 한국어이고, 번호 줄이 `화면 문구` 로 끝나는 글은 mock 의 언어다. mock 의 언어가 한국어가 아니면 `<언어 안내>` 에 "번호 줄이 '화면 문구' 로 끝나는 글은 영어다. 그 글은 영어 원어민 편집자로서 본다." 처럼 적는다. 한국어면 그 줄을 뺀다.
 - 두 번째 폴더부터는 `<앞 문안>` 에 "<실행 폴더>/wording/text.md 는 앞에서 합의한 글이다. 고치지 말고, 같은 대상은 거기 쓴 낱말로 불러라." 를 적는다. `after-1` 처럼 앞에 끝난 폴더의 `text.md` 도 함께 적는다. 처음 폴더에서는 그 줄을 뺀다.
+- Codex 면 두 지시의 마지막에 있는 `MODEL:` 문장을 뺀다.
 
 제안 좌석:
 

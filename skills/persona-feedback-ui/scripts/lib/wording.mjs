@@ -144,7 +144,8 @@ function closeStage(runDir, { files, phase }, pass) {
 }
 
 // Said right before the seats start: a run read the reference long before, and took the first and largest model listed.
-const SEAT_MODELS = '좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 모델 목록에서 이름에 luna 가 든 것(맨 앞의 큰 모델이 아님). 고르는 법은 references/wording-loop.md 의 "좌석"\n';
+// Another started its seats again with a large model, because a seat had named that one as its own.
+const SEAT_MODELS = '좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 모델 목록에서 이름에 luna 가 든 것(맨 앞의 큰 모델이 아님). Codex 의 좌석이 답에 적은 모델 이름은 실제와 다를 수 있음. 그 이름으로 seats.json 을 고치거나 다시 띄우지 않음. 고르는 법은 references/wording-loop.md 의 "좌석"\n';
 
 function extract(runDir, stdout) {
   const { opinions, frozenSha256 } = readJson(join(runDir, 'opinions.json'));
