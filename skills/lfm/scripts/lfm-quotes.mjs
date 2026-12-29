@@ -1,17 +1,17 @@
 // 근거 표의 구절을 받은 원문과 대조하고, 앞뒤 문장을 보인 뒤 누가 무엇을 언제 하는 말인지 적게 한다. 의존성 없음, Node 16.7 이상.
 // 구절은 원문에 있는데 관행이 거꾸로인 결과가 있었다: 도구가 자기 쓰기를 멈춘다는 말을 서비스의 쓰기를 멈춘다고 읽었고,
 // 실패했을 때만 원본을 남긴다는 말을 늘 남기는 관행의 근거로 썼다. 두 번 다 바로 앞 문장에 답이 있었다.
-// page-text.mjs 는 deep-research 의 사본이다(scripts/sync-adapter.js 가 맞춘다).
+// open-log.mjs 와 page-text.mjs 는 deep-research 의 사본이다(scripts/sync-adapter.js 가 맞춘다).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { findPairs, findTitles, findWords, underTitle } from './lfm-pairs.mjs';
+import { fetched, neverRead, noteOpened } from './open-log.mjs';
 import { compare, fetchPages } from './page-text.mjs';
-import { addressKey, untimed } from './web-log.mjs';
+import { untimed } from './web-log.mjs';
 
 export const SHEET = 'read.md'; // 임시 폴더 안. 줄마다 "<표시> | <누가> | <무엇을> | <언제> | 같음"
 const ASKED = 'raw-asked.json';
-const OPENED = 'raw-opened.tsv'; // fetch 가 연 주소와 받은 결과. 여럿이 함께 돌아 한 줄씩 덧붙인다
 const TOLD = 'told.json'; // { asked: 물은 표시, differs: "다름" 이라고 적은 표시, back: { 검사: 돌려보낸 횟수 }, read: "같음" 으로 가린 줄, cut: 스크립트가 뺀 줄, pairs: 견줄 짝, settled: 새 짝을 더 묻지 않음, shared: 구절끼리 견주게 한 공통 관행의 이름, words: 못 찾았다는 방법마다 찾은 말, early: 그 가운데 처음 적은 것 }
 const BACK_MAX = 5; // 돌려보내기가 끝나지 않으면 글을 손으로 써서 보내므로, 이 뒤에는 풀리지 않은 줄을 빼고 그 사실을 적은 답을 낸다
 export const LOST = '받은 원문에 없는 구절', TITLED = '본문의 문장이 아니라 절 제목인 구절';
@@ -20,7 +20,7 @@ const LOST_MAX = 2; // 원문에 없는 구절이나 절 제목인 구절을 고
 const SHARED = '공통 관행', OWN = '그룹 고유 관행';
 const AT_ONCE = 15; // 한 번에 보이는 줄. 셸 도구가 긴 출력을 자른다
 const NOTE = '- 원문과 대조하지 못함: ';
-const UNREAD = '- 읽지 못한 1차 자료: ', BY_RECORD = '. 받기 기록에서 옮김', BODY = '본문을 받음';
+const UNREAD = '- 읽지 못한 1차 자료: ', BY_RECORD = '. 받기 기록에서 옮김';
 const CONDITION = /\b(?:if|when|whenever|while|unless|until|after|before|during|once)\b[^,.;:!?()"\u201c\u201d]*/gi;
 // 하는 이로 볼 만한 말의 예. DOER 는 must, can 같은 말의 앞자리("must be" 는 뺌)이고 구절과 앞뒤에서, SUBJECT 는 구절에서만 찾는다
 const DOER = /(?<![\w-])((?:(?:the|a|an|your|our|each|every)\s+(?:[\w-]+\s+){0,2})?[a-z][\w-]*)\s+(?:must|should|shall|can|may|will|needs? to)\s+(?!be\b|not be\b)/gi;
@@ -738,35 +738,14 @@ export function noteUnmatched(text, unmatched) {
   return noteLimits(text, NOTE, byWhy.length ? [byWhy.join('. ')] : []);
 }
 
-// 주소를 다른 자리로 옮긴 같은 글인가. 글의 이름(끝 자리)이 두 낱말 넘게 같고, 폴더가 서로 들어맞거나 이름이 네 낱말 넘게 같은 것
-// 이름이 "overview" 하나뿐이면 다른 제품의 글일 수 있어 같다고 보지 않는다
-function samePage(a, b) {
-  const [one, two] = [a, b].map((url) => {
-    const [host, ...dirs] = addressKey(url).toLowerCase().split('/'), words = (dirs.pop() ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => w.replace(/s$/, ''));
-    return { host, words, dirs: dirs.filter((d) => !/^(?:v?\d[\w.]*|latest|current|stable|en|en-us|ko|ko-kr)$/.test(d)) };
-  });
-  if (one.words.join(' ') !== two.words.join(' ')) return false;
-  const inside = (x, y) => x.dirs.every((d) => y.dirs.includes(d));
-  return one.words.length > 3 || (one.words.length > 1 && one.host === two.host && (inside(one, two) || inside(two, one)));
-}
 // 끝내 받지 못했고 한계에 적지도 않은 주소를 "읽지 못한 1차 자료" 에 적은 글. 404 를 받고도 "없음" 이라 답한 세션이 여럿 있었다. 돌려보내지 않고 스크립트가 적는다
 // opened: 연 차례의 [{ url, result }]. 같은 주소나 옮긴 자리에서 본문을 받았으면 적지 않는다. 앞에서 스크립트가 적은 줄은 지우고 다시 센다
 export function noteUnread(text, opened) {
   const own = (l) => l.trimEnd().startsWith(UNREAD) && l.trimEnd().endsWith(BY_RECORD), base = text.split('\n').filter((l) => !own(l)).join('\n');
-  const limits = base.split(/^(?=## )/m).find((p) => /^## 한계\s/.test(p)) ?? '', said = new Set((limits.match(/https?:\/\/[^\s|)>,;]+/g) ?? []).map(addressKey));
-  const read = opened.filter((o) => o.result === BODY).map((o) => o.url), left = new Map();
-  for (const { url, result } of opened) {
-    const key = addressKey(url), had = read.some((r) => addressKey(r) === key || samePage(r, url));
-    if (result !== BODY && !had && !said.has(key) && !key.includes('?')) left.set(key, `${url.replace(/[?#].*$/, '').replace(/\/\/[^/@]*@/, '//')} (${result})`); // 물음표 뒤와 로그인 값은 옮기지 않는다
-  }
-  if (!left.size) return base;
-  return noteLimits(base.split('\n').filter((l) => !/^\s*- *읽지 못한 1차 자료는? *[:：]? *없음/.test(l)).join('\n'), `${UNREAD}${[...left.values()].join(', ')}${BY_RECORD}`, ['']);
-}
-
-// fetch 가 연 주소들. [{ url, result }]
-export function fetched(dir) {
-  const file = path.join(dir, OPENED);
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => l.split('\t')).map(([url, result]) => ({ url, result })) : [];
+  const limits = base.split(/^(?=## )/m).find((p) => /^## 한계\s/.test(p)) ?? '', said = limits.match(/https?:\/\/[^\s|)>,;]+/g) ?? [];
+  const left = neverRead(opened, said);
+  if (!left.length) return base;
+  return noteLimits(base.split('\n').filter((l) => !/^\s*- *읽지 못한 1차 자료는? *[:：]? *없음/.test(l)).join('\n'), `${UNREAD}${left.join(', ')}${BY_RECORD}`, ['']);
 }
 
 export function fetchInto(dir, args, command) {
@@ -776,8 +755,8 @@ export function fetchInto(dir, args, command) {
   if (odd) throw new Error(`주소가 아님: ${odd}`);
   const { out: raw, late, got } = fetchPages(dir, urls, find), out = raw.map((l) => (l.startsWith('[받지 못함]') ? untimed(l) : l));
   out.forEach((l, i) => {
-    const [, how, url, why] = /^\[(받음|받지 못함)\] (\S+?)(?: \(\d+자|: (.*))/.exec(l) ?? [], by = how === '받음' ? authorsOf([dir], url).slice(0, 3).join(', ') : '';
-    if (url && !/열지 않음$/.test(why ?? '')) fs.appendFileSync(path.join(dir, OPENED), `${url}\t${how === '받음' ? BODY : why}\n`);
+    const url = /^\[받음\] (\S+) \(\d+자/.exec(l)?.[1], by = url ? authorsOf([dir], url).slice(0, 3).join(', ') : '';
+    noteOpened(dir, l);
     if (by) out[i] = l.replace(/^(\S+ \S+ \(\d+자, \d+줄)/, (m) => `${m}, 필자: ${by}`);
   });
   if (late.length) out.push(`[다음 할 일] 시간이 다 되어 남은 주소를 이어서 받음: ${command} ${late.map((u) => `"${u}"`).join(' ')}`);

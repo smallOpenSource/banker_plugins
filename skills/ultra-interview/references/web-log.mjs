@@ -449,6 +449,15 @@ const linesSince = (files, mark) => files.map((file, i) => {
   return lines.slice(Math.max(at, 0));
 });
 
+// WebFetch 로 연 쪽과 받은 결과를 차례대로 [{ url, result }]. mark 가 나온 기록에서 그 줄부터만 보아, 같은 대화의 다른 일이 섞이지 않음. 기록을 찾지 못하면 빈 배열
+export function webFetched(env, mark) {
+  return filesOf(env).flatMap((file) => {
+    const lines = linesOf(file), at = lines.findIndex((l) => l.indexOf(mark) >= 0), asked = new Map(), out = [];
+    if (at >= 0) lines.slice(at).filter((l) => /WebFetch|tool_result/.test(l)).forEach((l) => webFetch(parsed(l), asked, (url, result) => { if (result) out.push({ url: String(url), result }); }));
+    return out;
+  });
+}
+
 // 열었으나 본문을 한 번도 받지 못한 주소(물음표 뒤까지). 머리말이나 응답 코드, 앞부분만 받은 것. 기록을 찾지 못하면 빈 배열
 export function bodilessPages(env, mark) {
   const seen = new Map(), asked = Object.assign(new Map(), { fetches: new Map() });

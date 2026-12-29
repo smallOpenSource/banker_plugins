@@ -2173,7 +2173,7 @@ test("끝내 받지 못한 주소는 돌려보내지 않고 스크립트가 한�
   for (const [bad, good] of [[style, style.replace("/database", "")], ["https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Tasks.CDC.html", "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Task.CDC.html"], ["https://old.example/blog/how-we-move-data", "https://new.example/posts/how-we-move-data/"]]) assert.equal(limits(none, [bad, "HTTP 404"], [good, body]), none, bad);
   for (const [bad, good] of [[LOST, LOST.replace("mysql", "postgres")], ["https://shopify.engineering/online-migrations", "https://stripe.com/blog/online-migrations"], ["https://a.example/mysql/getting-started", "https://a.example/postgres/getting-started"]]) assert.ok(limits(none, [bad, "HTTP 404"], [good, body]).includes(`${bad} (HTTP 404)`), bad);
   assert.equal(limits(said, [LOST, "HTTP 404"]), said, "이미 적은 주소는 다시 적지 않음");
-  assert.equal(limits("- 웹 검색: 됨", ["https://me:pw@a.example/x?token=abc", "HTTP 403"]), "- 웹 검색: 됨\n- 읽지 못한 1차 자료: https://a.example/x (HTTP 403). 받기 기록에서 옮김", "로그인 값과 물음표 뒤는 옮기지 않음");
+  assert.equal(limits("- 웹 검색: 됨", ["https://me:pw@a.example/x?token=abc", "HTTP 403"]), "- 웹 검색: 됨\n- 읽지 못한 1차 자료: https://a.example/x (물음표 뒤는 뺌, HTTP 403). 받기 기록에서 옮김", "로그인 값과 물음표 뒤는 옮기지 않음");
 });
 
 // 2026-12-28 macOS 의 Codex 세션(210mx)의 한계 줄들
