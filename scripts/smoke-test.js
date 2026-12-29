@@ -2233,6 +2233,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       [f, /\*\*합의는 마지막 회차의 판정 줄로만 정한다\.\*\*[^\n]*Architect 가 `BLOCK` 이 아닌 것이다\. Codex 에서 `codex-plan\.md` 로 계획했으면 같은 회차의 Architect 와 Critic 이 모두 `VERDICT: APPROVE`[^\n]*둘 다 새로 부른다\. `ITERATE`, `REJECT`, `BLOCK` 뒤에는[^\n]*Architect 와 Critic 에게 다시 보인다[^]*\*\*5회 안에 합의하지 못하면\*\* 3단계로 가지 않는다/, /계획에 반영하고, 그 지적을 3단계 critic 의 확인 항목/],
       [f, /`codex-plan\.md` 면 마지막 회차의 Architect 와 Critic 의 판정 줄이 모두 `VERDICT: APPROVE`/, /합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐/],
       [f, /^\| 계획 파일과 합의 \|[^\n]*`APPROVE`[^\n]*\| 2단계 \|$/m],
+      // The first round had no Critic, and after the commit two more were started on a plan written again from memory
+      [f, /^ +- \*\*3단계로 가기 직전, 코드를 고치기 전에 합의를 기록으로 확인한다\.\*\*[^\n]*지난 계획을 다시 쓰지 않는다[^]*^ +node "<F>\/plan-rounds\.mjs" "<저장소>\/\.omc\/plans"$[^]*^3\. /m],
       // The model kept leaving things out of a report it wrote itself (evidence without a file name, the order the reference had), so a script checks and writes it.
       [f, /^## 완료 보고\n\n보고를 손으로 쓰지 않는다\.[^]*^node "<F>\/front-qa-report\.mjs" "<저장소>\/\.omc\/plans\/front-qa-report\.json"$[^]*스크립트가 막았다며 보고를 손으로 써서 보내지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다/m, /Critic 의 마지막 판정 줄: <|\| 항목 \| 상태 \| 근거 \|/],
     ]),
