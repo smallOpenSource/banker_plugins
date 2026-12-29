@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // chain-stop: Claude Code's Stop hook of /banker:ultra-chain (the `hooks:` of its SKILL.md, so it runs only in a session
 // that called the skill). Runs ended in the middle of a stage with "next I will ..." as their last words, whatever the
-// text said: while a run this session records is going on, the turn does not end, and the reason is the ledger's `now`.
+// text said: while a run this session records is going on, the turn does not end, and the reason is the ledger's `now`. A run
+// that stands still gets another way on each time, and in the end the way to stop with its headline (chain-ledger.mjs, stepOf).
 //
 // Once a run has ended, the last answer is chain-final.mjs's text: a session that stopped its run read a part of that text
 // and wrote an answer of its own, without the headline. It is asked for ANSWER_BACKS times at most.
@@ -13,10 +14,9 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { asksUser, finalCommand, nowLine, readEvents, readRun, readTurn, stopCommand, summarize, waitCommand, writeTurn } from "./chain-ledger.mjs";
+import { STOP_LIMIT as LIMIT, asksUser, finalCommand, readEvents, readRun, readTurn, standing, stopCommand, summarize, turnKey, waitCommand, writeTurn } from "./chain-ledger.mjs";
 import { flat } from "./chain-spec.mjs";
 
-const LIMIT = 5; // stops in a row with no new record
 const TOTAL = 100; // all the stops of one run
 const ANSWER_BACKS = 2;
 const ANSWER_DUE = 30 * 60 * 1000; // an end older than this belongs to an earlier turn
@@ -45,19 +45,19 @@ function waits({ dir, turn }, last, prompt) {
   return true;
 }
 
-// This stop counted: { count (since the last new record), total }.
-function countStop({ dir, turn }, events) {
-  const key = `${events.length} ${events.at(-1).t}`;
-  const next = { ...turn, key, count: turn.key === key ? (turn.count ?? 0) + 1 : 1, total: (turn.total ?? 0) + 1 };
+// This stop counted: { count (since the last new record; a stop the ledger sent back is none), here (at this step), total }.
+function countStop({ dir, turn }, events, step) {
+  const key = turnKey(events), same = turn.key === key;
+  const next = { ...turn, key, step, count: same ? (turn.count ?? 0) + 1 : 1, here: same && turn.step === step ? (turn.here ?? 0) + 1 : 1, total: (turn.total ?? 0) + 1 };
   writeTurn(dir, next);
   return next;
 }
 
-function reasonFor(dir, meta, stage, count) {
-  return [`ultra-chain 실행이 아직 끝나지 않았으니 턴을 끝내지 않고 이어 함. ${nowLine(dir)}.`,
-    "이미 불러 진행 중인 안쪽 스킬(ralplan, ralph, ralph-qa)이 있으면 다시 부르지 않고 그것부터 마침. OMC 의 Stop 훅이 그 스킬을 이으라고 했으면 그 지시가 먼저임.",
+function reasonFor(dir, meta, stage, count, { text, offers }) {
+  return [`ultra-chain 실행이 아직 끝나지 않았으니 턴을 끝내지 않고 이어 함. ${text}.`,
+    ...(["plan", "build"].includes(stage) ? ["OMC 의 Stop 훅이 ralplan 이나 ralph 를 이으라고 했으면 그 지시가 먼저임."] : []),
     ...(meta.auto ? [] : [`사용자의 답을 기다리는 것이면 답을 대신 정하지 말고 ${waitCommand(dir)} 를 돌린 뒤 같은 물음을 마지막 글로 다시 보냄.`]),
-    `사용자가 그만두라고 했거나 SKILL.md 의 "멈추는 조건" 이면 ${stopCommand(dir, stage)} 로 기록하고 ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 보냄.`,
+    ...(offers ? [] : [`사용자가 그만두라고 했거나 SKILL.md 의 "멈추는 조건" 이면 ${stopCommand(dir, stage)} 로 기록하고 ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 보냄.`]),
     `(새 기록 없이 멈추려 한 횟수 ${count}/${LIMIT})`].join(" ");
 }
 
@@ -108,8 +108,9 @@ export function decide(input, env = process.env) {
   if (!events.length) return null;
   if (overall !== "running") return answerReason(run, events, input.last_assistant_message);
   if (waits(run, events.at(-1), input.prompt_id ?? null) || asksUser(run.dir)) return null;
-  const { count, total } = countStop(run, events);
-  return count > LIMIT || total > TOTAL ? null : reasonFor(run.dir, meta, current, count);
+  const record = { record: input.transcript_path };
+  const { count, total } = countStop(run, events, standing(run.dir, record).mark);
+  return count > LIMIT || total > TOTAL ? null : reasonFor(run.dir, meta, current, count, standing(run.dir, record));
 }
 
 async function main() {
