@@ -22,7 +22,7 @@ import { classify, noVisibleChangeProblems } from './classify.mjs';
 import { PREVIEWS, lookAt, toLook } from './look.mjs';
 import { addsUnmarked, checkOverlay, lostIds, markKinds, unsureLine } from './no-overlay.mjs';
 import { interactions, itemElements, pairNodes, placeOf, readPages, sideEffects } from './preview-compare.mjs';
-import { PfError, assertInputUnchanged, beginPhase, failPhase, finishPhase, hashInputs, hashJson, hashPath, phaseElapsed, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
+import { NO_REASON, PfError, assertInputUnchanged, beginPhase, failPhase, filledIn, finishPhase, hashInputs, hashJson, hashPath, phaseElapsed, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { APPROVAL_REASONS, DOC_ITEM, checkDocs, loadRun, validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { insideWords } from './wording.mjs';
@@ -557,11 +557,14 @@ function brokenNeeds(ctx, set) {
   return [...out];
 }
 
+/** Sets that say neither how to try the change nor why nobody can. */
+const untried = (sets) => sets.filter((s) => !s.probes.length && !filledIn(s.probeSkipReason)).map((s) => `${s.items.map(slot).join(', ')} 에 확인 조작이 없음. 변경 묶음의 probes 에 조작을 적거나, 할 조작이 없는 까닭을 probeSkipReason 에 적고 다시 실행. ${NO_REASON}`);
+
 async function check({ runDir, file, stdout, stderr }) {
   const ctx = material(runDir, PROPOSAL, file), path = [...ctx.docs].find(([p, d]) => d.kind === 'change-set' && resolve(runDir, p) === file)?.[0];
   if (!path) throw new PfError(`previews/changes/ 안의 변경 묶음 파일이 아님: ${file}`, 2);
   const set = ctx.docs.get(path).value, problems = checkDocs(ctx.docs, { groups: ['previews'], only: [path] }).filter((p) => p.includes(path));
-  problems.push(...brokenNeeds(ctx, set));
+  problems.push(...brokenNeeds(ctx, set), ...untried([set]));
   if (!problems.length) {
     await inBrowser(ctx.run, async (pages) => {
       for (const { item, option } of set.items) {
@@ -672,6 +675,8 @@ function saveDecisions(ctx, decisions) {
 async function build({ runDir, stdout, stderr }) {
   const ctx = material(runDir, [...PROPOSAL, 'shots/cur/index.json']), { run } = ctx, limits = run.previewLimits;
   beforeAnswer(run);
+  const bare = untried(ctx.sets);
+  if (bare.length) throw new PfError(bare.join('\n'));
   dropOldProbes(ctx);
   ctx.currentSha = hashPath(join(runDir, 'shots', 'cur'));
   const { fresh, left } = openPhase(ctx, 'previews', ['base.html', 'screen-plan.json', 'elements.json', 'shots/cur'], limits.minutes, ['items.json', 'decisions-2.json', 'previews.json']);
@@ -769,11 +774,12 @@ async function build({ runDir, stdout, stderr }) {
 
 /** Shared names of a set of changes that nobody judged yet. They are written to <dir>/candidates.json for the reviewer. */
 function unjudged(ctx, sets, records, dir) {
-  const list = unjudgedIdentifiers(ctx.base, sets, records, [ctx.cross, ctx.crossLater].filter(Boolean));
+  const given = [ctx.cross, ctx.crossLater].filter(Boolean).map((c) => ({ ...c, candidates: c.candidates.filter((x) => x.verdict !== 'unrelated' || filledIn(x.why)) }));
+  const list = unjudgedIdentifiers(ctx.base, sets, records, given);
   writeJson(join(ctx.runDir, dir, 'candidates.json'), { schemaVersion: 1, candidates: list });
   return list;
 }
-const askFor = (list, dir) => list.map((c) => `판정하지 않은 공유 식별자 후보: ${c.token} ${c.writer} ${c.reader}. ${c.where}. 후보는 ${dir}/candidates.json, 판정은 ${dir}/cross-probes.json 에 적음`);
+const askFor = (list, dir) => list.map((c) => `판정하지 않은 공유 식별자 후보: ${c.token} ${c.writer} ${c.reader}. ${c.where}. 후보는 ${dir}/candidates.json, 판정과 까닭은 ${dir}/cross-probes.json 에 적음. ${NO_REASON}`);
 const recommendedOf = (decisions) => [...targetsOf(decisions)].filter(([, t]) => t.defaultAction === 'implement').map(([item, t]) => ({ item, option: t.decision.pick })).sort((a, b) => compareItems(a.item, b.item));
 
 function candidates({ runDir, stdout }) {
@@ -948,7 +954,7 @@ function review(ctx, file, list, { checked, held = () => false, solved }) {
   const merged = list.map(({ unsure, ...c }) => { const was = old.find((o) => o.key === c.key); return { ...c, items: unsure && was && !held(was) ? was.items : c.items, spots: [...new Set([...c.spots, ...(was ? unseen(was) : [])])], verdict: was?.verdict ?? '', why: was?.why ?? '', resolution: was?.resolution ?? '', gone: false }; });
   const rest = old.filter((o) => !list.some((c) => c.key === o.key)), stays = rest.filter((o) => (!o.gone || o.resolution === 'held') && !held(o) && unseen(o).length);
   const gone = rest.filter((o) => o.verdict === 'conflict' && !stays.includes(o)).map((o) => ({ ...o, gone: true, resolution: !['', 'remaining', 'held'].includes(o.resolution) ? o.resolution : held(o) ? 'held' : solved }));
-  const groups = new Map(), judged = (c) => ['intended', 'conflict'].includes(c.verdict) && c.why.trim() !== '';
+  const groups = new Map(), judged = (c) => ['intended', 'conflict'].includes(c.verdict) && filledIn(c.why) !== '';
   for (const c of [...merged, ...stays]) { const k = hashJson([c.like ?? c.key, c.items, c.foundIn.set]); groups.set(k, [...(groups.get(k) ?? []), c]); }
   for (const list of groups.values()) {
     const given = new Map(list.filter(judged).map(({ verdict, why, resolution }) => [`${verdict} ${resolution}`, { verdict, why, resolution }]));
@@ -957,7 +963,7 @@ function review(ctx, file, list, { checked, held = () => false, solved }) {
   writeJson(path, { schemaVersion: 1, candidates: [...merged, ...stays.map((o) => ({ ...o, gone: false, resolution: o.resolution === 'held' ? '' : o.resolution })), ...gone] });
   for (const list of groups.values()) {
     const tell = (some, line) => { if (some.length) open.push(`${line(some[0])}${some.length > 1 ? `. 모양이 같은 요소 ${some.length - 1}개도 같음` : ''}`); };
-    tell(list.filter((c) => !judged(c)), (c) => `판정할 차이: ${c.kind} ${c.items.join(', ')} ${placeOf(c.foundIn)} ${c.evidence}`);
+    tell(list.filter((c) => !judged(c)), (c) => `판정할 차이: ${c.kind} ${c.items.join(', ')} ${placeOf(c.foundIn)} ${c.evidence}${c.verdict ? `. why 에 까닭이 없음. ${NO_REASON}` : ''}`);
     tell(list.filter((c) => judged(c) && c.verdict === 'conflict' && c.resolution !== 'remaining' && merged.includes(c)), (c) => `충돌이 남음: ${c.items.join(', ')} ${placeOf(c.foundIn)} ${c.evidence}`);
   }
   const record = ({ items, kind, foundIn, evidence, verdict, why, resolution }) => ({ items, kind, foundIn, evidence, verdict, why, resolution: verdict === 'conflict' ? resolution : '' });

@@ -34,6 +34,8 @@ test('an opinion made again once passes with the record of the first one, also w
 });
 for (const [name, edit, expected, freeze] of [
   ['a task nobody was asked about', (f) => { f['assignments.json'].rows[1].task = '저장'; }, /배정도 사유도 없는 과업: S01 조회/],
+  ['a task that is left out for "없음"', (f) => { f['assignments.json'].rows[1].task = '저장'; f['assignments.json'].uncoveredScreens = [{ screen: 'S01', reason: '없음' }]; }, /배정도 사유도 없는 과업: S01 조회/],
+  ['a second opinion that is not found for "N/A"', (f) => { again(f, 'not-found'); f['opinions.json'].opinions[0].verdictReason = 'N/A'; }, /판정의 까닭이 없음: O01\. 검토 에이전트에 다시 맡겨/, true],
   ['a task the screen does not have', (f) => { f['assignments.json'].rows.push({ personaId: 'P01', screen: 'S01', task: '삭제' }); }, /화면의 과업이 아닌 글이 있음: S01 삭제/],
   ['an opinion about another screen', (f) => {
     const s = f['screen-plan.json'].screens; s.push({ ...structuredClone(s[0]), id: 'S02' }); f['assignments.json'].uncoveredScreens = [{ screen: 'S01', reason: '인원 부족' }];
@@ -100,11 +102,16 @@ const seen = (f) => { f['screen-plan.json'].screens[0].observed = ['저장한 �
 test('items check names every finding without an item or a reason at once, together with the other problems', async (t) => {
   const dir = proposalRun(t, (f) => { seen(f); delete f['items.json'].excluded; f['items.json'].items[2].wording[0].before = '없는 값'; }), r = await pf(dir, 'items', 'check');
   assert.equal(r.code, 1, r.out);
-  assert.match(r.err, /before 가 화면의 값과 다름[^]*지적 4건\. .*excluded 에 번호와 까닭을 적음\n {2}O02\t무엇을 저장하는지 모르겠음\n {2}U01\t전화가 많음\n {2}S01:observed1\t저장한 시각이 없음\n {2}S01:observed2\t글씨가 흐림\n/);
+  assert.match(r.err, /before 가 화면의 값과 다름[^]*지적 4건\. .*excluded 에 번호와 까닭을 적음\. '없음' 은 까닭이 아님\n {2}O02\t무엇을 저장하는지 모르겠음\n {2}U01\t전화가 많음\n {2}S01:observed1\t저장한 시각이 없음\n {2}S01:observed2\t글씨가 흐림\n/);
   assert.doesNotMatch(r.err, /O01\t/);
   change(dir, 'items.json', (v) => { v.items[2].wording[0].before = '저장'; v.items[0].observed = ['S01:observed2']; v.excluded = [{ sources: ['O02', 'U01', 'S01:observed1'], why: '업무 규칙을 화면에서 알 수 없음' }]; });
+  change(dir, 'items.json', (v) => { v.excluded[0].why = '없음'; });
+  assert.match((await pf(dir, 'items', 'check')).err, /지적 3건\. /);
+  change(dir, 'items.json', (v) => { v.excluded[0].why = '업무 규칙을 화면에서 알 수 없음'; });
   const good = await pf(dir, 'items', 'check');
   assert.equal(good.code, 0, good.err);
+  change(dir, 'items.json', (v) => { v.excluded[0].why = '없음'; });
+  assert.equal((await pf(dir, 'items', 'check')).code, 0, 'a step that is closed stays closed');
 });
 test('an opinion without a problem, or not found on the screen, needs no reason; one about the whole screen does', async (t) => {
   for (const [more, code] of [[{ stance: 'no-issue' }, 0], [{ verdict: 'not-found', verdictReason: '여섯 자리라는 전제가 화면에 없음' }, 0], [{ verdict: 'screen-wide' }, 1]]) {

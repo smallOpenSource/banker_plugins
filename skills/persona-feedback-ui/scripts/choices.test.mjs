@@ -94,10 +94,10 @@ describe('in the browser', { skip: SKIP }, () => {
     assert.equal(first.code, 0, first.err);
   });
   after(() => { names.forEach((n, i) => { if (was[i] === undefined) delete process.env[n]; else process.env[n] = was[i]; }); removeProfile(root); });
-  const plan = (screens, unpressed = []) => {
+  const plan = (screens, unpressed = [], reason = '같은 틀') => {
     writeJson(join(runDir, 'screen-plan.json'), { schemaVersion: 1, groups: [{ id: 'g', name: 'g', screens: Object.keys(screens) }],
       screens: Object.entries(screens).map(([id, states]) => ({ id, title: 't', route: '', scope: 'screen', viewport: 'desktop', priority: 1, tasks: ['t'], observed: [], cautions: [], states: Object.entries(states).map(([key, steps]) => ({ key, caption: key, steps, ready: null, clip: null })) })) });
-    writeJson(join(runDir, 'coverage.json'), { schemaVersion: 1, unpressed: unpressed.map((selector) => ({ screen: 'S01', selector, name: '', reason: '같은 틀' })), notReached: [] });
+    writeJson(join(runDir, 'coverage.json'), { schemaVersion: 1, unpressed: unpressed.map((selector) => ({ screen: 'S01', selector, name: '', reason })), notReached: [] });
   };
 
   test('explore names what was not chosen, and preflight goes on once it was chosen, planned or given a reason', LONG, async () => {
@@ -107,11 +107,13 @@ describe('in the browser', { skip: SKIP }, () => {
     await pf('explore', 'act', 'click', '--selector', '#tomorrow');
     await pf('explore', 'act', 'fill', '--selector', '#floor', '--value', '2');
     assert.deepEqual(linesOf((await pf('explore', 'snapshot')).out), [['#floor', '4층'], YEAR, WAY]);
+    plan({ S01: { a: [], inner: [click('#inner')] } }, ['#year', '#floor'], '해당 없음');
+    assert.deepEqual(linesOf((await pf('preflight')).err).map(([s]) => s), ['#floor', '#year'], 'that is no reason');
     plan({ S01: { a: [], inner: [click('#inner')] } }, ['#year']);
     const stopped = await pf('preflight');
     assert.equal(stopped.code, 1);
     assert.deepEqual(linesOf(stopped.err), [['#floor', '4층']]);
-    assert.match(stopped.err, /coverage\.json 의 unpressed 에 위 선택자마다 한 줄로 까닭을 적은 뒤 다시 실행/);
+    assert.match(stopped.err, /coverage\.json 의 unpressed 에 위 선택자마다 한 줄로 까닭을 적은 뒤 다시 실행\. '없음' 은 까닭이 아님/);
     plan({ S01: { a: [], inner: [click('#inner')], none: [{ do: 'fill', selector: '#floor', value: '4' }] } }, ['#year']);
     const good = await pf('preflight');
     assert.equal(good.code, 0, good.err);

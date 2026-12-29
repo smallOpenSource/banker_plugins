@@ -59,6 +59,7 @@ export function hashPath(path) {
 // The same words as in commands/front-qa/front-qa-report.mjs.
 const NOTHING = /^(?:(?:(?:해당|(?:사용자의? ?)?답)[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
 /** A reason that somebody wrote, or '' when it only says that there is none. */
+export const NO_REASON = "'없음' 은 까닭이 아님";
 export const filledIn = (v) => { const s = (v ?? '').trim(); return NOTHING.test(s.replace(/[\s.!]+$/, '')) ? '' : s; };
 export const parseJson = (text) => JSON.parse(text.replace(/^\uFEFF/, ''));
 

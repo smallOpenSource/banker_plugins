@@ -17,7 +17,7 @@ import { documentText, rebuild, rebuildProblems, recordProblems, unjudgedIdentif
 import { requireApproval } from './checkpoint.mjs';
 import { addsUnmarked, checkOverlay, lostIds, markKinds, rejectedTraces, uncommented, unsureLine } from './no-overlay.mjs';
 import { pickStates, commands as previewCommands } from './preview.mjs';
-import { PfError, assertInputUnchanged, beginPhase, failPhase, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
+import { PfError, assertInputUnchanged, beginPhase, failPhase, filledIn, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { APPROVAL_REASONS, DOC_ITEM, checkDocs, loadRun, validate } from './schema.mjs';
 import { ADDED, agreedTexts, insideWords, lateTexts, noteCopy } from './wording.mjs';
 import { removeTree } from '../remove-tree.mjs';
@@ -185,7 +185,7 @@ function carryVerdicts(m) {
   const [now, before] = [REVIEW, 'previews/review.json'].map((f) => join(runDir, f));
   if (!existsSync(now) || !existsSync(before)) return 0;
   const values = (c) => c.evidence.replace(/\. 같은 차이가 다른 \d+곳에도 있음$/, ''), isDifference = (c) => c.kind !== 'replay' && / 의 [\w:.]+: /.test(c.evidence);
-  const judged = readJson(before).candidates.filter((c) => !c.gone && isDifference(c) && ['intended', 'conflict'].includes(c.verdict) && c.why.trim() && !c.items.some((id) => others.includes(id)) && !absent(c.why)), review = readJson(now);
+  const judged = readJson(before).candidates.filter((c) => !c.gone && isDifference(c) && ['intended', 'conflict'].includes(c.verdict) && filledIn(c.why) && !c.items.some((id) => others.includes(id)) && !absent(c.why)), review = readJson(now);
   const earlier = (c) => judged.find((o) => o.kind === c.kind && hashJson([...o.items].sort()) === hashJson([...c.items].sort()) && values(o) === values(c));
   const same = review.candidates.filter((c) => !c.gone && !c.verdict && !c.why && earlier(c));
   for (const c of same) { const { verdict, why } = earlier(c); Object.assign(c, { verdict, why }); }
