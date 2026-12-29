@@ -31,10 +31,11 @@ N=$(node -v 2>/dev/null); M=$(npm -v 2>/dev/null); OK=
 case "$N" in v2[2-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) [ -z "$M" ] || OK=1 ;; esac   # node 22 이상이고 npm 도 돎
 if [ -n "$OK" ]; then echo "판정: 이미 있음 - 아무것도 깔지 않음. node $N ($(command -v node)), npm $M ($(command -v npm))"
 else
-  [ -s "$HOME/.nvm/nvm.sh" ] && echo "nvm=설치됨" || echo "nvm=미설치"
+  W=; case "$(uname -s):$(command -v nvm)" in MINGW*:*/*|MSYS*:*/*|CYGWIN*:*/*) W=". nvm-windows 가 있으니 winget 으로 깔지 않고, 네트워크 확인 뒤 5절의 nvm 명령 둘(install lts, use)만 침" ;; esac
+  if [ -n "$W" ]; then echo "nvm-windows=설치됨"; elif [ -s "$HOME/.nvm/nvm.sh" ]; then echo "nvm=설치됨"; else echo "nvm=미설치"; fi
   H=; X=; for t in curl git; do if command -v "$t" >/dev/null; then H="$H $t"; else X="$X $t"; fi; done
   echo "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것:${H:- 없음}. 없던 것:${X:- 없음}"
-  echo "판정: 설치 필요 - node ${N:-없음}, npm ${M:-없음} (node 22 이상과 npm 이 함께 있어야 함)"
+  echo "판정: 설치 필요 - node ${N:-없음}, npm ${M:-없음} (node 22 이상과 npm 이 함께 있어야 함)$W"
 fi
 ```
 ```powershell
@@ -45,8 +46,8 @@ $m = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { npm.cmd -v 2>$null
 if ("$n" -match '^v(\d+)\.' -and [int]$Matches[1] -ge 22 -and $m) {
   "판정: 이미 있음 - 아무것도 깔지 않음. node $n ($((Get-Command node).Source)), npm $m ($((Get-Command npm.cmd).Source))"
 } else {
-  if (Get-Command nvm -ErrorAction SilentlyContinue) { "nvm-windows: $(nvm version)" } else { 'nvm-windows: 미설치' }
-  "판정: 설치 필요 - node $(if ($n) { $n } else { '없음' }), npm $(if ($m) { $m } else { '없음' }) (node 22 이상과 npm 이 함께 있어야 함)"
+  if (Get-Command nvm -ErrorAction SilentlyContinue) { "nvm-windows: $(nvm version)"; $w = ". nvm-windows 가 있으니 winget 으로 깔지 않고, 네트워크 확인 뒤 5절의 nvm 명령 둘(install lts, use)만 침" } else { 'nvm-windows: 미설치' }
+  "판정: 설치 필요 - node $(if ($n) { $n } else { '없음' }), npm $(if ($m) { $m } else { '없음' }) (node 22 이상과 npm 이 함께 있어야 함)$w"
 }
 ```
 - **`판정: 이미 있음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다.** nvm 이 없어도 nvm 과 Node 를 깔지 않고, 기본 버전과 rc 파일을 바꾸지 않는다. 네트워크 확인도 하지 않는다. 판정 줄의 판과 자리도 적고 변경은 "없음" 으로 적는다.
@@ -155,7 +156,7 @@ curl은 기본 내장. Apple Silicon/Intel 차이는 Homebrew prefix 정도로 n
 - Homebrew의 `nvm` formula도 존재하나 `NVM_DIR` 캐비어트가 있어 **공식 curl 스크립트를 우선** 권장(공식 문서 기준).
 
 ## 5. Windows 10/11
-멀티버전 전환이 불필요하면 winget 단일 설치가 가장 단순:
+nvm-windows 가 이미 있으면(0절의 판정 줄에 나옴) winget 줄은 치지 않고 아래의 `nvm install lts` 와 `nvm use` 만 친다. 없고 멀티버전 전환이 불필요하면 winget 단일 설치가 가장 단순:
 ```powershell
 winget install --id OpenJS.NodeJS.LTS -e
 node -v; npm -v

@@ -19,6 +19,8 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { decide, replyIn } from "../hooks/reply-check.mjs";
+import { pwshEnv } from "./test-fixtures/pwsh-env.mjs";
+import { PS } from "./test-fixtures/setup-check-kit.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 // 배포되는 폴더와 CI. 시험 파일은 뺀다.
@@ -313,6 +315,29 @@ test("setup-node 의 감지가 node 22 이상과 npm 이 돌면 깔지 않음으
     assert.equal(say("", ""), need("없음", "없음"));
   }
   assert.match(branches(file), /\n- \*\*`판정: 이미 있음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다\.\*\* nvm 이 없어도[^\n]*rc 파일을 바꾸지 않는다/);
+});
+
+// nvm-windows 만 있는 기기의 Git Bash 에서 nvm=미설치 로 찍어, 함께 깔지 말라는 winget 의 Node 를 깔 수 있었다
+test("setup-node 의 감지가 nvm-windows 만 있으면 winget 으로 깔지 말고 nvm 으로 깔라고 두 셸에서 같게 판정함", (t) => {
+  const part = section("skills/setup-node/SKILL.md", "## 0. 감지"), code = (lang) => new RegExp(`\`\`\`${lang}\\n([\\s\\S]*?)\`\`\``).exec(part)[1];
+  const need = "판정: 설치 필요 - node 없음, npm 없음 (node 22 이상과 npm 이 함께 있어야 함)", want = `${need}. nvm-windows 가 있으니 winget 으로 깔지 않고, 네트워크 확인 뒤 5절의 nvm 명령 둘(install lts, use)만 침`;
+  const have = "판정: 이미 있음 - 아무것도 깔지 않음. node v22.23.3 (node), npm 10.9.9 (npm)", node = { node: "v22.23.3", npm: "10.9.9" };
+  if (!WINDOWS) for (const sh of SHELLS) {
+    const say = (tools) => judge(t, sh, code("bash"), tools);
+    for (const uname of ["MINGW64_NT-10.0-19045", "MSYS_NT-10.0-19045"]) assert.deepEqual([say({ uname, nvm: "1.2.2" }), say({ uname }), say({ uname, nvm: "1.2.2", ...node })], [want, need, have], uname);
+    assert.equal(say({ uname: "Linux", nvm: "1.2.2" }), need, "Windows 가 아니면 nvm-windows 라고 하지 않음");
+    assert.equal(judge(t, sh, `nvm() { :; }\n${code("bash")}`, { uname: "MINGW64_NT-10.0-19045" }), need, "nvm.sh 의 함수는 nvm-windows 가 아님");
+  }
+  if (!PS) return;
+  const { home, env } = pwshEnv(), file = join(home, "node.ps1");
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  for (const [tools, says] of [[["nvm"], want], [[], need], [["nvm", "node", "npm.cmd"], have.replace("(npm)", "(npm.cmd)")]]) {
+    const fake = `function Get-Command([string]$Name) { if ($Name -in @(${tools.map((n) => `'${n}'`).join(", ")})) { [pscustomobject]@{ Source = $Name } } }\nfunction winget { }\nfunction nvm { '1.2.2' }\nfunction node { 'v22.23.3' }\nfunction npm.cmd { '10.9.9' }`;
+    writeFileSync(file, `\ufeff[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${fake}\n${code("powershell")}\n`);
+    const r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WINDOWS ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env });
+    assert.deepEqual([r.stdout.split(/\r?\n/).filter((l) => l.startsWith("판정: ")), r.stderr], [[says], ""]);
+  }
+  assert.match(section("skills/setup-node/SKILL.md", "## 5. Windows"), /\nnvm-windows 가 이미 있으면[^\n]*winget 줄은 치지 않고/);
 });
 
 // 설치 줄이 curl 과 git 을 묶어 깔아, 이미 있던 curl 을 이번에 깔았다고 적은 보고가 있었다
