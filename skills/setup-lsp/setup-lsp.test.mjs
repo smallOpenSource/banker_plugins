@@ -403,3 +403,20 @@ test("jdtls: 그 자리가 끊긴 링크여도 깔림", POSIX, () => {
   const r = jdtls("jd-link", { before: (at) => symlinkSync(join(root, "없는 곳"), at) });
   assert.deepEqual([r.failed, r.now, r.left], [false, "새 판", ["jdtls.tar.gz", "old"]]);
 });
+
+// jdtls 는 파일이 있는지만 보고 끝났는데, Java 가 21 미만이면 아무 말 없이 죽는다. 표준 입력이 닫혀도 끝나지 않아 다른 서버와 같은 줄로는 멈춘다(실측)
+test("검증의 lsp_ok: 답하는 jdtls 만 ✓ 이고, 죽은 것은 ✗ 이며, 표준 입력이 닫혀도 끝나지 않는 서버에서 멈추지 않음", POSIX, () => {
+  const lines = SKILL.split("\n"), fn = lines.find((l) => l.startsWith("lsp_ok() {")), call = lines.find((l) => /^LSP_WAIT=\d+ lsp_ok jdtls /.test(l));
+  assert.ok(fn && call);
+  const dir = join(root, "lsp-ok");
+  mkdirSync(dir);
+  const say = (body) => {
+    writeFileSync(join(dir, "jdtls"), `#!/bin/sh\nexec "${process.execPath}" -e '${body}'\n`, { mode: 0o755 });
+    const r = spawnSync("bash", ["-c", `${fn}\n${call.replace(/^LSP_WAIT=\d+/, "LSP_WAIT=2")}`], { encoding: "utf8", timeout: 60_000, env: { HOME: dir, PATH: `${dir}:/usr/bin:/bin` } });
+    assert.equal(r.error, undefined, "끝나지 않음");
+    return r.stdout.trim();
+  };
+  // 답한 뒤 exit 알림을 받아야만 끝남
+  assert.equal(say(`setInterval(() => {}, 1000); process.stdin.on("data", (d) => { if (/initialize/.test(d)) process.stdout.write("{\\"capabilities\\":{}}\\n"); if (/"exit"/.test(d)) process.exit(0); });`), "✓ jdtls initialize");
+  assert.equal(say("process.exit(13)"), "✗ jdtls initialize 에 답하지 않음");
+});

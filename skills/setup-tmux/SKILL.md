@@ -1,6 +1,12 @@
 ---
 name: setup-tmux
 description: "OMC 의 `team` 과 worktree 세션, OMX 의 `$team` 과 HUD 에 필요한 tmux 를 OS 에 맞춰 설치(Windows 는 psmux). Rocky8 은 3.6a 를 소스에서 빌드. 'setup-tmux'/'tmux 설치'/'psmux 설치' 또는 `/banker:setup` 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -129,22 +135,19 @@ else {
 worker 가 `/tmp` 등 소유권이 모호한 경로에서 실행되면 이 설정 없이는 worktree 생성이 막힌다.
 
 ## 검증 (보고 의무)
+설치 뒤의 첫 보고에도, 되는 것과 판을 묻는 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. 아무것도 내려받지 않는다. 도구의 시간 제한을 600초로 준다.
 ```bash
-tmux -V                                             # 존재 확인 (>=3.2)
-type -a tmux 2>/dev/null | head -1                   # Rocky8 에서 이번에 빌드했으면 첫 줄이 /usr/local/bin/tmux 여야 함
-tmux new-session -d -s _t && tmux kill-session -t _t && echo "tmux 실동작 OK"
-command -v git >/dev/null && git config --global --get safe.directory || echo "safe.directory: git 이 없거나 적힌 것이 없음"
-for c in omc omx; do command -v $c >/dev/null && echo "$c: $($c --version 2>&1 | head -1)" || echo "$c: 없음"; done   # Claude Code 는 omc, Codex 는 omx 줄을 봄
+bash "<S>/scripts/setup-check.sh"
 ```
-Windows: `tmux -V`(psmux 버전) + `Get-Command tmux` + `Get-Command omx -ErrorAction SilentlyContinue`(Claude Code 는 `omc`. 있으면 `omx --version`).
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
+```
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 그 뒤의 `[다음 물음]` 줄은 넣지 않는다. 글에 없는 것은 된다거나 안 된다고 적지 않는다.
+- Rocky8 에서 이번에 빌드했으면 글의 `tmux` 자리가 `/usr/local/bin/tmux` 여야 한다.
+- 스크립트가 `[보낼 글 끝]` 을 내지 못했으면 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
 
-4-field 보고: 변경(설치 방법·버전·2절이 낸 `답에 그대로 옮길 줄:` 뒤의 글) / Evidence(위 출력) / 검증(new-session→
-kill-session 성공) / Unknown(sudo 권한 없어 소스빌드 불가 등).
-
-되는 것과 안 되는 것을 말할 때(뒤이은 물음에 답할 때도 같음):
-- 되는 것에는 이 세션에서 실행해 확인한 것만 판과 함께 적는다(tmux 는 `tmux -V` 값).
-- 이 스킬은 omc, omx 를 깔지 않는다. 위 확인이 `없음` 이면 "없음" 과 칠 명령(Claude Code `/banker:setup-omc`, Codex `$banker-setup-omx`, 플러그인 `$banker:setup-omx`)을 적는다. 확인하지 않았으면 "미확인" 으로 적는다.
-- `team`, `$team`, HUD, `omx --madmax` 는 omc, omx 가 있어도 tmux 세션 안에서 실행해 보지 않았으면 "미확인" 으로 적는다.
+4-field 보고: 변경(설치 방법·버전·2절이 낸 `답에 그대로 옮길 줄:` 뒤의 글) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(sudo 권한 없어 소스빌드 불가 등).
 
 ## 함정
 - **Rocky8 빌드 의존성 누락**: `libevent-devel`/`ncurses-devel`/`byacc` 없이 `./configure` 하면

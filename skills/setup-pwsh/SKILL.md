@@ -77,40 +77,15 @@ $L = if (-not (Get-Command git -ErrorAction SilentlyContinue)) { "정하지 않�
 "답에 그대로 옮길 줄: git core.autocrlf(전역): $L"
 ```
 
-## 2. `$PROFILE` 작성 - UTF-8 무BOM 전용 경로
-**`Add-Content`/`Out-File -Encoding UTF8` 금지** - 둘 다 CP949 재인코딩 또는 UTF-8 BOM 혼입으로
-이후 한글 주석·파싱을 깨뜨린다. 반드시 아래 방식만 쓴다:
+## 2. `$PROFILE` 작성
+Java 21 이나 Python 이 없어도 돌린다. 프로필은 이 한 줄로만 쓰고, 손으로 쓰거나 경로를 채워 넣지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다.
 ```powershell
-# 5.1 의 $PROFILE 은 pwsh 7 이 읽지 않는 다른 파일(WindowsPowerShell 폴더)이다. 5.1 에서 돌려도 pwsh 7 의 파일에 쓴다
-$prof = $PROFILE -replace '\\WindowsPowerShell\\(?=[^\\]+$)', '\PowerShell\'
-New-Item -ItemType Directory -Force -Path (Split-Path $prof) | Out-Null   # 프로필 폴더는 처음에 없다
-$marker = "# BANKER_PWSH_BEGIN"
-$existing = if (Test-Path -LiteralPath $prof) { [System.IO.File]::ReadAllText($prof) } else { "" }
-$L = "이 명령 전에 이미 BANKER_PWSH 블록이 있어 바꾸지 않음"
-if ($existing -notmatch [regex]::Escape($marker)) {
-  # <java21-bin>/<python-dir> 은 실제 설치 경로로 교체 - 추정 금지, §0/설치 로그에서 확인 후 채운다
-  # (winget install Microsoft.OpenJDK.21 후 `Get-ChildItem "$env:ProgramFiles" -Filter "*jdk-21*"` 등으로 확인)
-  $block = @"
-$marker
-# PATH 순서: Java21 우선(잔존 구버전 Java 덮기) -> python -> ~/.local/bin -> jdtls
-`$env:PATH = "<java21-bin>;`$env:PATH"
-`$env:PATH = "`$env:PATH;<python-dir>"
-`$env:PATH = "`$env:PATH;`$HOME\.local\bin"
-`$env:PATH = "`$env:PATH;`$HOME\.local\jdtls\bin"
-# BANKER_PWSH_END
-"@
-  $content = $existing + "`n" + $block
-  try {
-    [System.IO.File]::WriteAllText($prof, $content, (New-Object System.Text.UTF8Encoding($false)))
-    $L = "이번에 PATH 를 정하는 블록을 더함. 되돌리려면 그 파일에서 BANKER_PWSH_BEGIN 줄부터 BANKER_PWSH_END 줄까지 지움"
-  } catch { $L = "블록을 쓰지 못함. 오류: $_" }
-}
-"답에 그대로 옮길 줄: ${prof}: $L"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/profile.ps1"
 ```
-- PATH 순서 원칙: **Java21 을 맨 앞**에 둬 PATH 상에 남아있을 수 있는 구버전 Java 를 덮고, 그다음
-  python, `~/.local/bin`, jdtls 순으로 이어붙인다.
-- 마커 블록(`# BANKER_PWSH_BEGIN`/`END`)으로 재실행해도 중복 append 되지 않는다(사용자 기존 내용은
-  보존).
+- Java 21 의 `bin` 과 진짜 Python 의 폴더를 스스로 찾아(스토어 별칭은 뺌) 있는 것만 넣는다. 순서는 Java 21(남은 옛 Java 를 덮음), 원래 PATH, Python, `~/.local/bin`, jdtls 다.
+- 5.1 에서 돌려도 pwsh 7 이 읽는 파일에 BOM 없는 UTF-8 로 쓴다. 블록 밖의 글은 그대로 둔다.
+- 나중에 Java 나 Python 을 깔았으면 다시 돌린다. 블록이 지금 깔린 것에 맞춰진다. 사람이 안을 고친 블록은 덮지 않고 알린다.
+- 종료 1 은 쓰지 못한 것이다. 까닭은 `답에 그대로 옮길 줄:` 에 있다.
 
 ## 3. 런타임 배선 적용
 **Claude Code** - `settings.json` 에 기존 키를 보존하며 병합:
@@ -138,21 +113,15 @@ pwsh -v
 $PSVersionTable.PSVersion
 git config --get core.autocrlf                                     # input 기대
 
-$prof = $PROFILE -replace '\\WindowsPowerShell\\(?=[^\\]+$)', '\PowerShell\'   # §2 와 같은 파일
-$b = [System.IO.File]::ReadAllBytes($prof)[0..2]
-if (("{0:X2}{1:X2}{2:X2}" -f $b[0],$b[1],$b[2]) -eq "EFBBBF") { "BOM 있음 -- 재작성 필요" } else { "무BOM 확인" }
-
-# 새 pwsh 가 제 프로필을 읽은 뒤, 거기에 블록이 있고 오류가 없었는지 본다
-pwsh -NoLogo -Command 'if (-not $Error.Count -and (Select-String -LiteralPath $PROFILE -SimpleMatch BANKER_PWSH_BEGIN -Quiet -ErrorAction SilentlyContinue)) { ''profile-load-ok'' } else { ''프로필이 읽히지 않음''; $PROFILE; $Error }'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/profile.ps1" -Check   # 무BOM 인지, 새 pwsh 가 오류 없이 읽는지. 바꾸지 않음. 프로필이 없으면 "프로필 없음"
 ```
-4-field 보고: 변경(설치 패키지·`$PROFILE` 마커블록·settings.json 병합 여부) / Evidence(위 출력) /
+4-field 보고: 변경(설치 패키지·2절이 낸 `답에 그대로 옮길 줄:` 뒤의 글 모두·settings.json 병합 여부) / Evidence(위 출력) /
 검증(무BOM·`profile-load-ok`·autocrlf=input) / Unknown(관리자 권한이 필요한 항목 등).
 
 ## 함정
 - **`$PROFILE` 은 셸마다 다르다**: 5.1 은 `문서\WindowsPowerShell`, pwsh 7 은 `문서\PowerShell` 폴더의 파일이다.
   5.1 에서 `$PROFILE` 에 그대로 쓰면 pwsh 7 은 읽지 않는다.
-- **CP949/BOM 오염**: 프로필은 오직 `[System.IO.File]::WriteAllText(..., UTF8Encoding($false))`
-  로만 쓴다 - `Add-Content`/`Out-File -Encoding UTF8` 은 절대 쓰지 않는다.
+- **CP949/BOM 오염**: 프로필을 `Add-Content`, `Out-File -Encoding UTF8` 로 고치지 않는다. CP949 로 다시 적히거나 BOM 이 들어간다.
 - **MS Store Python stub**: `python`/`python3` 를 MS Store 앱 실행 별칭(App execution aliases)이
   가로채 스토어를 여는 경우가 있다 → 설정 → 앱 → 고급 앱 설정 → 앱 실행 별칭에서 꺼야 실제 설치된
   Python 이 잡힌다.

@@ -341,9 +341,10 @@ vtsls --version
 bash-language-server --version
 ruff --version
 which jdtls && ls ~/.local/jdtls/plugins | grep '^org.eclipse.jdt.ls.core_'   # 판은 파일 이름으로 봄. jdtls 에 --version 을 주면 서버가 떠서 끝나지 않음(실측)
-# 깐 서버가 initialize 에 답하는지. 표준 입력이 먼저 닫히면 답하기 전에 끝나므로 8초 열어 둠
-lsp_ok() { B='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}'; { printf 'Content-Length: %d\r\n\r\n%s' "${#B}" "$B"; sleep 8; } | "$@" 2>/dev/null | grep -qa '"capabilities"' && echo "✓ ${1} initialize" || echo "✗ ${1} initialize 에 답하지 않음"; }
+# 깐 서버가 initialize 에 답하는지. 표준 입력이 먼저 닫히면 답하기 전에 끝나므로 8초 열어 두고, 닫혀도 끝나지 않는 서버(jdtls)는 exit 알림으로 끝냄
+lsp_ok() { B='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}'; X='{"jsonrpc":"2.0","method":"exit"}'; { printf 'Content-Length: %d\r\n\r\n%s' "${#B}" "$B"; sleep "${LSP_WAIT:-8}"; printf 'Content-Length: %d\r\n\r\n%s' "${#X}" "$X"; } | "$@" 2>/dev/null | grep -qa '"capabilities"' && echo "✓ ${1} initialize" || echo "✗ ${1} initialize 에 답하지 않음"; }
 lsp_ok vtsls --stdio; lsp_ok bash-language-server start; lsp_ok basedpyright-langserver --stdio; lsp_ok ruff server     # 깐 것만
+LSP_WAIT=40 lsp_ok jdtls -data ~/.cache/banker/jdtls-check     # 깔았을 때만. 40초쯤 걸림. Java 가 21 미만이면 파일이 있어도 여기서 ✗
 # Codex 만:
 codex-lsp-bridge --help | head -3
 grep -q 'lsp_bridge' "${CODEX_HOME:-$HOME/.codex}/config.toml" && echo "✓ config.toml lsp_bridge" || echo "✗ 미등록"

@@ -1034,7 +1034,7 @@ test("마지막 보고가 넘쳤던 자리, 다시 읽기, 원본에 없는 판�
   assert.match(section("skills/summary-wiki/SKILL.md", "### 4. 검증"), /node "<S>\/scripts\/digest-check\.mjs" docs\/wiki-digest\.md --before /);
 });
 
-// 203wd 의 motion-graphic-setup 은 "오프라인이면 되지 않을 수 있음" 을 빼고 다시 썼다. 일곱 스킬의 확인 스크립트는 이름이 같아 훅의 인자도 같다
+// 203wd 의 motion-graphic-setup 은 "오프라인이면 되지 않을 수 있음" 을 빼고 다시 썼다. 여덟 스킬의 확인 스크립트는 이름이 같아 훅의 인자도 같다
 const CHECKED = FILES.filter((file) => /^skills\/[^/]+\/scripts\/setup-check\.sh$/.test(file)).map((file) => file.split("/")[1]);
 const HOOK = /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: '([^'\n]+)'\n          timeout: 10$/;
 /** 도구 호출과 그 결과로 만든 한 턴에서, 답이 answer 일 때 훅이 돌려주는 이유. 막지 않으면 "" */
@@ -1046,7 +1046,7 @@ function stopped(answer, runs, more = {}) {
 const checkRun = (skill, text, ext = "sh") => [`bash "/p/skills/${skill}/scripts/setup-check.${ext}"`, `[보낼 글]\n${text}\n[보낼 글 끝]\n[다음 물음] 다시 돌림\n`];
 
 test("보낼 글을 내는 설치 스킬은 모두 같은 Stop 훅을 달고, 인자는 .sh 와 .ps1 에 모두 걸림", () => {
-  assert.deepEqual(CHECKED.toSorted(), ["docs-setup", "motion-graphic-setup", "setup-java", "setup-node", "setup-python", "setup-sandbox", "vertical-pptx-setup"]);
+  assert.deepEqual(CHECKED.toSorted(), ["docs-setup", "motion-graphic-setup", "setup-java", "setup-node", "setup-python", "setup-sandbox", "setup-tmux", "vertical-pptx-setup"]);
   for (const skill of CHECKED) {
     // 한 줄이 셸마다 어떻게 도는지는 hooks/with-node.test.mjs 가 본다
     assert.equal(HOOK.exec(read(`skills/${skill}/SKILL.md`).split("\n---\n")[0])?.[1], HOOK.exec(read("skills/setup-node/SKILL.md").split("\n---\n")[0])[1], skill);
