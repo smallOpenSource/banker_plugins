@@ -2,7 +2,7 @@
 // 실행: node --test skills/setup-python/scripts/rc-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -16,6 +16,10 @@ const root = mkdtempSync(join(tmpdir(), "banker rc lines-"));
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 const SHELLS = WIN ? [] : ["/bin/bash", "/bin/zsh"].filter(existsSync);
 const SECRET = "export TOKEN=s3cret\n", SAID = "답에 그대로 옮길 줄: ", UNDO = ". 되돌리려면 이 파일에서 이것을 모두 지움";
+// 진짜 sudo, dnf, python, node 에 닿지 않게, 이 도구들만 든 폴더를 PATH 로 씀
+const CORE = join(root, "core");
+mkdirSync(CORE);
+if (!WIN) for (const n of ["sh", "bash", "awk", "cat", "chmod", "grep", "mkdir", "mktemp", "sed", "tee"]) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(CORE, n));
 let made = 0;
 /** 파일들을 둔 새 홈 */
 function newHome(files = {}) {
@@ -24,9 +28,9 @@ function newHome(files = {}) {
   for (const [name, text] of Object.entries(files)) { mkdirSync(dirname(join(home, name)), { recursive: true }); writeFileSync(join(home, name), text, { mode: 0o755 }); }
   return home;
 }
-/** 가짜만 든 bin 이 PATH 의 앞에 있는 새 셸. 표준 입력을 닫아 bash 가 설정 파일을 읽지 않게 함 */
+/** PATH 가 홈의 가짜와 CORE 뿐인 새 셸. 표준 입력을 닫아 bash 가 설정 파일을 읽지 않게 함 */
 function run(sh, home, script, env = {}) {
-  const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", script], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: home, SHELL: sh, TMPDIR: root, PATH: `${home}/bin:/usr/bin:/bin`, ...env } });
+  const r = spawnSync(sh, [...(sh.endsWith("zsh") ? ["-f"] : ["--noprofile", "--norc"]), "-c", script], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: home, SHELL: sh, TMPDIR: root, PATH: `${home}/bin:${CORE}`, ...env } });
   assert.doesNotMatch(r.stdout + r.stderr, /s3cret/);
   return { ...r, said: r.stdout.split("\n").filter((l) => l.startsWith(SAID)).map((l) => l.slice(SAID.length).replaceAll(home, "~")) };
 }
