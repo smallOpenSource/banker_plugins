@@ -29,7 +29,8 @@
 // at most; then it ends with that fact in the last answer. The build does not start while product files changed since
 // `init` have no reason on the checklist: chain-early.mjs. The visual stage also does not end while a mock page
 // changed after its approval has no reason on the checklist. The interview is sent back twice at most for a spec that does
-// not have its form: chain-spec.mjs. A critic round of the build stage takes its seats' verdicts
+// not have its form: chain-spec.mjs. The mock is sent back twice at most for output lines no expected file has, or an
+// expected output it does not show: chain-frame.mjs. A critic round of the build stage takes its seats' verdicts
 // from their sub-agents' own answers: critic-seats.mjs; a round whose seats it cannot tell apart is sent back four
 // times at most, with what to do next. An --auto run that stops a stage with nothing of it done is sent back twice
 // a step at most, each time with another way on (stepOf), and never once a stop has been offered; a stage that can still
@@ -52,7 +53,7 @@ import { buildFacts, settledWords } from "./chain-facts.mjs";
 import { saidSo, skipsIn, unsaid, userWords } from "./chain-said.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
 import { compareExpected, isOutput } from "./chain-compare.mjs";
-import { framesOf, viewsOf, writeFrames } from "./chain-frame.mjs";
+import { framesOf, gapWords, viewsOf, writeFrames } from "./chain-frame.mjs";
 import { DECIDED, SPEC_FORM, specChecklist, specGap, specLines } from "./chain-spec.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
@@ -563,6 +564,29 @@ function checkSpec(dir, event, meta) {
   throw new UsageError(`interview 의 done 을 아직 기록하지 않았습니다. 명세가 틀과 다릅니다(이 까닭으로 돌려보내는 것은 많아야 ${SPEC_BACKS}번, 지금 ${nth}번째).\n[지금 할 일] ${specTodo(dir, gap)}`);
 }
 
+// The mock's end, and the question to the user before it, wait for a mock that shows the expected files and nothing else as
+// output, MOCK_BACKS times at most. Then it is taken as it is, and what is left goes before a person (mockChecklist).
+const MOCK_BACKS = 2;
+const mockGap = (dir) => {
+  const seen = hasFile(dir, "mock/index.html") ? framesOf(dir, toCompare(dir), decodeText) : null;
+  return seen && gapWords(seen) ? seen : null;
+};
+const mockBacks = (events) => events.slice(freshFrom("mock", events)).filter((e) => e.mockBack).length;
+const SHOW_IT = "보이지 않는 기대 출력은 그 명령 아래에 파일의 글 그대로 넣음";
+const mockTodo = (gap) => [`목업을 고침. ${gapWords(gap)}`, ...(gap.extra.length ? ["명령이 정말 내는 글이면 그 명령의 기대 파일(mock/expected/)에 넣고, 아니면 목업에서 지우고, 출력이 아닌 설명이면 <p> 로 옮김"] : []), ...(gap.hidden.length ? [SHOW_IT] : [])].join(". ");
+function checkMock(dir, stage) {
+  if (stage !== "mock") return;
+  const [gap, nth] = [mockGap(dir), mockBacks(readEvents(dir).events) + 1];
+  if (!gap || nth > MOCK_BACKS) return;
+  appendLine(dir, { t: new Date().toISOString(), stage, status: "note", mockBack: nth });
+  const meta = readRun(dir), again = meta.auto ? "" : ". 사용자가 이미 승인했으면 고친 목업을 보이고 다시 승인받음";
+  throw new UsageError(`mock 의 목업과 기대 파일이 어긋나 아직 기록하지 않았습니다(이 까닭으로 돌려보내는 것은 많아야 ${MOCK_BACKS}번, 지금 ${nth}번째).\n[지금 할 일] ${mockTodo(gap)}. 그 뒤 같은 명령을 다시 돌림${again}`);
+}
+function mockChecklist(dir, events) {
+  const gap = events.some((e) => e.stage === "mock" && e.status === "done") ? mockGap(dir) : null;
+  return gap ? [{ item: "목업과 기대 파일이 어긋난 채 남음", ref: "mock/", why: `${oneLine(gapWords(gap), 600)}. 이 글은 실제 출력으로 바뀌지 않으므로 "실제" 그림에 있어도 실제 출력이 아니고, 시각 판정이 가리지 못함` }] : [];
+}
+
 // A stage that ralph-qa judged and that stops: the last answer has its declaration only when the report came in. One run
 // stopped without it, found no word of the five rounds in the finished text, and wrote an answer of its own. With --auto
 // the first stop that says there is no report is sent back too: that word was the easy way past this.
@@ -1022,8 +1046,12 @@ const NOW = {
     if (!c.missing.length) return doneCommand(c);
     return c.meta.reports ? reportNow(c) : "ralph-qa 의 보고 전문을 03-ralph-qa.md 로 저장(3단계 4)";
   },
-  mock: (c) => (c.lacks("mock/index.html") ? "4단계의 파일 규칙대로 mock/<view>.html, mock/index.html, mock/expected/ 를 씀"
-    : c.meta.auto ? `자동 승인으로 적어 ${doneCommand(c)}` : `사용자에게 목업의 승인을 묻고, 승인하면 ${doneCommand(c)}`),
+  mock: (c) => {
+    if (c.lacks("mock/index.html")) return "4단계의 파일 규칙대로 mock/<view>.html, mock/index.html, mock/expected/ 를 씀";
+    const gap = mockBacks(c.events) < MOCK_BACKS ? mockGap(c.dir) : null;
+    if (gap) return `${mockTodo(gap)}. 그 뒤 ${showCommand(c.dir)} 로 다음 하나를 받음`;
+    return c.meta.auto ? `자동 승인으로 적어 ${doneCommand(c)}` : `사용자에게 목업의 승인을 묻고, 승인하면 ${doneCommand(c)}`;
+  },
   build: (c) => {
     if (c.lacks("05-baseline.md")) return baselineNow(c);
     const own = lackOf(c, GATES.build.approvals[0]);
@@ -1339,6 +1367,14 @@ function checkMockPages(dir, event) {
     + "사용자가 고친 목업을 다시 승인했으면 mock 의 done 을 먼저 기록하십시오");
 }
 
+// The pictures' page of a mock approved with such a gap (by an older script, or after MOCK_BACKS): asked for once a pass.
+function gapNow(dir, gap) {
+  const { events } = readEvents(dir);
+  if (!gapWords(gap) || summarize(events).current !== "visual" || events.slice(freshFrom("visual", events)).some((e) => e.stage === "visual" && e.frameBack)) return null;
+  appendLine(dir, { t: new Date().toISOString(), stage: "visual", status: "note", frameBack: 1 });
+  return `찍기 전에 목업을 고침. ${gapWords(gap)}. ${gap.extra.length ? "없는 글은 목업에서 지움. " : ""}${gap.hidden.length ? `${SHOW_IT}. ` : ""}기대 파일은 고치지 않음. 고친 쪽마다 visual 의 checklist 에 {"item": "${MOCK_ITEM}", "why": "<무엇을 왜 고쳤는지>", "ref": "mock/<view>.html"} 를 적고 ${thisCommand("frame", dir)} 를 다시 돌림. 고칠 수 없으면 그대로 다시 돌림`;
+}
+
 // Checklist entries for the report: the files that differed when the visual stage last ended and those that differ now,
 // each with its reason or the word that none was given.
 export function expectedChecklist(dir, events) {
@@ -1394,7 +1430,7 @@ function outsideChecklist(events) {
 }
 
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...flagChecklist(dir, events), ...skipChecklist(events), ...openChecklist(events), ...standingChecklist(dir, events), ...readChecklist(dir), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...flagChecklist(dir, events), ...skipChecklist(events), ...openChecklist(events), ...standingChecklist(dir, events), ...readChecklist(dir), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...mockChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 
@@ -1560,6 +1596,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
   if (halts(event) && !(meta && standing(dir).offers === event.stage)) for (const check of [checkRounds, checkStopped, checkGivenUp]) check(dir, event, meta);
   checkEarly(dir, event, meta);
   checkMockPages(dir, event);
+  if (event.status === "done") checkMock(dir, event.stage);
   if (taken.body !== null) {
     mkdirSync(dirname(join(dir, event.declared.file)), { recursive: true });
     writeFileSync(join(dir, event.declared.file), taken.body);
@@ -2123,10 +2160,10 @@ const COMMANDS = {
   // Made anew each time: after a fix the output differs.
   frame: (o) => {
     const dir = runDir(o);
-    const { frames, others, notShown } = framesOf(dir, toCompare(dir), decodeText);
+    const { frames, others, notShown, hidden, extra } = framesOf(dir, toCompare(dir), decodeText);
     if (!frames.length) throw new UsageError(`mock/ 의 어느 쪽에도 mock/expected/ 의 글이 그대로 있지 않아 만들 것이 없습니다.\n[지금 할 일] ${nowLine(dir)}`);
     writeFrames(dir, frames);
-    return { frames: frames.map(({ view, shown, changed }) => ({ page: `actual/${view}.html`, shown, changed })), others, notShown, now: nowLine(dir) };
+    return { frames: frames.map(({ view, shown, changed }) => ({ page: `actual/${view}.html`, shown, changed })), others, notShown, extra, now: gapNow(dir, { extra, hidden }) ?? nowLine(dir) };
   },
   wait: (o) => {
     const dir = runDir(o);
@@ -2135,6 +2172,7 @@ const COMMANDS = {
     if (!ask) throw new UsageError('--ask "<물은 것>" 이 필요합니다');
     if (overall !== "running") throw new UsageError("진행 중인 실행이 아니라 기다림을 기록하지 않습니다");
     if (readRun(dir).auto) throw new UsageError(`--auto 실행은 사용자의 답을 기다리지 않습니다. 보수적 가정으로 정해 이어 합니다.\n[지금 할 일] ${nowLine(dir)}`);
+    checkMock(dir, current);
     const event = appendLine(dir, { t: new Date().toISOString(), stage: current, status: "note", wait: ask });
     bindSession(dir);
     return { ...event, now: "같은 물음을 마지막 글로 보내고 턴을 끝냄. 답을 받으면 show 의 now 를 이어서 함" };
