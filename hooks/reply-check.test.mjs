@@ -191,7 +191,7 @@ test("다시 부름: 잘라 본 출력과 뒤에서 도는 실행도 앞의 글�
 
 test("인터뷰: ask 를 다시 불러 잘라 봤으면 앞의 글을 요구하지 않음. 돌려보냈으면 새 명령을 내고, 앞의 글을 보낸 답은 막지 않음. 새 폴더와 쪽 받기는 거두지 않음", () => {
   const sent = [ASK, begin(), iv("ask", printed("앞의 글"))];
-  assert.equal(interview("끝", [...sent, iv("ask", "[보낼 글]\n새 글")]), null, "head");
+  assert.equal(interview("끝", [...sent, iv("ask", "모호도 3/9")]), null, "표지가 보이지 않음");
   assert.match(interview("끝", [...sent, refused()])?.reason, /^인터뷰의 글이 아직/);
   assert.equal(interview("앞의 글", [...sent, refused()]), null);
   assert.ok(interview("끝", [...sent, iv("fetch", "받음")])?.reason.includes("\n앞의 글\n"));
@@ -734,7 +734,7 @@ test("single-mockup: 할 일을 받은 채 끝내도 막지 않음. 좌석이 �
 });
 
 test("지어낸 글: 새 글을 못 보고 앞의 글을 고쳐 보고처럼 보내면 한 번 막고, 자르지 않고 다시 돌리게 함", () => {
-  const forged = SENT.replace("6.96초", "5.10초"), cutRun = tool({ command: "node vbg.mjs merge --dir dot | tail -c 1500" }, '...봐 주십시오.\n[보낼 글 끝]\n{"code":0}');
+  const forged = SENT.replace("6.96초", "5.10초"), cutRun = tool({ command: "node vbg.mjs merge --dir dot | tail -c 15" }, '{"code":0}');
   const wrap = (text) => `[보낼 글]\n${text}\n[보낼 글 끝]\n\n두 구간의 소리를 껐습니다.`, said = [ASK, merge(), word("소리를 꺼 줘"), cutRun];
   for (const answer of [wrap(forged), forged, wrap(SENT), SENT]) {
     const got = verdict(answer, said)?.reason ?? "";
@@ -752,6 +752,34 @@ test("지어낸 글: 막지 않음. 앞에 나온 글을 그대로 다시 보임
   assert.equal(verdict("합치지 못했습니다. 구간의 끝이 조각보다 깁니다.", [ASK, merge(), word("다시"), cut]), null);
   assert.equal(verdict(wrap(SENT), [ASK, merge(), cut]), null, "같은 턴에 본 글");
   assert.equal(verdict("표지는 `[보낼 글]` 과 `[보낼 글 끝]` 입니다.", [ASK]), null, "표지를 말로 풀이한 답");
+});
+
+// 2026-12-29 Windows 의 세션(241w)의 마지막 두 명령과 답에서 옮김: 여는 표지는 보고 닫는 표지는 못 본 채 "보낼 글도 나오지 않았다" 고 답함
+test("잘린 글: 표지가 한쪽만 보인 출력으로 끝내면 한 턴에 한 번 막고 자르지 않고 다시 돌리게 함. 모든 스크립트가 같음", () => {
+  const LAST = `node "${HO}" "mockup" --site "service/web" --fixed "고침" 2>&1 | grep -v "^  *$" | head -c 1500`, DENIED = "넘김 파일은 아직 확정하지 못했습니다. 보낼 글도 나오지 않았습니다.\n어느 쪽으로 할지 알려 주시면 마무리하겠습니다.";
+  const HEAD = "[보낼 글]\n넘김을 마치지 못했습니다.\n- 남은 지적: 한글 검수 1: handoff.md 90행 \"이 버", TAIL = "봐 주십시오.\n[보낼 글 끝]\n{\"code\":0}";
+  const stop = (script) => (answer, items, more = {}) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, script, () => lines(...items))?.reason ?? "";
+  const kinds = [["handoff.mjs", LAST], ["vbg.mjs", "node vbg.mjs merge --dir dot | head -5"], ["interview.mjs", `node "${IVM}" ask "${ITEMS}" | head -5`], ["lfm-report.mjs", "node /p/lfm-report.mjs check r.md /tmp/l | head -5"], ["setup-check.", `${JAVA} | head -5`], ["vendor-check.mjs", "node /p/vendor-check.mjs final a.md | head -5"],
+    ["research-report.mjs", "node /p/research-report.mjs check r.json | head -5", typed("banker:deep-research", "x")], ["visual-loop.mjs", "node /p/visual-loop.mjs report --dir a | head -5", typed("banker:visual-ralph", "x")]];
+  for (const [script, command, asked = ASK] of kinds) for (const out of [HEAD, TAIL, HEAD.split("\n").map((l, i) => `${i + 1}\t${l}`).join("\n")]) {
+    const check = stop(script), said = [asked, tool({ command }, out)], got = check(DENIED, said), told = [...said, blockedBy(got)], active = { stop_hook_active: true };
+    assert.match(got, /^스크립트가 낸 보낼 글이 잘려 일부만 보였습니다\.[^\n]*명령을 같은 인자로 다시 실행하고, 출력을 head, tail 로 자르거나/, `${script} ${out}`);
+    assert.equal(check(DENIED, told, active), "", `${script} 한 번만`);
+    assert.equal(check(DENIED, said, active), "", `${script} 셀 수 없음`);
+    const again = [...told, tool({ command: command.replace(/ 2>&1.*| \| head.*/, "") }, printed("새 글"))];
+    assert.match(check(DENIED, again, active), /보낼 글이 없습니다[^]*새 글/, `${script} 다시 돌려 나온 글을 빼면 막음`);
+    assert.equal(check("새 글", again, active), "", script);
+  }
+  const check = stop("handoff.mjs"), cut = tool({ command: LAST }, HEAD), HAND_RUN = `node "${HO}" "mockup"`;
+  assert.match(check(DENIED, [ASK, cut, step()]), /^single-mockup 의 넘김이 아직/, "뒤에 할 일이 나왔으면 그것을 봄");
+  assert.equal(check("새 글", [ASK, cut, tool({ command: HAND_RUN }, printed("새 글"))]), "");
+  assert.equal(check("고맙습니다", [ASK, cut, word("파일은 어디 있어?")]), "", "다음 턴");
+  assert.equal(check(DENIED, [ASK, cut], { agent_id: "a1" }), "");
+  assert.equal(check(DENIED, [ASK, tool({ command: `sed -n 1,9p "${HO}"` }, HEAD)]), "", "스크립트를 읽음");
+  const large = [ASK, tool({ command: HAND_RUN }, `<persisted-output>\nOutput too large (45.2KB). Full output saved to: C:\\p\\tool-results\\bx12.txt\n\nPreview (first 2KB):\n${HEAD}`), tool({ file_path: "C:\\p\\tool-results\\bx12.txt" }, printed("새 글"), "Read")];
+  assert.equal(check("새 글", large), "", "길어서 파일로 간 출력을 읽음");
+  assert.match(check(DENIED, large), /보낼 글이 없습니다[^]*새 글/);
+  assert.equal(stop("research-report.mjs")(DENIED, [typed("banker:rfp-author", "x"), tool({ skill: "banker:deep-research" }, "", "Skill"), tool({ command: "node /p/research-report.mjs check r.json | head -5" }, HEAD)]), "", "부른 스킬이 제 글로 끝냄");
 });
 
 // ---------- 보고 글 없이 끝낸 play-qa ----------

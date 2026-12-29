@@ -38,11 +38,12 @@ test('작은 목업: 그림과 글꼴이 있다거나 큰 파일이라거나 몇
   assert.ok(text.includes(w.html.length.toLocaleString('en-US') + '바이트'));
   assert.doesNotMatch(text, /큰 파일|몇 초|--mock-asset|@font-face|로그인|바깥 사이트|화면 안 주소|둘 다 고치십시오|견본 데이터|한 줄씩|\{\?|undefined|null/);
   assert.match(text, /첫 화면이 1초 안에 열렸습니다/);
-  assert.match(text, /블록입니다\. 이 파일에서는 비어 있습니다\. 둘째는/);
+  assert.match(text, /같습니다\. 이 파일에서는 비어 있습니다\. 자료 블록은 고치지 마세요/);
+  assert.match(text, /주소 끝에 `\?__mp=about\.html` 처럼 페이지 이름이 붙습니다/);
   assert.match(text, /^\| `about\.html`\(도움말\) \| [^\n]*`\?__mp=about\.html` 을 붙입니다 \|$/m);
   assert.match(text, /^\| `a\.css` \| `index\.html`, `about\.html` \| \{`a\.css` 가 꾸미는 것\} \|$/m);
   assert.match(text, /오늘 날짜는 202\d-\d\d-\d\d \d\d:\d\d에서 시작해 흐릅니다/);
-  assert.deepStrictEqual(openSlots(draft, text), ['{서비스 이름}', '{받는 팀 브라우저}', '{`a.css` 가 꾸미는 것}', '{`b.css` 가 꾸미는 것}', '{돌려받는 방법}', '{그 밖에 원본과 다른 곳}', '{회신 방법}']);
+  assert.deepStrictEqual(openSlots(draft, text), ['{서비스 이름}', '{받는 팀 브라우저}', '{`a.css` 가 꾸미는 것}', '{`b.css` 가 꾸미는 것}', '{받는 곳}', '{돌려받는 방법}', '{그 밖에 원본과 다른 곳}']);
   assert.strictEqual((text.match(/^### /gm) || []).length, 8);
 });
 
@@ -62,14 +63,37 @@ test('든 것이 있으면 그 줄이 나옴: 그림, 글꼴, 같은 규칙, 저
 
 test('조회와 저장: 근사로 답한 것과 면제한 것이 있을 때만 옮겨 적을 칸이 남고, 원문은 안내가 아니라 할 일로 냄', (t) => {
   const none = made(t, PLAIN).text;
-  assert.match(none, /확인한 화면에는 이런 조회가 없었습니다 \|\n\| 실패로 보이는 조회 \| 확인한 화면에는 없었습니다 \|\n\| 저장, 삭제 같은 동작 \| 받아 둔 저장, 삭제 요청이 없습니다/);
+  assert.match(none, /확인할 때 연 화면의 조회는 모두 받아 둔 데이터로 채워졌습니다 \|\n\| 실패로 보이는 조회 \| 확인할 때 연 화면에는 없었습니다 \|\n\| 저장, 삭제 같은 동작 \| 받아 둔 저장, 삭제 요청이 없습니다/);
   const compare = seen({ lists: { nearest: [{ asked: 'GET /api/orders?d=1', answered: 'GET /api/orders' }] }, allowed: [{ kind: 'api', value: 'GET /api/x', reason: '없음', items: ['GET /api/x'] }, { kind: 'console', items: ['오류'] }] });
   const some = made(t, PLAIN, { compare, mock: { ...TABLE, routes: TABLE.routes.concat({ ...TABLE.routes[0], method: 'POST' }) } });
   assert.match(some.text, /\{근사 목록\} \|\n[^\n]*보입니다: \{실패로 보이는 화면\} \|\n[^\n]*\{쓰기 요청의 답\} \|/);
   assert.doesNotMatch(some.text, /\/api\//);
   assert.deepStrictEqual(some.draft.hints.map((h) => h.split(':')[0]), ['근사 목록', '실패로 보이는 화면']);
   // 브라우저 검사를 못 했으면 확인했다고 적지 않음
-  assert.doesNotMatch(made(t, PLAIN, { compare: null }).text, /확인한 (화면|PC)/);
+  assert.doesNotMatch(made(t, PLAIN, { compare: null }).text, /확인한 (화면|PC)|확인할 때/);
+});
+
+// 2026-12-29 Windows 의 세션(241w)의 한글 검수가 되풀이해 지적한 문장: 블록과 파일의 수, <이름>, "두 번 나옵니다", 없는 글꼴 크기, 어느 블록의 body 인지, 조회의 어긋남, 받는 곳
+test('틀의 문장: 블록의 수와 이름, 글꼴을 정한 규칙, 조회 조건을 이 파일의 사실대로 적고, 채우지 않은 칸처럼 보이는 꺾쇠가 없음', (t) => {
+  const asked = { ...TABLE, routes: TABLE.routes.concat({ ...TABLE.routes[0], query: 'state=late' }) };
+  const one = made(t, { 'index.html': page('하나', ['css/one.css']), 'css/one.css': 'h1, .x { font-size: 20px; border-radius: 3px }' }).text;
+  const two = made(t, { ...PLAIN, 'a.css': 'body { margin: 0; font-family: serif }' }, { mock: asked }).text;
+  const many = made(t, { ...PLAIN, 'a.css': 'p { font: 12px/1 serif } .a { font-size: 1px; & b { color: red } }', 'b.css': '/* font-family: x */ h1 { font-size: 1px } h2 { font-size: 1px } @media print { h3 { font-size: 2px } } h4 { font-size: 3px }' }).text;
+  const nested = made(t, { ...PLAIN, 'b.css': '.a { font-size: 1px; & b { color: red } }' }).text;
+  for (const [text, n, first] of [[one, 1, 'css/one.css'], [two, 2, 'a.css'], [many, 2, 'a.css']]) {
+    assert.ok(text.includes('디자인 블록 ' + n + '개뿐입니다') && text.includes('디자인 블록 ' + n + '개 바로 뒤에 그림과 글꼴 자료 블록 ' + n + '개가 이어집니다'), text);
+    assert.ok(text.includes('예: `원본 파일: ' + first + '`') && text.includes('까지가 `' + first + '` 블록입니다'), text);
+    assert.doesNotMatch(text.replace(/<\/?style[^`]*`/g, ''), /<[가-힣]+>|두 번 나옵니다|블록마다 CSS|해당 규칙/);
+    assert.strictEqual(text.split('{받는 곳}').length, 3, '고친 결과와 확인한 결과를 보낼 곳이 같음');
+  }
+  assert.match(one, /값을 고칩니다\(글꼴 크기, 모서리 등\)\n/);
+  assert.match(one, /글꼴 종류\(`font-family`\)를 정한 규칙은 디자인 블록에 없습니다[^\n]*\n {2}- 글꼴 크기\(`font-size`\)는 `css\/one\.css` 블록의 `h1`, `\.x` 규칙에서 고칩니다/);
+  assert.match(two, /값을 고칩니다\(색, 여백 등\)\n/);
+  assert.match(two, /글꼴 종류\(`font-family`\)는 `a\.css` 블록의 `body` 규칙에서 고칩니다\n {2}- 글꼴 크기\(`font-size`\)를 정한 규칙은 디자인 블록에 없습니다/);
+  assert.match(many, /글꼴 종류\(`font`\)는 `a\.css` 블록의 `p` 규칙에서 고칩니다\n {2}- 글꼴 크기\(`font-size`, `font`\)는 `b\.css` 블록의 `h1`, `h2`, `h3` 등의 규칙에서 고칩니다/);
+  assert.match(nested, /글꼴 크기\(`font-size`\)는 디자인 블록 안에서 그 속성을 찾아 고칩니다/, '규칙 안의 규칙은 선택자를 읽지 못해도 없다고 하지 않음');
+  assert.match(two, /\| 고른 조건\(날짜, 상태 등\)으로 받아 둔 데이터가 없으면, 같은 조회를 다른 조건으로 받아 둔 데이터가 대신 보입니다/);
+  assert.match(one, /\| 받아 둔 적 없는 조회 \| 오류나 빈칸으로 보이거나, 조건과 다른 데이터가 보일 수 있습니다\. 확인할/);
 });
 
 test('응답 표가 없는 길, 페이지 하나, 디자인 블록 없는 사이트', (t) => {
