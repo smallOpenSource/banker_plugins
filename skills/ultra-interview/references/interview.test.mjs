@@ -1682,3 +1682,89 @@ test('masters 의 failed 가 말하는 곳 수가 opened 보다 적으면 돌려
   passes(withMasters({ failed: '분야마다 3곳의 본문을 얻지 못함', opened }));
   passes(withMasters({ failed: 'GOV.UK 한 곳만 읽음', opened: opened.slice(0, 2).concat({ url: 'https://e.example/', result: '연결 끊김' }) }));
 });
+
+// 2026-12-28 Windows 세션(220w): 여러 줄로 나눠 모두 남긴 사실을 어느 줄에도 없다고 세 번 돌려보내자, 모델이 다시 한 줄에 합쳤고 그 줄은 걸리지 않음
+const PORTAL = '대상 사용자 = 한국 법인 사내 직원 80명, 사내 포털은 React 19 와 Node 22 와 TypeScript, 로그인 구글 계정';
+const SPLIT = [I(5, { text: '대상 사용자 = 한국 법인 사내 직원 80명' }), I(16, { text: '로그인 = 구글 계정' }), I(18, { text: '프론트 = React 19' }), I(21, { text: '프론트 언어 = TypeScript' }), I(22, { text: '서버 런타임 = Node 22' }), I(24, { text: '신청 화면의 자리 = 사내 포털' })];
+function afterSplit(rows, ...others) {
+  const file = draftFile(draft(E(1), ...others, I(5, { text: PORTAL })));
+  assert.match(run('ask', file).out, /#5 한 줄에 사실이 여럿으로 보임/);
+  return resend(file, draft(E(1), ...others, ...rows));
+}
+test('여럿이라고 돌려보낸 사실은 여러 줄에 나눠 모두 남겼으면 지남', () => {
+  const r = afterSplit(SPLIT);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /React 19 \|[^]*TypeScript \|[^]*Node 22 \|/);
+});
+test('나누며 빠진 낱말은 그것만 짚어 돌려보내고, 걸릴 때 이미 있던 줄이나 다른 수에 든 같은 글자는 남은 것으로 세지 않음', () => {
+  assert.match(afterSplit(SPLIT.filter((i) => i.n !== 22)).out, /- #5 의 "사내 포털은 React 19 와 Node 22 와 TypeScript" 가운데 "node", "22" 이\(가\) 나눠 적은 줄에 없음\. 나머지는 그대로 두고/);
+  assert.match(afterSplit(SPLIT.filter((i) => i.n !== 22), I(7, { text: '배포 = Node 22 서버' })).out, /가운데 "node", "22" 이\(가\) 나눠 적은 줄에 없음/);
+  assert.match(afterSplit(SPLIT.filter((i) => i.n !== 18).concat(I(18, { text: '프론트 = React' }), I(25, { text: '도입한 해 = 2019년' }))).out, /가운데 "19" 이\(가\) 나눠 적은 줄에 없음/);
+  assert.match(afterSplit([I(5, { text: '대상 = 임직원' })]).out, /"로그인 구글 계정" 이\(가\) 어느 줄에도 없음\. 지우지 않고 새 번호로 나눠 적음/);
+});
+test('판 번호가 붙은 이름을 빗금으로 이은 줄은 사실 둘로 보고, 경로와 날짜 꼴과 짝말은 그대로 둠', () => {
+  for (const text of ['화면 위치 = 사내 포털 React 19/TypeScript', '스택 = TypeScript / React 19.3']) refused(draft(E(1), I(2, { text })), /#2 한 줄에 사실이 여럿으로 보임\(빗금으로 이은 이름\)/);
+  for (const text of ['화면 위치 = src/pages 에 페이지로 추가', '날짜 입력 형식 = YYYY-MM-DD(예시 mm/dd/yyyy 를 맞게 조정)', '접근성 = WCAG 2.2/AA', '버튼 = 승인/반려', '지원 기기 = PC/휴대폰', '지원 = Windows 10/11']) passes(draft(E(1), I(2, { text })));
+  const file = draftFile(draft(E(1), I(2, { text: '화면 위치 = 사내 포털 React 19/TypeScript' })));
+  run('ask', file);
+  assert.match(resend(file, draft(E(1), I(2, { text: '화면 위치 = 사내 포털' }), I(3, { text: '프론트 = React 19' }))).out, /- #2 의 "TypeScript" 이\(가\) 어느 줄에도 없음/);
+});
+
+// 2026-12-28 Rocky 8 세션: 규칙 둘을 "두고," 로 이은 가정이 세 턴의 글에 나감
+test('다른 동사의 "-고", "-며" 로 이은 문장도 사실 둘로 보고, "고" 로 끝나는 이름을 늘어놓은 줄은 그대로 둠', () => {
+  for (const text of ['오류 안내 = 오류 요약을 페이지 상단에 두고, 오류 메시지를 해당 입력 칸 옆에 둔다', '요약을 상단에 두며, 메시지로 고칠 길을 알려 준다', '승인 단계로 넘겨지고 검증되고, 승인자는 반려할 수 있음', '취소 기록을 남기고, 원본은 지우지 않는다']) refused(draft(E(1), I(2, { text })), /#2 한 줄에 사실이 여럿으로 보임\(쉼표로 이은 문장\)/);
+  for (const text of ['다루는 문서 = 신고, 보고, 재고', '연동 대상 = 자재 창고, 인사 시스템', '취소는 원본 신청을 지우지 않고 취소 기록을 남김']) passes(draft(E(1), I(2, { text })));
+});
+
+// 같은 세션(220w): 검색을 한 번도 하지 않고 lfm 의 작업 폴더도 손으로 지웠는데, 까닭에 적은 검색이 세 턴의 글에 나감
+const UNTRUE = '웹 검색으로 휴가 신청 관행을 찾지 못함. 1차 자료는 세 곳만 읽음';
+const FACT = '웹 검색을 하지 않음(이 대화의 기록에 검색이 없음)';
+const READ_ONE = { research: [{ items: [1], opened: [PLACES[0]], result: '읽음' }] };
+const untrue = (failed = UNTRUE) => ({ ...draft(E(1, { url: PLACES[0] }), P(2)), ...READ_ONE, masters: { failed, opened: PLACES.map((url) => ({ url, result: '본문을 읽음' })) } });
+const codexRun = (urls) => [exec('node lfm-report.mjs new', '/tmp/banker-lfm-B0rLHx')].concat(urls.map((u) => exec('curl -sSL "' + u + '"', ARTICLE)), [exec('node lfm-report.mjs clean x', '임시 폴더를 지움: /tmp/banker-lfm-B0rLHx')])
+  .flatMap((pair, i) => pair.map((r) => ({ payload: { ...r.payload, call_id: 'c' + i } })));
+test('하지 않은 검색을 까닭으로 적으면 할 일을 내며 돌려보내고, 그대로면 기록의 사실로 바꿔 적음. 두 런타임 모두', () => {
+  for (const rows of [lfmRun(PLACES), codexRun(PLACES)]) recorded(rows, () => {
+    const file = draftFile(untrue()), outs = [1, 2, 3].map(() => runIn(ROOT, 'ask', file));
+    assert.deepEqual(outs.map((r) => r.code), [1, 1, 0], outs.map((r) => r.out).join('\n'));
+    assert.match(outs[0].out, /^masters 의 까닭은 검색했다고 하는데 이 대화의 기록에 웹 검색이 한 번도 없음\n[^]*\[다음 할 일\] 검색 도구를 지금 한 번 부름: Claude Code 는 WebSearch\(/);
+    assert.ok(outs[2].out.includes('\n- 까닭: ' + FACT + '\n'), outs[2].out);
+    assert.doesNotMatch(outs[2].out, /찾지 못함\. 1차/);
+    const end = finish(file, [E(1, { url: PLACES[0] }), P(2, DONE)], { ...READ_ONE, masters: untrue().masters });
+    assert.equal(end.code, 0, end.out);
+    assert.ok(end.out.includes('\n- ' + FACT + '\n'), end.out);
+    assert.doesNotMatch(end.out, /관행을 찾지 못함/);
+  });
+});
+test('검색했거나, 검색하다 막혔거나, 도구가 없다고 적은 까닭은 돌려보내지 않음. 기록이 없는 실행도 같음', () => {
+  const search = (code, more) => [toolRow(1, 'q', 'WebSearch', { query: 'leave request' }), { ...resultRow(1, 'q', 'x', code), ...more }];
+  const failedSearch = [toolRow(1, 'q', 'WebSearch', { query: 'leave request' }), { message: { content: [{ type: 'tool_result', tool_use_id: 'q', is_error: true, content: 'blocked' }] } }];
+  for (const rows of [search(200), failedSearch]) logged(rows.concat(lfmRun(PLACES)), [], () => assert.ok(passes(untrue()).includes('조사 못 함: ' + UNTRUE + '\n')));
+  for (const why of ['이 런타임에 웹 검색 도구가 없어 관행을 더 찾지 못함', '웹 검색을 하지 않음', '검색이 막혀 세 곳만 읽음']) recorded(codexRun(PLACES), () => assert.ok(passes(untrue(why)).includes('조사 못 함: ' + why + '\n')));
+  assert.ok(passes(withMasters({ failed: UNTRUE.replace('세 곳', '두 곳'), opened: THREE })).includes('조사 못 함: 웹 검색으로 휴가 신청 관행을 찾지 못함'));
+  logged(lfmRun(PLACES), [], () => assert.match(passes(untrue('그룹 셋의 글이 너무 짧음')), /조사 못 함: 그룹 셋의 글이 너무 짧음\n- 연 곳 3곳[^\n]*\n- 웹 검색을 하지 않음\(이 대화의 기록에 검색이 없음\)\n/));
+  logged(lfmRun(PLACES), [], () => assert.ok(passes({ ...draft(I(1), P(2)), noWeb: '웹 도구가 꺼짐', research: [], masters: untrue().masters }).includes('조사 못 함: ' + UNTRUE + '\n')));
+});
+test('앞 세션에서 한 검색은 새 세션에서 이어 가도 한 것으로 셈', () => {
+  const file = draftFile(untrue());
+  logged([toolRow(1, 'q', 'WebSearch', { query: 'leave request' }), resultRow(1, 'q', 'x')].concat(lfmRun(PLACES)), [], () => assert.equal(runIn(ROOT, 'ask', file).code, 0));
+  logged(lfmRun(PLACES), [], () => assert.match(runIn(ROOT, 'ask', file).out, /조사 못 함: 웹 검색으로 휴가 신청 관행을 찾지 못함/));
+});
+test('lfm 의 작업 폴더를 clean 없이 지웠으면 lfm 을 다시 부르라고 돌려보내고, 끝에는 마치지 못한 조사로 적음', () => {
+  const open = [toolRow(1, 'q', 'WebSearch', { query: 'leave request' }), resultRow(1, 'q', 'x')].concat(lfmRun(PLACES).slice(0, -1)), rm = bash('rm -rf "/c/Users/x/Temp/banker-lfm-B0rLHx"', '');
+  logged(open.concat(rm), [], () => {
+    const file = draftFile(untrue()), outs = [1, 2, 3].map(() => runIn(ROOT, 'ask', file));
+    assert.deepEqual(outs.map((r) => r.code), [1, 1, 0], outs.map((r) => r.out).join('\n'));
+    assert.match(outs[0].out, /\[다음 할 일\] lfm 의 clean 을 거치지 않고 작업 폴더를 지워 조사가 끝나지 않았음\. lfm 을 부름: /);
+    assert.match(outs[2].out, /\n- 조사를 마치지 못함[^\n]*\n- 까닭: 웹 검색으로 휴가 신청 관행을 찾지 못함/);
+  });
+  for (const rows of [open.concat(rm, resultRow(20, 'clean', '임시 폴더를 지움: ' + FOLDER)), open.concat(bash('ls "/tmp/banker-lfm-B0rLHx"; rm -f items.md', ''))]) logged(rows, [], () => passes(untrue()));
+});
+test('나눈 줄 하나에 이름만 남고 자리를 말하는 낱말이 빠졌으면 그 낱말을 짚음', () => {
+  const file = draftFile(draft(E(1), I(5, { text: '대상 사용자 = 한국 법인 사내 직원 80명, 사내 포털 React 19/TypeScript, 로그인 구글 계정' })));
+  run('ask', file);
+  const rows = [I(5, { text: '대상 사용자 = 한국 법인 사내 직원 80명' }), I(17, { text: '로그인 = 구글 계정' }), I(18, { text: '프론트 = React 19' }), I(21, { text: '프론트 언어 = TypeScript' })];
+  assert.match(resend(file, draft(E(1), ...rows)).out, /- #5 의 "사내 포털 React 19\/TypeScript" 가운데 "포털" 이\(가\) 나눠 적은 줄에 없음/);
+  const r = resend(file, draft(E(1), ...rows, I(24, { text: '사내 포털 화면의 한 부분' })));
+  assert.equal(r.code, 0, r.out);
+});
