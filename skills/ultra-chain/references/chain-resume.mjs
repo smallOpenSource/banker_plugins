@@ -9,14 +9,15 @@ import { basename, dirname, join } from "node:path";
 
 const DAYS = 3;
 const ID = /^[\w-]{4,100}$/;
-const TOLD = /"Skill"|SKILL\.md|interview\.mjs|lfm-report\.mjs|seat-run\.mjs|banker-(?:interview|lfm)-|WebSearch|web_search|tool_result|_output"|"type":"user"|"role":"user"|queued_command/;
+const TOLD = /"Skill"|SKILL\.md|interview\.mjs|lfm-report\.mjs|seat-run\.mjs|banker-(?:interview|lfm)-|WebSearch|web_search|tool_result|_output"|"type":"user"|"role":"user"|queued_command|skill_listing|"Agent"|"Task"|spawn_agent|(?:research-report|gate-evidence)\.mjs/;
 // The script that begins each skill, and the path it prints on a line of its own.
 const BEGINS = { "codex-plan": /codex-plan\.md/, "ultra-interview": /interview\.mjs["']?\s+new\b/, lfm: /lfm-report\.mjs["']?\s+new\b/, "ralph-qa": /seat-run\.mjs["']?\s+init\b/ };
 const SEATS = /seat-run\.mjs["']?\s+(?:init|prepare|verdicts|report)\b/;
 const ITEMS = /^(?:\w+=)?["']?(\S.*[\\/]banker-interview-\w+[\\/]items\.json)["']?\s*$/gm;
 // A run of a script that fell over, a page that could not be reached, and what the runtime itself puts in the user's place.
 const BROKE = /^오류: (?!.*올바른 JSON 이 아님)|Cannot find module|SyntaxError:|EACCES|EPERM|EROFS|ENOSPC/m;
-const SPOKE = /\[(?:다음 할 일|다음 차례|지금 할 일|넘길 글|보낼 글)\]|고칠 것 \d+건|항목은 모두 맞고/;
+const SPOKE = /\[(?:다음 할 일|다음 차례|지금 할 일|넘길 글|보낼 글)\]|고칠 것 \d+[건개]|항목은 모두 맞고/;
+const SCRIPTS = /(?:interview|research-report|lfm-report)\.mjs["']?\s+(?:new|ask|final|check|clean|offline)\b/;
 const CUT_OFF = /curl: \(\d+\)|\[받지 못함\]|ENOTFOUND|EAI_AGAIN|ECONN\w+|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/;
 const INSERTED = /^\s*(?:$|<(?!command-)[a-z][\w-]*>|# AGENTS\.md)/i;
 const FOLDER = /^(?:\w+=)?["']?(\S.*[\\/]banker-lfm-\w+)["']?\s*$/gm;
@@ -41,7 +42,7 @@ function claudeRecords({ CLAUDE_CODE_SESSION_ID: id, CLAUDE_CONFIG_DIR }) {
 function claudeRow(row) {
   const parts = !row.isSidechain && Array.isArray(row.message?.content) ? row.message.content : [];
   const outs = parts.filter((c) => c.type === "tool_result");
-  return { calls: parts.filter((c) => c.type === "tool_use").map((c) => ({ id: c.id, skill: c.name === "Skill" ? String(c.input?.skill ?? "") : "", text: String(c.input?.command ?? "") })),
+  return { calls: parts.filter((c) => c.type === "tool_use").map((c) => ({ id: c.id, skill: c.name === "Skill" ? String(c.input?.skill ?? "") : "", text: String(c.input?.command ?? ""), agent: /^(?:Agent|Task)$/.test(c.name) })),
     outs: outs.map((c) => ({ id: c.tool_use_id, text: textOf(c.content) })),
     search: parts.some((c) => c.name === "WebSearch") || outs.some((c) => Array.isArray(c.content) && c.content.some((r) => r?.tool_name === "WebSearch"))
       || (row.attachment?.type === "deferred_tools_delta" && (row.attachment.addedNames ?? []).includes("WebSearch")) };
@@ -58,6 +59,7 @@ const codexSaid = ({ payload: p = {} }) => p.type === "message" && p.role === "u
 function codexRow({ payload: p = {} }) {
   const sent = [p.arguments, p.input].filter((x) => typeof x === "string").map((text) => ({ id: p.call_id, skill: "", text: text.replace(/\\(["\\])/g, "$1") }));
   const out = p.output === undefined ? [] : [{ id: p.call_id, text: typeof p.output === "string" ? parsed(p.output).output ?? p.output : textOf(p.output) }];
+  if (p.name === "spawn_agent") sent.push({ id: p.call_id, skill: "", text: "", agent: true });
   return { calls: sent, outs: out, search: p.type === "web_search_call" };
 }
 
@@ -76,7 +78,9 @@ const lastMatch = (texts, re) => texts.flatMap((t) => [...t.matchAll(re)].map((m
  * What this session has called since `since` (ms), or null when its record cannot be read: { called(name), items, lfm, search,
  * next }. `items`: the item file of the last interview, `lfm`: the folder of the last lfm, `search`: a search tool is known to
  * be there, `next`: the commands ralph-qa's script gave with its last output, `reported`: that was its report, `said`: the user
- * said something, `broke`: the interview's script fell over the last time, `cutOff`: a page could not be reached.
+ * said something, `broke`: a script of the interview or the research fell over the last time, `cutOff`: a page could not be reached,
+ * `noWeb`: a script put down that the web is shut, `whole`: the record goes back to `since`, `agents`: a sub-agent was started,
+ * `gates`: a gate was run, `skills`: the names the runtime listed, or null.
  */
 export function readHand(since, { file, codex = false, env = process.env } = {}) {
   const rows = rowsOf(file && existsSync(file) ? [file] : codex ? codexRecords(env) : claudeRecords(env));
@@ -86,8 +90,10 @@ export function readHand(since, { file, codex = false, env = process.env } = {})
   const saidBy = (re) => { const ids = new Set(calls.filter((c) => re.test(c.text)).map((c) => c.id)); return outs.filter((o) => ids.has(o.id)).map((o) => o.text); };
   const called = (name) => calls.some((c) => c.skill.replace(/^.*:/, "").replace(/^banker-/, "") === name || BEGINS[name]?.test(c.text)
     || (codex && new RegExp(`[\\\\/](?:banker-)?${name}[\\\\/]SKILL\\.md`).test(c.text)));
-  const last = saidBy(/interview\.mjs["']?\s+(?:new|ask|final)\b/).at(-1) ?? "";
-  return { called, said: mine.some((r) => r.said), broke: BROKE.test(last) && !SPOKE.test(last), cutOff: outs.some((o) => CUT_OFF.test(o.text)), items: lastMatch(saidBy(BEGINS["ultra-interview"]), ITEMS), lfm: lastMatch(saidBy(BEGINS.lfm), FOLDER), search: read.some((r) => r.search), ...lastOfSeats(calls, saidBy) };
+  const ran = saidBy(SCRIPTS), last = ran.at(-1) ?? "", listed = rows.filter((r) => r.attachment?.type === "skill_listing").flatMap((r) => r.attachment.names ?? []);
+  return { called, said: mine.some((r) => r.said), broke: BROKE.test(last) && !SPOKE.test(last), cutOff: outs.some((o) => CUT_OFF.test(o.text)), noWeb: ran.some((t) => /웹 조사 불가: \S/.test(t)),
+    whole: read.some((r) => r.at > 0 && r.at <= since), agents: calls.some((c) => c.agent), gates: calls.some((c) => /gate-evidence\.mjs["']?\s+(?:init|run)\b/.test(c.text)),
+    skills: listed.length ? listed : null, items: lastMatch(saidBy(BEGINS["ultra-interview"]), ITEMS), lfm: lastMatch(saidBy(BEGINS.lfm), FOLDER), search: read.some((r) => r.search), ...lastOfSeats(calls, saidBy) };
 }
 
 // How far ralph-qa's script has come. Its output may be cut or stand among others: only a whole object is read.
@@ -148,13 +154,14 @@ function hasMasters(hand, items) {
   return hand.called("lfm") || [masters].flat().some((r) => typeof r !== "object" || !("failed" in Object(r)) || [r.opened ?? []].flat().length > 0);
 }
 
+/** Nothing on record gives a cause to stop: the record reaches back to the start, no word of the user, no script that fell over. */
+export const freeHand = (hand) => Boolean(hand) && hand.whole && !hand.said && !hand.broke;
 /**
  * Whether the interview of an --auto run can still go on: interview.mjs sends one text back BACKS times at most and then gives
- * it with what is missing said, so nothing but these ends it early: the user's word, a script that fell over, the web out of
- * reach and noted so, an open question with no safe side (`stuck`). A run called no lfm, asked three times to stop, and was let.
+ * it with what is missing said, so nothing but these ends it early: the web out of reach and noted so, an open question with no
+ * safe side (`stuck`), and what `freeHand` asks. A run called no lfm, asked three times to stop, and was let.
  */
 export function interviewOpen(hand) {
-  if (!hand || hand.said || hand.broke) return false;
   const { noWeb = "", items } = hand.items ? readJson(hand.items) : {};
   return !(hand.cutOff && SHUT.test(noWeb)) && ![items ?? []].flat().some((i) => typeof i?.stuck === "string" && i.stuck.trim());
 }

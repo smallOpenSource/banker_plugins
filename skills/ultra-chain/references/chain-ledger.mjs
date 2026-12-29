@@ -31,8 +31,8 @@
 // not have its form: chain-spec.mjs. A critic round of the build stage takes its seats' verdicts
 // from their sub-agents' own answers: critic-seats.mjs; a round whose seats it cannot tell apart is sent back four
 // times at most, with what to do next. An --auto run that stops a stage with nothing of it done is sent back twice
-// a step at most, each time with another way on (stepOf), and never once a stop has been offered; the interview, which
-// can always go on to a text that says what was not done, is sent back until GO_BACKS (chain-resume.mjs, interviewOpen). A stage
+// a step at most, each time with another way on (stepOf), and never once a stop has been offered; a stage that can still
+// go on to its end, or of which nothing at all was begun, is sent back until GO_BACKS (goesOn). A stage
 // skipped without the user's --skip is sent back twice at most; then the run ends as STOPPED, not as done).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
 import { NOTHING, REPORT_FILE, countOf, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
-import { interviewOpen, interviewWays, readHand, researchWays } from "./chain-resume.mjs";
+import { freeHand, interviewOpen, interviewWays, readHand, researchWays } from "./chain-resume.mjs";
 import { approved as approves, readReviews } from "./review-records.mjs";
 import { modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
@@ -556,7 +556,7 @@ function checkStopped(dir, event, meta) {
 // Each send-back is a line of the ledger (`stopBack`) with the step it was at: STEP_BACKS a step, then the stop is taken,
 // and a step further on counts anew. The preflight stops for what only the user can settle.
 const STEP_BACKS = 2;
-// A stage that can still go on to its end (interviewOpen) is not let go by asking three times. GO_BACKS only keeps a run that
+// A stage that can still go on to its end, or of which nothing was begun (goesOn), is not let go by asking three times. GO_BACKS only keeps a run that
 // does nothing else from being asked for ever; the stop then taken is told to a person as one that need not have been.
 const GO_BACKS = 8;
 const backsOf = (since) => since.filter((e) => e.stopBack).length;
@@ -565,23 +565,27 @@ const sinceHalt = (stage, events) => {
   const pass = events.slice(freshFrom(stage, events)).filter((e) => e.stage === stage);
   return pass.slice(pass.map(halts).lastIndexOf(true) + 1);
 };
+const AT_REST = { interview: "lfm", research: "lfm", plan: "none", build: "none", qa: "none" };
 function openFacts(dir, event, meta) {
-  if (!meta?.gated || meta.auto !== true || event.stage !== "interview" || !halts(event)) return {};
-  const { events } = readEvents(dir);
-  if (summarize(events).stages.find((s) => s.id === event.stage).status !== "started" || !missingOf(dir, event.stage, events, [event]).length) return {};
+  if (!meta?.gated || meta.auto !== true || !AT_REST[event.stage] || !halts(event)) return {};
+  const { events } = readEvents(dir), since = sinceHalt(event.stage, events);
+  if (summarize(events).stages.find((s) => s.id === event.stage).status !== "started") return {};
+  if (!lackingIn(dir, event, events).length || loopEnded(dir, event.stage, [...since, event], meta)) return {};
   const { open, hand } = waysOf(dir, event.stage, meta, events);
-  return open ? { couldGo: { backs: backsOf(sinceHalt(event.stage, events)), lfm: hand().called("lfm") } } : {};
+  return open ? { couldGo: { backs: backsOf(since), left: AT_REST[event.stage] === "lfm" && hand().called("lfm") ? "" : AT_REST[event.stage] } } : {};
 }
+const LEFT = { lfm: ". lfm 을 한 번도 부르지 않음", none: ". 이 단계에서 안쪽 스킬이나 하위 에이전트를 부른 기록도, 산출물도 없음" };
 const openChecklist = (events) => STAGES.map((s) => [s, events.filter((e) => e.stage === s.id && e.status !== "note").at(-1)]).filter(([, e]) => e?.couldGo)
-  .map(([s, { couldGo, reason }]) => ({ item: `이어 갈 수 있는 단계를 멈춤: ${s.label}`, why: `장부가 ${couldGo.backs}번 돌려보냈으나 이어 하지 않음. 세션 기록에 사용자가 멈추라고 한 말이나 스크립트의 오류가 없음${couldGo.lfm ? "" : ". lfm 을 한 번도 부르지 않음"}. 적은 까닭: ${oneLine(reason, 300)}` }));
+  .map(([s, { couldGo, reason }]) => ({ item: `이어 갈 수 있는 단계를 멈춤: ${s.label}`, why: `장부가 ${couldGo.backs}번 돌려보냈으나 이어 하지 않음. 세션 기록에 사용자가 멈추라고 한 말이나 스크립트의 오류가 없음${LEFT[couldGo.left] ?? ""}. 적은 까닭: ${oneLine(reason, 300)}` }));
 const sendBack = (dir, stage, more = {}) => appendLine(dir, { t: new Date().toISOString(), stage, status: "note", stopBack: true, ...more });
 const ENDS = ["INCONCLUSIVE", "REJECT", "FAIL", "STOPPED"];
 const loopEnded = (dir, stage, mine, meta) => (hasReport(mine) && !mine.filter((e) => e.declared).at(-1).declared.none)
   || ENDS.includes(mine.filter((e) => e.verdict).at(-1)?.verdict.result) || roundsOf(dir, stage, mine, meta).left === 0;
-// The last two stages only record what is there, so one that lacks nothing is recorded done, not stopped.
+// The last two stages only record what is there, so one that lacks nothing is recorded done, not stopped. So is a research
+// whose lfm fell short and is not asked for any more.
 const lackingIn = (dir, event, events) => {
   const missing = missingOf(dir, event.stage, events, [event]);
-  return missing.length || !["trace", "share"].includes(event.stage) ? missing : ["done 기록"];
+  return missing.length || !(["trace", "share"].includes(event.stage) || (event.stage === "research" && lfmShort(dir))) ? missing : ["done 기록"];
 };
 // What the stage lacks and which send-back this is, or null when the stop is taken. A loop already begun had its own
 // send-backs (checkRounds). `at`: the step, by the text of what to do.
@@ -676,7 +680,14 @@ const planRoundNow = (dir, used, max) => {
 };
 const NO_REASON = (stage) => (["research", "interview"].includes(stage) ? "조사 하나가 실패한 것은 멈출 까닭이 아니라, 못 한 조사로 적고 이어 할 일입니다"
   : "이 턴에서 끝내지 못했다는 것은 멈출 까닭이 아니라, 이 턴에서 이어 할 일입니다");
-const GO_ON = (nth) => `이 단계는 끝까지 갈 수 있어 멈춤을 받지 않고 돌려보냅니다(지금 ${nth}번째). 사용자가 정하지 않은 것은 보수적인 쪽으로 정합니다. 웹이나 도구가 정말 막혔으면 받은 오류를 그대로 항목 파일의 noWeb 에 "웹 조사 불가: <오류>" 로 적고 final 을 돌립니다. 그러면 못 한 조사를 적은 글이 나옵니다`;
+const UNBEGUN = "이 단계에서 아직 아무것도 하지 않아 멈춤을 받지 않고 돌려보냅니다", CAUSE = "합의 없음이나 한도 소진은 부른 뒤에만 까닭이 됩니다. 부른 스킬이나 명령이 오류를 냈으면 그 오류를 까닭으로 적어 같은 명령을 다시 돌립니다";
+const CAN_GO = "이 단계는 끝까지 갈 수 있어 멈춤을 받지 않고 돌려보냅니다";
+const GO_ON = {
+  research: [CAN_GO, '웹이 정말 막혔으면 받은 오류를 그대로 적어 --status skipped --reason "웹 조사 불가: <오류>" 로 기록하고 다음 단계로 갑니다'],
+  interview: [CAN_GO, '웹이나 도구가 정말 막혔으면 받은 오류를 그대로 항목 파일의 noWeb 에 "웹 조사 불가: <오류>" 로 적고 final 을 돌립니다. 그러면 못 한 조사를 적은 글이 나옵니다'],
+  plan: [UNBEGUN, CAUSE], build: [UNBEGUN, CAUSE], qa: [UNBEGUN, CAUSE],
+};
+const goOnText = (stage, nth) => `${GO_ON[stage][0]}(지금 ${nth}번째). 사용자가 정하지 않은 것은 보수적인 쪽으로 정합니다. ${GO_ON[stage][1]}`;
 function checkGivenUp(dir, event, meta) {
   const { stage, status } = event;
   if (!meta?.gated || meta.auto !== true || stage === "preflight" || !halts(event)) return;
@@ -685,10 +696,10 @@ function checkGivenUp(dir, event, meta) {
   const step = begun ? stageStep(dir, stage, meta, events, { refused: true }) : stepOf(dir, stage, meta, events, { ways: [beginNow(dir, stage, meta)] }, true);
   const back = givenUp(dir, event, events, meta, step);
   if (!back) return;
-  if (begun && onlyLfm(back.missing)) countBack(dir, events);
+  if (begun && !back.open && onlyLfm(back.missing)) countBack(dir, events);
   sendBack(dir, stage, { at: step.mark });
   throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${back.missing.join(", ")}). ${NO_REASON(stage)}.\n`
-    + `[지금 할 일] ${step.text}\n${back.open ? GO_ON(back.nth) : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째). 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
+    + `[지금 할 일] ${step.text}\n${back.open ? goOnText(stage, back.nth) : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째). 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
 }
 
 // How a stage goes on when something in it failed, ahead of its own `now`, where the session's record cannot say whether
@@ -800,6 +811,22 @@ function lfmNow(c) {
 
 const inRun = (c, name) => `${slashed(resolve(c.dir))}/${name}`;
 const lfmScript = () => scriptOf("lfm", "x").replace(/references\/x$/, "scripts/lfm-report.mjs");
+const deepScript = () => scriptOf("deep-research", "x").replace(/references\/x$/, "scripts/research-report.mjs");
+// The first call of a skill of the research, then for an --auto run that stands still there: the same work by the skill's own
+// file, and the file of the stage that says it was not done.
+const NOT_READ = "공개 자료 조사 못 함: ";
+function firstCall(c, first, script, args, last) {
+  if (c.meta.auto !== true || !c.hand()) return first;
+  const doc = join(dirname(dirname(script)), "SKILL.md");
+  return [first, `아직 한 번도 부르지 않았음. 작은 기능이라는 것, 사용자가 정하지 않았다는 것은 까닭이 아님. 스킬로 열리지 않으면 \`${slashed(doc)}\` 를 읽고 그 절차를 함. 첫 명령: \`node "${script}" new${args}\``,
+    `이 조사를 두고 이어 감. ${last}. 하지 않은 조사를 한 것으로 적지 않음. 그다음 ${showCommand(c.dir)}`];
+}
+const unread = (c) => `\`${inRun(c, "01-research.md")}\` 의 첫 줄에 "${NOT_READ}deep-research 를 부르지 않음" 을 쓰고, 그 아래에 "## 저장소 사실" 절만 씀`;
+const unlearned = (c) => `\`${inRun(c, "01-masters.md")}\` 에 "전문가 작업 방식 조사 못 함: lfm 을 부르지 않음" 한 줄만 씀. 이 사실은 장부가 "사람이 볼 것" 에 적음`;
+function readChecklist(dir) {
+  const said = hasFile(dir, "01-research.md") ? readFileSync(join(dir, "01-research.md"), "utf8").split(/\r?\n/).find((l) => l.includes(NOT_READ)) : null;
+  return said ? [{ item: "공개 자료 조사를 하지 않음", ref: "01-research.md", why: oneLine(said, 200) }] : [];
+}
 const deepWays = (c) => {
   const [file, shut] = [inRun(c, "01-research.md"), `웹을 하나도 열지 못했으면 저장소 사실만 쓰고 ${ledgerCommand(c.dir, c.id, "skipped")} --reason "웹 조사 불가: <오류>"\``];
   return [`deep-research 는 이미 불렀으니 다시 부르지 않고 이어 함. 확인한 사실과 출처를 \`${file}\` 에 씀. ${shut}`,
@@ -897,10 +924,16 @@ function pictureNow(c, since) {
 }
 
 // The skill of a stage: called, or gone on with once it has been called.
+const rulesCommand = (c) => `\`node -e "const f=require('fs'),p=require('path'),[,a,b]=process.argv;f.mkdirSync(p.dirname(b),{recursive:true});f.copyFileSync(a,b)" "${scriptOf("ralph-qa", "rules-for-review.md")}" "${inRun(c, "rules-for-review.md")}"\``;
+const baselineNow = (c) => {
+  const [script, repo] = [`node "${scriptOf("ralph-qa", "gate-evidence.mjs")}"`, slashed(c.meta.repo ?? "<저장소>")];
+  return `코드를 바꾸기 전에 기준선(--iter 0)을 돌림(5단계 1). \`${script} init --cwd "${repo}"\` 를 돌리고, 계획의 게이트마다 \`${script} run --dir "<init 이 낸 dir>" --id <게이트> --cmd "<명령>" --timeout <초> --iter 0 --cwd "${repo}"\` 를 돌린 뒤 \`${inRun(c, "05-baseline.md")}\` 를 씀(첫 줄은 그 dir)`;
+};
 function agreeNow(c, agreed) {
   if (["ralplan", "codex-plan"].some((name) => c.hand()?.called(name))) return planWays(c);
   if (c.codex) return `런타임 대응 절의 "Codex 의 계획 단계 고르기" 대로 \`$ralplan --deliberate\` 나 codex-plan.md 로 계획함.${agreed.again} 넘길 것은 3단계 1의 목록과 맨 끝의 \`handoff\``;
-  return withArgs(c, `3단계 1의 명령으로 검토 기준을 복사하고 \`Skill("oh-my-claudecode:ralplan")\` 을 부름.${agreed.again}`, "--deliberate 와 3단계 1의 목록.");
+  return withArgs(c, `${rulesCommand(c)} 로 검토 기준을 복사하고 \`Skill("oh-my-claudecode:ralplan")\` 을 부름.${agreed.again}`,
+    `--deliberate 요청 원문: ${inRun(c, "task.md")} 명세와 수용 기준: ${inRun(c, "02-spec.md")} 조사(있는 것만): ${inRun(c, "01-research.md")}, ${inRun(c, "01-masters.md")} 검토 기준: ${inRun(c, "rules-for-review.md")} 그리고 3단계 1의 목록에서 남은 글.`);
 }
 function judgePlanNow(c, judged) {
   const typed = c.meta.reports ? `. 회차마다 \`<d>/short.md\` 는 ralph-qa 의 init 이 쓰라고 해도 손으로 쓰지 않고 ${roundCommand(c.dir)} 로 만듦` : "";
@@ -919,8 +952,8 @@ const NOW = {
   preflight: preflightNow,
   research: (c) => {
     if (c.lacks("01-research.md") && c.hand()?.called("deep-research")) return deepWays(c);
-    if (c.lacks("01-research.md")) return withArgs(c, bankerCall(c, "deep-research"), "공개 웹에 물을 좁힌 질문(저장소 코드와 내부 이름은 넣지 않음). 추가 질문 금지. 전문가 작업 방식은 lfm 이 맡음.");
-    if (c.missing.length) return lfmLeft(c) ?? lfmNow(c);
+    if (c.lacks("01-research.md")) return firstCall(c, withArgs(c, bankerCall(c, "deep-research"), "공개 웹에 물을 좁힌 질문(저장소 코드와 내부 이름은 넣지 않음). 추가 질문 금지. 전문가 작업 방식은 lfm 이 맡음."), deepScript(), "", unread(c));
+    if (c.missing.length) return lfmLeft(c) ?? firstCall(c, lfmNow(c), lfmScript(), ` "<조사할 방법>" --no-questions --out "${inRun(c, "01-masters.md")}" --next "${afterLfm(c)}"`, unlearned(c));
     return lfmShort(c.dir) ? `lfm 을 더 부르지 않음. 전문가 조사가 모자란 사실은 장부가 적음. summary 에는 실제로 한 것만 적고 ${doneCommand(c)}` : doneCommand(c);
   },
   interview: (c) => {
@@ -941,7 +974,7 @@ const NOW = {
   mock: (c) => (c.lacks("mock/index.html") ? "4단계의 파일 규칙대로 mock/<view>.html, mock/index.html, mock/expected/ 를 씀"
     : c.meta.auto ? `자동 승인으로 적어 ${doneCommand(c)}` : `사용자에게 목업의 승인을 묻고, 승인하면 ${doneCommand(c)}`),
   build: (c) => {
-    if (c.lacks("05-baseline.md")) return "코드를 바꾸기 전에 5단계 1대로 gate-evidence.mjs 의 기준선(--iter 0)을 돌리고 05-baseline.md 를 씀";
+    if (c.lacks("05-baseline.md")) return baselineNow(c);
     const own = lackOf(c, GATES.build.approvals[0]);
     if (own) return buildNow(c, own);
     const seats = lackOf(c, GATES.build.approvals[1]);
@@ -1001,6 +1034,23 @@ export function asksUser(dir) {
   return current === "mock" && events.some((e) => e.stage === "mock") && hasFile(dir, "mock/index.html");
 }
 
+// Whether an --auto run has no cause to stop here, by its record: the research and the interview can always end with what was not
+// done put down as such; the plan, the build and the qa have not begun, so no loop of theirs can have come to its end. One thing
+// called or left there, or a skill the runtime does not list, and the older rule holds (givenUp).
+const CALLS = { plan: "ralplan", build: "ralph", qa: "ralph-qa" };
+const unbegun = ({ dir, id, meta, mine }, hand) => !["ralplan", "codex-plan", "ralph", "ralph-qa"].some((name) => hand.called(name)) && !hand.agents && !hand.gates
+  && !mine.some((e) => e.verdict || e.tests || e.declared) && !GATES[id].files.some((f) => hasFile(dir, f)) && !(id === "plan" && planFolders(dir).length) && !modesOn(meta).length
+  && !(id === "build" && meta.repo && meta.tree && changedSinceStart(meta.repo, meta.tree).length);
+const unlisted = ({ skills }, name) => skills !== null && !skills.some((s) => s.replace(/^.*:/, "") === name);
+const webShut = (dir, hand) => hand.cutOff && (hand.noWeb || ["01-research.md", "01-masters.md"].some((f) => hasFile(dir, f) && /웹 조사 불가: \S/.test(readFileSync(join(dir, f), "utf8"))));
+function goesOn(c) {
+  const hand = c.meta.auto === true && AT_REST[c.id] ? c.hand() : null;
+  if (!freeHand(hand)) return false;
+  if (c.id === "interview") return interviewOpen(hand);
+  if (c.id === "research") return !webShut(c.dir, hand);
+  return !unlisted(hand, CALLS[c.id]) && unbegun(c, hand);
+}
+
 // What a stage does next: { ways: the first is what `now` says, the others for when the chain stood still there, lead: what
 // goes ahead of them where nobody can tell whether the inner skill has been called }. `record`: the session's own record.
 function waysOf(dir, id, meta, events, record) {
@@ -1009,8 +1059,8 @@ function waysOf(dir, id, meta, events, record) {
   let hand;
   const c = { dir, id, meta, events, missing, codex, since, agents: meta.agents ?? AGENTS_DEFAULT, mine: events.slice(freshFrom(id, events)).filter((e) => e.stage === id),
     lacks: (file) => missing.includes(file), hand: () => (hand === undefined ? (hand = readHand(since, { file: record, codex, env: ownEnv(meta.runtime) })) : hand) };
-  const ways = [NOW[id](c)].flat();
-  const open = id === "interview" && meta.auto === true && interviewOpen(c.hand());
+  const ways = [NOW[id](c)].flat(), open = goesOn(c);
+  if (open && AT_REST[id] === "none") ways.push(`이 단계에서 부른 것이 아직 하나도 없음. 작업이 작다는 것, 어려울 것이라는 짐작은 까닭이 아님. ${ways[0]}. 오류가 나면 받은 글을 그대로 까닭에 적음`);
   return { ways, open, hand: c.hand, lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id) };
 }
 
@@ -1230,7 +1280,7 @@ function outsideChecklist(events) {
 }
 
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...skipChecklist(events), ...openChecklist(events), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...skipChecklist(events), ...openChecklist(events), ...readChecklist(dir), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 

@@ -20,13 +20,15 @@ const slash = (p) => (process.platform === "win32" ? p.replaceAll("\\", "/") : p
 let seq = 0;
 
 /** A chain in a repository of its own, up to `stage`, and the record of its session. */
-function chain(stage, { codex = false, auto = true } = {}) {
+function chain(stage, { codex = false, auto = true, tracked = false } = {}) {
   const root = join(tmp, `c${++seq}`), repo = join(root, "repo"), temp = join(root, "t m p");
   for (const d of [repo, temp]) mkdirSync(d, { recursive: true });
   spawnSync("git", ["init", "-q", repo]);
+  if (tracked) for (const args of [["add", "."], ["commit", "-q", "--allow-empty", "-m", "first"]]) spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@localhost", ...args]);
   const record = codex ? join(root, "codex", "sessions", "2026", "12", "29", `rollout-2026-12-29T06-08-39-${ME}.jsonl`) : join(root, "claude", "projects", "-p", `${ME}.jsonl`);
   mkdirSync(join(record, ".."), { recursive: true });
-  writeFileSync(record, "");
+  const asked = { timestamp: new Date().toISOString(), ...(codex ? { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "마감일 더하기" }] } } : { type: "user", message: { role: "user", content: "마감일 더하기" } }) };
+  writeFileSync(record, `${JSON.stringify(asked)}\n`);
   const env = { ...CLEAN, TMPDIR: temp, TEMP: temp, TMP: temp, ...(codex ? { CODEX_THREAD_ID: ME, CODEX_HOME: join(root, "codex") } : { CLAUDE_CODE_SESSION_ID: ME, CLAUDE_CONFIG_DIR: join(root, "claude") }) };
   const node = (file, args, input = "") => spawnSync(process.execPath, [file, ...args], { cwd: repo, encoding: "utf8", env, input });
   const c = { repo, record, env, codex, node, temp };
@@ -163,7 +165,8 @@ test("the research stage: an lfm that stands still is gone on with and ended the
   assert.match(c.stop(), /마지막 검사가 돌려보낸 것/);
   assert.match(c.stop(), /그 글을 `[^`]*\/01-masters\.md` 에 그대로 씀/);
   assert.match(c.stop(), /`[^`]*\/01-masters\.md` 을 "전문가 작업 방식 조사 못 함: lfm 의 검사를 마치지 못함/);
-  assert.match(c.stop(), /--stage research --status stopped/);
+  assert.match(c.stop(), /앞에서도 이 일을 청했음[^\n]*4\/5\)$/);
+  assert.match(c.stop(), /--stage research --status stopped[^\n]*5\/5\)$/);
 });
 
 test("the plan and the qa: a ralplan or ralph-qa already called is gone on with, by the command its script gave last", () => {
@@ -266,12 +269,12 @@ test("a stop with cause is taken as before, after two: the user's word, the web 
   };
   const user = interviewed(draft).c;
   add(user, { type: "user", isMeta: true, message: { role: "user", content: "Stop hook feedback:\n이어 함" } });
-  assert.equal(readHand(0, { file: user.record }).said, false, "a hook's words are not the user's");
+  assert.equal(readHand(Date.parse(user.begun.t), { file: user.record }).said, false, "a hook's words are not the user's");
   add(user, { type: "user", message: { role: "user", content: "그만해 주세요" } });
   taken(user, "the user");
   const codex = interviewed(draft, { codex: true }).c;
   add(codex, { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "<environment_context>x</environment_context>" }] } });
-  assert.equal(readHand(0, { file: codex.record, codex: true }).said, false);
+  assert.equal(readHand(Date.parse(codex.begun.t), { file: codex.record, codex: true }).said, false);
   add(codex, { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "그만해 주세요" }] } });
   taken(codex, "the user, Codex");
   const shut = interviewed(draft);
@@ -286,4 +289,107 @@ test("a stop with cause is taken as before, after two: the user's word, the web 
   taken(stuck.c, "no safe side");
   const claimed = interviewed({ ...draft, noWeb: "웹 조사 불가: 필요 없음" }).c;
   for (let i = 0; i < 3; i++) assert.equal(claimed.giveUp().code, 2, "a web that nobody tried is not out of reach");
+});
+
+// ── the research, and a stage of which nothing was begun ─────────────────────
+
+const event = (c, ...args) => c.ledger("event", c.dir, ...args);
+const human = (c) => c.node(FINAL, [c.dir]).stdout;
+
+test("the research: nothing called, a stop asked for again and again: refused with another way, and the last way ends the stage as not done", () => {
+  const c = chain("research");
+  const words = [c.giveUp(), c.giveUp(), c.giveUp()].map((r) => { assert.equal(r.code, 2, r.err); return todo(r.err); });
+  assert.match(words[0], /`Skill\("banker:deep-research"\)` 을 부름/);
+  const [, script] = /첫 명령: `node "([^"]+research-report\.mjs)" new`/.exec(words[1]);
+  assert.match(c.node(script, ["new"]).stdout, /research\.json/, "a command its script takes");
+  assert.ok(existsSync(/`([^`]+SKILL\.md)`/.exec(words[1])[1]));
+  assert.match(words[2], /`[^`]*01-research\.md` 의 첫 줄에 "공개 자료 조사 못 함: deep-research 를 부르지 않음"/);
+  writeFileSync(join(c.dir, "01-research.md"), "공개 자료 조사 못 함: deep-research 를 부르지 않음\n\n## 저장소 사실\n\nx\n");
+  const lfm = [c.giveUp(), c.giveUp(), c.giveUp()].map((r) => { assert.equal(r.code, 2, r.err); return todo(r.err); });
+  assert.match(lfm[0], /`Skill\("banker:lfm"\)` 을 부름/);
+  assert.match(lfm[1], /첫 명령: `node "[^"]+lfm-report\.mjs" new "<조사할 방법>" --no-questions --out "[^"]*01-masters\.md" --next "/);
+  assert.match(lfm[2], /01-masters\.md` 에 "전문가 작업 방식 조사 못 함: lfm 을 부르지 않음"/);
+  assert.equal(new Set([...words, ...lfm]).size, 6);
+  writeFileSync(join(c.dir, "01-masters.md"), "전문가 작업 방식 조사 못 함: lfm 을 부르지 않음\n");
+  const done = () => event(c, "--stage", "research", "--status", "done", "--summary", "조사하지 못함").code;
+  assert.deepEqual([done(), done(), done()], [2, 2, 0], "lfm is asked for as often as before, and then the stage ends");
+  assert.equal(event(c, "--stage", "interview", "--status", "started").code, 0);
+  const text = human(c);
+  assert.match(text, /공개 자료 조사를 하지 않음[^\n]*deep-research 를 부르지 않음/);
+  assert.match(text, /전문가 작업 방식 조사를 마치지 못함/);
+});
+
+test("the research: a stop is not taken where only the `done` is left, and a web out of reach is taken as before", () => {
+  const c = chain("research");
+  writeFileSync(join(c.dir, "01-research.md"), "x\n");
+  writeFileSync(join(c.dir, "01-masters.md"), "전문가 작업 방식 조사 못 함: lfm 을 부르지 않음\n");
+  for (let i = 0; i < 2; i++) assert.equal(event(c, "--stage", "research", "--status", "done", "--summary", "x").code, 2);
+  for (let i = 0; i < 3; i++) assert.match(todo(c.giveUp().err), /--stage research --status done/);
+  const shut = chain("research");
+  skill(shut, "deep-research");
+  told(shut, "Bash", { command: 'node "/x/research-report.mjs" offline "/t/offline.json"' }, "[보낼 글]\n웹 조사 불가: curl: (6) Could not resolve host: nodejs.org");
+  assert.deepEqual([1, 2, 3].map(() => shut.giveUp().code), [2, 2, 0]);
+});
+
+test("the plan, the build, the qa with nothing begun: sent back until the eighth, the first call to the letter, and told to a person at the end", () => {
+  const first = { plan: /rules-for-review\.md"` 로 검토 기준을 복사하고 `Skill\("oh-my-claudecode:ralplan"\)` 을 부름\. 인자: --deliberate 요청 원문: [^\n]*task\.md/,
+    build: /`node "[^"]+gate-evidence\.mjs" init --cwd "[^"]+"` 를 돌리고/, qa: /gate-evidence\.mjs" run / };
+  for (const [stage, call] of Object.entries(first)) {
+    const c = chain(stage, { tracked: true }), said = c.giveUp();
+    assert.equal(said.code, 2);
+    assert.match(todo(said.err), call, stage);
+    assert.match(said.err, /아직 아무것도 하지 않아 멈춤을 받지 않고 돌려보냅니다\(지금 1번째\)/);
+    assert.doesNotMatch(c.stop(), /멈추려면|SKILL\.md 의 "멈추는 조건"/, stage);
+    let last = todo(said.err);
+    for (let i = 2; i <= 8; i++) {
+      const next = c.giveUp();
+      assert.equal(next.code, 2, `${stage} ${i}`);
+      if (i > 2) assert.notEqual(todo(next.err), last, `${stage} ${i}`);
+      last = todo(next.err);
+    }
+    assert.equal(c.giveUp().code, 0, stage);
+    assert.match(human(c), /이어 갈 수 있는 단계를 멈춤: [^\n]*8번 돌려보냈으나[^\n]*부른 기록도, 산출물도 없음/, stage);
+  }
+});
+
+test("the first calls run as they are written: the copy of the rules, the folder of the gates", () => {
+  const plan = chain("plan", { tracked: true });
+  const [, code, from, to] = /`node -e "([^"]+)" "([^"]+)" "([^"]+)"`/.exec(plan.now());
+  assert.equal(plan.node("-e", [code, from, to]).status, 0);
+  assert.equal(readFileSync(to, "utf8"), readFileSync(from, "utf8"));
+  const build = chain("build", { tracked: true });
+  const [, script, cwd] = /`node "([^"]+)" init --cwd "([^"]+)"`/.exec(build.now());
+  const made = build.node(script, ["init", "--cwd", cwd]);
+  assert.equal(made.status, 0, made.stderr);
+  build.node(script, ["cleanup", "--dir", JSON.parse(made.stdout).dir]);
+});
+
+test("the plan, the build, the qa with one thing begun, or a cause on record: the older rule, two and then taken", () => {
+  const cases = {
+    "a skill called": ["plan", (c) => told(c, "Skill", { skill: "oh-my-claudecode:ralplan" }, "<tool_use_error>Unknown skill</tool_use_error>")],
+    "ralph called": ["build", (c) => told(c, "Skill", { skill: "oh-my-claudecode:ralph" }, "ok")],
+    "ralph-qa called": ["qa", (c) => skill(c, "ralph-qa")],
+    "a sub-agent": ["plan", (c) => told(c, "Agent", { prompt: "x" }, "ok")],
+    "a file of the stage": ["plan", (c) => writeFileSync(join(c.dir, "03-plan.md"), "x")],
+    "a gate run": ["build", (c) => told(c, "Bash", { command: 'node "/x/gate-evidence.mjs" init --cwd "/r"' }, '{"error":"not-a-git-tree"}')],
+    "code written": ["build", (c) => writeFileSync(join(c.repo, "new.mjs"), "x")],
+    "the user": ["qa", (c) => add(c, { type: "user", message: { role: "user", content: "그만해 주세요" } })],
+    "no such skill in the runtime": ["plan", (c) => add(c, { type: "attachment", attachment: { type: "skill_listing", names: ["banker:ralph-qa"] } })],
+    "a record that begins later": ["plan", (c) => writeFileSync(c.record, `${JSON.stringify({ timestamp: new Date().toISOString(), type: "assistant", message: { content: [] } })}\n`)],
+    "no record": ["plan", (c) => rmSync(c.record)],
+  };
+  for (const [why, [stage, act]] of Object.entries(cases)) {
+    const c = chain(stage, { tracked: true });
+    act(c);
+    assert.deepEqual([1, 2, 3].map(() => c.giveUp().code), [2, 2, 0], why);
+    assert.ok(!readFileSync(join(c.dir, "events.jsonl"), "utf8").includes("couldGo"), why);
+  }
+  const listed = chain("plan", { tracked: true });
+  add(listed, { type: "attachment", attachment: { type: "skill_listing", names: ["oh-my-claudecode:ralplan"] } });
+  assert.deepEqual([1, 2, 3].map(() => listed.giveUp().code), [2, 2, 2]);
+  const codex = chain("plan", { codex: true, tracked: true });
+  assert.deepEqual([1, 2, 3].map(() => codex.giveUp().code), [2, 2, 2]);
+  const spawned = chain("plan", { codex: true, tracked: true });
+  add(spawned, { type: "response_item", payload: { type: "function_call", name: "spawn_agent", call_id: "s", arguments: "{}" } });
+  assert.deepEqual([1, 2, 3].map(() => spawned.giveUp().code), [2, 2, 0]);
 });
