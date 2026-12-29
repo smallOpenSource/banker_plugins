@@ -400,9 +400,10 @@ test('a slide that says something else than its pictures stops the wording and t
   await refused(dir, /검토하지 않은 장: S01 2번째\n/);
   lookAtSlides(dir);
   await ok(build(dir));
-  change(dir, LOOK, (v) => { v.pictures[1].slide.changed = []; });
+  change(dir, 'look-made.json', (v) => { v.records[LOOK].rows[1].slide.changed = []; });
   await refused(dir, /briefing shoot 를 실행/); // looked at with other values than there are now
   change(dir, LOOK, (v) => { for (const p of v.pictures) { delete p.slide; delete p.fits; } });
+  removeFile(join(dir, 'look-made.json')); // an older version had none of them
   await ok(build(dir));
 });
 test('a slide that says that nothing was done names the text that its box shows now, else the build stops', async (t) => {
@@ -462,6 +463,20 @@ test('a slide that is refused in every form stops nothing after three mended one
   assert.match(other, /그림과 다른 장 1개\n {2}S01 3번째 장/, 'each slide has a count of its own');
   lookAtSlides(dir);
   assert.doesNotMatch(madeLines(dir).join('\n'), /한 채 남은 장/);
+});
+test('an agent that writes the record of the slides again with nothing but its words keeps them, and the build goes on', async (t) => {
+  const dir = await briefed(t), LOOK = 'agents/briefing-look-S01.json', rows = () => readJson(join(dir, LOOK)).pictures;
+  updateRun(dir, (r) => { Object.assign(r.phases.compare, { status: 'done', startedAt: '2026-01-02T03:04:05.000Z', elapsedMs: 1, totalElapsedMs: 1 }); });
+  await ok(pf(dir, 'briefing', 'shoot'));
+  lookAtSlides(dir);
+  const whole = rows();
+  writeJson(join(dir, LOOK), { pictures: whole.map(({ id, saw, fits, fix }) => ({ id, saw, fits, fix })) });
+  await ok(build(dir));
+  const shot = await ok(pf(dir, 'briefing', 'shoot'));
+  assert.doesNotMatch(shot.out, /검토하지 않은 장|비운 칸/);
+  assert.deepEqual(rows(), whole);
+  change(dir, S1, (d) => { d.slides[1].body = '고친 글'; });
+  assert.match((await ok(pf(dir, 'briefing', 'shoot'))).out, /검토하지 않은 장: S01 2번째\n[^]*agents\/briefing-look-S01\.json 에서 비운 칸: S01 2번째 장\. 까닭: 장이나 그림이 바뀜\n/);
 });
 test('briefing build waits for the slides and the reports', async (t) => {
   const dir = await briefed(t);
