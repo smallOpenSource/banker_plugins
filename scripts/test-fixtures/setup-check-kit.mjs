@@ -15,8 +15,8 @@ export const RUNNERS = WIN ? ["powershell"] : ["bash", onPath("zsh") && "zsh", P
 const LIMIT = 8;
 const CORE = ["sh", "bash", "env", "mktemp", "uname", "sed", "tail", "head", "tr", "sleep", "rm", "grep", "cut", "date", "ls", "cat", "cp", "dirname", "awk", "find", "perl", "setsid"];
 
-// 가짜 도구. answers 의 열쇠는 `이름 인자...`(끝이 * 이면 앞부분만 견줌), 값은 { out, code, hang, die, real, deck, pdf }
-// real 은 진짜 Node 로 돌림, deck 은 마지막 인자에 덱을 씀, pdf 는 마지막 인자의 덱 옆에 PDF 를 씀
+// 가짜 도구. answers 의 열쇠는 `이름 인자...`(끝이 * 이면 앞부분만 견줌), 값은 { out, code, hang, die, real, deck, pdf, beside }
+// real 은 진짜 Node 로 돌림, deck 은 마지막 인자에 덱을 씀, pdf 는 마지막 인자의 덱 옆에 PDF 를 씀, beside 는 마지막 인자의 파일 옆에 { 확장자: 내용 } 을 씀
 const FAKE = `import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 const [table, name, ...args] = process.argv.slice(2), ran = [name, ...args].join(" ");
@@ -25,6 +25,7 @@ const answers = JSON.parse(readFileSync(table, "utf8")), key = Object.keys(answe
 const a = answers[key] ?? { out: "unknown " + ran, code: 9 };
 if (a.deck) writeFileSync(args.at(-1), "deck");
 if (a.pdf && existsSync(args.at(-1))) writeFileSync(args.at(-1).replace(/pptx$/, "pdf"), "%PDF-1.7");
+for (const [ext, body] of Object.entries(a.beside ?? {})) writeFileSync(args.at(-1).replace(/\\.\\w+$/, "." + ext), body);
 process.stdout.write(a.out ?? "");
 if (a.real) process.exitCode = spawnSync(process.execPath, args, { stdio: "inherit" }).status;
 else if (a.die) process.kill(process.pid, "SIGKILL");
@@ -33,8 +34,8 @@ else process.exitCode = a.code ?? 0;
 `;
 
 export class Kit {
-  /** after 는 보낼 글과 [다음 물음] 줄 뒤에 더 나오는 글. 주지 않으면 아무것도 없어야 함 */
-  constructor(scripts, { after = /^$/ } = {}) {
+  /** after 는 보낼 글과 [다음 물음] 줄 뒤에 더 나오는 글. 주지 않으면 아무것도 없어야 함. skip 은 복사하지 않을 설치 스크립트(이 PC 의 진짜 자리를 씀) */
+  constructor(scripts, { after = /^$/, skip = [] } = {}) {
     this.after = after;
     this.root = mkdtempSync(join(tmpdir(), "banker-setup-check-"));
     this.scripts = join(this.root, "scripts");
@@ -43,7 +44,7 @@ export class Kit {
     for (const d of [this.scripts, this.home, join(this.root, "core"), join(this.root, "tmp"), join(this.root, "work")]) mkdirSync(d);
     writeFileSync(join(this.root, "fake.mjs"), FAKE);
     if (!WIN) for (const n of CORE) { const at = ["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync); if (at) symlinkSync(at, join(this.root, "core", n)); }
-    for (const f of readdirSync(scripts).filter((n) => /\.(?:sh|ps1)$/.test(n))) writeFileSync(join(this.scripts, f), this.own(f, patch(readFileSync(join(scripts, f), "utf8"))));
+    for (const f of readdirSync(scripts).filter((n) => /\.(?:sh|ps1)$/.test(n) && !skip.includes(n))) writeFileSync(join(this.scripts, f), this.own(f, patch(readFileSync(join(scripts, f), "utf8"))));
     for (const f of readdirSync(scripts).filter((n) => /^sample-/.test(n))) copyFileSync(join(scripts, f), join(this.scripts, f));
     if (!WIN) this.fakeCmd();
   }

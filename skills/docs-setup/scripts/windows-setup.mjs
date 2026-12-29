@@ -6,7 +6,8 @@
  *   node windows-setup.mjs
  *
  * - Each command is printed as it is run, with its exit code and, when it failed, the last line of its error. The run
- *   ends with finished report lines (changed, kept, failed, for the user), so a report can copy them as they are.
+ *   ends with finished report lines (changed, kept, failed, for the user) and keeps them in
+ *   %LOCALAPPDATA%\banker\docs-setup.md, where setup-check.ps1 reads them into the text it gives for the answer.
  * - winget installs these two packages for the whole PC, so without administrator rights they are not tried: the
  *   commands are printed for the user.
  * - Running it again only does what is left. A plantuml.cmd that this script did not write is not replaced.
@@ -14,13 +15,16 @@
  * Exit status: 0 everything is in place, 1 something failed or is left to the user, 2 usage error or not Windows.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const JAR_URL = "https://github.com/plantuml/plantuml/releases/latest/download/plantuml.jar";
 const MARK = "rem banker docs-setup";
+const CHECK = fileURLToPath(new URL("./setup-check.ps1", import.meta.url));
+const KEEP_MS = 12 * 3600 * 1000;
 
 // Without dot the jar draws component, class, state and use case diagrams only with Smetana (in the jar). GRAPHVIZ_DOT
 // tells PlantUML which dot to run. $PATH: and NoDefaultCurrentDirectoryInExePath keep a dot or java that lies in the
@@ -174,6 +178,18 @@ class Setup {
   }
 }
 
+/** Keeps the lines for setup-check.ps1, after what an earlier run of the last 12 hours changed or failed at. */
+function keep(file, lines) {
+  const recent = existsSync(file) && Date.now() - statSync(file).mtimeMs < KEEP_MS;
+  const old = recent ? readFileSync(file, "utf8").split("\n").filter((l) => /^- (?:설치 스크립트|변경:|실패:)/.test(l)) : [];
+  const d = new Date(), two = (n) => String(n).padStart(2, "0");
+  const when = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  mkdirSync(join(file, ".."), { recursive: true });
+  const fresh = `${file}.${randomUUID()}`;
+  writeFileSync(fresh, `${[...old, `- 설치 스크립트를 ${when} 에 돌림. 한 일은 아래와 같음`, ...lines].join("\n").replace(/:\/\/[^/@ \n]*@/g, "://")}\n`, { flag: "wx" });
+  renameSync(fresh, file);
+}
+
 /** The newest jdk-21 folder's bin that winget's Microsoft.OpenJDK.21 made, or undefined. */
 function jdkBin(programs) {
   const root = join(programs, "Microsoft");
@@ -191,7 +207,10 @@ export function setup(io) {
   s.part(() => s.jar());
   s.part(() => s.wrapper());
   s.part(() => s.addPath());
-  io.say(["", "보고에 그대로 옮길 줄:", ...s.lines].join("\n"));
+  let head = "한 일(확인 글에 함께 나옴):";
+  try { keep(join(io.local, "banker", "docs-setup.md"), s.lines); } catch (e) { head = `보고에 그대로 옮길 줄(적어 두지 못해 확인 글에 나오지 않음, ${e.message}):`; }
+  io.say(["", head, ...s.lines].join("\n"));
+  io.say(`[지금 할 일] 이어서 이 확인을 돌리고, 나온 [보낼 글] 을 답으로 보냄: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${CHECK}"`);
   return s.open ? 1 : 0;
 }
 
@@ -208,7 +227,7 @@ function main(argv) {
     process.stderr.write(argv.length ? "인자를 받지 않음\n" : "Windows 에서만 씀. 다른 OS 는 SKILL.md 3절의 bash 블록\n");
     return 2;
   }
-  return setup({ run, say, home: homedir(), programs: process.env.ProgramFiles });
+  return setup({ run, say, home: homedir(), programs: process.env.ProgramFiles, local: process.env.LOCALAPPDATA });
 }
 if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   try {
