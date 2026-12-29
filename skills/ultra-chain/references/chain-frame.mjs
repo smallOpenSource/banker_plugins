@@ -8,7 +8,7 @@ import { inStateFolder } from "./chain-early.mjs";
 const EXPECTED = "mock/expected/";
 // An exit code or a list of fields is no text a page shows; one digit would be found anywhere.
 const NO_TEXT = /\.(code|exit|status|png|jpe?g|gif|webp|svg|pdf|html?)$|\.ignore\.json$/i;
-// What a command prints, as the skill names it. Any other expected file (.css, .csv, .xml) is one it writes: a page may show it, and need not.
+// What a command prints, as the skill names it. Any other expected file (.css, .xml) is one it writes: a page may show it, and need not.
 const PRINTED = /\.(?:stdout|stderr)$/i;
 const ENTITIES = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'", nbsp: " " };
 const escaped = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
