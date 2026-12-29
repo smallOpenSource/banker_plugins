@@ -376,7 +376,7 @@ function commandsOf(s, d, ctx) {
   const node = (name) => `node ${q(join(dirname(fileURLToPath(import.meta.url)), name))}`;
   const cwd = `--cwd ${q(s.repo)}`;
   const state = (command, rest = cwd) => `${node("ralph-state.mjs")} ${command} --dir ${q(d)}${rest ? ` ${rest}` : ""}`;
-  const run = (id, last) => `${node("gate-evidence.mjs")} run --dir ${q(d)} --id ${id} --cmd ${last ? q(last.cmd) : "'<게이트 명령>'"} --timeout ${last?.timeout || "<초>"} --iter ${s.iter} ${cwd}`;
+  const run = (id, last) => `${node("gate-evidence.mjs")} run --dir ${q(d)} --id ${id} ${last ? `--again ${last.seq}` : "--cmd '<게이트 명령>' --timeout <초>"} --iter ${s.iter} ${cwd}`;
   return { state, run };
 }
 

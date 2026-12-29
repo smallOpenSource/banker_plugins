@@ -362,7 +362,7 @@ test("next keeps the iteration while only reruns or the review are left on an un
   assert.deepEqual(held.json.todo, c.todo);
   const todo = held.json.todo.join("\n");
   assert.match(todo, /next 없이 지금 반복 1 /);
-  assert.match(todo, /게이트 tests: 아래 명령을 2번, 하나씩 돌림: node '[^\n]*gate-evidence\.mjs' run --dir '[^\n]*' --id tests --cmd '[^\n]*' --timeout 30 --iter 1 --cwd '/);
+  assert.match(todo, /게이트 tests: 아래 명령을 2번, 하나씩 돌림: node '[^\n]*gate-evidence\.mjs' run --dir '[^\n]*' --id tests --again 2 --iter 1 --cwd '/);
   assert.match(todo, /evidence --dir[^]*verdict --dir[^\n]*--by reviewer-<번호>[^\n]*--fingerprint [0-9a-f]{64}/);
   assert.doesNotMatch(todo, / deslop --dir/, "the slop pass of this tree is there already");
   runGate(w, "tests", cmd, 1);
@@ -379,12 +379,17 @@ test("the command next hands back runs as it is in this system's shell", (t) => 
   next(w);
   fix(w);
   deslop(w);
-  runGate(w, "tests", nodeCmd("-e", "console.log(\"it's\")"), 1);
+  // Both kinds of quote, in a command that passes in sh and in PowerShell 5.1 as written.
+  const ran = `${nodeCmd("-e")} "console.log('it' + 's')"`;
+  const first = runGate(w, "tests", ran, 1).json;
+  assert.deepEqual([first.verdict, first.cmd], ["pass", ran]);
   fix(w, "three\n");
   const line = check(w).json.todo.find((l) => l.startsWith("게이트 tests:"));
   const cmd = line.slice(line.indexOf("node '"));
+  assert.doesNotMatch(cmd, /"/, "PowerShell 5.1 takes a double quote out of a word it hands to node");
   const r = WIN ? spawnSync("powershell.exe", ["-NoProfile", "-Command", cmd], { encoding: "utf8", env: w.env }) : spawnSync("sh", ["-c", cmd], { encoding: "utf8", env: { ...w.env, PATH: `${join(NODE, "..")}:${w.env.PATH}` } });
-  assert.equal(JSON.parse(r.stdout).verdict, "pass", r.stdout + r.stderr);
+  const again = JSON.parse(r.stdout);
+  assert.deepEqual([again.verdict, again.cmd, again.timeout, again.seq], ["pass", ran, 30, 2], r.stdout + r.stderr);
 });
 
 test("next still gives a new iteration for a change, a REJECT, a failing gate and an iteration with no record", (t) => {

@@ -490,6 +490,7 @@
 - `all-in-one`, `ultra-init`, `ultra-chain`: 검토자에게 줄 말을 손으로 더하라고 해 `ralph-qa` 의 새 순서와 어긋나던 것. 저자의 글, 적대적 검토, 게이트 폴더, 깨진 프레이밍의 까닭을 이제 `ralph-qa` 의 `prepare` 와 `report` 에 플래그로 넘긴다.
 - `front-qa`, `rfp-author`: 계획 검토가 요청에 없는 규칙으로 막아 5회를 다 쓰고 멈추던 것. `all-in-one` 과 같은 막음 기준을 검토자에게 넘긴다. `front-qa` 는 요구에 없으면 `scripts/parity-gate.sh` 의 `TEST_FLOOR` 값만 올리고 게이트 스크립트를 다시 쓰지 않는다.
 - Codex `ralph`: 고친 것 없이 게이트를 다시 돌리거나 검토를 받을 때마다 반복을 하나씩 써서, 끝난 일이 반복 한도로 멈추던 것. 이제 고칠 것이 없으면 `next` 가 반복을 늘리지 않고, `next`, `check`, `verdict`, `done` 이 지금 할 일을 명령까지 알려 준다. 승인을 받으면 `done` 을 먼저, 커밋은 그 뒤에 하라고 알린다. `front-qa` 도 `TEST_FLOOR` 를 검토 전에 올리고 커밋은 승인 뒤에 한다. 게이트와 승인 기준은 그대로다.
+- Codex `ralph`: Windows 에서 다시 돌리라고 알려 준 게이트 명령에 큰따옴표가 있으면 다른 명령으로 돌던 것. PowerShell 5.1 이 그 따옴표를 지운다. 이제 명령을 다시 적지 않고 앞 기록의 번호로 돌린다(`gate-evidence.mjs run --again <번호>`).
 - `front-qa`: 계획 검토자가 `ITERATE` 로 답했는데 "고치면 재검토 없이 승인" 이라는 덧붙임을 승인으로 읽고, 보고에 합의했다고 적던 것. 이제 판정은 판정 줄로만 읽고, 고친 곳을 다시 보여 `APPROVE` 줄을 받는다. 완료 보고에는 Architect 와 Critic 의 마지막 판정 줄을 글자 그대로 옮기고, 레퍼런스와 달랐던 점을 고정 항목으로 적는다. 판정 줄 규칙은 `all-in-one`, `ultra-init`, `ultra-chain`, `rfp-author` 에도 넣었다.
 - `editable-motion-graphic`: 확인하는 에이전트가 `ffprobe` 의 `yuv420p` 만 보고 맞는 투명 영상을 `REJECT` 하고, 일부러 크게 만든 그림도 어긋남으로 세던 것. 이제 `build` 가 영상의 알파와 그림 크기를 재어 `report.json` 의 `check` 에 적고, 확인은 그 값과 진한 바탕에 겹쳐 본 그림으로 한다. 배경이 막힌 영상은 `build` 가 종료 1 로 멈춘다. 앞의 `REJECT` 를 풀지 못했어도 다시 렌더하면 새로 판정받는다.
 - `single-mockup`

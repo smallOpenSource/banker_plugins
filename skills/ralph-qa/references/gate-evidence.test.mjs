@@ -260,6 +260,20 @@ test("a folder that is no run folder is a stop; a bad argument is a usage error 
   assert.equal(existsSync(marker), false, "nothing ran");
 });
 
+test("--again runs the command and the limit of that gate's record, letter for letter; another gate's or no record is a stop", { skip: !HAS_GIT && "no git" }, (t) => {
+  const w = world(t);
+  const cmd = `${nodeCmd("-e")} "console.log('it' + 's')"\n`;
+  const first = run(w, "tests", cmd).json;
+  const again = (id, ...rest) => cli(w, ["run", "--dir", w.d, "--id", id, "--cwd", w.repo, ...rest]);
+  const r = again("tests", "--again", "1", "--iter", "2");
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual([r.json.cmd, r.json.timeout, r.json.iter, r.json.seq, r.json.verdict, r.json.outputSha256], [cmd, 30, 2, 2, "pass", first.outputSha256]);
+  assert.match(readFileSync(first.output, "utf8"), /^its\r?\n$/);
+  for (const args of [["lint", "--again", "1"], ["tests", "--again", "9"]]) assert.deepEqual([again(...args).code, again(...args).json.stop], [3, "no-record"], args.join(" "));
+  for (const args of [["--again", "1", "--cmd", "x"], ["--again", "1", "--timeout", "5"], ["--again", "0"], ["--again", "x"]]) assert.equal(again("tests", ...args).code, 2, args.join(" "));
+  assert.equal(evidence(w).length, 2, "a refused one ran nothing");
+});
+
 // H1: one gate folder for the whole run, made by init before the baseline, kept across the iterations, removed once.
 test("init makes the gate folder once; its records span the iterations, so a lucky pass after a failure stays flaky; cleanup removes it alone", { skip: !HAS_GIT && "no git" }, (t) => {
   const w = world(t);

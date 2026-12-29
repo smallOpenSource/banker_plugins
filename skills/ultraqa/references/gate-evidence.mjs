@@ -10,7 +10,9 @@
  *        each iteration; seat-run's day rule never takes it (another name, another marker). init and run stop with
  *        not-a-git-tree when the repo (--cwd) is no git work tree: its fingerprint would see no change.
  *   node gate-evidence.mjs cleanup --dir <g>     that gate folder alone, once the run has its end word
- *   node gate-evidence.mjs run --dir <d> --id <id> --cmd <command> --timeout <s> [--iter <n>] [--cwd <repo>]
+ *   node gate-evidence.mjs run --dir <d> --id <id> (--cmd <command> --timeout <s> | --again <seq>) [--iter <n>] [--cwd <repo>]
+ *        --again takes the command and the limit of that gate's record <seq>: PowerShell 5.1 takes each double quote out
+ *        of a word it hands to a program, so a command written out again could run as another one.
  *        one command (one gate, never several joined), POSIX `sh -c`, Windows PowerShell 7 (pwsh) when on PATH,
  *        else 5.1, with an exit that keeps the command's code; its output on the descriptor of a new file
  *        <d>/gate-<id>-<iter>-<seq>.md (no Node pipes); past the limit its whole tree ends (POSIX: its process group, TERM then
@@ -381,7 +383,7 @@ function verdictOf(r, out) {
 
 class Usage extends Error {}
 const FLAGS = {
-  init: ["cwd"], cleanup: ["dir"], run: ["dir", "id", "cmd", "timeout", "iter", "cwd"], note: ["dir", "id", "text", "iter", "exit"],
+  init: ["cwd"], cleanup: ["dir"], run: ["dir", "id", "cmd", "timeout", "again", "iter", "cwd"], note: ["dir", "id", "text", "iter", "exit"],
   gate: ["dir", "gates", "iter", "cwd"], verify: ["dir"], fingerprint: ["cwd"],
 };
 const REQUIRED = { init: [], cleanup: ["dir"], run: ["dir", "id", "cmd", "timeout"], note: ["dir", "id", "text"], gate: ["dir", "gates", "iter"], verify: ["dir"], fingerprint: [] };
@@ -391,7 +393,8 @@ export function parseArgs(argv) {
   if (!Object.prototype.hasOwnProperty.call(FLAGS, command)) throw new Usage(`모르는 명령이다: ${command ?? "(없음)"}`);
   const o = {};
   for (let i = 0; i < rest.length; ) i = readFlag(FLAGS[command], rest, i, o);
-  for (const r of REQUIRED[command]) if (!(r in o)) throw new Usage(`--${r} 가 필요하다`);
+  if ("again" in o && ("cmd" in o || "timeout" in o)) throw new Usage("--again 은 --cmd, --timeout 과 함께 쓰지 않는다");
+  for (const r of "again" in o ? ["dir", "id"] : REQUIRED[command]) if (!(r in o)) throw new Usage(`--${r} 가 필요하다`);
   return { command, o };
 }
 
@@ -444,20 +447,30 @@ function cleanup(o, ctx) {
   return [{ ok: true, ...removeRunFolder(o.dir, ctx, [GATES_KIND]) }, 0];
 }
 
+// What to run: the command and limit given, or those of this gate's record --again names.
+function commandOf(o, d, id) {
+  if (!("again" in o)) return { cmd: o.cmd, limit: whole(o.timeout, "timeout", 1, 86400) };
+  const seq = whole(o.again, "again", 1, 1e9);
+  const r = readEvidence(d).find((x) => x?.kind === "observed" && x.id === id && x.seq === seq);
+  if (!r) throw new Stop("no-record", `게이트 ${id} 의 실행 기록 ${seq} 이 없다. --cmd 와 --timeout 을 준다`, [d]);
+  return { cmd: r.cmd, limit: r.timeout };
+}
+
 async function run(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KINDS);
-  const [id, iter, limit] = [gateId(o.id), whole(o.iter ?? 0, "iter", 0, 999), whole(o.timeout, "timeout", 1, 86400)];
+  const [id, iter] = [gateId(o.id), whole(o.iter ?? 0, "iter", 0, 999)];
+  const { cmd, limit } = commandOf(o, d, id);
   const cwd = resolve(o.cwd || process.cwd());
   if (!existsSync(cwd)) throw new Stop("no-cwd", `--cwd 폴더가 없다: ${cwd}`);
   requireGitTree(cwd, ctx.env);
   const { seq, output, fd } = newOutput(d, id, iter);
   const startedAt = new Date().toISOString();
-  const r = await execute({ cmd: o.cmd, cwd, limitMs: limit * 1000, fd }, ctx);
+  const r = await execute({ cmd, cwd, limitMs: limit * 1000, fd }, ctx);
   const out = outputText(output);
   const snap = await snapshot(cwd, ctx.env);
   const v = verdictOf(r, out);
   const record = {
-    kind: "observed", id, iter, seq, cmd: o.cmd, cwd, shell: r.shell, startedAt, endedAt: new Date().toISOString(), secs: r.secs,
+    kind: "observed", id, iter, seq, cmd, cwd, shell: r.shell, startedAt, endedAt: new Date().toISOString(), secs: r.secs,
     exit: r.exit, signal: r.signal, timedOut: r.timedOut, timeout: limit, output, outputSha256: hashFile(createHash, output), bytes: out.size, pipesLost: pipesLose(),
     git: snap.git, fingerprint: snap.fingerprint, verdict: v.verdict, why: v.why,
     signature: v.verdict === "pass" ? null : signatureOf(id, v.verdict, out.text, [cwd, snap.root]),
