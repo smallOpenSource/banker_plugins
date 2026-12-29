@@ -1203,6 +1203,33 @@ test("audit-security 의 semgrep, trivy 명령이 사용 통계와 판 확인을
   assert.match(read(AUDIT), /`GRYPE_CHECK_FOR_APP_UPDATE=false`/);
 });
 
+// 남의 저장소를 읽기만 한다는 약속: pip-audit -r 은 setup.py 를 돌렸고, 저장소 안에서 돌린 Python 도구는 저장소의 모듈을 불러왔다(2026-12-30 실측)
+test("audit-security 의 도구가 감사 대상 저장소의 코드를 돌리지 않음", () => {
+  const scan = section(AUDIT, "## 2단계");
+  assert.match(scan, /도구는 작업 폴더에서\(`cd "\$OUT"`\) 돌리고 저장소는 절대 경로로 준다/);
+  assert.match(section(AUDIT, "### SCA"), /^\| \*\*osv-scanner\*\* \| `[^`]*--no-call-analysis=go /m);
+  assert.match(read(AUDIT), /`\(cd "\$OUT" && detect-secrets -C \$ROOT scan --no-verify\)`/);
+  const runs = read(AUDIT).match(/^\| \*\*pip-audit\*\* \| `[^`]*-r [^`]*`/gm);
+  assert.equal(runs.length, 1);
+  assert.match(runs[0], /`--no-deps --disable-pip -f json -r \$ROOT\//);
+  assert.match(read(AUDIT), /플래그를 빼고 다시 돌리지 않는다\. "미커버: pip-audit/);
+  assert.doesNotMatch(read(AUDIT), /\(cd \$ROOT && |`mvn /);
+});
+
+test("audit-security 의 .npmrc 확인이 환경 변수를 쓰는 파일만, 값 없이 이름으로 찍음", { skip: WINDOWS && "bash 블록" }, (t) => {
+  const line = read(AUDIT).split("\n").find((l) => l.startsWith("git -C ") && l.includes(".npmrc"));
+  const root = mkdtempSync(join(tmpdir(), "banker-audit-npmrc-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "app")); mkdirSync(join(root, "web"));
+  writeFileSync(join(root, "app/.npmrc"), "registry=https://example.invalid/${HOME}/\n");
+  writeFileSync(join(root, "web/.npmrc"), "registry=https://example.invalid/\n");
+  writeFileSync(join(root, ".gitignore"), ".npmrc\n");
+  const run = (l) => spawnSync("/bin/bash", ["--noprofile", "--norc", "-c", l], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: root, ROOT: root, GIT_CEILING_DIRECTORIES: dirname(root) } }).stdout;
+  assert.equal(run(line.replace("--untracked --no-exclude-standard", "--no-index")), "app/.npmrc\n");
+  spawnSync("git", ["init", "-q", root]);
+  assert.equal(run(line), "app/.npmrc\n");
+});
+
 // 도구를 돌리기 전에 프로젝트를 훑으며 키가 든 설정 파일을 cat 했다(2026-12-30)
 test("audit-security 는 본문을 Secrets 축 뒤에, 걸리지 않은 파일만 읽음", () => {
   assert.match(section(AUDIT, "## 불변 원칙"), /먼저 파일 이름만 보고, 본문은 Secrets 축을 돌린 뒤 걸리지 않은 파일만 읽는다/);

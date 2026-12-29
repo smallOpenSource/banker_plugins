@@ -277,7 +277,7 @@ try {
   // itself names the denied extensions. An allowance that matches nothing fails too, so the list stays true.
   const DRM_KEEP = [
     ['skills/audit-security/SKILL.md', 'requirements.txt', 'a name the Python tools fix; the skill only reads it'],
-    ['skills/audit-security/SKILL.md', '<requirements>.txt', 'the same name in a command template'],
+    ['skills/audit-security/SKILL.md', '$ROOT/<requirements>.txt', 'the same name in a command template'],
     ['skills/ultra-interview/references/interview.mjs', '.txt', 'requirements.txt in a file-name pattern, a name the Python tools fix; the script only looks for it'],
     ['skills/rfp-author/references/research-provenance.md', '/tmp/rfp_pdf.txt', 'a record of past research, not a step'],
     ['skills/rfp-author/references/research-provenance.md', '/tmp/nist6001.txt', 'a record of past research, not a step'],
@@ -1938,7 +1938,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   ok(/\| npm audit \| 종료 코드 0 이나 1\. 본문이 JSON 이고 `error` 키가 없음\. `metadata\.dependencies\.total` 이 0 보다 큼 \| 실측 \|/.test(asSkill)
      && /\| osv-scanner \| 종료 코드 0 이나 1\. 본문이 JSON\. stderr 의 `Scanned <파일> file and found <N> package` 의 N 합이 0 보다 큼 \| 실측 \|/.test(asSkill)
      && /\| osv-scanner 오프라인 DB \| .*항목을 1개 이상 가짐 \| 실측 \|/.test(asSkill)
-     && ['trivy', 'grype', 'semgrep', 'pip-audit'].every((t) => new RegExp(`^\\| ${t} \\| 종료 코드 [^|]*본문이 JSON[^|]*\\| 미실측 \\|$`, 'm').test(asSkill))
+     && /\| pip-audit \| 종료 코드 0 이나 1\. 본문이 JSON 이고 `dependencies` 에 `skip_reason` 이 없는 항목이 1개 이상\.[^|]*\| 실측 \|/.test(asSkill)
+     && ['trivy', 'grype', 'semgrep'].every((t) => new RegExp(`^\\| ${t} \\| 종료 코드 [^|]*본문이 JSON[^|]*\\| 미실측 \\|$`, 'm').test(asSkill))
      && !/stderr 에 [^|]*(?:없음|없다) \| 미커버 \|/.test(asSkill)
      && /0건으로 세지 않는다\. 리포트 Unknown 에 "미커버\(네트워크 없음 또는 대상 없음\): <도구>, 종료 <코드>, <stderr 첫 줄>" 로 적는다/.test(asSkill)
      && /stderr 는 `\$OUT\/<도구>\.err` 로 따로 남기고 종료 코드를 적는다/.test(asSkill)
