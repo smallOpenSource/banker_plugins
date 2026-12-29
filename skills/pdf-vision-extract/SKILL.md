@@ -76,7 +76,7 @@ If Python/PyMuPDF unavailable:
 |------|---------|-------|
 | `pdftoppm` (poppler-utils) | `pdftoppm -png -r 190 in.pdf out/page` | Fastest, very stable |
 | `pdf2image` (Python) | wraps pdftoppm | Needs Poppler binary too |
-| ImageMagick | `convert -density 190 in.pdf out/page-%03d.png` | Slow, but ubiquitous |
+| ImageMagick | `magick -density 190 in.pdf out/page-%03d.png` | Slow. Linux and macOS without `magick` (ImageMagick 6): the same with `convert`. Not on Windows, where `convert` is a disk tool |
 
 190 DPI keeps A4 (about 1571×2222 px), Letter and 13.33 in wide 16:9 slides inside the limits. 200 DPI on A4 (1654×2339 px, 5040 tokens) is already over and gets downscaled.
 
