@@ -107,6 +107,7 @@
   - 역할을 지정할 수 있는 Codex 에서는 그대로 OMX `ralplan` 을 부른다. 그 `ralplan` 이 검토자 판정 전에 실행 오류(`canonical mode binding native mutex process error` 등)로 끝나면 멈추지 않고 같은 절차로 이어 간다. 합의 실패나 사용자의 결정이 필요한 멈춤은 그대로 멈춘다.
   - Claude Code 에서는 그대로다. 대체 절차는 하위 에이전트를 아예 띄울 수 없을 때만 멈춘다.
   - 그런 Codex 에서 `ralph-qa` 의 검토자와 `lineage` 품질 게이트의 critic 도 역할 없이 띄운다고 분명히 적었다.
+- `ralph-qa`: 검토자가 답한 회차를 적지 않고 지우면 그 반대 판정이 보고에서 빠지고 돈 횟수가 줄어 나오던 것. 이제 `cleanup` 과 다음 `prepare` 가 `round-not-recorded` 로 멈추고 적을 명령을 낸다. 버릴 회차는 `cleanup --drop '<까닭>'` 으로만 버리고, 보고에 버린 회차의 수와 판정이 남는다.
 - `ralph-qa`, `ultraqa`, Codex `ralph`: 게이트 실행기를 Ctrl-C 나 중지 신호로 끊어도 시험 명령이 계속 돌던 것. 이제 그 자식까지 끝내고 종료 130, 143, 129 로 끝난다.
 - `update-banker`: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 을 따르지 않던 것, 정상 설치를 어긋난 것으로 세던 것, Windows 에서 dry-run 의 수가 0 으로 나오던 것.
 - `video-gen`, `presentation-graphic-gen`: MP4 의 색이 원래 색과 다르게 보이던 것. 화면 색을 BT.709 로 바꾸고 파일에 그 표시를 넣는다.

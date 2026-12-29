@@ -163,13 +163,18 @@ function codexSession(meta, env) {
   return file ? lastIn(file, (r) => r.type === "turn_context" && r.payload?.model) : null;
 }
 
+// The own record of each session the environment names.
+function sessionFiles(env) {
+  const claude = env.CLAUDE_CODE_SESSION_ID && claudeFolders(env, env.CLAUDE_CODE_SESSION_ID).map((dir) => `${dirname(dir)}.jsonl`).find(isFile);
+  const codex = env.CODEX_THREAD_ID && codexFile(env.CODEX_THREAD_ID, env);
+  return [claude, codex].filter(Boolean);
+}
+
 // When the session a command runs in began (ms): the first time in its own record, or null when that is not known. With
 // both runtimes' ids in the environment one of them started the other: the later one is the session that runs.
 export function sessionStart(env) {
-  const claude = env.CLAUDE_CODE_SESSION_ID && claudeFolders(env, env.CLAUDE_CODE_SESSION_ID).map((dir) => `${dirname(dir)}.jsonl`).find(isFile);
-  const codex = env.CODEX_THREAD_ID && codexFile(env.CODEX_THREAD_ID, env);
   // a quote inside a row's text is escaped, so this matches a field alone
-  const at = [claude, codex].filter(Boolean).map((file) => Date.parse((/"timestamp":\s*"([^"\\]+)"/.exec(openingOf(file)) || [])[1])).filter(Number.isFinite);
+  const at = sessionFiles(env).map((file) => Date.parse((/"timestamp":\s*"([^"\\]+)"/.exec(openingOf(file)) || [])[1])).filter(Number.isFinite);
   return at.length ? Math.max(...at) : null;
 }
 
@@ -230,6 +235,10 @@ export const agentsOf = (env, scope = {}) => [...claudeAgents(env, scope), ...co
 // (one of them started the other) the agents may be the outer session's: then only one told of the payload folder `run`
 // does.
 export const keepsRecords = (agents, run, env) => (env.CLAUDE_CODE_SESSION_ID && env.CODEX_THREAD_ID ? agents.some((a) => a.runs.has(run)) : agents.length > 0);
+
+// Whether no agent on record means that none was started: the session is on record itself (codex exec --ephemeral is not),
+// and no other runtime's id could make it the outer one's.
+export const showsNone = (env) => !(env.CLAUDE_CODE_SESSION_ID && env.CODEX_THREAD_ID) && sessionFiles(env).length > 0;
 
 const toolInputs = (r) => (r.type === "assistant" && Array.isArray(r.message?.content) ? r.message.content.filter((c) => c.type === "tool_use").map((c) => JSON.stringify(c.input)) : []);
 

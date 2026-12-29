@@ -431,6 +431,7 @@ test("init ends with what to write and a prepare command that runs as it is, for
 
 test("cleanup of a folder no seat has judged from says that the skill does not end so, and what to call; it stops nothing", (t) => {
   const w = world(t);
+  w.session("claude-haiku-5-5"); // the session is on record, so no agent there means that none was started
   const cleanup = (d, env = CLAUDE) => {
     const r = w.run(["cleanup", "--dir", d], env);
     assert.deepEqual([r.code, r.json.ok, existsSync(d)], [0, true, false], r.stderr);
