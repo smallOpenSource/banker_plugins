@@ -47,13 +47,15 @@ const cellsOf = (row) => [...row.matchAll(/<td[^>]*>([^]*?)<\/td>/g)].map((c) =>
 const articleOf = (improve, id) => pieceOf(improve.items, `<article class="item" id="item-${id}">`, '</article>');
 /** The row of an item that was not made, or ''. */
 const openRowOf = (improve, id) => pieceOf(improve.open ?? '', `<tr id="item-${id}">`, '</tr>');
+/** Why 01 says that an opinion became no item, or ''. */
+const droppedOf = (improve, id) => cellsOf((improve.excluded ?? '').split('</tr>').find((row) => row.includes(`#syn-${id}"`)) ?? '')[1] ?? '';
 /** What 02 says of an opinion: the cells of its row, and the note beside its words. */
 function toldOf(feedback, id) {
   const [person, seen, object, text, , evidence] = cellsOf(pieceOf(feedback.all, `<tr id="syn-${id}">`, '</tr>')), own = `<li data-opinion="${id}">`, at = ['screens', 'wide', 'unplaced'].find((k) => feedback[k]?.includes(own));
   return { person, seen, object, text, evidence, note: /<span class="note">([^]*?)<\/span>/.exec(pieceOf(feedback[at], own, '</li>'))[1], heading: at === 'screens' ? '' : feedback[at].slice(0, feedback[at].indexOf(own)).split('<p class="note">').at(-1).split('</p>')[0] };
 }
 /** The parts of the reports that belong to no slide: [{ title, html }]. */
-const recordOf = (improve, feedback) => [['두 문서의 표시', `${improve.head}${feedback.head}<p>${pieceOf(feedback.all, '<caption>', '</caption>').slice(9)}</p>`], ['핵심 사실', improve.facts], ['실제 사용자 관찰', feedback.observations], ['구현하지 않은 항목', improve.open],
+const recordOf = (improve, feedback) => [['두 문서의 표시', `${improve.head}${feedback.head}<p>${pieceOf(feedback.all, '<caption>', '</caption>').slice(9)}</p>`], ['핵심 사실', improve.facts], ['실제 사용자 관찰', feedback.observations], ['구현하지 않은 항목', improve.open], ['항목으로 만들지 않은 지적', improve.excluded],
   ['문서 전체에 적용한 변경', improve.document], ['개선제안의 한계', improve.limits], ['페르소나 피드백의 한계', feedback.limits]].filter(([, html]) => html).map(([title, html]) => ({ title, html }));
 
 /** The address of a screen that a window can open: the fragment, when there is nothing else. static-server.mjs puts folders before the address of a single-mockup file, whose other pages have no fragment of their own. */
@@ -69,7 +71,8 @@ const reasonsOf = (open) => open.map(({ name, why }) => (open.length > 1 ? `${na
 const plain = (html) => html.replace(/<\/?a\b[^>]*>/g, '').replace(/ (?:id|scope|style|data-[\w-]+)="[^"]*"/g, '');
 function detailsOf({ items, opinions }, improve, feedback) {
   const left = (o) => items.filter((x) => x.opinions.includes(o.id)).map((x) => [x.id, cellsOf(openRowOf(improve, x.id))]).filter(([, cells]) => cells.length).map(([id, cells]) => `<li>${id} ${cells[1]}. ${cells[4]}</li>`).join('');
-  const opinion = (o) => { const { person, seen, evidence, note } = toldOf(feedback, o.id); return `<div class="person">${person}</div><p>${note}</p><p class="note">본 화면: ${seen.replaceAll('<br>', ', ')}</p><p class="note">${evidence}</p>${left(o) && `<h4>구현하지 않은 항목</h4><ul>${left(o)}</ul>`}`; };
+  const dropped = (o) => droppedOf(improve, o.id);
+  const opinion = (o) => { const { person, seen, evidence, note } = toldOf(feedback, o.id); return `<div class="person">${person}</div><p>${note}</p><p class="note">본 화면: ${seen.replaceAll('<br>', ', ')}</p><p class="note">${evidence}</p>${left(o) && `<h4>구현하지 않은 항목</h4><ul>${left(o)}</ul>`}${dropped(o) && `<h4>항목으로 만들지 않은 이유</h4><p>${dropped(o)}</p>`}`; };
   return { items: Object.fromEntries(items.filter((x) => x.approved).map((x) => [x.id, plain(withoutState(articleOf(improve, x.id))).replace(/^<article[^>]*>/, '')])), opinions: Object.fromEntries(opinions.map((o) => [o.id, plain(opinion(o))])) };
 }
 /** What the window says above the screen of a slide, or ''. */
@@ -209,7 +212,7 @@ export function briefingProblems(runDir, html = fromOut(runDir)) {
     say(s.opinion.object === o.object, '대상이 보고서와 다름');
     say(s.opinion.unplaced === o.unplaced, '자리를 정하지 못한 까닭이 보고서와 다름');
     say(s.screen === o.screen && s.state === o.key, '화면이나 상태가 보고서와 다름');
-    for (const line of [...o.lines, ...items.filter((x) => !x.made && x.opinions.includes(o.id)).flatMap((x) => linesOf(cellsOf(x.html)[4]))]) say(told.includes(tight(line)), `자세히에 없는 글: ${line.slice(0, 80)}`);
+    for (const line of [...o.lines, ...items.filter((x) => !x.made && x.opinions.includes(o.id)).flatMap((x) => linesOf(cellsOf(x.html)[4])), ...linesOf(droppedOf(improve, o.id))]) say(told.includes(tight(line)), `자세히에 없는 글: ${line.slice(0, 80)}`);
   }
   const notMade = tight(textOf(record.find((r) => r.title === '구현하지 않은 항목')?.html ?? ''));
   for (const x of items) {

@@ -114,6 +114,22 @@ test('E1: items that were not made are in the record, and their reasons with the
   }
   assert.deepEqual(Object.keys(data.details.items), [1, 2, 3, 6, 7].map(item));
 });
+test('E1: findings that became no item stand in the record, and an opinion among them has the reason with it', async (t) => {
+  const why = '업무 규칙을 <화면> 에서 알 수 없음', note = '저장한 시각이 없음', plain = (html) => textOf(html).replace(/\s+/g, ' ');
+  const run = (sources) => built(t, { before: (files) => {
+    files['screen-plan.json'].screens[0].observed = [note];
+    if (sources.includes('O02')) files['items.json'].items[1].opinions = ['O01'];
+    files['items.json'].excluded = [{ sources, why }];
+  } });
+  for (const [sources, said] of [[['S01:observed1'], note], [['O02'], '목록이 어디 있는지'], [['O02', 'S01:observed1'], note]]) {
+    const { dir, html, data } = await run(sources), record = data.record.find((r) => r.title === '항목으로 만들지 않은 지적');
+    assert.deepEqual(briefingProblems(dir), []);
+    assert.ok(plain(record.html).includes(said) && plain(record.html).includes(why), sources.join());
+    assert.equal(textOf(data.details.opinions.O02).includes(why), sources.includes('O02'), sources.join());
+    assert.match(briefingProblems(dir, changed(html, (d) => { d.record = d.record.filter((r) => r.title !== record.title); })).join('\n'), /^검토 기록의 항목으로 만들지 않은 지적: 글이 보고서와 다름/m);
+    if (sources.includes('O02')) assert.match(briefingProblems(dir, changed(html, (d) => { d.details.opinions.O02 = d.details.opinions.O02.replace(/<h4>항목으로 만들지 않은 이유[^]*/, ''); })).join('\n'), /^의견 O02: 자세히에 없는 글: 업무 규칙을/m);
+  }
+});
 test('E4: an opinion without a place says why, in the words of the report', async (t) => {
   const { dir, slide: at } = await built(t), feedback = report(dir, 'feedback');
   assert.deepEqual([at(4).opinion.unplaced, at(7).opinion.unplaced, at(4).cur.boxes], ['화면에서 찾지 못함. 인쇄 단추가 없는 화면', '화면 전체에 대한 의견', []]);
