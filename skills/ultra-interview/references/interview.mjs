@@ -1912,11 +1912,11 @@ function pairTo(d, r) {
   const text = (n) => { const i = d.items.find((k) => k.n === n) || {}; return '#' + n + ' "' + cell(i.decided || i.text) + '"' + asked(i); };
   return r.items.length ? r.items.map(text).join(', ') : cell(r.note);
 }
-// 이어진 구절에는 없으나 사용자의 다른 구절에 있는 말. "반차는 있고" 만 이은 줄에서 "병가" 를 빼, "병가만 증빙" 과 어긋난 확정 글이 나간 세션이 있음
+// 이어진 구절에는 없으나 사용자의 다른 구절에 있는 말(추천이 뺀 이름은 sayAgainst 가 따로 알림). "반차는 있고" 만 이은 줄에서 "병가" 를 빼, "병가만 증빙" 과 어긋난 확정 글이 나간 세션이 있음
 function elsewhere(i, r, d) {
   const mine = d.heard.filter((o) => o.items.indexOf(i.n) >= 0).map((o) => o.said);
   if (!isP(i) || !mine.length || !filled(i.decided) || r.items.indexOf(i.n) >= 0) return [];
-  return notIn(contentIn(i.decided), i.text + '\n' + mine.join('\n')).filter((w) => !notIn([w], r.said).length && isRare(w, i.n, d));
+  return notIn(contentIn(i.decided), i.text + '\n' + mine.join('\n')).filter((w) => !notIn([w], r.said).length && isRare(w, i.n, d) && !d.against.some((o) => o.i === i && !notIn([w], o.name).length));
 }
 const linkTo = (r, ns) => '그 구절에서 온 말이면 heard 의 그 줄을 이렇게 바꿈: ' + JSON.stringify({ said: r.said, items: r.items.concat(ns) });
 function keepSay(d, ns) {
@@ -1926,6 +1926,45 @@ function keepSay(d, ns) {
     return found.length ? ['- ' + found.map((x) => '#' + x.n + ' 의 ' + x.words.map((w) => '"' + w + '"').join(', ')).join(', ') + ' 은(는) 사용자의 다른 구절 "' + cell(r.said) + '" 에 있으므로 빼지 않음. ' + linkTo(r, found.map((x) => x.n))] : [];
   });
 }
+// 추천이 사용자가 말한 대상을 빼는 것. "증빙 파일은 병가만 받아" 라고 했는데 추천은 "병가 등은 넣지 않음" 이어서 확정 글이 어긋난 세션이 있음(272r).
+// 대상은 빼는 말 바로 앞의 이름만 봄. "문자 알림은 두지 않음", "연차에는 증빙 없음" 처럼 꾸미는 말이나 조건이 붙으면 사용자가 말한 것과 달라 보지 않음
+const LEAVES_OUT = /제외(?!\s*하지)|빼(?!지|먹)|뺌|뺀|미포함|없[음이]|(?:넣|두|다루|만들|받|쓰|(?:지원|포함|제공)하)지\s*않/, ONLY = /만(?=\s*(?:$|다루|다룸|받|제공|지원|두|둠|넣|포함|쓰|씀))/;
+const DECLINES = /없|않|못|안\s|아니|말고|말아|마(?:세요|라)?$|빼|제외|나중|다음|까\??$|\?$/, INCLUDES = /넣|포함|다루|다룰|둘지|둘까|두는|지원|제공|종류|범위/;
+const LISTED = /\s*[·ㆍ・、,\/]\s*|(?<=[가-힣]{2})(?:와|과|이나|나|하고)\s+|\s+(?:및|또는)\s+/, SCOPE = /(?:^|\s+)(?:(?:이번|첫|처음|1차)\s*)?(?:판|버전|단계|범위|출시)(?:은|는|에서는|에서|에는|에)?\s*$/;
+const NAME_END = /(?:은|는|을|를|에|에서|만|으로|하고|받고|두고|넣고|며)$/;
+// 나눠 적은 조각 하나에서 맨 뒤의 이름. { name, whole: 앞에 다른 말이 없음, bound: 앞에 조건이 붙음 }
+function lastName(piece) {
+  const words = piece.replace(/\s+등(?:은|는|을|를|도)?(?:\s.*)?$/, '').trim().split(/\s+/), cut = words.slice(0, -1).reduce((at, w, k) => (NAME_END.test(w) ? k + 1 : at), 0), before = words.slice(0, cut).join(' ');
+  return { name: words.slice(cut).join(' '), whole: !cut, bound: Boolean(before) && !SCOPE.test(before) && !/(?:고|며)$/.test(before) };
+}
+// 빼는 말 앞에 나란히 적은 이름들. 뒤에서부터 보고, 앞에 다른 말이 있는 조각에서 멈춤
+function namesBefore(text) {
+  const out = [];
+  for (const piece of text.replace(SCOPE, '').split(LISTED).reverse()) {
+    const one = lastName(piece);
+    if (one.bound) return out;
+    out.push(one.name);
+    if (!one.whole) return out;
+  }
+  return out;
+}
+// 추천이 뺀 이름. "제외" 나 "연차와 반차만" 처럼 뺀 것을 적지 않았으면, 넣을지를 묻는 물음에 나란히 적은 것 가운데 정한 내용에 없는 것
+function namesLeftOut(i) {
+  const clauses = i.decided.split(/[.;()\n]+/).map((s) => s.trim()).filter(Boolean), cuts = clauses.flatMap((s) => s.split(LEAVES_OUT).slice(0, -1));
+  const unnamed = INCLUDES.test(i.text) && (cuts.some((s) => !s.replace(SCOPE, '').trim()) || clauses.some((s) => ONLY.test(s))), asked = unnamed ? i.text.split(LISTED) : [];
+  return cuts.flatMap(namesBefore).concat(asked.length > 1 ? asked.map((s) => lastName(s).name).filter((w) => i.decided.indexOf(w) < 0) : []);
+}
+// 사용자가 빼지 않고 말한 구절에 그 이름이 그대로 있으면 { name, said }. 사용자도 뺀 이름이면 없음
+function saidOf(name, d) {
+  const parts = d.replies.flatMap(split).flatMap((said) => said.split(/(?<=[가-힣](?:고|며|지만|는데))[\s,]+|,\s*/).map((part) => ({ part, said })));
+  for (const w of [name, name.replace(/(?:은|는|이|가|을|를|도)$/, '')].filter((x) => /[\p{L}\p{N}]{2}/u.test(x))) {
+    const word = new RegExp('(?<![\\p{L}\\p{N}])' + (w.match(/[\p{L}\p{N}]+/gu) || []).join('[^\\p{L}\\p{N}]*') + '(?=(?:은|는|이|가|을|를|도|만|로|으로|에|와|과|랑|이랑|하고|나|부터|까지)?(?![\\p{L}\\p{N}]))', 'iu'), rows = parts.filter((r) => word.test(r.part));
+    if (rows.length) return rows.some((r) => DECLINES.test(r.part)) ? null : { name: w, said: rows[0].said };
+  }
+  return null;
+}
+const againstSaid = (d) => d.live.filter((i) => isP(i) && i.how === HOW[1] && filled(i.decided)).flatMap((i) => Array.from(new Set(namesLeftOut(i))).map((name) => saidOf(name, d)).filter(Boolean).map((r) => Object.assign(r, { i })));
+const sayAgainst = ({ i, name, said }) => '- #' + i.n + ' 의 추천 "' + cell(i.decided) + '" 은(는) 사용자가 말한 "' + name + '" 을(를) 뺌. 사용자의 말: "' + cell(said) + '". "' + name + '" 이(가) 들도록 decided 를 고침("만" 처럼 나머지를 빼는 말도 함께). 같은 낱말이 다른 것을 가리킬 때만 그대로 둠';
 const heardPair = (d, r) => '- "' + cell(r.said) + '" -> ' + pairTo(d, r);
 // 뜻이 맞는지는 글자로 알 수 없어, 짝을 나란히 놓고 한 번 견주게 함
 function pairs(d) {
@@ -1946,13 +1985,18 @@ function showWhole(d, fresh) {
 // 글 하나에 한 번만 보임. 고친 짝을 다시 보이자 고칠 때마다 막혀 글을 내지 못한 세션이 있음
 function compare(d, turn, file, command) {
   const groups = pairs(d), fresh = turn.compared ? [] : untold(turn, groups.flatMap((g) => g[1]));
-  if (!fresh.length) return false;
-  turn.compared = true;
-  keepBounds(turn, d);
-  keepDecided(turn, d);
-  say(['꼴은 모두 맞음. 보낼 글은 아직 내지 않았음. 아래 짝의 뜻이 맞는지 한 번 견줌. 틀렸다는 판정이 아님'].concat(
+  d.against = againstSaid(d);
+  const against = d.against.filter((r) => untold(turn, ['추천이 뺌 #' + r.i.n + ' ' + r.name]).length);
+  if (!fresh.length && !against.length) return false;
+  if (fresh.length) {
+    turn.compared = true;
+    keepBounds(turn, d);
+    keepDecided(turn, d);
+  }
+  const ask = '아래 짝의 뜻이 맞는지 한 번 견줌. 틀렸다는 판정이 아님';
+  say((against.length ? ['꼴은 모두 맞음. 보낼 글은 아직 내지 않았음. 추천값이 사용자가 이미 한 말을 부정하므로 고침(한 번만 알림)'].concat(against.map(sayAgainst), fresh.length ? ask : []) : ['꼴은 모두 맞음. 보낼 글은 아직 내지 않았음. ' + ask]).concat(
     showWhole(d, fresh), groups.flatMap(([title, rows]) => { const left = rows.filter((s) => fresh.indexOf(s) >= 0); return left.length ? [title].concat(left) : []; }),
-    '[다음 할 일] 맞지 않는 짝을 ' + file + ' 에서 한 번에 고치고(모두 맞으면 고치지 않고) 다시 실행함. 이 확인은 글 하나에 한 번뿐이라 고친 짝을 다시 묻지 않음. ' + goOn(soon(turn), command)));
+    '[다음 할 일] ' + (against.length ? '위의 추천' + (fresh.length ? '과 맞지 않는 짝' : '') + '을 ' + file + ' 에서 한 번에 고치고' : '맞지 않는 짝을 ' + file + ' 에서 한 번에 고치고(모두 맞으면 고치지 않고)') + ' 다시 실행함. 이 확인은 글 하나에 한 번뿐이라 고친 짝을 다시 묻지 않음. ' + goOn(soon(turn), command)));
   return true;
 }
 // 조사를 하게 미는 자리는 질문을 내기 전(ask)임. 두 번까지 돌려보내되, 둘째는 앞의 안내 뒤에 masters 가 그대로일 때만.

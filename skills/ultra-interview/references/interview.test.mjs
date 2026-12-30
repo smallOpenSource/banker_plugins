@@ -2960,3 +2960,32 @@ test('한글과 %XX 가 섞인 주소로 받아도, 항목에 적은 주소로 �
     assert.equal(fs.readdirSync(path.join(dir, 'raw')).length, 1, '세 꼴이 한 글임');
   } finally { server.close(); }
 });
+
+// 2026-12-28 Rocky 8 세션(272r): "증빙 파일은 병가만 받아" 라는 답을 #18 에 적고, 추천으로 정한 #14 는 "경조사·병가·가족돌봄 등은 넣지 않음" 이어서 확정 글이 어긋났음
+const KINDS_272 = '경조사·병가·가족돌봄 등 다른 휴가 종류도 이 화면에 넣을지?', AGAINST = /- #14 의 추천 "[^"]*" 은\(는\) 사용자가 말한 "([^"]*)" 을\(를\) 뺌\. 사용자의 말: "([^"]*)"/g;
+const with14 = (decided, more = {}) => leaves(NINE, [23, 9], [P(14, { text: KINDS_272, decided, how: '추천', ...more })]);
+const against = (d) => Array.from(once(ROOT, 'ask', draftFile(d)).out.matchAll(AGAINST)).map((m) => [m[1], m[2]]);
+test('추천으로 정한 것이 사용자가 말한 대상을 빼면 그 말과 함께 알림', () => {
+  for (const decided of ['이번 판은 연차와 반차만. 경조사·병가·가족돌봄 등은 제외', '경조사·병가·가족돌봄 등은 이번 판에서 넣지 않음', '경조사·병가·가족돌봄 등은 넣지 않음', '병가는 빼고 연차만 받음', '경조사와 병가는 첫 판에 두지 않음', '연차와 반차만', '넣지 않음', '이번 범위에서 제외']) {
+    assert.deepEqual(against(with14(decided)), [['병가', '증빙 파일은 병가만 받아.']], decided);
+  }
+});
+test('사용자도 뺀 것, 빼지 않은 것, 다른 것을 가리키는 말, 사용자의 답은 추천이 어긋났다고 하지 않음', () => {
+  for (const decided of ['병가만 더 넣음. 경조사와 가족돌봄은 제외', '통계는 넣지 않음', '시간 단위 휴가는 제외', '문자 알림은 두지 않음', '연차에는 증빙 파일 없음', '병가는 연차 일수에서 제외', '병가는 제외하지 않음', '병가 재신청은 넣지 않음', '연차, 반차, 병가만 받음']) {
+    assert.deepEqual(against(with14(decided)), [], decided);
+  }
+  assert.deepEqual(against(with14('병가는 넣지 않음', { how: '사용자 답변' })), []);
+});
+test('추천이 어긋난다는 알림은 한 번이고, 짝을 견준 뒤에 어긋나게 고쳐도 알리며, 고치지 않아도 글은 나감', () => {
+  const file = draftFile(with14('경조사·가족돌봄은 넣지 않음')), first = once(ROOT, 'ask', file).out;
+  assert.match(first, /^꼴은 모두 맞음[^\n]*한 번 견줌/);
+  save(file, with14('경조사·병가·가족돌봄 등은 넣지 않음'));
+  const { code, out } = once(ROOT, 'ask', file);
+  assert.equal(code, 1);
+  assert.match(out, /^꼴은 모두 맞음[^\n]*추천값이 사용자가 이미 한 말을 부정하므로 고침\(한 번만 알림\)\n- #14 [^\n]*\n\[다음 할 일\] 위의 추천을 /);
+  assert.doesNotMatch(out, /#14 의 "병가" 은\(는\) 사용자의 다른 구절/);
+  const sent = once(ROOT, 'ask', file);
+  assert.equal(sent.code, 0, sent.out);
+  assert.match(body(sent.out), /\| 14 \| /);
+});
+test('추천은 사용자가 이미 한 말을 부정하지 않는다는 규칙이 SKILL.md 에 있음', () => assert.match(SKILL, /추천값은 사용자가 이미 한 말을 부정하지 않는다/));
