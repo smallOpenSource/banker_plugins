@@ -219,8 +219,31 @@ function without(text, gone) {
   return kept.every((s, i) => s === all[i]) ? text : kept.filter(Boolean).join(" ");
 }
 
+// "deep-research 와 lfm 은 하지 않고", written before the interview called lfm and opened pages: the ledger's end of the interview
+// has what the session's record holds of both (`searched`). "웹 조사 생략" is the name of the skipped stage, and no such word alone.
+const ASKED = String.raw`(?:banker:)?(?:lfm|deep-research|웹(?:\s*(?:조사|검색))?)(?:\s*조사)?`;
+const LEFT_OUT = new RegExp(String.raw`${ASKED}(?:\s*(?:과|와|및|이나|나|[,/])\s*${ASKED})*\s*(?:을|를|은|는|도)?\s*(?:(?:모두|둘\s*다|따로)\s*)?(?:(?:하|부르|돌리|실행하)지\s*않(?!으면)|안\s*함|미실행|생략|건너[뜀뛰])`, "gi");
+const SEARCHES = [["lfm", /lfm/i, "lfm"], ["web", /웹/, "웹 조사"], ["deep", /deep-research/i, "deep-research"]];
+function searchEntry(c, did) {
+  const said = `${c.item}. ${c.why ?? ""}`.replace(/[`"'*]/g, "").match(LEFT_OUT) ?? [];
+  const wrong = said.some((s) => SEARCHES.some(([key, re]) => did[key] && re.test(s) && !(key === "web" && /생략|건너[뜀뛰]/.test(s))));
+  if (!wrong) return c;
+  const named = SEARCHES.filter(([, re]) => said.some((s) => re.test(s))), names = (yes) => named.filter(([key]) => Boolean(did[key]) === yes).map(([, , name]) => name).join(", ");
+  return { ...c, item: `하지 않는다고 적었으나 나중에 한 조사: ${names(true)}${names(false) ? `. 하지 않은 것: ${names(false)}` : ""}`, why: "먼저 적은 말과 달리 세션 기록에 그 실행이 있어 장부의 사실로 바꿔 적음" };
+}
+function searched(events) {
+  const told = new Set();
+  return events.map((e, i) => {
+    const did = Object.assign({}, ...events.slice(i).map((x) => x.searched ?? {}));
+    if (!e.checklist || !Object.keys(did).length) return e;
+    const list = e.checklist.map((c) => searchEntry(c, did));
+    return { ...e, checklist: list.filter((c, n) => c === e.checklist[n] || (!told.has(c.item) && told.add(c.item))) };
+  });
+}
+
 /** The events as the last answer and the page tell them: no word that a work is not done yet when a later record has it done. */
-export function caughtUp(events) {
+export function caughtUp(all) {
+  const events = searched(all);
   return events.map((e, i) => {
     const done = (works) => works.length > 0 && works.every((w) => proofOf(w, e.stage).every((proves) => events.slice(i + 1).some(proves)));
     const gone = (text) => done(undoneIn(text));
