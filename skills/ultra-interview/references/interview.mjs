@@ -538,6 +538,19 @@ function followLaw(d, only) {
   });
   return rows.map((i) => i.n);
 }
+// 돌려보내기를 다 쓰고도 읽은 조문이 정한 것을 물으면, 묻지 않고 그 조문의 가정으로 바꿔 냄. 돌려주는 것은 바꾼 줄
+function takeAnswers(d, only) {
+  const put = (row) => {
+    const at = d.items.find((i) => i.n === row.n) || {}, read = d.research.filter((r) => r.opened.map(String).indexOf(row.url) >= 0);
+    if (!at.n) d.items.push(at);
+    Object.keys(at).forEach((k) => { delete at[k]; });
+    if (read.length && !read.some((r) => r.items.indexOf(row.n) >= 0)) read[0].items.push(row.n);
+    return Object.assign(at, row);
+  };
+  const rows = d.live.filter(only).flatMap((i) => ((lawAnswer(i, d) || {}).rows || []).map(put));
+  d.live = d.items.filter((i) => !filled(i.removed));
+  return Array.from(new Set(rows));
+}
 // 이은 조사가 모두 다른 것을 읽은 법의 줄이면 그 말. 연차 조문을 읽은 줄에 보존 기간의 번호만 더해 지나간 세션이 있음
 function offTopic(i, d) {
   const word = mainWord(i, d), rows = rowsOf(i, d), off = !d.noWeb && rows.length && rows.every((r) => isLawRow(r, d) && !admits(r) && !speaksOf(r, word, d));
@@ -563,45 +576,147 @@ function checkLawRows(i, d) {
 // 받아 둔 법을 조로 나눈 것 [{ no: '제42조', text }]
 const articlesOf = (text) => text.split(/(?=^[ \t]*제\d+조(?:의\d+)?\()/m).map((s) => ({ no: (/^\s*(제\d+조(?:의\d+)?)\(/.exec(s) || [])[1], text: s.trim() })).filter((a) => a.no);
 const ITEM_LINE = /^\s*\d+\.\s*(.+?)\s*(?:<[^>]*>)?$/gm, COMMON = /^(?:제?\d|서류|관한|기록|신청|승인|근로|사용|대상|기간|법|삭제)/;
-// 하위 법령에서 그 조를 받는 조와, 이 요청의 낱말이 든 호("6. 휴가에 관한 서류"). 이 줄에 없는 낱말은 세 줄 넘게 나온 것만 봄
+const clausesOf = (text) => text.split(/\n|(?=[①-⑳])/).map((s) => s.trim());
+// 받아 둔 하위 법령의 글. 이름의 띄어쓰기는 달라도 됨
+const lowerText = (handed, d) => savedText(d, lawUrl(handed.lower)) || d.research.flatMap((r) => r.opened).map(String).filter((s) => lawName(s).replace(/\s/g, '') === handed.lower.replace(/\s/g, '')).map((s) => savedText(d, s)).join('\n');
+// 하위 법령에서 그 조를 받는 조와 항, 이 요청의 낱말이 든 호("6. 휴가에 관한 서류"). 이 줄에 없는 낱말은 세 줄 넘게 나온 것만 봄
 function lowerArticle(i, d, handed) {
-  const found = handed.no && articlesOf(savedText(d, lawUrl(handed.lower)) || d.research.flatMap((r) => r.opened).map(String).filter((s) => lawName(s) === handed.lower).map((s) => savedText(d, s)).join('\n'))
-    .find((a) => a.text.replace(/\s/g, '').indexOf('법' + handed.no + '에서') >= 0 || a.text.indexOf('법 ' + handed.no + '에') >= 0);
+  if (!handed.no) return null;
+  const part = '①②③④⑤⑥⑦⑧⑨⑩'.indexOf(handed.said[0]) + 1, takes = new RegExp('(?:법|영)\\s*' + handed.no + '(?:\\s*제' + (part || '\\d+') + '항)?(?:\\s*(?:본문|단서|전단|후단))?\\s*에');
+  const clauseOf = (a, test) => clausesOf(a.text).find((s) => takes.test(s) && test.test(s)), all = articlesOf(lowerText(handed, d));
+  const found = all.find((a) => clauseOf(a, HANDED_DOWN)) || all.find((a) => clauseOf(a, /./));
   if (!found) return null;
   const rows = Array.from(found.text.matchAll(ITEM_LINE)).map((m) => m[1]), often = (w) => d.items.filter((o) => String(o.text).indexOf(w) >= 0).length > 2;
   const hit = (test) => rows.find((s) => stems(s).slice(0, 1).some((w) => !COMMON.test(w) && test(w)));
-  return { no: found.no, text: found.text, row: hit((w) => i.text.indexOf(w) >= 0) || hit(often) || '' };
+  return { no: found.no, text: found.text, clause: clauseOf(found, HANDED_DOWN) || clauseOf(found, /./), row: hit((w) => i.text.indexOf(w) >= 0) || hit(often) || '' };
 }
-// 하위 법령에 맡긴 말인데 거기서 읽은 것이 없으면 그 자리. 기록을 두는 기간은 시행령을 열었다는 말만으로 지나가지 않음:
+// 하위 법령에 맡긴 말인데 거기서 읽은 것이 없으면 그 자리. 기록을 두는 기간과 쉬는 날의 차감은 시행령을 열었다는 말만으로 지나가지 않음:
 // 받아 둔 시행령에 그 조가 있으면 그 조(요청의 낱말이 든 호가 있으면 그 호)를 적어야 하고, 확인하지 못했다는 말은 열어 본 자취가 있어야 함
 function unreadLower(i, d) {
-  const word = mainWord(i, d), handed = handedDown(word, d), rows = rowsOf(i, d);
-  if (!handed) return null;
-  const said = rows.map((r) => r.result).concat(i.notLaw || '').join(' '), named = (r) => (r.opened.map((s) => addressKey(String(s))).join(' ') + ' ' + r.result).indexOf(handed.kind) >= 0;
-  const article = RECORD.test(word) ? lowerArticle(i, d, handed) : null;
-  if (article) return letters(said).indexOf(letters(article.row || article.no)) >= 0 ? null : Object.assign(handed, { article });
-  if (rows.some((r) => LOWER_UNREAD.test(r.result))) return RECORD.test(word) && !isTried(handed.lower, d) ? Object.assign(handed, { untried: true }) : null;
+  const word = mainWord(i, d), topic = topicOf(word), handed = handedDown(word, d), rows = rowsOf(i, d), exact = RECORD.test(word) || asksCount(i, topic);
+  if (!handed || isSplit(i, d, topic)) return null;
+  const named = (r) => (r.opened.map((s) => addressKey(String(s))).join(' ') + ' ' + r.result).indexOf(handed.kind) >= 0;
+  const article = exact ? lowerArticle(i, d, handed) : null;
+  if (article) return isKept(i, d, article) || letters(toldOf(i, d)).indexOf(letters(article.row || article.no)) >= 0 ? null : Object.assign(handed, { article });
+  if (rows.some((r) => LOWER_UNREAD.test(r.result))) return exact && !isTried(handed.lower, d) ? Object.assign(handed, { untried: true }) : null;
   return rows.some(named) ? null : handed;
+}
+// 이 번호의 조사 결과와 까닭에 적은 말
+const toldOf = (i, d) => rowsOf(i, d).map((r) => r.result).concat(i.notLaw || '').join('\n');
+// "공휴일을 뺄지" 는 사람이 고르고, 어느 날이 공휴일인지는 다른 줄의 가정에 이미 적은 것
+const isSplit = (i, d, topic) => Boolean(topic.act) && d.live.some((k) => k !== i && !isP(k) && topic.has.test(k.text));
+// 법이 정한 기간은 다른 줄의 가정에 있고, 이 줄은 기간이 아닌 것(더 길게 둘지)을 묻는 것
+const pastTerm = (i) => !asksTerm(i) || /보다|더\s*(?:오래|길게|둘)/.test(i.text);
+const isKept = (i, d, article) => pastTerm(i) && Boolean(article.row) && d.live.some((k) => k.kind === 'E' && letters(k.basis).indexOf(letters(article.row)) >= 0);
+// 쉬는 날을 휴가 일수에서 빼는지 묻는 것. 목록을 어디서 가져올지, 달력에 어떻게 보일지는 아님
+const asksCount = (i, topic) => Boolean(topic.off) && !FEATURE.test(i.text) && /일수|차감|산입|(?:연차|휴가|기간)에서/.test(i.text) && (topic.act.test(i.text) || /다루|다룰|처리/.test(i.text));
+
+// ---------- 읽은 조문이 물음의 답을 정한 것 ----------
+
+// 그 조문이 이 물음에 미치지 않는다고 잘라 말한 것. "드는지는 사내 판단" 은 아님
+const EXCLUDED = /(?:들|해당하|포함되|속하)지\s*않(?!을)|(?:기록|이력|서류|자료|대상|공휴일|휴일)(?:이|가|은|는|도)?\s*아(?:님|니다|니라|니고|니며|닙니다)/;
+const TERM_VALUE = /\d+\s*(?:년|개월|일)/;
+// 옮겨 적을 가정의 주소. 이 번호의 조사 줄이 연 것을 먼저 씀
+const citedUrl = (i, d, urls) => urls.find((u) => rowsOf(i, d).some((r) => r.opened.map(String).indexOf(u) >= 0)) || urls[0];
+// 새 번호로 적을 줄의 번호. 스크립트가 앞에서 같은 글로 보낸 번호가 있으면 그 번호. 한 번에 여러 줄을 보여도 번호가 겹치지 않게 적어 둠
+function freshN(d, text) {
+  const was = d.sent.find((s) => letters(s.text) === letters(text)), given = d.given || (d.given = {});
+  if (!was && !given[text]) given[text] = Math.max(nextN(d), ...Object.values(given).map((n) => n + 1));
+  return was ? was.n : given[text];
+}
+// 보존 기간을 정한 줄. 기간과 다른 것을 함께 물으면("보관 기간과 삭제 담당자는?") 기간만 새 번호로 옮기고 나머지는 그대로 물음
+function recordRows(i, d, term, url, basis) {
+  const subject = (/^.*?(?:기록|이력|내역|자료|서류)/.exec(i.text) || [])[0], asked = asksTerm(i) ? null : TERM.exec(i.text);
+  const text = (subject ? subject + '의 보존 기간' : '"' + i.text.replace(/[?\s]+$/, '') + '"') + ' = ' + term, row = { n: asked ? freshN(d, text) : i.n, kind: 'E', text, url, basis };
+  if (!asked) return [row];
+  const rest = i.text.slice(asked.index + asked[0].length), cut = rest.replace(/^\s*(?:과|와|및|이랑|하고|[,/·])\s*/, '');
+  return [JSON.parse(pasted(i, cut === rest ? {} : { text: i.text.slice(0, asked.index) + cut })), row];
+}
+const bareTitle = (s) => cell(s).replace(/^제\d+조(?:의\d+)?\([^)]*\)\s*/, '');
+const handedBasis = (handed, article, quote) => handed.no + ' “' + bareTitle(handed.said) + '” ' + handed.lower + ' ' + article.no + ' “' + bareTitle(quote) + '”';
+const lowerUrls = (handed, d) => [handed.url].concat(d.research.flatMap((r) => r.opened).map(String).filter((s) => lawName(s).replace(/\s/g, '') === handed.lower.replace(/\s/g, '')));
+// 화면이나 기능의 기간("화면의 임시 기록을 며칠 보관"). 기간 뒤에 함께 물은 말("보관하고 누가 조회하는가")은 보지 않음
+const onScreen = (i) => { const m = TERM.exec(i.text); return FEATURE.test(m ? i.text.slice(0, m.index + m[0].length) : i.text); };
+// "휴가에 관한 서류" 를 3년 두라는 조문을 읽어 적고도 "드는지는 사내 판단" 이라며 몇 년 둘지 물은 세션이 있음
+function keptAnswer(i, d, handed, article) {
+  const term = (TERM_VALUE.exec(handed.said) || [])[0];
+  if (!term || !article.row || onScreen(i) || isKept(i, d, article)) return null;
+  return { article, handed, quote: article.row, rows: recordRows(i, d, term, citedUrl(i, d, lowerUrls(handed, d)), handedBasis(handed, article, article.row)) };
+}
+// "주말과 공휴일" 에서 공휴일만 뺀 글. 함께 묻는 것이 없으면 빈 글
+function withoutTopic(text, topic) {
+  const word = '(?:법정\\s*|유급\\s*)?(?:' + topic.has.source + ')', join = '(?:과|와|이나|나|\\s*및|\\s*[,·ㆍ/])\\s*';
+  const cut = [new RegExp(join + word), new RegExp(word + join)].map((re) => text.replace(re, '')).find((s) => s !== text);
+  return cut ? cut.replace(/\s*(?:모두|둘\s*다)(?=\s)/, '') : '';
+}
+// 근로기준법에 "공휴일" 이 없다며, 시행령이 정한 공휴일을 연차에서 뺄지 물은 세션이 있음. 물음의 말이 맡긴 조문 밖에도 있고(시행령의 항), 맡긴 조문이 유급이라 할 때만 봄
+function offAnswer(i, d, handed, article, topic) {
+  const clause = article.clause.replace(/["“‘'][^"”’']*["”’']/g, ''), asked = i.text.match(new RegExp(topic.has.source, 'g')) || [];
+  if (!asksCount(i, topic) || !topic.off.when.test(handed.said) || !asked.some((w) => new RegExp('(?<![가-힣])' + w).test(clause))) return null;
+  return { article, handed, quote: article.clause, rows: offRows(i, d, topic, citedUrl(i, d, lowerUrls(handed, d)), handedBasis(handed, article, article.clause)) };
+}
+// 이미 그렇게 적은 가정이 있으면 새로 적지 않고 이 줄만 고침
+function offRows(i, d, topic, url, basis) {
+  const twin = d.live.find((k) => k !== i && !isP(k) && topic.has.test(k.text) && topic.act.test(k.text)), text = topic.off.text, rest = withoutTopic(i.text, topic);
+  const row = twin ? [] : [{ n: rest ? freshN(d, text) : i.n, kind: 'E', text, url, basis }];
+  if (!rest) return twin ? [JSON.parse(pasted(i, { removed: '#' + twin.n + ' 과 같은 물음' }))] : row;
+  const decided = filled(i.decided) ? { decided: withoutTopic(i.decided, topic) || i.decided } : {};
+  return [JSON.parse(pasted(i, Object.assign({ text: rest, notLaw: undefined }, decided)))].concat(row);
+}
+// 까닭이나 조사 결과에 스스로 적은 "제N조는 휴가 서류를 3년 보존" 이 물음의 답인 것. 받아 둔 그 조에 값과 대상이 모두 있을 때만 봄
+function toldAnswer(i, d) {
+  if (onScreen(i) || !/기록|이력|내역|자료|서류/.test(i.text)) return null;
+  const own = stems(i.text).filter((w) => !COMMON.test(w) && !RECORD.test(w) && !ASKS.test(w)), has = (s) => own.some((w) => s.indexOf(w) >= 0);
+  const says = toldOf(i, d).split(/(?<=[.!?])\s+|\n/).filter((s) => RECORD.test(s) && has(s) && !/않|못|없|아님|아니|모르|(?:만|뿐)(?=[\s,.]|$)/.test(s));
+  const found = says.map((said) => termIn(said, has, d)).find(Boolean), quoted = found && letters(found.value.text);
+  if (!found || (pastTerm(i) && d.live.some((k) => k.kind === 'E' && letters(k.basis).indexOf(quoted) >= 0))) return null;
+  const lines = Array.from(new Set([found.value, found.about])), basis = lines.map((l) => (lawName(l.url) + ' ' + l.no).trim() + ' “' + bareTitle(l.text) + '”').join(' ');
+  return { quote: basis, rows: recordRows(i, d, found.term, citedUrl(i, d, lines.map((l) => l.url)), basis) };
+}
+// 그 말이 든 조의 글에서 값이 든 줄(value)과 대상이 든 줄(about)
+function termIn(said, has, d) {
+  const term = (TERM_VALUE.exec(said) || [''])[0].replace(/\s/g, ''), nos = (said.match(/제\s*\d+\s*조(?:의\s*\d+)?/g) || []).map((s) => s.replace(/\s/g, ''));
+  const lines = lawTexts(d.research, d).flatMap(({ url, text }) => articlesOf(text).filter((a) => nos.indexOf(a.no) >= 0).flatMap((a) => clausesOf(a.text).map((s) => ({ url, no: a.no, text: s }))));
+  const values = term ? lines.filter((l) => RECORD.test(l.text) && l.text.replace(/\s/g, '').indexOf(term) >= 0) : [], value = values.find((l) => has(l.text)) || values[0];
+  const about = value && (has(value.text) ? value : lines.find((l) => has(l.text)));
+  return about ? { term, value, about } : null;
+}
+// 읽은 조문이 이 물음의 답을 정하면 { rows: 바꿔 적을 줄, quote: 그 구절 }. 늘 받아 둔 글에 있는 줄만 근거로 씀
+function lawAnswer(i, d) {
+  if (!isP(i) || d.noWeb || !filled(i.text) || isAnswered(i, d)) return null;
+  const law = lawWord(i, d);
+  if (!law || !law.strong || EXCLUDED.test(toldOf(i, d))) return null;
+  const word = mainWord(i, d), topic = topicOf(word), handed = handedDown(word, d), article = handed && lowerArticle(i, d, handed), answer = RECORD.test(word) ? keptAnswer : topic.off ? offAnswer : null;
+  return (article && answer && answer(i, d, handed, article, topic)) || toldAnswer(i, d);
+}
+const NOT_IN = '의 그 구절을 그대로 옮기고 "여기에 들지 않음: <까닭>" 을 적음. 드는지 모른다는 것은 까닭이 아님(가정으로 적으면 사용자가 보고 고침)';
+function sayAnswer(i, d, { article, handed, quote, rows }) {
+  const url = (rows.find((r) => r.kind === 'E') || {}).url, linked = !url || rowsOf(i, d).some((r) => r.opened.map(String).indexOf(url) >= 0);
+  const fresh = rows.filter((r) => r.kind === 'E' && r.n !== i.n).map((r) => r.n), row = d.research.findIndex((r) => r.opened.map(String).indexOf(url) >= 0) + 1;
+  return '"법이 정하지 않음" 이 아님. ' + (article ? handed.no + ' 이(가) 맡긴 것을 받아 둔 ' + handed.lower + ' ' + article.no + ' 이(가) 정함: “' + cell(quote) + '”' : '적은 조문이 답을 정함: ' + quote)
+    + '. 법보다 더 두거나 달리 할지도 묻지 않음(사용자가 가정을 보고 고침). 법에 없거나 찾지 못했다고 적은 말이 있으면 고침' + (fresh.length || !linked ? '. research 의 ' + row + '번째 줄 items 에 ' + (fresh[0] || i.n) + ' 을(를) 더함' : '')
+    + '. 이 물음이 여기에 들면 이 ' + (rows.length > 1 ? '두 줄' : '줄') + '로 바꾸고 묻지 않음: ' + rows.map((r) => JSON.stringify(r)).join(', ') + '. 들지 않으면 이 번호의 research 줄 result 에 ' + (article ? article.no : '그 조문') + ' ' + NOT_IN;
 }
 // 그 법을 열어 본 자취. 기록이 없으면 가릴 수 없어 열어 본 것으로 봄
 const isTried = (name, d) => !d.visited || d.visited.concat(d.failed).some((s) => lawName('https://' + s.replace(/^https?:\/\//, '')).replace(/\s/g, '') === name.replace(/\s/g, ''));
 const unreadRecord = (i, d) => !d.noWeb && !isAnswered(i, d) && filled(i.text) && lawWord(i, d) !== null && lawWord(i, d).strong && RECORD.test(mainWord(i, d)) && unreadLower(i, d);
 function sayLower(i, d, handed) {
-  const article = handed.article, term = (/\d+\s*(?:년|개월|일)/.exec(handed.said) || [])[0];
+  const article = handed.article;
   if (!article) {
     return (handed.untried ? '하위 법령을 확인하지 못했다고 적었으나 연 자취가 없음. ' : '') + '읽은 조문이 "' + handed.word + '" 을(를) 하위 법령에 맡김: “' + cell(handed.said).slice(0, 200) + '”. ' + handed.lower + ' 에서 그 대목을 읽음: ' + again('fetch', [d.file, lawUrl(handed.lower)]) + ' --find "' + handed.word
       + '". 거기서 정하면 출처를 그 조문으로 해 E 로 고침. 정하지 않으면 읽은 것을, 열지 못했으면 "하위 법령을 확인하지 못함" 을 이 번호의 research 줄 result 에 적음';
   }
-  const quote = article.row || cell(article.text).slice(0, 200), subject = (/^.*?(?:기록|이력|내역|자료|서류)/.exec(i.text) || ['<무슨 기록>'])[0];
-  const row = { n: i.n, kind: 'E', text: subject + '의 ' + handed.word + ' 기간 = ' + (term || '<조문의 기간>'), url: handed.url, basis: handed.no + ' “' + cell(handed.said).replace(/^제\d+조(?:의\d+)?\([^)]*\)\s*/, '') + '” ' + handed.lower + ' ' + article.no + ' “' + quote + '”' };
-  return '"법이 정하지 않음" 이 아님. ' + handed.no + ' 이(가) 맡긴 것을 받아 둔 ' + handed.lower + ' ' + article.no + ' 이(가) 정함: “' + quote + '”. 이 기록이 여기에 들면 이 줄로 바꾸고 묻지 않음: ' + JSON.stringify(row)
-    + '. 들지 않으면 이 번호의 research 줄 result 에 ' + article.no + ' 의 그 구절을 그대로 옮기고 들지 않는 까닭을 적음';
+  return '"법이 정하지 않음" 이 아님. ' + handed.no + ' 이(가) 맡긴 것을 받아 둔 ' + handed.lower + ' ' + article.no + ' 이(가) 정함: “' + (article.row || cell(article.clause)).slice(0, 400) + '”. 이것이 물음에 답하면 묻지 않고 그 조문의 E 로 적음. 답하지 않으면 이 번호의 research 줄 result 에 ' + article.no + ' ' + NOT_IN;
+}
+// 처음 돌려보낼 때 하위 법령까지 함께 알려 왕복을 줄임. 이미 받은 것은 다시 받으라고 하지 않음
+function lowerToo(i, d) {
+  const lower = d.noWeb ? null : unreadLower(i, d);
+  return lower && !lower.article && !lowerText(lower, d) ? '. 함께 할 것: ' + sayLower(i, d, lower) : '';
 }
 // 받아 둔 조문 가운데 그 말을 하위 법령이 정한다고 한 항. 개인정보처럼 넓은 말과 꾸미는 말은 보지 않음
 function handedDown(word, d) {
   const topic = topicOf(word);
-  // "공휴일을 뺄지" 는 사람이 고르고, 어느 날이 공휴일인지는 다른 줄의 가정에 이미 적은 것
-  if (topic.loose || topic.wide || (topic.act && d.live.some((i) => !isP(i) && topic.has.test(i.text)))) return null;
+  if (topic.loose || topic.wide) return null;
   for (const url of d.research.flatMap((r) => r.opened).map(String).filter((s) => LAW_PAGE.test(addressKey(s)))) {
     const said = savedText(d, url).split(/\n|(?=[①-⑳])/).find((s) => saysTopic(s, topic) && HANDED_DOWN.test(s));
     const law = lawName(url), kind = said && (HANDED_DOWN.exec(said)[1] === '대통령령' ? '시행령' : '시행규칙');
@@ -610,7 +725,7 @@ function handedDown(word, d) {
   return null;
 }
 // "제60조에 소멸 조항이 없음", "법이 정하지 않음" 에서 없다고 한 것의 이름. 조문이나 조항처럼 어느 말에나 붙는 낱말은 건너뜀
-const DENIES = /(?:정하|말하|다루|규정하|명시하|언급하|나오)지(?:는|도)?\s*않|없(?=[음다고어었으습]|$)/g;
+const DENIES = /(?:정하|말하|다루|규정하|명시하|언급하|나오|보이)지(?:는|도)?\s*않|없(?=[음다고어었으습]|$)|찾지(?:는|도)?\s*못|못\s*찾/g;
 const CLAUSE = /(?:[하되이있읽]고|[하되이]며|지만|으나|는데)[\s,]/, JOSA = /(?<=..)(?:에서는|에서|에는|에도|으로|은|는|이|가|을|를|도|의|에|로)$/;
 const VAGUE = /^(?:.|제?\d.*|조항|조문|본문|사본|규정|규칙|기준|내용|언급|대목|표시|표기|명시|자체|직접|관한|대한|정하는|정한|법령|하위|법률|해당|문구|여부|따로|별도|어디|사항)$|(?<!방)법$|시행령$|시행규칙$/;
 const SOFT = /^(?:방식|방법|처리|계산|기간|기한|시점|일수|횟수)$/;
@@ -623,16 +738,27 @@ function deniedName(part) {
   const before = words.slice(0, from), mates = before.slice(before.map((w) => raw.indexOf(w) >= 0).lastIndexOf(false) + 1);
   return { key: new RegExp(words[from]), name: new RegExp(words.slice(from).join('\\p{L}{0,2}\\s*'), 'u'), mates };
 }
+// no 는 없다고 한 조, law 는 없다고 한 하위 법령. 조를 말하지 않고 "시행령에서 찾지 못함" 이라 했으면 앞의 조가 아니라 시행령을 봄
 function deniedIn(text) {
-  return String(text || '').split(/(?<=[.!?])\s+|\n/).flatMap((said) => Array.from(said.matchAll(DENIES)).flatMap((m) => said.slice(0, m.index).split(CLAUSE).pop().split(/[,·ㆍ]|(?:과|와)\s|\s및\s/)
-    .map(deniedName).filter(Boolean).map((c) => Object.assign(c, { no: (/제\s*\d+\s*조(?:의\s*\d+)?/.exec(said) || [''])[0].replace(/\s/g, '') }))));
+  const no = (s) => (/제\s*\d+\s*조(?:의\s*\d+)?/.exec(s) || [''])[0].replace(/\s/g, '');
+  return String(text || '').split(/(?<=[.!?])\s+|\n/).flatMap((said) => Array.from(said.matchAll(DENIES)).flatMap((m) => {
+    const clause = said.slice(0, m.index).split(CLAUSE).pop(), law = (/시행령|시행규칙/.exec(clause) || [''])[0];
+    return clause.split(/[,·ㆍ]|(?:과|와)\s|\s및\s/).map(deniedName).filter(Boolean).map((c) => Object.assign(c, { law, no: no(clause) || (law ? '' : no(said)) }));
+  }));
 }
 // 받아 둔 법의 글 [{ url, text }]. 조문이 오지 않은 쪽은 받은 것이 아님
 const lawTexts = (rows, d) => rows.flatMap((r) => openedOf(r, d)).filter((s) => LAW_PAGE.test(addressKey(s))).map((url) => ({ url, text: savedText(d, url) })).filter((p) => p.text && (!isArticleUrl(p.url) || /\[시행|제\d+조/.test(p.text)));
+// 맡긴 말을 받은 하위 법령의 항. "휴일근로" 처럼 같은 글자가 든 다른 문장보다 먼저 봄
+function takenIn(word, i, d) {
+  const handed = word && handedDown(word, d), article = handed && lowerArticle(i, d, handed);
+  return article ? { url: lowerUrls(handed, d)[1] || lawUrl(handed.lower), said: article.clause } : null;
+}
 // 받아 둔 글에서 그 이름을 말하는 첫 문장. 없다고 한 조가 있으면 그 조만, 법 전체를 받았으면 물음의 다른 낱말도 든 문장만 봄
-function saidInLaw({ name, mates, no }, i, d) {
-  const rows = rowsOf(i, d), others = stems(i.text).map((w) => (w === '연차' ? '휴가' : w)).filter((w) => !name.test(w) && !VAGUE.test(w) && !SOFT.test(w));
-  for (const { url, text } of lawTexts(rows.length ? rows : d.research, d)) {
+function saidInLaw({ key, name, mates, no, law }, i, d) {
+  const rows = rowsOf(i, d), taken = no ? null : takenIn((key.exec(wordsOf(i)) || [])[0], i, d);
+  if (taken && saysTopic(taken.said, { has: name }) && mates.every((w) => taken.said.indexOf(w) >= 0)) return { ...taken, word: name.exec(taken.said)[0] };
+  const others = stems(i.text).map((w) => (w === '연차' ? '휴가' : w)).filter((w) => !name.test(w) && !VAGUE.test(w) && !SOFT.test(w));
+  for (const { url, text } of lawTexts(rows.length ? rows : d.research, d).filter((p) => !law || lawName(p.url).indexOf(law) >= 0)) {
     const all = articlesOf(text), named = all.filter((a) => a.no === no).map((a) => a.text).join('\n');
     if (no && all.length && !named) continue;
     const said = (named || text).split(/\n|(?=[①-⑳])|(?<=[.!?])\s+/).find((s) => saysTopic(s, { has: name }) && mates.every((w) => s.indexOf(w) >= 0) && !/^\s*제\d+조(?:의\d+)?\([^)]*\)\s*$/.test(s) && (named || all.length < 6 || others.some((w) => s.indexOf(w) >= 0)));
@@ -640,10 +766,10 @@ function saidInLaw({ name, mates, no }, i, d) {
   }
   return null;
 }
-// 그 문장을 읽고 적은 말인지. 물음에 없는 그 문장의 낱말이 둘은 있어야 함
-function hasRead(said, i, d) {
-  const told = stems(rowsOf(i, d).map((r) => r.result).concat(i.notLaw || '', i.basis || '').join(' ')), own = stems(i.text);
-  const words = Array.from(new Set(stems(said))).filter((w) => !/^제?\d/.test(w) && own.indexOf(w) < 0 && !VAGUE.test(w) && !SOFT.test(w) && !EXPIRY.has.test(w));
+// 그 문장을 읽고 적은 말인지. "대통령령으로 정하는" 은 맡긴 조문에도 있어 세지 않음. 물음에 없는 그 문장의 낱말이 둘은 있어야 함
+const hasRead = (said, i, d) => tells(rowsOf(i, d).map((r) => r.result).concat(i.notLaw || '', i.basis || '').join(' '), said, i);
+function tells(text, said, i) {
+  const told = stems(text), own = stems(i.text), words = Array.from(new Set(stems(said.replace(HANDED_DOWN, '')))).filter((w) => !/^제?\d/.test(w) && own.indexOf(w) < 0 && !VAGUE.test(w) && !SOFT.test(w) && !EXPIRY.has.test(w));
   return words.filter((w) => told.indexOf(w) >= 0).length >= Math.min(2, words.length);
 }
 // 물음의 것을 법에 없다고 적었는데 받아 둔 조문에 있으면 그 문장. 제60조의 앞부분만 보고 "소멸 조항 없음" 이라 적어, 제7항이 정한 것을 사용자에게 물은 세션이 있음.
@@ -656,17 +782,29 @@ function overlooked(i, d) {
 }
 // 받아 둔 글이 없어, 없다는 말을 견줄 수 없는 조사 줄
 const cannotDeny = (r, d) => isLawRow(r, d) && !admits(r) && !lawTexts([r], d).length && deniedIn(r.result).some((c) => d.items.some((i) => r.items.indexOf(i.n) >= 0 && c.key.test(wordsOf(i))));
+// 받아 둔 조문에 있는 것을 "찾지 못함" 이라 적은 채 나가는 조사 줄에 붙일 그 문장
+function foundFor(r, d) {
+  const rows = d.items.filter((i) => r.items.indexOf(i.n) >= 0 && filled(i.text));
+  for (const c of deniedIn(r.result).filter((one) => !RECORD.test(one.key.source))) {
+    const said = rows.filter((i) => c.key.test(wordsOf(i))).map((i) => ({ i, said: (saidInLaw(c, i, d) || {}).said })).find((x) => x.said && !tells(r.result, x.said, x.i));
+    if (said) return ' (받아 둔 글에 이 문장이 있음: “' + cell(said.said).slice(0, 300) + '”)';
+  }
+  return '';
+}
 function sayOverlooked(i, { url, said, word }) {
   const row = { n: i.n, kind: 'E', text: '<이 문장이 정하는 것 하나>', url, basis: '“' + cell(said) + '”' };
   return '받아 둔 조문에 "' + word + '" 을(를) 말하는 문장이 있음: “' + cell(said).slice(0, 400) + '”. 이 번호의 result 와 notLaw 에서 법에 없거나 법이 정하지 않는다고 한 말을 고침. 이 문장이 물음에 답하면 묻지 않고 이 줄로 바꿈: ' + JSON.stringify(row)
     + '. 답하지 않으면 이 문장을 result 에 옮기고, 그래도 사람이 고를 일인 까닭을 notLaw 에 적음';
 }
 function checkLaw(i, d) {
-  const found = lawWord(i, d), missed = i.kind === 'E' ? null : overlooked(i, d);
+  const found = lawWord(i, d), answer = lawAnswer(i, d), missed = i.kind === 'E' ? null : overlooked(i, d);
+  if (answer) return [sayAnswer(i, d, answer)];
   if (missed) return [sayOverlooked(i, missed)];
   if (!found) return [];
   if (d.unopened) return filled(i.notLaw) && !UNCHECKED.test(i.notLaw) ? [] : ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있음. ' + KEEP + CLOSED_LAW + (isP(i) ? '. 사람이 고를 것이면 이 줄을 이렇게 바꿈: ' + pasted(i, { notLaw: WHY_NOT_LAW }) : '. 법이 정하지 않으면 notLaw 에 그렇게 본 까닭을 적음')];
-  if (!d.noWeb && unreadTerm(i, d)) return checkTerm(i, d, found.word);
+  // 법은 이미 받았고 번호만 잇지 않았으면, 같은 법을 다시 받으라고 하지 않고 맡긴 곳으로 보냄
+  const near = !rowsOf(i, d).length && RECORD.test(mainWord(i, d)) ? lowerToo(i, d) : '';
+  if (!d.noWeb && unreadTerm(i, d)) return near ? ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있음. ' + KEEP + '그 법을 읽은 research 줄의 items 에 ' + i.n + ' 을(를) 더하고 읽은 것을 result 에 적음' + near] : checkTerm(i, d, found.word);
   const lower = found.strong && filled(i.notLaw) ? unreadRecord(i, d) : null;
   if (lower) return [sayLower(i, d, lower)];
   const seen = !found.strong || d.noWeb || rowsOf(i, d).length > 0;
@@ -675,11 +813,11 @@ function checkLaw(i, d) {
   }
   if (filled(i.notLaw) && seen) return found.strong ? checkLawRows(i, d) : [];
   if (filled(i.notLaw)) {
-    return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있는데 research 에 이 번호로 연 자리가 없음. ' + KEEP + '그 법을 이미 열었으면 그 조사 줄의 items 에 이 번호를 더하고, 아니면 지금 열어 적음(' + KOREAN_LAW + ')'];
+    return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있는데 research 에 이 번호로 연 자리가 없음. ' + KEEP + '그 법을 이미 열었으면 그 조사 줄의 items 에 이 번호를 더하고, 아니면 지금 열어 적음(' + KOREAN_LAW + ')' + lowerToo(i, d)];
   }
   const keep = isP(i) ? keepChoice(i, d, found.strong) : '';
   return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있음. ' + keep + '법이 정하면 출처를 열어 E 로(' + KOREAN_LAW + '), 본문을 못 읽었으면 I 로 적음(text "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름", basis "본문 확인 못 함. <확인할 자리>")'
-    + (keep ? '' : '. 법이 정하지 않으면 notLaw 에 그렇게 본 까닭을 적' + (found.strong ? '고, research 에 이 번호로 연 자리를 적음' : '음'))];
+    + (keep ? '' : '. 법이 정하지 않으면 notLaw 에 그렇게 본 까닭을 적' + (found.strong ? '고, research 에 이 번호로 연 자리를 적음' : '음')) + (found.strong ? lowerToo(i, d) : '')];
 }
 
 // ---------- 검사: 전체 ----------
@@ -687,10 +825,10 @@ function checkLaw(i, d) {
 // ---------- 검사: 돌려보낸 말이 지워졌는가 ----------
 
 // 뜻이 같은 낱말의 묶음. act 가 있으면 가정(E, I)은 그 말을 어떻게 할지도 말해야 함("공휴일 = 규정이 정하는 날" 은 뺄지를 정하지 않음).
-// loose 는 꾸미는 말이라, 그 줄이 가정으로 바뀌어 답이 적히면 없어도 됨. wide 는 그 법의 거의 모든 조문에 나오는 말
+// off 는 맡긴 조문이 when 을 말할 때 옮겨 적을 가정. loose 는 꾸미는 말이라, 그 줄이 가정으로 바뀌어 답이 적히면 없어도 됨. wide 는 그 법의 거의 모든 조문에 나오는 말
 const EXPIRY = { has: /소멸|(?:사용|유효)\s*기한|유효\s*기간|언제까지/ };
 const TOPICS = [
-  { has: /공휴일|휴일|쉬는\s*날/, act: /빼|뺄|뺀|뺌|제외|포함|차감|산입/ }, { has: /보관|보존|파기|삭제/ }, EXPIRY, { has: /개인정보/, wide: true }, { has: /세금|세율/ }, { has: /환불/ }, { has: /연차/ },
+  { has: /공휴일|휴일|쉬는\s*날/, act: /빼|뺄|뺀|뺌|제외|포함|차감|산입/, off: { when: /유급/, text: '공휴일은 연차에서 차감하지 않음(유급휴일이라 그날에는 연차를 쓰지 않음)' } }, { has: /보관|보존|파기|삭제/ }, EXPIRY, { has: /개인정보/, wide: true }, { has: /세금|세율/ }, { has: /환불/ }, { has: /연차/ },
   { has: /최소|최대|한도|상한|하한|제한|이상|이하|이내/, loose: true }, { has: /(?<!방)법|규정|시행령|의무/, loose: true }
 ];
 const topicOf = (word) => TOPICS.find((t) => t.has.test(word)) || { has: new RegExp(word.replace(/[^\p{L}\p{N}\s]/gu, '.')) };
@@ -1137,7 +1275,7 @@ function noMasters(d, final) {
   return ['- 전문가 작업 방식 조사 못 함: ' + reason(d, m.failed)].concat(opened.length ? '- ' + countOf(opened) + ': ' + found(opened) : [], huntLine(d, m.failed).map((s) => '- ' + s));
 }
 function researchPart(d) {
-  const notes = (r) => (unopenedOf(r, d).length ? ' (열지 않음: ' + unopenedOf(r, d).join(', ') + ')' : '') + (emptyOf(r, d).length ? ' (본문 확인 못 함: 받은 글에 본문이 없음)' : '') + (cannotDeny(r, d) ? ' (받아 둔 글이 없어, 없다는 것은 확인하지 못함)' : '');
+  const notes = (r) => (unopenedOf(r, d).length ? ' (열지 않음: ' + unopenedOf(r, d).join(', ') + ')' : '') + (emptyOf(r, d).length ? ' (본문 확인 못 함: 받은 글에 본문이 없음)' : '') + (cannotDeny(r, d) ? ' (받아 둔 글이 없어, 없다는 것은 확인하지 못함)' : foundFor(r, d));
   const rows = d.research.map((r) => [r.items.join(', ') || '-', openedOf(r, d).join(', ') || '연 것 없음', cell(r.result) + notes(r)]), lack = noMasters(d);
   return part('조사 (질문을 내기 전에 연 것)', [].concat(d.noWeb || [], d.noWeb && rows.length ? '' : [], rows.length ? table(['항목', '연 주소나 파일', '결과'], rows) : []))
     .concat(lack.length ? part('전문가 작업 방식', lack) : []);
@@ -1322,7 +1460,7 @@ function forget(file) { try { fs.unlinkSync(file); } catch (e) { if (e.code !== 
 // 스크립트가 옮긴 줄. 항목 파일은 고치지 않으므로, 다음 차례에 값을 지어 정하지 않게 알림
 const movedNote = (d) => (d.moved.length ? ['[알림] ' + refs(d.moved) + ': 법이 정하는 기간인데 조문을 읽지 못해, 묻지 않고 법을 따르는 가정으로 옮겨 냈음. 다음 실행도 그렇게 냄. 조문을 받아 읽었거나 사용자가 값을 말했을 때만 그 줄을 고침'] : []);
 // 글에만 있고 항목 파일에는 없는 줄. 알리지 않으면 다음 턴에 그 번호가 사라지거나 다른 물음에 쓰임
-const mendedNote = (d) => (d.mended.length ? ['[알림] 스크립트가 되살리거나 번호를 옮긴 줄은 항목 파일에 없음. 다음에 항목 파일을 고칠 때 같은 번호의 줄을 이것으로 맞춤: ' + d.mended.map(AS_SENT).join(', ')] : []);
+const mendedNote = (d) => (d.mended.length ? ['[알림] 스크립트가 되살리거나 번호를 옮기거나 조문의 가정으로 바꾼 줄은 항목 파일에 없음. 다음에 항목 파일을 고칠 때 같은 번호의 줄을 이것으로 맞춤: ' + d.mended.map(AS_SENT).join(', ')] : []);
 // 할 일은 글 뒤에 둠. 앞에 두면 긴 글을 읽는 사이에 잊고 줄여 다시 쓴 세션이 있음.
 // 안쪽 스킬이 글을 답으로 보내고 턴을 끝내면 부른 스킬이 거기서 멈춤
 function wrap(d, o, file, out, text) {
@@ -1513,6 +1651,7 @@ function write(asked, argv) {
   adoptConfirm(d, o);
   if (d.visited) turn.opened = Array.from(new Set(turn.opened.concat(d.research.flatMap((r) => openedOf(r, d)).filter(isAddress).map(visitKey))));
   Object.assign(d, { held: turn.kept, sent: turn.sent, revived: [], mended: [] });
+  const early = takeAnswers(d, (i) => turn.moved.indexOf(i.n) >= 0);
   d.moved = followLaw(d, (i) => turn.moved.indexOf(i.n) >= 0);
   // 조사할 자리를 열지 않고 was 만 지우는 것도 지운 것임
   d.items.filter((i) => i.kind !== 'E' && !i.was && turn.kept.some((k) => k.type === 'row' && k.n === i.n && k.item.was === 'E')).forEach((i) => { i.was = 'E'; });
@@ -1523,14 +1662,15 @@ function write(asked, argv) {
     saveTurn(file, Object.assign(turn, { back: turn.back + 1 }));
     return 1;
   }
-  const late = followLaw(d, () => true);
-  if (late.length) inspect(d, record, o);
+  const answered = takeAnswers(d, () => true), late = followLaw(d, () => true);
+  if (answered.length || late.length) inspect(d, record, o);
   d.moved = d.moved.concat(late);
-  turn.moved = Array.from(new Set(turn.moved.concat(late)));
+  turn.moved = Array.from(new Set(turn.moved.concat(late, answered.map((i) => i.n))));
   dropUnspoken(d);
   adoptConfirm(d, o);
   d.unseen = d.heard.filter((r) => turn.told.indexOf(heardPair(d, r)) < 0);
   restoreSent(d);
+  d.mended.push(...early.concat(answered).filter((i) => d.mended.indexOf(i) < 0));
   d.lost = d.lost.filter((k) => !STAYS[k.type](k, d));
   reopen(d);
   if (!o.final) remember(d, record, file);
