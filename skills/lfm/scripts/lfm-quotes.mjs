@@ -17,7 +17,8 @@ const BACK_MAX = 5; // 돌려보내기가 끝나지 않으면 글을 손으로 �
 export const LOST = '받은 원문에 없는 구절', TITLED = '본문의 문장이 아니라 절 제목인 구절';
 const NAMED_MAX = 2; // 이름이 제목이나 목록에 있는데 왜 다른 일인지 적으라고 청하는 횟수
 const LOST_MAX = 2; // 원문에 없는 구절이나 절 제목인 구절을 고치라고 청하는 횟수. 그 뒤에는 원문에 없는 줄만 빼고 이어 간다
-const MEANING = 'read', PAIR = 'pair'; // 줄마다 뜻을 가리게 하는 검사와, 다른 그룹의 같은 일을 견주게 하는 검사의 이름
+const MEANING = 'read', PAIR = 'pair', MOVE = 'move'; // 줄마다 뜻을 가리게 하는 검사, 다른 그룹의 같은 일을 견주게 하는 검사, 같은 일을 표로 옮기게 하는 검사의 이름
+const MOVE_MAX = 2; // 옮길 줄을 보이는 횟수. 견주는 횟수와 함께 세자, 칸을 고치느라 다 써서 옮길 줄을 한 번도 보지 못한 세션이 있었다
 const SHARED = '공통 관행', OWN = '그룹 고유 관행';
 const AT_ONCE = 15; // 한 번에 보이는 줄. 셸 도구가 긴 출력을 자른다
 const NOTE = '- 원문과 대조하지 못함: ';
@@ -177,20 +178,20 @@ function toldIn(dir) {
 const tell = (dir, more) => fs.writeFileSync(path.join(dir, TOLD), JSON.stringify({ ...toldIn(dir), ...more }));
 const together = (one, two) => [...new Set([...one, ...two])];
 
-// 아직 돌려보낼 수 있으면 횟수를 적고 true. dirs 는 이번 임시 폴더와, 같은 결과 파일에 쓴 앞의 폴더들
+// 아직 돌려보낼 수 있으면 횟수를 적고 true. 횟수를 적을 폴더가 없으면 돌려보내지 않는다. dirs 는 이번 임시 폴더와, 같은 결과 파일에 쓴 앞의 폴더들
 export function sendBack(dirs, kind, max = BACK_MAX) {
-  if (dirs.length && toldIn(dirs[0]).over) return false;
+  if (!dirs.length || toldIn(dirs[0]).over) return false;
   const times = Math.max(0, ...dirs.map((d) => toldIn(d).back[kind] ?? 0));
-  if (dirs.length && times < max) tell(dirs[0], { back: { ...toldIn(dirs[0]).back, [kind]: times + 1 }, kind: toldIn(dirs[0]).kind || kind });
+  if (times < max) tell(dirs[0], { back: { ...toldIn(dirs[0]).back, [kind]: times + 1 }, kind: toldIn(dirs[0]).kind || kind });
   return times < max;
 }
 
 // 검사를 시작할 때 부른다. over: 이번에는 하나도 돌려보내지 않음. still: 앞에서 청한 뒤로 바뀐 것이 없음
-// 그대로면 그 청함은 다 쓴 것으로 보고 다음 차례로 간다. 뜻을 가리는 것과 짝을 견주는 것만 한 번 더 보인다. 글이 길어 잘린 출력을 다시 보려고 부르기도 하고, 건너뛰면 가리지 않은 줄이 모두 빠지거나 공통 관행을 놓친다
+// 그대로면 그 청함은 다 쓴 것으로 보고 다음 차례로 간다. 뜻을 가리는 것과 짝을 견주고 옮기는 것만 한 번 더 보인다. 글이 길어 잘린 출력을 다시 보려고 부르기도 하고, 건너뛰면 가리지 않은 줄이 모두 빠지거나 공통 관행을 놓친다
 export function startAsking(dirs, { over, still }) {
   if (!dirs.length) return;
   const { kind, back } = toldIn(dirs[0]);
-  tell(dirs[0], { over, kind: '', back: still && kind && ![MEANING, PAIR].includes(kind) ? { ...back, [kind]: BACK_MAX } : back });
+  tell(dirs[0], { over, kind: '', back: still && kind && ![MEANING, PAIR, MOVE].includes(kind) ? { ...back, [kind]: BACK_MAX } : back });
 }
 // 이번 검사에서 돌려보낸 까닭. 원문을 받으라는 말은 횟수에 세지 않으므로 비어 있다
 export const askedKind = (dirs) => (dirs.length ? toldIn(dirs[0]).kind : '');
@@ -522,7 +523,7 @@ function askPairs(dir, open, count, again) {
     `[다음 할 일] 짝마다 두 구절에서 도구, 대상, 숫자를 뺐을 때 둘을 함께 덮는 넓은 이름이 있는지 보고 ${path.join(dir, SHEET)} 에 한 줄씩 더함:`, PAIR_CELLS,
     '- "같음": 넓은 이름 하나가 두 구절에 모두 들어맞음. 지금의 이름은 그룹마다 세부대로 지은 것이라 달라 보여도 됨. 도구, 낱말, 규모, 자세한 방법도 달라도 됨. 예: 하나는 직원끼리 먼저 써 보고 하나는 고객 몇 명에게 먼저 내면, 둘 다 "모두에게 내기 전에 일부에게 먼저 냄"',
     '- 이름은 두 구절이 모두 말하는 데까지만 넓힘. "안전하게 진행함" 처럼 무엇에나 맞는 말이나 분야의 이름은 "없음" 으로 봄',
-    '- "다름": 하라는 일이 다름. 같은 낱말이 있을 뿐이거나, 한 구절이 일을 하라는 말이 아님. 이때도 앞의 두 칸은 그 구절의 낱말을 글자 그대로 옮김. 억지로 묶지 않음. 모두 "다름" 이어도 됨',
+    '- "다름": 하라는 일이 다름. 같은 낱말이 있을 뿐이거나, 한 구절이 일을 하라는 말이 아님. 무엇을 검증하는지가 달라도 "다름" 임(예: 하나는 제약 조건을 검증하고 하나는 원본과 대상의 데이터를 견줌). 이때도 앞의 두 칸은 그 구절의 낱말을 글자 그대로 옮김. 억지로 묶지 않음. 모두 "다름" 이어도 됨',
     `- 여러 짝의 넓은 이름이 같은 일이면 그 칸을 글자까지 같게 적음. "${SHARED}" 표에 이미 있는 일이면 그 이름을 적음`,
     `적은 뒤 실행함: ${again}`,
   ].join('\n');
@@ -545,17 +546,18 @@ function askMove(rows, pairs, nameOf, again) {
   ].join('\n');
 }
 
-// 묻거나 옮기게 하는 것을 합쳐 sendBack 이 끊는다. 끊기면 견주지 못한 것과 옮기지 않은 것을 left 로 답에 남긴다
+// 묻는 것과 옮기게 하는 것을 저마다 sendBack 이 끊는다. 끊기면 견주지 못한 것과 옮기지 않은 것을 left 로 답에 남긴다. apart: 같은 일로 가렸으나 옮기지 않은 것 [{ name, views, groups }]
 function pairing(dirs, rows, { groups, twoIn, title, again, last }) {
   const judge = { twoIn, title };
   const pairs = pairsOf(dirs, rows, groups, last), { cellsOf, nameOf } = paired(dirs, judge), differs = dirs.flatMap((d) => toldIn(d).differs);
   const open = pairs.map((p) => [p, cellsOf(p) ? pairProblem(p, cellsOf(p), judge) : 'new']).filter(([, why]) => why);
   const inTable = (p) => rows.some((x) => x.table === SHARED && overlaps(x, p.sides[0]) && rows.some((y) => y.table === SHARED && y.first === x.first && overlaps(y, p.sides[1])));
   const denied = (p) => p.sides.some((d) => differs.includes(markOf([SHARED, nameOf(p), d.group, d.quote].map(letters)))); // 옮긴 뒤 앞뒤 문장을 읽고 "다름" 이라고 적은 것
-  const apart = pairs.filter((p) => nameOf(p) && !inTable(p) && !denied(p)), said = (p) => p.sides.map((d) => `${d.group}${d.name ? ` "${d.first}"` : ''}`).join(' / ');
-  const todo = open.length ? askPairs(dirs[0], open, sharedOf(rows).length, again) : apart.length ? askMove(rows, apart, nameOf, again) : '';
-  if (todo && !last && sendBack(dirs, PAIR)) return { todo, left: [] };
-  return { todo: '', left: [
+  const apart = pairs.filter((p) => nameOf(p) && !inTable(p) && !denied(p)), brief = (s) => (s.length > 120 ? `${s.slice(0, 120).trim()}...` : s);
+  const said = (p) => p.sides.map((d) => `${d.group} ${d.name ? `"${d.first}"` : `받은 글의 "${brief(plain(d.quote))}"`}`).join(' / ');
+  if (open.length && !last && sendBack(dirs, PAIR)) return { todo: askPairs(dirs[0], open, sharedOf(rows).length, again), left: [] };
+  if (apart.length && !last && sendBack(dirs, MOVE, MOVE_MAX)) return { todo: askMove(rows, apart, nameOf, again), left: [] };
+  return { todo: '', apart: apart.map((p) => ({ name: nameOf(p), views: together(p.sides.flatMap((d) => d.views ?? []), []), groups: p.sides.map((d) => d.group) })), left: [
     ...(open.length ? [{ line: `공통 관행이 될 만한 짝 ${open.length}개를 견주지 못함: ${open.map(([p]) => said(p)).join(', ')}` }] : []),
     ...apart.map((p) => ({ line: `${nameOf(p)}: 두 그룹이 같은 일을 말한다고 적고 공통 관행으로 옮기지 않음(${said(p)})` })),
   ] };
@@ -701,7 +703,7 @@ function readAsOther(dirs) {
   return told.flatMap((t) => t.read).filter((r) => [r.id, r.was].some((id) => differs.includes(id) || sheets.some((s) => s.get(id)?.slice(-1)[0] === '다름')));
 }
 
-// lacking: "자료 못 찾음" 이라고 적은 방법 [{ method, words }]. linked: 관행의 이름을 적은 방법 [{ method, cell }]. { todo, left, facts: 방법 -> 칸에 적을 글 }. 돌려보내기는 sendBack 이 끊는다
+// lacking: "자료 못 찾음" 이라고 적은 방법 [{ method, words }]. linked: 관행의 이름을 적은 방법 [{ method, cell }]. { todo, left, facts: 방법 -> 칸에 적을 글, seek: 방법 -> 그 방법을 말한다고 적은 줄(found)과 가리지 못한 줄(open) }. 돌려보내기는 sendBack 이 끊는다
 function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] }) {
   const all = [...lacking, ...mislinked(dirs, rows, linked)], pages = all.length ? bodiesOf(dirs, sources) : [], sheets = dirs.map(readSheet), others = readAsOther(dirs);
   const items = all.map(({ method, words: own, keep = () => true }) => {
@@ -720,7 +722,7 @@ function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] })
   if (todo && !last && sendBack(dirs, 'absent')) return { todo };
   if (!todo && bare.length && !last && sendBack(dirs, 'named', NAMED_MAX)) return { todo: askNamed(dirs[0], bare, again) };
   const at = (hits) => together(hits.map((h) => h.url), []).join(', ');
-  return { todo: '', facts: new Map(items.map((m) => [m.method, factOf(m, pages.length)])), left: items.flatMap((m) => [
+  return { todo: '', facts: new Map(items.map((m) => [m.method, factOf(m, pages.length)])), seek: new Map(items.map((m) => [m.method, { found: m.found, open: [...m.open, ...m.bare] }])), left: items.flatMap((m) => [
     ...(m.open.length ? [{ line: `${m.method}: 찾은 말이 든 줄 ${m.open.length}개가 이 방법을 말하는지 가리지 못함(${at(m.open)})` }] : []),
     ...(m.bare.length ? [{ line: `${m.method}: 이름이 받은 쪽의 제목이나 목록에 있는데 왜 다른 일인지 적지 않음(${m.bare.map((h) => `"${h.quote}" ${h.url}`).join(', ')})` }] : []),
     ...(m.found.length ? [{ line: `${m.method}: 받은 글이 말한다고 적고 근거 표로 옮기지 않음(${at(m.found)})` }] : []),
@@ -730,7 +732,7 @@ function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] })
 // ---------- 밖에서 부르는 것 ----------
 
 // { todo: 답 대신 낼 글, brief: 그 글의 짧은 것. 없으면 todo, why: 그 까닭. 없으면 글의 첫 문장, unmatched: 대조하지 못한 줄, left: 끝내 고치지 못한 것 [{ name, line }], out: 끝내 풀리지 않아 뺄 줄 [{ row, why }] }
-// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글. cited: 반대 근거에 옮긴 것 [{ urls, quotes }]
+// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글, seek: 그 방법마다 받은 글에서 가린 것, apart: 같은 일로 가렸으나 공통 관행으로 옮기지 않은 것. cited: 반대 근거에 옮긴 것 [{ urls, quotes }]
 export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, twoIn, title, lacking = [], linked = [], cited = [] }) {
   const dir = dirs[0];
   if (!dir) return { ...seekMethods([], [], lacking, [], { again, last }), out: [], unmatched: rows.map((r) => ({ urls: urlsIn(r.url), why: '임시 폴더를 받지 않음' })) };
@@ -742,7 +744,7 @@ export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, t
   if (seek.todo) return seek;
   const kept = all.filter((r) => r.lost === undefined), { todo, brief, left, out } = meanings(dirs, kept, again, last, paired(dirs, { twoIn, title }).agreed);
   const pairs = todo ? { todo, brief, left: [] } : pairing(dirs, kept.filter((r) => !out.some((o) => o.row === r)), { groups, twoIn, title, again, last });
-  return { todo: pairs.todo, brief: pairs.brief, facts: seek.facts, left: [...seek.left, ...left, ...pairs.left, ...titled.map((r) => ({ line: `${r.first} (${r.group}): 구절 ${r.quote} 은 절 제목이고 본문의 문장이 아님` }))], out: [...lost.map((row) => ({ row, why: '구절이 받은 원문에 없음' })), ...out], unmatched: [...all.filter((r) => r.why && !out.some((o) => o.row === r)), ...cited.map((c) => citedIn(dir, c)).filter((c) => c.why)] };
+  return { todo: pairs.todo, brief: pairs.brief, facts: seek.facts, seek: seek.seek, apart: pairs.apart, left: [...seek.left, ...left, ...pairs.left, ...titled.map((r) => ({ line: `${r.first} (${r.group}): 구절 ${r.quote} 은 절 제목이고 본문의 문장이 아님` }))], out: [...lost.map((row) => ({ row, why: '구절이 받은 원문에 없음' })), ...out], unmatched: [...all.filter((r) => r.why && !out.some((o) => o.row === r)), ...cited.map((c) => citedIn(dir, c)).filter((c) => c.why)] };
 }
 
 // 한계 절에서 prefix 로 시작하는 줄을 lines 로 바꾼 글. 절이 없으면 끝에 만든다
