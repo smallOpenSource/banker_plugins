@@ -127,6 +127,9 @@ fast() { # 저장소의 빠른 묶음이 도구가 없어 건너뛰지 않게 �
   npm i --prefix "$MAC_TOOLS/omx" --ignore-scripts --no-audit --no-fund oh-my-codex@0.22.11
   brew install ffmpeg graphviz tmux
   "$PY311" -m pip install --quiet --disable-pip-version-check python-pptx==1.0.2 python-docx==1.2.0 fonttools numpy==2.4.6 Pillow==13.0.0 "playwright==$PW"
+  # cinetic-studio 의 진짜 시험. 미리 만든 파일로만 깔리는지도 봄
+  "$PY311" -m pip install --quiet --disable-pip-version-check --only-binary :all: scipy==1.17.1 skia-python==144.1 uharfbuzz==0.57.0 opencv-python-headless==5.1.0.95
+  note cinetic "$("$PY311" -c 'import skia, uharfbuzz, scipy, cv2; print("skia", skia.__version__, "uharfbuzz", uharfbuzz.__version__, "scipy", scipy.__version__, "cv2", cv2.__version__)')" "pip --only-binary"
   "$PY311" -m venv --system-site-packages "$HOME/.venvs/playwright" # motion-sites 와 setup-playwright 가 찾는 자리
   brew install --cask libreoffice
   local jar=1.2026.6

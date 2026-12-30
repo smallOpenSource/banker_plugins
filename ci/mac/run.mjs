@@ -25,7 +25,7 @@ const GUIDE = { EMG_TEST_PYTHON: PY311, ...(ARM ? {} : { CODEBASE_VIDEO_FFMPEG: 
 const cbvEnv = { CODEBASE_VIDEO_BLENDER: APP, CODEBASE_VIDEO_FFMPEG: MAC_FFMPEG, CODEBASE_VIDEO_REQUIRE_BLENDER: '1', CBV_WANT: process.env.MAC_BLENDER, PYTHON: PY311 };
 const emgEnv = (python = PY311) => ({ EMG_TEST_PYTHON: python, PYTHON: python, EMG_TEST_ALL: '1', EMG_REQUIRE_TOOLS: '1', EMG_TEST_ENGINES: 'chromium,firefox', EMG_BLENDER: APP, EMG_HYPERFRAMES: onPath('hyperframes'), EMG_FFMPEG: MAC_FFMPEG, EMG_FFPROBE: PROBE });
 const vbgEnv = (ffmpeg) => ({ VBG_REQUIRE_FFMPEG: '1', FFMPEG_PATH: ffmpeg });
-const fastEnv = () => ({ BANKER_TEST_PS: onPath('pwsh'), INTRO_E2E: '1', INTRO_E2E_ENGINES: 'firefox,webkit', SINGLE_MOCKUP_REQUIRE_BROWSER: '1', A4P_REQUIRE_BUILDERS: '1', A4P_PYTHON: PY311, TRANSFER_STRING_REAL_CLIPBOARD: '1', FFMPEG_PATH: onPath('ffmpeg'),
+const fastEnv = () => ({ BANKER_TEST_PS: onPath('pwsh'), INTRO_E2E: '1', INTRO_E2E_ENGINES: 'firefox,webkit', SINGLE_MOCKUP_REQUIRE_BROWSER: '1', A4P_REQUIRE_BUILDERS: '1', A4P_PYTHON: PY311, TRANSFER_STRING_REAL_CLIPBOARD: '1', CINETIC_TEST_PYTHON: PY311, CINETIC_TEST_FFMPEG: path.dirname(onPath('ffmpeg')), CINETIC_TEST_BROWSER: process.env.PLAYWRIGHT_BROWSERS_PATH, FFMPEG_PATH: onPath('ffmpeg'),
   BANKER_PLANTUML_JAR: path.join(MAC_TOOLS, 'plantuml.jar'), BANKER_OMX_DIR: path.join(MAC_TOOLS, 'omx', 'node_modules', 'oh-my-codex'), BUILD_TESTBOX_PLAYWRIGHT_DIR: path.join(MAC_TOOLS, 'pw'), TEAMWORK_FIXTURE_ROOT: folder(path.join(MAC_TOOLS, 'teamwork'), 0o700) });
 
 function folder(dir, mode = 0o755) { fs.mkdirSync(dir, { recursive: true, mode }); return dir; }

@@ -126,3 +126,6 @@ fast	os	Git Bash 경로: 다른 값은 덮지 않고, 깨진 JSON 과 UTF-8 이 
 fast	os	Git Bash 경로: 자리는 CLAUDE_CONFIG_DIR, 없으면 홈의 .claude 이고, Claude Code 도 bash.exe 도 없으면 만들지 않음(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
 fast	os	오류 글에 줄바꿈이 있어도 답에 옮길 줄은 하나임(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
 fast	os	Windows PowerShell 5.1 과 pwsh 7 이 같은 프로필 자리를 냄	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	blocks --to 의 how 줄: Windows 의 cmd 와 PowerShell 어느 쪽에 붙여도 돎	Windows 에만 있는 셸 (cli-guide)
+fast	os	run: Windows 의 cmd 와 PowerShell. 한글 경로, %i, 실패한 종료 코드	Windows 에만 있는 셸 (cli-guide)
+fast	os	run: Windows 의 cmd. 부른 쪽의 프롬프트가 출력에 안 섞이고, 줄을 삼키는 명령 뒤가 안 돌면 돌린 것으로 안 적음	Windows 에만 있는 셸 (cli-guide)
