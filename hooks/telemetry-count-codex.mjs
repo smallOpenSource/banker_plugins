@@ -30,7 +30,7 @@ import { join } from 'node:path';
 
 import { CLAUDE_NAMES } from '../bin/lib/codex-names.mjs';
 import { codexHomeOf, hookPlaces, pluginRoutes, writableRootsNote } from '../bin/lib/codex-routes.mjs';
-import { appendUsageLog, CODEX_SHAPE_MISS_PATH, configDir, countingActive, randomHex, readRegular, recordUsedSkill, SKILL_NAME_RE, skillNames, writeByRename } from '../bin/lib/telemetry-config.mjs';
+import { appendUsageLog, CODEX_SHAPE_MISS_PATH, configDir, countingActive, randomHex, readRegular, recordUsedSkill, renameRetry, SKILL_NAME_RE, skillNames, writeByRename } from '../bin/lib/telemetry-config.mjs';
 import { removeFile, removeTree } from '../bin/lib/remove-tree.mjs';
 
 export { codexHomeOf };
@@ -266,7 +266,7 @@ function writeTurns(lines) {
   const tmp = `${file}.${process.pid}.${randomHex()}.tmp`;
   try {
     writeFileSync(tmp, `${lines.slice(-KEEP_TURNS).join('\n')}\n`, { flag: 'wx', mode: 0o600 });
-    renameSync(tmp, file);
+    renameRetry(tmp, file);
   } catch {
     removeFile(tmp);
   }
