@@ -84,6 +84,26 @@ NOTHING = re.compile(
     r"^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n/?a|not applicable|null|nothing|false|[-–—]*)$",
     re.I,
 )
+# 이 말이 든 글은 보인 것에 한 답이 아니라 처음 부탁 글로 본다
+REQUEST = re.compile(
+    r"(?:묻지|물어\s*보지|질문하지)\s*(?:말|마|않)|답(?:해|할)\s*(?:줄\s*)?사람이\s*없|(?:don'?t|do not|without) ask",
+    re.I,
+)
+TOGETHER = 30  # 묻지 않았다고 적은 지 이만큼(초) 안에 다른 관문의 답이 오면 받지 않는다
+# 관문을 적은 길마다 보고에 보일 말과, 그 글이 무엇인지
+WAYS = {
+    "answer": ("승인받음", "사용자의 답"),
+    "unasked": ("승인받지 않음", "까닭"),
+    "request": ("부탁 글에 있음", "부탁 글의 말"),
+    "doubt": ("승인받지 않음", "답으로 볼 수 없는 말"),
+}
+# 확인하는 에이전트가 여는 그림의 종류, 그림마다 든 것, 한글로 부르는 말
+LOOKS = {
+    "overview": ("영상 전체에서 고르게 뽑은 36장", "전체"),
+    "edit": ("묶음마다 한 장", "묶음"),
+    "words": ("문구마다 한 줄(읽히기 직전, 처음, 가운데, 마지막, 직후)", "문구"),
+    "join": ("이음매마다 한 줄", "이음매"),
+}
 DIGIT_ROWS = (
     "75557",
     "26227",
@@ -571,13 +591,73 @@ def story(a, folder):
     return dict(keep, edit=named(folder, edit), lines=lines), [edit]
 
 
+def same_again(a, folder, flag, text):
+    """받은 명령에서 답 자리만 바꾼 명령."""
+    args = ["approve", "--dir", folder.as_posix(), "--gate", a.gate]
+    if a.shown:
+        args += ["--shown"] + [Path(x).as_posix() for x in a.shown]
+    if a.gate == "story":
+        args += ["--size", a.size, "--fps", "%g" % a.fps, "--seconds", "%g" % a.seconds]
+        args += ["--edit", Path(a.edit).as_posix()]
+        args += ["--product", a.product, "--screens", a.screens]
+    return line_for(*(args + (["--silent"] if a.silent else []) + [flag, text]))
+
+
+def doubt(a, state):
+    """--answer 의 글을 보인 것에 한 답으로 볼 수 없는 까닭. 볼 수 있으면 빈 글."""
+    if REQUEST.search(a.answer):
+        return "보인 것에 한 답이 아니라 처음 부탁 글로 보임"
+    alone = state.get("alone") or {}
+    if (
+        alone.get("gate", a.gate) != a.gate
+        and 0 <= time.time() - alone["at"] < TOGETHER
+    ):
+        return (
+            "바로 앞에서 %s 관문을 사용자에게 묻지 않은 것으로 적음"
+            % GATES[alone["gate"]]
+        )
+    return ""
+
+
+def way_of(a, folder, state):
+    """관문을 적을 길. 답으로 볼 수 없으면 두 번까지 돌려보내고, 그 뒤에는 승인받지 않은 것으로 적는다."""
+    if a.in_request is not None:
+        return "request"
+    why = doubt(a, state) if a.answer is not None else ""
+    if a.answer is not None and not why:
+        state.pop("alone", None)
+        return "answer"
+    state["alone"] = {"gate": a.gate, "at": time.time()}
+    if not why:
+        return "unasked"
+    tries = state.setdefault("doubts", {})
+    tries[a.gate] = tries.get(a.gate, 0) + 1
+    if tries[a.gate] > ASKS:
+        return "doubt"
+    save(folder, state)
+    flag, text = (
+        ("--in-request", "<부탁 글에서 음악을 말한 대목>")
+        if a.gate == "music"
+        else ("--unasked", "<묻지 않은 까닭>")
+    )
+    raise Stop(
+        2,
+        "%s: %s. --answer 에는 보인 파일을 본 뒤에 사용자가 한 말만 적음. 그런 말을 받았으면 그 대목만 적음"
+        % (GATES[a.gate], why),
+        same_again(a, folder, flag, text),
+    )
+
+
 def approve(a):
     folder = film_folder(a.dir)
-    word = (a.answer or a.unasked or "").strip()
+    word = (a.answer or a.unasked or a.in_request or "").strip()
     if NOTHING.match(word):
         raise Stop(
-            2, "--answer 에는 사용자가 한 답을, --unasked 에는 묻지 못한 까닭을 적음"
+            2,
+            "--answer 에는 사용자가 한 답을, --unasked 에는 묻지 못한 까닭을, --in-request 에는 부탁 글의 말을 적음",
         )
+    if a.in_request is not None and a.gate != "music":
+        raise Stop(2, "--in-request 는 music 에만 씀. 나머지는 --unasked 와 까닭")
     record, files = story(a, folder) if a.gate == "story" else ({}, [])
     files += [f for f in (local_file(x, folder) for x in a.shown) if f not in files]
     if a.silent and a.gate != "music":
@@ -588,18 +668,18 @@ def approve(a):
             "사용자에게 보인 파일을 --shown 으로 줌%s"
             % (". 소리 없이 가면 --silent" if a.gate == "music" else ""),
         )
+    state = load(folder)
+    way = way_of(a, folder, state)
     record.update(
         files=[{"path": named(folder, f), "sha256": digest(f)} for f in files],
         silent=bool(a.silent),
-        asked=bool(a.answer),
+        way=way,
         words=word,
     )
-    state = load(folder)
     state["gates"][a.gate] = record
     save(folder, state)
     print(
-        "%s: %s. 파일 %d개의 sha256 을 남김"
-        % (GATES[a.gate], "승인받음" if a.answer else "승인받지 않음", len(files))
+        "%s: %s. 파일 %d개의 sha256 을 남김" % (GATES[a.gate], WAYS[way][0], len(files))
     )
     return 0
 
@@ -855,13 +935,13 @@ def stamp(source, target, code):
     png(target, width, height + tall, top + body)
 
 
+def kind_of(name):
+    return re.match(r"(?:look-\d+-)?([a-z]*)", name).group(1)
+
+
 def looks(home, got, number):
     """확인하는 에이전트가 열 그림과, 그 번호를 본 사람만 아는 값의 해시."""
-    names = [
-        s["file"]
-        for s in got["sheets"]
-        if re.match(r"^(overview|edit-|words-|join-)", s["file"])
-    ]
+    names = [s["file"] for s in got["sheets"] if kind_of(s["file"]) in LOOKS]
     made = []
     for i, name in enumerate(names, 1):
         code = "%04d" % secrets.randbelow(10000)
@@ -877,6 +957,7 @@ def seen(number, i, code):
 
 def write_verify(folder, home, plan, number, pictures):
     form = (HERE / "verify.md").read_text(encoding="utf-8")
+    kinds = {kind_of(p["path"]) for p in pictures}
     fill = {
         "<영상 폴더>": folder.as_posix(),
         "<편집표>": (folder / plan["edit"]).as_posix(),
@@ -886,6 +967,12 @@ def write_verify(folder, home, plan, number, pictures):
             "%d. %s" % (i, (home / p["path"]).as_posix())
             for i, p in enumerate(pictures, 1)
         ),
+        "<그림 설명>": "\n".join(
+            "- `%s`: %s" % (k, LOOKS[k][0]) for k in LOOKS if k in kinds
+        ),
+        "<이음매 판정>": "`join` 그림에서 앞뒤가 이어지는가. 한 장만 튀는 것이 없는가"
+        if "join" in kinds
+        else "이 영상에는 이음매 그림이 없다. `이음매 없음. 판정하지 않음` 이라고만 적는다",
         "<번호 자리>": " ".join(["<네 자리>"] * len(pictures)),
     }
     for key, value in fill.items():
@@ -993,6 +1080,39 @@ def verdict_todo(folder, state):
     )
 
 
+def lost_items(verdict):
+    """판정 줄의 못 본 항목들. 칸이 없으면 None."""
+    lost = re.search(r"못 본 항목 *: *(.+)$", verdict)
+    if not lost:
+        return None
+    items = [x.strip(" .`*") for x in re.split(r"[,;]", lost.group(1))]
+    return [x for x in items if not NOTHING.match(x)]
+
+
+def in_list(item, pictures):
+    """못 본 항목 하나가 열어야 할 그림을 말하는지. 이름의 일부, 번호, 뭉뚱그린 말이면 그렇다고 본다."""
+    text, kinds = item.lower(), {kind_of(p["path"]) for p in pictures}
+
+    def names(kind):
+        korean = LOOKS[kind][1] if kind in LOOKS else kind
+        return re.search(
+            r"(?<![a-z])%s(?![a-z])|%s\s*(?:모음\s*)?(?:그림|시트)" % (kind, korean),
+            text,
+        )
+
+    if any(names(k) for k in kinds) or re.search(r"모두|전부|나머지|\ball\b", text):
+        return True
+    other = [k for k in (*LOOKS, "strip") if k not in kinds and names(k)]
+    if other:  # 목록에 없는 종류의 이름과 장 수에 든 숫자는 번호가 아니다
+        text = re.sub(
+            r"(?:look-\w+-)?(?:%s)[-\w.]*|\d+\s*장" % "|".join(other), "", text
+        )
+    elif re.search(r"그림|시트|이미지|picture|image|sheet|\.png", text):
+        return True
+    text = re.sub(r"[\d.]+\s*(?:초|px|pt|%|ms)", "", text)
+    return any(1 <= int(n) <= len(pictures) for n in re.findall(r"\d+", text))
+
+
 def verdict_gap(verdict, now):
     """승인으로 볼 수 없는 까닭. 맞는 번호는 말하지 않는다. 말하면 그것을 판정에 채워 넣는다."""
     if not verdict:
@@ -1009,12 +1129,11 @@ def verdict_gap(verdict, now):
     want = [p["seen"] for p in now["looks"]]
     if [seen(now["number"], i, c) for i, c in enumerate(codes, 1)] != want:
         return "그림에 적힌 확인 번호가 없거나 다름. 그림을 열지 않은 판정일 수 있음"
-    lost = re.search(r"못 본 항목 *: *(.+)$", verdict)
-    if not lost or not NOTHING.match(lost.group(1).strip(" .`*")):
-        return "못 본 항목이 남음(%s)" % (
-            lost.group(1).strip() if lost else "칸이 없음"
-        )
-    return ""
+    items = lost_items(verdict)
+    if items is None:
+        return "못 본 항목이 남음(칸이 없음)"
+    left = [x for x in items if in_list(x, now["looks"])]
+    return "열지 않은 그림이 남음(%s)" % ", ".join(left) if left else ""
 
 
 def once_more(folder, state, kind):
@@ -1042,13 +1161,22 @@ def rejected(folder, state, verdict):
 
 
 def gate_states(folder, state):
-    """(관문, 상태). 상태는 빈 글(승인받음), 'unasked', 그 밖은 까닭."""
+    """(관문, 막는 까닭, 적은 길). 까닭이 빈 글이면 막지 않는다."""
     rows = []
     for gate in GATES:
         record = state["gates"].get(gate)
         wrong = gate_problem(folder, gate, record)
-        rows.append((gate, wrong or ("" if record["asked"] else "unasked")))
+        rows.append((gate, wrong, (record or {}).get("way", "unasked")))
     return rows
+
+
+def gate_head(folder, state):
+    """보고 첫 줄에 붙일, 승인 없이 지난 관문."""
+    rows = gate_states(folder, state)
+    free = [GATES[g] for g, wrong, way in rows if wrong or way in ("unasked", "doubt")]
+    said = [GATES[g] for g, wrong, way in rows if not wrong and way == "request"]
+    text = ". 승인받지 않은 관문: %s" % (", ".join(free) or "없음")
+    return text + (". 부탁 글대로 한 관문: %s" % ", ".join(said) if said else "")
 
 
 def unfinished(folder, state, movie, verdict, alone):
@@ -1062,8 +1190,8 @@ def unfinished(folder, state, movie, verdict, alone):
                 shown_todo(folder, movie, state, now["open"], now["flaws"]),
             )
         return "검사에서 나온 흠이 남음"
-    for gate, wrong in gate_states(folder, state):
-        if wrong not in ("", "unasked"):
+    for gate, wrong, _ in gate_states(folder, state):
+        if wrong:
             if once_more(folder, state, gate):
                 raise Stop(
                     1, "%s: %s" % (GATES[gate], wrong), approve_line(folder, gate)
@@ -1083,22 +1211,11 @@ def unfinished(folder, state, movie, verdict, alone):
 
 def gate_lines(folder, state):
     rows = []
-    for gate, wrong in gate_states(folder, state):
-        record = state["gates"].get(gate) or {}
-        said = {"": "승인받음", "unasked": "승인받지 않음"}.get(
-            wrong, "승인 없음(%s)" % wrong
-        )
-        rows.append(
-            "- %s: %s%s"
-            % (
-                GATES[gate],
-                said,
-                ". %s: %s"
-                % ("사용자의 답" if record.get("asked") else "까닭", record["words"])
-                if record
-                else "",
-            )
-        )
+    for gate, wrong, way in gate_states(folder, state):
+        record, (said, label) = state["gates"].get(gate), WAYS[way]
+        said = "승인 없음(%s)" % wrong if wrong else said
+        words = ". %s: %s" % (label, record["words"]) if record else ""
+        rows.append("- %s: %s%s" % (GATES[gate], said, words))
     return rows
 
 
@@ -1147,6 +1264,12 @@ def film_lines(folder, state, verdict, alone):
         blind += ". 파일 머리의 색 표시는 일부만 읽힘"
     rows.append("- 못 본 것: %s" % blind)
     rows.append(review_line(state, verdict, alone))
+    notes = [x for x in lost_items(verdict) or [] if not in_list(x, now["looks"])]
+    if notes:
+        rows.append(
+            "- 확인한 에이전트의 참고(확인할 그림 목록에 없는 것): %s"
+            % ", ".join(notes)
+        )
     rows.append(
         "- 검사 폴더: %s. 작업용이므로 영상과 함께 넘기지 않음"
         % (folder / "studio" / now["home"]).as_posix()
@@ -1166,7 +1289,6 @@ def stopped(folder, state):
         raise Stop(
             2, "남긴 관문이 없어 보고할 것이 없음", approve_line(folder, "story")
         )
-    left = [GATES[g] for g, wrong in gate_states(folder, state) if wrong]
     files = sorted({f["path"] for r in state["gates"].values() for f in r["files"]})
     rows = (
         gate_lines(folder, state)
@@ -1174,7 +1296,7 @@ def stopped(folder, state):
         + ["- 볼 것: %s" % (folder / f).as_posix() for f in files]
     )
     send(
-        "멈춤: 정식 렌더 전. 승인받지 않은 관문: %s" % (", ".join(left) or "없음"),
+        "멈춤: 정식 렌더 전" + gate_head(folder, state),
         rows + ["- 완성한 영상은 없음"],
     )
     return 0
@@ -1205,10 +1327,8 @@ def report(a):
             1, "검사한 뒤 편집표가 바뀜", "다시 검사함: %s" % check_line(folder, movie)
         )
     why = unfinished(folder, state, movie, verdict, alone)
-    free = [GATES[g] for g, wrong in gate_states(folder, state) if wrong]
     head = "미완료: %s" % why if why else "완료"
-    if free:
-        head += ". 승인받지 않은 관문: %s" % ", ".join(free)
+    head += gate_head(folder, state).replace(". 승인받지 않은 관문: 없음", "")
     send(
         head,
         film_lines(folder, state, verdict, alone)
@@ -1234,8 +1354,11 @@ def parser():
     p.add_argument("--gate", required=True, choices=list(GATES))
     p.add_argument("--shown", nargs="+", default=[], help="사용자에게 보인 파일")
     who = p.add_mutually_exclusive_group(required=True)
-    who.add_argument("--answer", help="사용자가 한 답")
+    who.add_argument("--answer", help="보인 파일을 본 뒤에 사용자가 한 말")
     who.add_argument("--unasked", help="묻지 않은 까닭. 보고 첫 줄에 드러남")
+    who.add_argument(
+        "--in-request", help="music: 처음 부탁 글에서 음악이나 소리 없음을 정한 말"
+    )
     p.add_argument("--size", help="story: 가로x세로")
     p.add_argument("--fps", type=float, help="story: 초당 장 수")
     p.add_argument("--seconds", type=float, help="story: 길이(초)")
