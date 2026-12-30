@@ -421,7 +421,10 @@ test("lfm: lfm 만 부른 턴에는 낸 글 앞뒤에 더한 글도 한 번 막�
   assert.match(stop(`${OTHER}\n\n${REPLY}\n\n실행 메모: 끝`, two), /다른 글이 더 있습니다[^]*게임 QA[^]*DB 이관/);
   assert.match(stop(OTHER, two), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*게임 QA[^]*DB 이관/);
   const chat = `${REPLY}\n\n이 결과로 계획을 이어 갑니다.`;
-  for (const items of [[typed("banker:ultra-interview"), skill("banker:lfm")], [typed("banker:lfm"), skill("my:plan")], [typed("banker:lfm"), word("한계를 더 풀어 줘")]]) assert.equal(stop(chat, items), "", JSON.stringify(items[0]));
+  for (const items of [[typed("banker:ultra-interview"), skill("banker:lfm")], [typed("banker:lfm"), skill("my:plan")], [typed("banker:lfm"), word("한계를 더 풀어 줘")]]) {
+    assert.equal(stop(chat, items), "", JSON.stringify(items[0]));
+    assert.match(stop("끝냈습니다.", items), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\. (?![^\n]*더할 말은)[^\n]*남겨도 되는 것은 사용자가 이 조사 말고 따로 청한 일의 답/, "빠졌다는 말도 SKILL.md 만큼만 허락함");
+  }
 });
 
 // ---------- 글을 내지 않고 끝낸 lfm ----------
@@ -620,7 +623,8 @@ test("deep-research: 낸 보고서가 답에 없거나 다른 글이 더 있으�
   }
   const later = [ASKED, begun, passed, word("한계를 더 풀어서 다시 내 줘"), passed];
   assert.equal(researchStop(later, {}, `${STUDY}\n\n한계는 이런 뜻입니다.`), "");
-  assert.match(researchStop(later), /보낼 글이 없습니다/);
+  assert.match(researchStop(later), /보낼 글이 없습니다[^\n]*앞뒤에 결론, 요약, 권장을 붙이지 않습니다\. 남겨도 되는 것은 사용자가 따로 묻거나 청한 것의 답뿐/);
+  assert.doesNotMatch(researchStop(later), /더할 말은/);
 });
 
 test("deep-research: SKILL.md 의 앞머리가 lfm 과 같은 꼴로 이 훅을 부름", () => {
@@ -693,6 +697,7 @@ test("rfp-author: 막지 않음. 글만 보냄, 뒤 턴의 물음에 답하며 �
   const more = `${CHECKED}\n\n검수 지적은 위의 파일에 있습니다.`;
   for (const answer of [CHECKED, `[보낼 글]\n${CHECKED}\n[보낼 글 끝]`, `\`\`\`\n${CHECKED}\n\`\`\``]) assert.equal(vendor(answer, [RFP, final()]), "", answer);
   assert.equal(vendor(more, [RFP, final(), word("검수에서 뭐가 나왔지?"), final()]), "");
+  assert.match(vendor(BOAST, [RFP, final(), word("다시 내 줘"), final()]), /보낼 글이 없습니다\. (?![^\n]*더할 말은)[^\n]*남겨도 되는 것은 사용자가 따로 묻거나 청한 것의 답/, "뒤 턴에도 SKILL.md 만큼만 허락함");
   assert.equal(vendor(more, [RFP, final(), skill("banker:make-evidence")]), "");
   assert.equal(vendor(more, [typed("banker:all-in-one"), skill("banker:rfp-author"), final()]), "");
 });
@@ -852,6 +857,8 @@ test("play-qa: 나온 보고 글이 답에 없으면 한 번 막고, 있으면 �
   const one = game(), done = [PQ, one.opened, one.run(), one.report()], unsent = play(HAND, done);
   assert.match(unsent, /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\./);
   assert.ok(unsent.includes(`[보낼 글]\n${PLAY_REPORT}\n[보낼 글 끝]`), unsent);
+  assert.match(unsent, / 이 글만 보냅니다\. 앞이나 아래에 참고, 요약, 판의 수나 장 번호를 덧붙이지 않습니다\. /);
+  assert.doesNotMatch(unsent, /더할 말은|그 아래에/, "SKILL.md 는 덧붙이지 말라고 함");
   assert.equal(play(PLAY_REPORT, done), "");
   assert.equal(play(`${PLAY_REPORT}\n\n고친 파일은 없습니다.`, done), "", "덧붙인 글은 막지 않음");
   assert.equal(play(HAND, [...done, blockedBy(unsent)], { stop_hook_active: true }), "", "한 번만");
