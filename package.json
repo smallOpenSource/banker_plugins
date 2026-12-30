@@ -34,7 +34,8 @@
     "LICENSE",
     "README.md",
     "CHANGELOG.md",
-    "PRIVACY.md"
+    "PRIVACY.md",
+    "SETTINGS.md"
   ],
   "engines": {
     "node": ">=16.7.0"

@@ -60,6 +60,7 @@
   - `scripts/test-files.mjs`, `scripts/slow-tests.txt`: 시험을 빠른 묶음과 느린 묶음으로 나눈다. 릴리스 절차와 CI 가 같은 목록을 읽는다.
 
 ### Changed
+- README: `/plugin install` 뒤에 설치 범위를 고르는 화면이 열린다는 안내를 더했다. 설정 변경 지점의 표는 `SETTINGS.md` 로 옮겼다(npm 화면은 README 를 65,536자까지만 보여 준다).
 - 스킬 이름 `setup-omc-hud` 를 `setup-hud` 로 바꿨다. Codex 의 `setup-omx-hud` 도 `setup-hud` 로 합쳤다.
   - 부르는 이름은 Claude Code `/banker:setup-hud`, Codex `$banker-setup-hud`, Codex 플러그인 `$banker:setup-hud` 다. 옛 이름으로는 부를 수 없다.
   - 이미 설치한 상태표시줄은 그대로 동작한다.
