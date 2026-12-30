@@ -41,6 +41,8 @@
  * - ultra-chain 이 부른 인터뷰는 연쇄의 글이 마지막 답이다. 연쇄가 --auto 로 도는 동안과 인터뷰를 시작한 뒤에 연쇄가 끝났으면
  *   요구하지 않는다(chain-stop.mjs 의 ownsAnswer). 연쇄가 사용자에게 물을 수 있으면(--auto 아님) 인터뷰의 질문을 그대로 본다.
  *   연쇄가 부른 lfm 이 --next 없이 돌아 `[보낼 글]` 을 냈을 때도 같다. lfm 은 묻지 않으므로 --auto 가 아니어도 요구하지 않는다.
+ * - ultra-interview, deep-research, rfp-author 가 부른 lfm 과 deep-research 의 글도 요구하지 않는다(servesOther). lfm 의 "조사 못 함" 을 인터뷰의 답 뒤에
+ *   요구해, 조사 표와 물음이 마지막 답에서 사라진 세션이 있었다(278r).
  * - lfm 만 부른 턴이면(명령이나 Skill 로 부른 스킬이 lfm 뿐) 낸 글 말고 다른 글이 더 있어도 막는다. 검사를 지난 글 뒤에 모델이 붙인 "보고"
  *   절이 그 글의 근거를 없다고 한 세션이 있었다. 지우지 못한 파일을 알리는 줄(`지우지 못한 것: `)은 둔다. 다른 스킬도 부른 턴의 말은 막지 않는다.
  * - visual-loop.mjs(visual-ralph)도 낸 글만 보내게 한 턴에 한 번 막는다. 보고 뒤에 "값은 바꾸지 않았다" 고 거짓을 덧붙인 세션이 있었다. 그 스킬과
@@ -256,16 +258,16 @@ function callsOf(script) {
   };
 }
 
-/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text, emits, runs}. */
+/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text, emits, runs, at}. at 은 줄 번호. */
 function* eventsOf(jsonl, script) {
   const calls = callsOf(script);
-  for (const line of jsonl.split('\n')) {
+  for (const [at, line] of jsonl.split('\n').entries()) {
     const e = parsed(line);
     if (!e || e.isSidechain) continue;
     if (isNewWord(e)) yield { word: textOf(e.attachment ? e.attachment.prompt : e.message?.content) };
     if (e.type === 'assistant') for (const c of itemsOf(e, 'tool_use')) calls.add(c.id, c.input);
     if (e.isMeta && textOf(e.message?.content).startsWith(FED)) yield { fed: textOf(e.message.content) };
-    if (e.type === 'user') yield* itemsOf(e, 'tool_result').map((c) => calls.result(c.tool_use_id, textOf(c.content))).filter(Boolean);
+    if (e.type === 'user') yield* itemsOf(e, 'tool_result').map((c) => calls.result(c.tool_use_id, textOf(c.content))).filter(Boolean).map((x) => ({ ...x, at }));
   }
 }
 
@@ -626,10 +628,10 @@ const VENDOR_OWN = /(?:^|:)(?:rfp-author|lfm|ralplan|plan|omc-plan|team|autorese
 const VISUAL_OWN = /(?:^|:)(?:visual-ralph|visual-verdict|ralph|ai-slop-cleaner|cancel)$/;
 const LEADER = /(?:^|:)(?:ultra-chain|all-in-one)$/; // 다른 스킬을 불러 제 글로 끝내는 스킬
 
-/** 기록 한 줄에서 부른 스킬들 {name, args}. */
+/** 기록 한 줄에서 부른 스킬들 {name, args}. 사용자가 명령으로 부른 것은 typed. */
 export function skillsIn(e) {
   const text = isNewWord(e) ? textOf(e.attachment ? e.attachment.prompt : e.message?.content) : '';
-  const typed = [...text.matchAll(/<command-name>\/?([^<]+)</g)].map((m) => ({ name: m[1].trim(), args: text }));
+  const typed = [...text.matchAll(/<command-name>\/?([^<]+)</g)].map((m) => ({ name: m[1].trim(), args: text, typed: true }));
   return [...typed, ...itemsOf(e, 'tool_use').filter((c) => c.name === 'Skill').map((c) => ({ name: String(c.input?.skill), args: String(c.input?.args) }))];
 }
 
@@ -982,9 +984,37 @@ function mockupIn(input, jsonl, found) {
   return left || plainIn(input, MOCKUP, jsonl, found);
 }
 
+/** 이번 턴에 script 의 글이 마지막으로 나온 줄, 없으면 -1. */
+function repliedAt(jsonl, script) {
+  let at = -1;
+  for (const e of eventsOf(jsonl, script)) {
+    if (e.word !== undefined && !e.word.startsWith('<task-notification>')) at = -1;
+    if (e.text !== undefined && replyIn(e.text) !== null) at = e.at;
+  }
+  return at;
+}
+
+// 조사 스크립트마다, 그 조사를 불러 제 글로 끝내는 스크립트와 스킬
+const ASKERS = { [LFM]: { [INTERVIEW]: 'ultra-interview', [RESEARCH]: 'deep-research', [VENDOR]: 'rfp-author' }, [RESEARCH]: { [INTERVIEW]: 'ultra-interview', [VENDOR]: 'rfp-author' } };
+/**
+ * 다른 스킬이 부른 조사인지. 마지막으로 부를 때 할 일(--next)을 받았거나, 앞서 부른 스킬이 그 조사의 글 뒤에 제 글을 냄.
+ * new 에 --next 를 빠뜨리면 스크립트는 넘길 글 대신 보낼 글을 내므로, 출력만으로는 모름. 사용자가 명령으로 부른 조사는 글 뒤에 무엇이 나와도 그대로 요구함.
+ */
+function servesOther(script, jsonl) {
+  const isMine = script === LFM ? isLfm : isResearch, before = new Set();
+  let last = null;
+  for (const c of jsonl.split('\n').filter((l) => /"Skill"|<command-name>/.test(l)).map(parsed).filter((e) => e && !e.isSidechain).flatMap(skillsIn)) {
+    if (isMine(c)) last = { ...c, before: new Set(before) };
+    before.add(c.name.split(':').pop());
+  }
+  if (!last || /--next\b/.test(last.args)) return Boolean(last);
+  const at = last.typed ? -1 : repliedAt(jsonl, script);
+  return at >= 0 && Object.entries(ASKERS[script]).some(([outer, name]) => last.before.has(name) && repliedAt(jsonl, outer) > at);
+}
+
 /** 이 턴의 마지막 답이 script 의 글이 아니라 그것을 부른 스킬의 것인지. */
 function isOthers(input, script, jsonl) {
-  if (KINDS[script] && chainAnswers(input, script, jsonl)) return true;
+  if ((KINDS[script] && chainAnswers(input, script, jsonl)) || (ASKERS[script] && servesOther(script, jsonl))) return true;
   if (script === VISUAL) return !lfmCalls(jsonl, isVisual, (c) => VISUAL_OWN.test(c.name)).alone;
   return script === RESEARCH && !researchCalls(jsonl).alone;
 }

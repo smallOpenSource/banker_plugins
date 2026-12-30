@@ -685,7 +685,7 @@ test("deep-research: SKILL.md 의 앞머리가 lfm 과 같은 꼴로 이 훅을 
 // visual-ralph 가 보고 뒤에 덧붙인 말이 보고와 어긋난 세션이 있었다
 const VISUAL_REPORT = "visual-ralph: 완료\n판정: score 96\n이 보고의 파일: /p/report.md", ADDED = "색과 간격을 `:root` 변수로 옮겼고, 값은 바꾸지 않았습니다.";
 const typed = (name, args = "") => word(`<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`);
-const skill = (name) => tool({ skill: name }, `Launching skill: ${name}`, "Skill");
+const skill = (name, args) => tool({ skill: name, args }, `Launching skill: ${name}`, "Skill");
 const report = (text = VISUAL_REPORT) => tool({ command: "node '/플러그인/skills/visual-ralph/references/visual-loop.mjs' report '/p/today' --ralph '승인' --reviewer approved" }, printed(text));
 const VR = typed("banker:visual-ralph", "goal.png 처럼"), INNER = ["oh-my-claudecode:ralph", "oh-my-claudecode:ai-slop-cleaner", "oh-my-claudecode:cancel"].map(skill);
 const visual = (answer, items, more = {}) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "visual-loop.mjs", () => lines(...items))?.reason ?? "";
@@ -758,6 +758,48 @@ test("rfp-author 가 deep-research 를 부른 턴: 낸 글은 rfp-author 의 것
   assert.equal(research(CHECKED, said), "");
   assert.equal(vendor(CHECKED, said), "");
   assert.match(vendor(`${CHECKED}\n\n${BOAST}`, said), /다른 글이 더/);
+});
+
+// ---------- 다른 스킬이 부른 조사 ----------
+// 2026-12-28 Rocky 8 의 세션(278r): Skill 의 args 에만 --next 가 있어 lfm 이 "조사 못 함" 을 보낼 글로 냄. 인터뷰의 글을 보낸 답을 훅이 돌려보내, 조사 표와 물음이 사라짐
+const NO_STUDY = "전문가 작업 방식 조사 못 함: 결과를 검사한 기록이 없음\n- https://a.example/std: 본문을 받음", TOLD = "## 조사 (질문을 내기 전에 연 것)\n\n| 1 | https://a.example | 읽음 |\n\n1. 승인은 누가 합니까?";
+const LS = "/플러그인/skills/lfm/scripts/lfm-report.mjs", asLfm = byScript("lfm-report.mjs"), asInterview = byScript("interview.mjs");
+const NEXT_ARG = ` --no-questions --next "ultra-interview 로 돌아가 실행함: node '${IVM}' ask '${ITEMS}'"`;
+const newLfm = tool({ command: `node "${LS}" new "휴가 신청 접수" "승인 흐름"` }, "/tmp/banker-lfm-coRGY3\n셸로 쪽을 열 때는 이것으로 받음");
+const endings = ['clean "$D" "$D/lfm.md"', 'finish "$D"'].map((end) => tool({ command: `D="/tmp/banker-lfm-coRGY3"; S="${LS}"; node "$S" ${end}; echo "exit=$?"` }, `임시 폴더를 지움: /tmp/banker-lfm-coRGY3\n${printed(NO_STUDY)}\nexit=0`));
+
+test("다른 스킬이 부른 lfm: --next 가 Skill 의 args 에만 있어도, 못 한 조사의 글을 부른 스킬의 답 뒤에 요구하지 않음", () => {
+  for (const end of endings) {
+    const said = [typed("banker:ultra-interview"), begin(), skill("banker:lfm", `휴가 신청 화면${NEXT_ARG}`), newLfm, end, iv("ask", printed(TOLD))];
+    assert.equal(asLfm(TOLD, said), "");
+    assert.equal(asLfm("이어서 묻겠습니다.", said.slice(0, -1)), "", "부른 스킬의 글이 나오기 전에도 --next 로 앎");
+    assert.equal(asInterview(TOLD, said), "");
+    assert.match(asInterview(NO_STUDY, said), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*승인은 누가/, "인터뷰의 글은 그대로 요구함");
+    assert.equal(asLfm("네", [...said, word("팀장이 함"), iv("ask", printed("확정"))]), "", "다음 턴");
+    // args 에도 --next 가 없음. 부른 스킬의 글이 뒤에 나온 것으로 앎. 앞 턴에 부른 인터뷰도 같음
+    const bare = [skill("banker:lfm", "휴가 신청 화면"), newLfm, end];
+    for (const before of [[typed("banker:ultra-interview"), begin()], [typed("banker:ultra-interview"), begin(), iv("ask", printed("첫 물음")), word("팀장이 함")]]) {
+      assert.equal(asLfm(TOLD, [...before, ...bare, iv("ask", printed(TOLD))]), "");
+      assert.match(asLfm("끝냈습니다.", [...before, ...bare]), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다/, "부른 스킬의 글이 아직 없음");
+    }
+  }
+});
+
+test("다른 스킬이 부른 lfm: 사용자가 부른 lfm 의 글은 그대로 요구함", () => {
+  for (const end of endings) {
+    const run = [newLfm, end], old = [typed("banker:ultra-interview"), skill("banker:lfm", `휴가${NEXT_ARG}`), ...run, iv("ask", printed(TOLD))];
+    for (const said of [[typed("banker:lfm"), ...run], [word("휴가 화면을 조사해 줘"), skill("banker:lfm", "휴가"), ...run], [...old, typed("banker:lfm"), ...run], [...old, typed("banker:lfm"), ...run, iv("ask", printed("다른 글"))], [word("조사해 줘"), skill("banker:lfm", "휴가"), ...run, iv("ask", printed("다른 글"))]]) {
+      assert.match(asLfm(TOLD, said), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*조사 못 함: 결과를 검사한 기록이 없음/);
+    }
+  }
+});
+
+test("다른 스킬이 부른 조사: rfp-author 안의 lfm 과, 뒤 턴에 인터뷰가 부른 deep-research 도 같음. 사용자가 부른 deep-research 는 그대로 요구함", () => {
+  assert.equal(asLfm(CHECKED, [RFP, skill("banker:lfm", "RFP"), newLfm, endings[0], final()]), "");
+  const study = tool({ command: 'node "/플러그인/skills/deep-research/scripts/research-report.mjs" check "/t/banker-research-a1/research.json"' }, printed("조사 보고서\n- 사실 하나")), asStudy = byScript("research-report.mjs");
+  const later = [typed("banker:ultra-interview"), iv("ask", printed("첫 물음")), word("팀장이 함")];
+  assert.equal(asStudy(TOLD, [...later, skill("banker:deep-research"), study, iv("ask", printed(TOLD))]), "");
+  assert.match(asStudy(TOLD, [...later, typed("banker:deep-research"), study, iv("ask", printed(TOLD))]), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*조사 보고서/);
 });
 
 const HANDED_OFF = "단일 HTML 과 넘길 파일을 만들었습니다.\n- 빌드 경고: design-small(디자인 CSS 1,039바이트)", RETOLD = "단일 HTML 을 만들었습니다. 디자인 CSS가 420바이트뿐이라 튜닝할 곳이 적습니다.";
