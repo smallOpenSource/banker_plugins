@@ -1,9 +1,3 @@
----
-name: cinetic-studio
-description: Direct, animate, score and finish launch films, motion graphics, kinetic typography, visual stories, product ads, software demos and feature updates. Start from a short prompt or references. Use for graphic transitions, VFX, timing, sound design and reviewing an edit.
-license: MIT
----
-
 # Cinetic Studio 3.1
 
 Deliver a playable film and editable source outside this folder. Make its point clear on mute. Put the best idea into the movement.

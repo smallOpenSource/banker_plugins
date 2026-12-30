@@ -6,6 +6,7 @@ ready?, cuts? }. Render mode sets ?cinetic=render. No screen or sound recording.
 
 import argparse
 import base64
+import sys
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
@@ -172,6 +173,12 @@ def export(
 
     try:
         ctx.route("**/*", serve)
+        # Never connected to a server. Closing it here would hang the sync API.
+        ctx.route_web_socket("**/*", lambda ws: None)
+        ctx.add_init_script(
+            "for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport'])"
+            " delete globalThis[k]"
+        )
         page = ctx.new_page()
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(url, wait_until="load", timeout=60000)
@@ -263,6 +270,9 @@ def main():
     args = parser.parse_args()
     if args.frame is not None and not args.still:
         parser.error("--frame requires --still")
+    if args.channel and sys.platform == "win32":
+        # Chrome's os_password_blank test signs in with an empty password on a new profile.
+        parser.error("On Windows use Playwright's own Chromium. Chrome can lock your account.")
     try:
         root, url = source(args.html, args.study)
         from playwright.sync_api import Error, sync_playwright
@@ -285,6 +295,8 @@ def main():
                     "--mute-audio",
                     "--disable-gpu",
                     "--disable-background-networking",
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                    "--host-resolver-rules=MAP * ~NOTFOUND",
                 ],
             )
             try:
