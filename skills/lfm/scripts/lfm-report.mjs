@@ -969,7 +969,7 @@ function alike(a, b) {
   const [one, two] = [a, b].map((s) => new Set((s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.slice(0, 2)))), both = [...one].filter((w) => two.has(w)).length;
   return both > 1 && both * 2 >= Math.min(one.size, two.size);
 }
-// "공통 관행" 표에 있는데 적용 항목에 줄이 없는 관행 [{ first, group }]. out: 표에서 곧 빠질 줄들
+// "공통 관행" 과 "그룹 고유 관행" 표에 있는데 적용 항목에 줄이 없는 관행 [{ first, group, own }]. out: 표에서 곧 빠질 줄들
 // 이름이 조금 다른 줄, 같은 구절의 관행과 합친 줄, 칸에 그 이름을 적은 줄이 있으면 있는 것으로 본다. 다른 관행의 이름을 그대로 적은 줄은 그 관행의 것이다
 export function unplanned(tables, out = []) {
   const same = (a, b) => a.first === b.first && a.group === b.group && a.quote === b.quote, rows = evidenceRows(tables).filter((r) => r.first && !out.some((o) => same(o, r)));
@@ -977,15 +977,15 @@ export function unplanned(tables, out = []) {
   const has = (name) => plan.some((p) => p.all.includes(letters(name)) || (!names.has(letters(p.name)) && (letters(name).includes(letters(p.name)) || alike(name, p.name))));
   const merged = (r) => rows.some((x) => letters(plain(x.quote)) && letters(plain(x.quote)) === letters(plain(r.quote)) && has(x.first));
   const left = new Map();
-  for (const r of rows.filter((x) => x.table === SHARED)) left.set(r.first, [...(left.get(r.first) ?? []), r]);
-  return [...left].filter(([first, list]) => !has(first) && !list.some(merged)).map(([first, list]) => ({ first, group: [...new Set(list.map((r) => r.group.replace(/[()]/g, ' ').trim()))].join(', ') }));
+  for (const r of rows.filter((x) => [SHARED, OWN].includes(x.table))) left.set(r.first, [...(left.get(r.first) ?? []), r]);
+  return [...left].filter(([first, list]) => !has(first) && !list.some(merged)).map(([first, list]) => ({ first, group: [...new Set(list.map((r) => r.group.replace(/[()]/g, ' ').trim()))].join(', '), own: list.every((r) => r.table === OWN) }));
 }
 
-// 적용 항목에 없는 관행을 한계에 적은 글. 앞서 적은 것도 항목이 생겼으면 지운다
+// 적용 항목에 없는 관행을 한계에 적은 글. 앞서 적은 것도 항목이 생겼거나 근거 표에서 빠졌으면 지운다
 function noteUnjudged(text, back) {
-  const plan = tablesIn(parse(text))['계획 적용 항목'].rows.map((r) => plain(r['관행'])), before = text.split(/\r?\n/).filter((l) => l.startsWith(UNJUDGED)).map((l) => l.slice(UNJUDGED.length));
-  const all = [...new Set([...before, ...back.map((r) => `${r.first} (${r.group})`)])];
-  return noteLimits(text, UNJUDGED, all.filter((l) => !plan.some((p) => p.includes(l.replace(/ \([^()]*\)$/, '')))));
+  const tables = tablesIn(parse(text)), known = knownNames(tables), plan = tables['계획 적용 항목'].rows.map((r) => plain(Object.values(r).join(' '))), before = text.split(/\r?\n/).filter((l) => l.startsWith(UNJUDGED)).map((l) => l.slice(UNJUDGED.length));
+  const nameOf = (l) => l.replace(/ \([^()]*\)$/, ''), all = [...new Set([...before, ...back.filter((r) => !before.some((l) => nameOf(l) === r.first)).map((r) => `${r.first} (${r.group})`)])];
+  return noteLimits(text, UNJUDGED, all.filter((l) => known.includes(nameOf(l)) && !plan.some((p) => p.includes(nameOf(l)))));
 }
 
 // 끝내 검색하지 않은 조사의 글. 하지 않은 것을 "못 함" 이나 지어낸 까닭으로 적은 결과가 되풀이되어 스크립트가 적는다
@@ -1104,10 +1104,12 @@ function askOut(file, home, dirs) {
   return heldBack(home, '결과 파일이 --out 의 파일이 아님', again, `결과 파일이 받은 --out 과 다름: ${file}\n\n[다음 할 일] 결과를 ${out} 에 쓰고 실행함: ${again}`);
 }
 
-const askRows = (list, count, file, again) => `"${SHARED}" 표에 있는데 "계획 적용 항목" 에 줄이 없는 관행이 ${list.length}개 있음. 답을 보낼 때가 아님
-${list.map((r) => `- "${r.first}"`).join('\n')}
+// 고유 관행은 묻지 않아, 네 개에 판정이 없는 결과가 그대로 나간 세션이 있었다(270r). 합쳐 적은 줄은 이름으로 다 알아볼 수 없어, 그 줄에 이름을 적는 답도 받는다
+const askRows = (list, count, file, again) => `근거 표에 있는데 "계획 적용 항목" 에 줄이 없는 관행이 ${list.length}개 있음. 답을 보낼 때가 아님
+${list.map((r) => `- "${r.first}" (${r.own ? OWN : SHARED})`).join('\n')}
 
-[다음 할 일] ${file} 의 "계획 적용 항목" 에 관행마다 한 줄을 더함. 판정은 적용, 조정, 제외 가운데 하나이고, 이 작업에 맞지 않으면 "제외" 와 그 이유를 적음. 있던 줄은 그대로 둠
+[다음 할 일] ${file} 의 "계획 적용 항목" 에 관행마다 한 줄을 더함. 판정은 적용, 조정, 제외 가운데 하나이고, 이 작업에 맞지 않으면 "제외" 와 그 이유를 적음. "조정" 이면 끝에 "까닭(전제 <번호>): <왜>" 를 적음. 있던 줄은 그대로 둠
+${list.some((r) => r.own) ? `- "${OWN}" 의 관행은 "제외" 도 맞는 답임. 까닭을 적음\n` : ''}- 있던 줄이 이미 함께 판정한 관행이면 새 줄을 더하지 않고, 그 줄의 끝 칸에 그 관행의 이름을 아래와 글자까지 같게 적음
 ${list.map((r, i) => `| M-${count + i + 1} | ${r.first.replace(/\|/g, '\\|')} | <판정> | <계획에 넣을 것, 또는 제외 이유> |`).join('\n')}
 고친 뒤 실행함: ${again}`;
 
@@ -1116,7 +1118,7 @@ function askPlan(seen, { out, seek }) {
   const { file, text, result: { tables }, home, dirs, again } = seen, lacks = absentIn(seen, seek).filter((c) => !c.inTable);
   if (lacks.length && sendBack(dirs, 'lacks', LACKS_MAX)) return heldBack(home, `한계에 기록과 맞지 않는 말 ${lacks.length}개`, again, `한계에 자료가 없다고 적은 말이 이 조사의 기록과 맞지 않음. 답을 보낼 때가 아님\n${lacks.map((c) => `- ${lackingSay(c)}`).join('\n')}\n\n[다음 할 일] ${file} 의 그 문장을 고친 뒤 실행함: ${again}`);
   const noted = text.split(/\r?\n/).filter((l) => l.startsWith(UNJUDGED)), bare = unplanned(tables, out.map((o) => o.row)).filter((r) => !noted.some((l) => l.includes(r.first)));
-  if (bare.length && sendBack(dirs, 'plan', 1)) return heldBack(home, `적용 항목에 줄이 없는 공통 관행 ${bare.length}개`, again, askRows(bare, tables['계획 적용 항목'].rows.length, file, again));
+  if (bare.length && sendBack(dirs, 'plan', 1)) return heldBack(home, `적용 항목에 줄이 없는 관행 ${bare.length}개`, again, askRows(bare, tables['계획 적용 항목'].rows.length, file, again));
   const sole = soleIn(tables, dirs), owner = ownerlessIn(tables, dirs);
   if (sole.length && sendBack(dirs, 'sole', SOLE_MAX)) return heldBack(home, `받쳐 주는 구절이 없는 단정 ${sole.length}개`, again, askSole(sole, file, again));
   if (owner.length && sendBack(dirs, 'owner', 1) && sendBack(dirs, 'sole', SOLE_MAX)) return heldBack(home, `누구의 쓰기인지 적지 않은 적용 항목 ${owner.length}개`, again, askOwner(owner, file, again));

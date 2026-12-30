@@ -561,6 +561,7 @@ test("구절마다 앞뒤 문장을 보이고, 누가 무엇을 언제 하는지
   edit("| 쓰로틀링 중에는 원본 쓰기를 멈춘다 |", "| 쓰로틀링하면 도구가 자기 쓰기를 멈춘다 |");
   edit("| 전환 뒤에도 원본을 남긴다 |", "| 실패하면 원본을 그대로 둔다 |");
   edit('| 이관 중 오류로 원본이 사라짐 | 원본을 남김 | Percona | https://d.example/pt | "If there are any errors, the tool leaves the original table in place." |\n', "");
+  edit("| 리허설 1회 |", "| 리허설 1회. 쓰로틀링하면 도구가 자기 쓰기를 멈춘다, 실패하면 원본을 그대로 둔다, 트리거가 있으면 쓰지 않는다 도 이때 봄 |");
   const again = check().stdout, fresh = idsIn(again);
   assert.equal(fresh.length, 2, "이름을 고친 줄만 다시 물음");
   sheet(dir, [...rest, trigger, [fresh[0], "gh-ost", "gh-ost 자신의 쓰기", "when throttling", "같음"], [fresh[1], "the tool", "원본", "If there are any errors", "같음"]]);
@@ -1050,6 +1051,7 @@ test("뜻을 가린 줄이 표에서 사라지면 넣을 줄을 보여 되돌리
   writeFileSync(file, own(lines));
   assert.match(checkApart(dir, check).stdout, /^고칠 것 1개[^\n]*\n- 공통 관행: 0건인데 겹치는 것이 정말 없는지 적지 않음[^\n]*억지로 묶지 말고[^\n]*\n {2}- 검토와 검증: /);
   edit("\n## 그룹 고유 관행", `${NONE}\n\n## 그룹 고유 관행`);
+  edit("\n\n## 한계", "\n| M-3 | 복제본에 남은 두 표를 비교 | 제외 | 복제본이 없음 |\n\n## 한계");
   const done = check();
   assert.equal(done.status, 0, done.stdout);
   assert.match(readFileSync(file, "utf8"), /\| GitLab \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 있음 \| 있음 \|/);
@@ -1800,7 +1802,7 @@ test("공통 관행의 줄이 적용 항목에 없으면 한 번 돌려보내고
   withPages(ROWLESS, (at) => {
     const r = start(at);
     assert.equal(r.status, 1, r.stdout);
-    assert.match(r.stdout, /^"공통 관행" 표에 있는데 "계획 적용 항목" 에 줄이 없는 관행이 1개 있음\.[^\n]*\n- "복제본에서 먼저 시험"\n\n\[다음 할 일\] [^\n]*적용, 조정, 제외 가운데 하나[^\n]*\n\| M-2 \| 복제본에서 먼저 시험 \| <판정> \|/);
+    assert.match(r.stdout, /^근거 표에 있는데 "계획 적용 항목" 에 줄이 없는 관행이 1개 있음\.[^\n]*\n- "복제본에서 먼저 시험" \(공통 관행\)\n\n\[다음 할 일\] [^\n]*적용, 조정, 제외 가운데 하나[^\n]*\n- 있던 줄이 이미 함께[^\n]*\n\| M-2 \| 복제본에서 먼저 시험 \| <판정> \|/);
     at.edit("\n\n## 한계", "\n| M-2 | 복제본에서 먼저 시험 | 제외 | 복제본이 없음 |\n\n## 한계");
     const done = at.check();
     assert.equal(done.status, 0, done.stdout);
@@ -1818,13 +1820,60 @@ test("공통 관행의 줄이 적용 항목에 없으면 한 번 돌려보내고
 
 test("적용 항목에 줄이 있는지 견주기: 이름이 조금 다르거나, 같은 구절의 관행과 합쳤거나, 곧 빠질 줄이면 없다고 하지 않음", () => {
   const { tables } = review(GOOD), rows = tables["공통 관행"].rows, own = tables["그룹 고유 관행"].rows[0];
-  const left = (item, { name = "복제본에서 먼저 시험", quote, out } = {}) => report.unplanned({ ...tables, "공통 관행": { rows: rows.map((r) => ({ ...r, 관행: name, ...(quote && { "원문 구절": quote }) })) }, "계획 적용 항목": { rows: item.map((관행) => ({ 번호: "M-1", 관행, 판정: "적용", 말: "리허설" })) } }, out).map((r) => r.first);
+  const left = (item, { name = "복제본에서 먼저 시험", quote, out } = {}) => report.unplanned({ ...tables, "공통 관행": { rows: rows.map((r) => ({ ...r, 관행: name, ...(quote && { "원문 구절": quote }) })) }, "계획 적용 항목": { rows: item.map((관행) => ({ 번호: "M-1", 관행, 판정: "적용", 말: "리허설" })) } }, out).filter((r) => !r.own).map((r) => r.first);
   assert.deepEqual(left(["네 단계 이관"]), ["복제본에서 먼저 시험"], "다른 관행의 줄");
   // 저장된 결과의 이름들
   for (const [name, item] of [["복제본에서 먼저 시험", "복제본 시험을 먼저 함"], ["부하와 복제 지연을 관찰하며 이관 속도를 제어한다", "부하·복제 지연에 따른 이관 속도 제어"], ["단계 분리 후 점진 전환", "단계 분리(expand, migrate, contract) 후 점진 전환"], ["쓰기를 새 구조에도 함께 기록", "쓰기를 신구 구조에 함께 기록 (Stripe, Percona 공통)"]]) assert.deepEqual(left([item], { name }), [], item);
   assert.deepEqual(left(["소규모 사전 이관 시험과 전체 처리량 측정", "부분 실패 테이블만 재시도", "배포 후 짧은 기간 안에 스키마 되돌리기"], { name: "복제 중 원본과 대상을 동기화" }).length, 1);
   assert.deepEqual(left(["네 단계 이관"], { quote: own["원문 구절"] }), [], "같은 구절의 관행과 합친 줄");
   assert.deepEqual(left(["네 단계 이관"], { out: rows.map((r) => ({ first: r["관행"], group: r["그룹"], quote: r["원문 구절"] })) }), [], "표에서 빠질 줄");
+});
+
+// 2026-12-28 Rocky 8 세션(270r): 고유 관행 네 개에 판정 줄이 없는 채로 통과함
+const OWNLESS = GOOD.replace(/\| M-2 \| 네 단계 이관 .*\n/, ""), UNJUDGED_OWN = "\n- 적용 판정이 없는 관행: 네 단계 이관 (Stripe)";
+test("고유 관행의 줄이 적용 항목에 없어도 같은 물음에 넣어 한 번만 돌려보내고, 그대로면 한계에 적음", () => {
+  const start = ({ dir, check }) => { readRows(dir, check().stdout); return shared(dir, check); };
+  withPages(OWNLESS, (at) => {
+    const r = start(at);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /이 1개 있음\.[^\n]*\n- "네 단계 이관" \(그룹 고유 관행\)\n\n\[다음 할 일\] [^\n]*\n[^\n]*"제외" 도 맞는 답임\. 까닭을 적음\n[^\n]*\n\| M-2 \| 네 단계 이관 \| <판정> \|/);
+    const done = at.check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.ok(sent(done.stdout).includes(UNJUDGED_OWN), done.stdout);
+    assert.equal(sent(at.check().stdout), sent(done.stdout), "되풀이해도 같음");
+    at.edit("| 리허설 1회 |", "| 리허설 1회. 네 단계 이관 도 함께 정함 |");
+    assert.doesNotMatch(sent(at.check().stdout), /적용 판정이 없는/, "합친 줄에 이름을 적으면 지워짐");
+  });
+  withPages(OWNLESS, (at) => {
+    start(at);
+    at.edit("\n\n## 한계", "\n| M-2 | 네 단계 이관 | 제외 | 테이블 하나라 단계가 필요 없음 |\n\n## 한계");
+    const done = at.check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.doesNotMatch(sent(done.stdout), /적용 판정이 없는/);
+  });
+  withPages(OWNLESS.replace("| M-1 | 복제본에서 먼저 시험 | 적용 | 리허설 1회 |", "| M-1 | 잠금 100ms 이하 | 적용 | 수용 기준 후보로 둠 |"), (at) => {
+    assert.match(start(at).stdout, /이 2개 있음\.[^\n]*\n- "복제본에서 먼저 시험" \(공통 관행\)\n- "네 단계 이관" \(그룹 고유 관행\)\n[^]*\n\| M-2 \| 복제본에서 먼저 시험 \|[^\n]*\n\| M-3 \| 네 단계 이관 \|/);
+    const done = at.check();
+    assert.equal(done.status, 0, "공통과 고유를 나눠 두 번 묻지 않음");
+    assert.ok(sent(done.stdout).includes(UNJUDGED_OWN) && /적용 판정이 없는 관행: 복제본에서 먼저 시험 \(GitHub, GitLab\)/.test(sent(done.stdout)), done.stdout);
+  });
+});
+
+test("판정이 없는 고유 관행 찾기: 합쳐 적은 줄이 있으면 두고, 한계에 적은 관행이 표에서 빠지면 그 줄도 지움", () => {
+  const { tables } = review(GOOD), own = tables["그룹 고유 관행"].rows[0];
+  const left = (name, item, cell = "까닭") => report.unplanned({ ...tables, "그룹 고유 관행": { rows: [{ ...own, 관행: name }] }, "계획 적용 항목": { rows: ["복제본에서 먼저 시험", item].map((관행) => ({ 번호: "M-1", 관행, 판정: "적용", 말: cell })) } }).map((r) => [r.first, r.own]);
+  for (const [name, item] of [["잠금 대기 시간을 짧게 둠", "잠금 대기 시간 제한과 재시도"], ["백필을 배치로 나눔", "이중 쓰기 뒤 백필을 배치로 나눠 진행"]]) assert.deepEqual(left(name, item), [], item);
+  assert.deepEqual(left("트리거로 변경 반영", "되돌리기 준비"), [["트리거로 변경 반영", true]]);
+  assert.deepEqual(left("트리거로 변경 반영", "되돌리기 준비", "트리거로 변경 반영 은 쓰지 않음"), []);
+  withPages(OWNLESS, (at) => {
+    readRows(at.dir, at.check().stdout);
+    shared(at.dir, at.check);
+    assert.ok(sent(at.check().stdout).includes(UNJUDGED_OWN));
+    at.edit(/\| 네 단계 이관 \| 작업 순서 .*\n/.exec(readFileSync(at.file, "utf8"))[0], "");
+    at.edit("| 나눠 옮기기 | 네 단계 이관 |", "| 나눠 옮기기 | 복제본에서 먼저 시험 |");
+    at.edit("\n## 한계\n", "\n## 한계\n- 뺀 관행: 네 단계 이관 (Stripe): 구절이 말하지 않음\n");
+    assert.doesNotMatch(sent(at.check().stdout), /적용 판정이 없는/);
+  });
 });
 
 // 2026-12-28 Rocky 8 세션(235r)의 M-9. 누가를 gh-ost 로 바르게 적고도 이름과 적용 항목에서 빼, 서비스의 쓰기를 멈추라는 말이 됨
