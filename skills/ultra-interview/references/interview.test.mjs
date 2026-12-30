@@ -2599,3 +2599,111 @@ test('인용에서 줄인 대목에 대상이나 조건이 있으면 견줄 때 
   const whole = EXPIRE.slice(2, EXPIRE.indexOf(' 다만'));
   for (const [basis, page] of [['제60조 제7항 “' + whole + '”'], ['제60조 제7항 “휴가는 … 소멸된다”', '⑦ 휴가는 그 해의 끝에 모두 소멸된다.']]) send(basis, page).forEach((out) => assert.doesNotMatch(out, /줄인 대목/, basis));
 });
+
+// 2026-12-28 Windows 세션(269w): 법 전체를 받아 제42조와 제55조를 읽고도 시행령은 열지 않은 채 "시행령 미확인", "시행령은 확인하지 않음" 이라 적어,
+// 시행령이 정한 보관 기간과 공휴일을 사용자에게 물음
+const ROW_269 = { text: '신청 기록은 몇 년 보관하는가?', notLaw: '근로기준법 제42조는 근로자 명부와 대통령령으로 정하는 근로계약 서류를 3년 보존하라고 정함. 휴가 신청 기록이 그 서류에 드는지는 시행령과 법적 판단이 필요해 사람에게 넘김' };
+const DAY_269 = { text: '공휴일을 연차 일수에서 뺄 것인가?', notLaw: '제60조 본문은 공휴일을 말하지 않음. 차감 여부는 회사의 취업규칙이나 정책이 정하는 사항이라 사람이 고름' };
+const SAID_42 = '제42조(계약 서류의 보존): 근로자 명부와 대통령령으로 정하는 근로계약 서류를 3년 보존. 휴가 신청 기록이 이 서류에 드는지는 조문만으로 확정 못 함';
+const NO_60 = '근로기준법 제60조 원문을 읽음. 제60조 본문에는 공휴일 언급이 없음';
+const TWO_269 = [[24, ROW_269], [21, DAY_269], [17, { text: '휴가 승인은 누가 하는가?' }], [18, { text: '휴가를 반려할 때 사유를 받는가?' }], [19, { text: '휴가 종류는 무엇인가?' }]];
+const draft269 = (told24, told21, more = []) => actDraft(TWO_269, [[[1, 21], [LAW_ONLY], NO_60 + told21], [[24], [ACT], SAID_42 + told24]].concat(more));
+const LOG_269 = LAW_LOG.concat(visit(3, 'a', ACT)), opens = (n) => new RegExp('^- #' + n + ' 하위 법령을 연 자취가 없음[^\\n]*근로기준법 시행령 에서 그 대목을 읽음: node "[^"]*" fetch "[^"]*items\\.json" "https://www\\.law\\.go\\.kr/LSW/lsLinkProc\\.do\\?lsNm=[^"&]*&mode=10" --find "(?:보존|휴일)"', 'm');
+
+test('시행령을 낱말로만 적고 연 기록이 없으면 사람에게 넘기는 것을 받지 않고 여는 명령을 보임. 열어 읽으면 조문의 가정으로 바꿈', () => {
+  for (const [told24, told21] of [['(시행령 미확인)', '. 시행령은 확인하지 않음'], ['. 시행령에서 정함', '. 시행령이 정할 수 있음'], ['. 시행령을 확인하지 못함', '. 시행령은 찾지 못함']]) logged(LOG_269, [], () => {
+    const back = once(ROOT, 'ask', withPages(draft269(told24, told21), { [ACT]: ACT_TEXT })).out;
+    assert.match(back, opens(24), told24);
+    assert.match(back, opens(21), told21);
+  });
+  logged(LOG_269.concat(visit(4, 'r', RULES)), [], () => {
+    const file = withPages(draft269('(시행령 미확인)', '. 시행령은 확인하지 않음'), BOTH), back = once(ROOT, 'ask', file).out;
+    assert.equal(answersIn(back, 24)[0].text, '신청 기록의 보존 기간 = 3년');
+    assert.match(answersIn(back, 21)[0].text, /^공휴일은 연차에서 차감하지 않음/);
+    assert.doesNotMatch(body(untilSent(file).out), /\*\*#2[14]\*\*/, '끝까지 고치지 않아도 묻지 않음');
+  });
+});
+test('기록이 없는 실행도 "미확인" 은 읽은 것으로 보지 않고, 열었으나 받지 못했으면 지나감', () => {
+  assert.match(once(ROOT, 'ask', withPages(draft269('(시행령 미확인)', '. 시행령은 확인하지 않음'), { [ACT]: ACT_TEXT })).out, opens(24));
+  logged(LOG_269.concat(visit(4, 'r', RULES, 500)), [], () => {
+    const file = withPages(draft269('. 시행령은 열었으나 본문을 확인하지 못함', '. 시행령을 확인하지 못함'), { [ACT]: ACT_TEXT }), out = runIn(ROOT, 'ask', file).out;
+    assert.doesNotMatch(out, /연 자취가 없음/);
+  });
+});
+test('시행령을 끝까지 열지 않으면 보관 기간은 가정으로 옮기고, 남은 물음에는 하위 법령을 확인하지 못했다고 적음', () => logged(LOG_269, [], () => {
+  const file = withPages(draft269('(시행령 미확인)', '. 시행령은 확인하지 않음'), { [ACT]: ACT_TEXT }), out = body(untilSent(file).out);
+  assert.match(out, /^\| 24 \| [^|]*보관[^|]*= 법령이 정하는 값을 따름[^|]*\| I[^|]*\| 본문 확인 못 함\. 근로기준법 시행령에서/m);
+  assert.match(out, /^- \*\*#21\*\* 공휴일을 [^\n]*\[P, 하위 법령을 확인하지 못함\]$/m);
+  assert.doesNotMatch(out, /\*\*#24\*\*/);
+}));
+test('맡기는 말의 여러 꼴과 고시를 알아보고, 고시는 이름을 찾아 열게 함', () => {
+  const rule = LAW_URL('산업안전보건법'), said = (text) => lawAsk(PERIOD, [[rule, '보존을 읽음']], { [rule]: '제1조(서류의 보존) ' + text }).out;
+  assert.match(said('서류의 보존 기간은 대통령령으로 정한다.'), /산업안전보건법 시행령 에서/);
+  assert.match(said('서류의 보존 기간은 고용노동부령으로 따로 정한다.'), /산업안전보건법 시행규칙 에서/);
+  assert.match(said('서류의 보존 기간은 고용노동부장관이 정하여 고시한다.'), /"산업안전보건법 고시 보존" 을\(를\) 검색해 [^\n]*fetch "[^"]*" "<찾은 고시의 주소>" --find "보존"/);
+});
+test('fetch 는 찾은 말이 든 조문이 하위 법령에 맡겼으면 그 자리에서 여는 명령을 냄', async () => {
+  const server = http.createServer((q, s) => { s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><body>' + ACT_TEXT.split('\n\n').map((p) => '<p>' + p + '</p>').join('') + '</body></html>'); });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), url = 'http://127.0.0.1:' + server.address().port + '/LSW/lsLinkProc.do?lsNm=근로기준법&mode=10';
+  const call = (find) => new Promise((done) => execFile(process.execPath, [TOOL, 'fetch', path.join(dir, 'items.json'), url, '--find', find], { cwd: ROOT, env: ENV, encoding: 'utf8' }, (e, out) => done(out)));
+  try {
+    const hint = (await call('보존')).split('\n').filter((l) => l.startsWith('[하위 법령에 맡김]'));
+    assert.equal(hint.length, 1);
+    assert.match(hint[0], /“제42조[^”]*3년간 보존하여야 한다\.”[^\n]*사람에게 묻기 전에 근로기준법 시행령 에서 그 대목을 읽음: node "[^"]*" fetch "[^"]*items\.json" "https:\/\/www\.law\.go\.kr\/[^"]*" --find "보존"$/);
+    assert.doesNotMatch(await call('통화'), /하위 법령에 맡김/);
+  } finally { server.close(); }
+});
+
+test('공휴일을 빼는지가 두 가지로 읽히는 결정은 한쪽으로 적게 함', () => {
+  const day = (decided) => { const d = lawDraftOff(decided); return once(ROOT, 'final', d).out; };
+  assert.match(day('공휴일은 신청자가 고른 날짜에 포함되지 않으면 차감하지 않음. 신청 날짜 수만 셈'), /#2 정한 내용 "[^"]*" 은\(는\) [^\n]*두 가지로 읽힘/);
+  for (const decided of ['공휴일은 연차에서 차감하지 않음', '공휴일도 차감함', '연차 신청 기간에 공휴일이 있으면 그날은 차감하지 않음']) assert.doesNotMatch(day(decided), /두 가지로 읽힘/, decided);
+});
+function lawDraftOff(decided) {
+  const make = (more) => ({ ...draft(E(1), P(2, { ...DAY_269, ...more })), research: [{ items: [1], opened: ['https://example.com/a'], result: '읽음' }, { items: [2], opened: [LAW_ONLY], result: '제60조는 휴일 차감을 정하지 않음' }] });
+  const file = draftFile(make({}));
+  untilSent(file);
+  save(file, { ...make({ decided, how: '추천' }), replies: ['추천대로 해'], heard: [{ said: '추천대로 해', note: '맡김' }] });
+  return file;
+}
+
+// 269w: "단계적으로 확대" 를 #23 에 반영했다고 적었는데 #23 은 "단계적 출시 없이 전 직원 일괄 출시" 로 정함
+const STAGED = { m: 'M-1', practice: '부분 배포 후 평가를 거쳐 단계적으로 확대(canarying)', verdict: '조정', items: [2] };
+test('반영했다는 번호가 그 관행을 하지 않기로 정했으면 돌려보내고, 끝까지 그대로면 따르지 않았다고 적음', () => {
+  const made = (decided, row) => { const d = { ...draft(E(1), P(2, { text: '단계적 출시(일부 직원 먼저 열기)를 할 것인가?', decided, how: '추천' })), masters: [{ ...STAGED, ...row }] }; return { ...d, ...HEARD(d.items) }; };
+  const final = (d) => { const file = draftFile(draft(E(1), P(2, { text: '단계적 출시(일부 직원 먼저 열기)를 할 것인가?' }))); untilSent(file); save(file, d); return file; };
+  for (const decided of ['80명 규모라 단계적 출시 없이 전 직원 일괄 출시', '단계적 출시는 하지 않음']) {
+    const file = final(made(decided)), back = once(ROOT, 'final', file);
+    assert.equal(back.code, 1, back.out);
+    assert.match(back.out, /masters 의 M-1: "조정" 이고 /, decided);
+    const row = JSON.parse(/이렇게 바꿈: (\{"m":"M-1".*?\})\. 고쳐서/.exec(back.out)[1]);
+    assert.deepEqual([row.verdict, row.items], ['제외', []]);
+    const kept = body(untilSent(file, 'final').out);
+    assert.match(kept, /^- M-1 조정: [^\n]* \(#2 은\(는\) "[^"]*" \(으\)로 정해 이 관행을 따르지 않음\)$/m);
+    assert.doesNotMatch(kept, /반영 #2/);
+    assert.match(body(pushed(file, { ...made(decided), masters: [row] }, 'final')), /^- M-1 제외: [^\n]*#2 에서 /m);
+  }
+  for (const [decided, row] of [['팀장부터 단계적으로 연다. 첫 주에는 다른 팀에 열지 않음'], ['단계적 출시 없이 일괄 출시', { note: '80명이라 한 번에 열고 첫 주에 평가만 함' }], ['승인 이력은 지우지 않음', { practice: '승인 단계를 하나로 줄인다' }], ['2단계 승인 없이 팀장 1명', { practice: '승인 단계를 줄인다' }], ['오류 메시지는 문제를 가리키고 해결을 제안함', { practice: '오류 메시지는 문제를 가리키고 해결을 제안함' }]]) {
+    assert.match(body(untilSent(final(made(decided, row)), 'final').out), /^- M-1 조정: [^\n]*\(반영 #2 /m, decided);
+  }
+});
+
+// 269mx: "요구사항을 마치기 전에 더 조사함" 이라고 보낸 뒤 더 열지 않고 M-1, M-2 를 적어, 마지막 글에 마치지 못했다는 말이 없음
+test('더 조사한다고 보낸 뒤로 연 쪽이 없으면 마지막 글이 그 사실을 적음. 더 열었거나 기록이 없으면 적지 않음', () => {
+  const first = lawOnly('관행을 세우지 못함', [{ url: PLACES[0], result: '읽음' }]), done = lawOnly(''), log = LAW_LOG.concat(lfmRun(PLACES.slice(0, 1)));
+  Object.assign(done.items[1], DONE);
+  Object.assign(done, HEARD(done.items), { masters: MASTERS });
+  const file = draftFile(first), end = () => body(pushed(file, done, 'final'));
+  logged(log, [], () => {
+    assert.match(body(untilSent(file).out), /조사를 마치지 못함\. 요구사항을 마치기 전에 더 조사함/);
+    const out = end();
+    assert.match(out, /^- M-1 제외: [^\n]*\n- 앞의 글에서 더 조사한다고 했으나 그 뒤로 연 쪽이 없음/m);
+    assert.match(out, /- 판정: 통과 \(전문가 작업 방식은 조사를 마치지 못함\)/);
+    assert.match(end(), /그 뒤로 연 쪽이 없음/, '다시 내도 같음');
+  });
+  logged(log.concat(visit(30, 'more', PLACES[1])), [], () => assert.doesNotMatch(end(), /마치지 못함|연 쪽이 없음/));
+  const blind = draftFile(first);
+  untilSent(blind);
+  assert.doesNotMatch(body(pushed(blind, done, 'final')), /연 쪽이 없음/);
+});
