@@ -53,6 +53,7 @@ export const MAX_BYTES = 524288;
 const GIT_TIMEOUT_MS = 120000;
 const FILE_CAP = 64 * 1024 * 1024;
 const FOLD_PAST = 100;
+const NEW_SHOWN = 5;
 const WIN = process.platform === "win32";
 const OUTPUTS = ["prompt.md", "raw.md", "unsent.md", ASKED, SEEN, "run.md"];
 
@@ -570,15 +571,22 @@ function writeOutputs(dir, { prompt, raw, unsent, seen, run }) {
   writeFileSync(join(dir, "run.md"), run, { mode: 0o600 });
 }
 
+// What an empty diff may mean, for the author to tell which: seat-run.mjs adds the lines and the command to go on with.
+function noDiff(unsent) {
+  const files = String(unsent).split("\n").filter((f) => f && !/^"?\.om[cx]\//.test(f));
+  const shown = files.slice(0, NEW_SHOWN).map((f) => `new ${f}`).join(", ");
+  return new Stop("no-diff", "보낼 diff 가 없다", ["구현 전의 계획이나 문서를 검토하면 그 파일을 spec.md 에 `review <경로>` 줄로 적는다. 저자가 쓴 계획이어도 된다",
+    "이미 커밋한 작업이면 --base 를 작업 전 커밋으로 준다",
+    ...(files.length ? [`새 파일이 변경이면 spec.md 에 한 줄에 하나씩 적는다: ${shown}${files.length > NEW_SHOWN ? ` 외 ${files.length - NEW_SHOWN}개` : ""}`] : [])]);
+}
+
 // The parts of the payload, from the repo and spec.md: the diff, then each part in spec order.
 function assemble(ctx, spec, tree) {
   const listed = listedNew(ctx, spec, tree);
   if (listed.wanted.length) addIntent(ctx, listed);
   const unsent = ctx.git(["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"], { index: ctx.idx }).stdout;
   const diff = diffOf(ctx, tree);
-  if (!diff.length && !spec.some((u) => u.kind === "review")) {
-    throw new Stop("no-diff", "보낼 diff 가 없다", ["무시되는 폴더나 저장소 밖의 검토 대상이면 review 줄을 더한다"]);
-  }
+  if (!diff.length && !spec.some((u) => u.kind === "review")) throw noDiff(unsent);
   const raw = Buffer.concat([diff, ...spec.filter((u) => u.kind !== "new").map((u) => unitOf(ctx, u))]);
   return { raw, unsent, there: listed.there, docOnly: !diff.length }; // an empty diff got here by a review line alone
 }
@@ -655,13 +663,13 @@ function treeNow(ctx, spec) {
 // spec.md's parts that are the author's text. The first prepare of a folder that finds any sends the author back once: a
 // todo beside a finished payload was passed over. The next one lets them through, and the report tells of them.
 const RETURNED = "author-text.md";
-function authorOf(ctx, spec, names, { dir, short, id, env }) {
+function authorOf(ctx, spec, names, { dir, short, id, env, lens }) {
   const request = (partsOf(short, id).request || "").toLowerCase();
   const parts = authorParts(spec, names, writtenBy({ top: ctx.top, request, start: sessionStart(env), relOf: repoRel }));
   const loose = parts.filter((p) => !names.includes(p) && !request.includes(basename(p).toLowerCase()));
   if (!loose.length || existsSync(join(dir, RETURNED))) return parts;
   writeFileSync(join(dir, RETURNED), `${loose.join("\n")}\n`, { mode: 0o600 });
-  throw new Stop("author-text", `spec.md 의 줄이 이번 실행에서 저자가 쓴 글을 싣는다: ${loose.join(", ")}. 출처-독립 좌석이 raw.md 로 읽게 된다. 그 줄을 빼고, 다른 좌석에 보일 것이면 경로를 --author-file 로 준 뒤 prepare 를 다시 한다. 사용자가 준 문서거나 요청이 만들라고 한 문서면 그대로 두고 다시 부른다. 그때는 싣고, report 가 프레이밍 축을 ⬜ 로 적는다`, loose);
+  throw new Stop("author-text", `spec.md 의 줄이 이번 실행에서 저자가 쓴 글을 싣는다: ${loose.join(", ")}. 출처-독립 좌석이 raw.md 로 읽게 된다. 그 줄을 빼고, 다른 좌석에 보일 것이면 경로를 --author-file 로 준 뒤 prepare 를 다시 한다. 사용자가 준 문서거나 요청이 만들라고 한 문서${lens === "plan" ? "거나 이번에 검토할 계획 자체" : ""}면 그대로 두고 다시 부른다. 그때는 싣고, report 가 프레이밍 축을 ⬜ 로 적는다`, loose);
 }
 
 // A seat of the last iteration that this layout has no place for would be a lost seat.
@@ -717,7 +725,7 @@ export function buildPayload(o) {
     const found = rootRuleFiles(top);
     const names = diffNames(ctx, tree);
     const rules = missingRuleFiles(ctx, spec, names, found);
-    const author = authorIn(authorOf(ctx, spec, names, { dir, short, id, env }), names, raw);
+    const author = authorIn(authorOf(ctx, spec, names, { dir, short, id, env, lens: o.lens }), names, raw);
     const prompt = Buffer.concat([short, raw, Buffer.from(`</review-data id="${id}">\n`)]);
     const markers = markerCount(prompt, id);
     if (markers !== 2) throw new Stop("markers", `표지가 두 줄이 아니다(${markers}줄). id 를 바꿔 short.md 를 다시 쓴다`);

@@ -74,17 +74,36 @@ export function isNamedOpen(k, opens) {
   const isFile = (u, name) => u.split('/').pop().toLowerCase() === name.toLowerCase().replace(/\.(?:md|html?)$/, u.startsWith('github.com/') ? '$&' : '') && versions.every((v) => new RegExp(`(?<!\\d)${v}(?!\\d)`).test(u));
   return files.length + numbers.length > 0 && placesIn(saidOf(k)).every((p) => opens.includes(p.key)) && files.every((n) => fresh.some((u) => isFile(u, n))) && numbers.every((n) => fresh.some((u) => u.endsWith(`#${n}`)));
 }
+// 이 세션이 받은 글을 견줄 주소마다 모은다
+export function textsOf(dir) {
+  const texts = new Map();
+  for (const { url } of fetched(dir)) texts.set(keyOf(url), `${texts.get(keyOf(url)) ?? ''}\n${textOf(dir, url)}`);
+  return texts;
+}
+// 새로 연 쪽이 이 자료일 수 있는가. 받은 글에 이 자료의 이름(없으면 수)이 반 넘게 들어 있지 않으면 다른 쪽으로 본다. 견줄 말이나 받은 글이 없으면 모르는 것이라 그렇다고 본다
+// 2026-12-30 Rocky 8 세션(270r)은 "Electron 번들 Node 24 ..." 를 열지 않고 지웠는데, 다른 PR 하나를 새로 연 것이 그 자료를 연 것으로 세어져 보고서에 남지 않았다
+function mayBe(item, page, question) {
+  const common = wordsOf(question), words = wordsOf(item).filter((w) => !common.includes(w)), names = words.filter((w) => /^[a-z_$][\w$]{2,}$/.test(w)), look = names.length ? names : words.filter((w) => /^\d/.test(w));
+  if (!look.length || !page) return true;
+  const said = new Set(page.toLowerCase().match(/[a-z_$][\w$]*/g) ?? []), has = (w) => (/^\d/.test(w) ? new RegExp(`(?<![\\d.])${w.replace(/\./g, '\\.')}(?!\\d)`).test(page) : said.has(w));
+  return look.filter(has).length > look.length / 2;
+}
+
 // 돌려보낸 뒤 열지도, 남기지도 않은 자료. 글이 자료를 가리키면 그것을 연 적이 있는지 보고, 열지 않은 것을 shut 에 적는다
 // 가리키지 않으면 열었는지 바로 알 수 없어 새로 연 쪽의 수(fresh)를 본다. 다른 줄에 주소로 적은 자료를 연 것은 others 로 따로 센다. 연 쪽이 같은 때까지 빠진 것보다 적으면 어느 것을 열었는지 모르므로 모두 싣는다
+// texts 는 받은 글(textsOf). 받은 글로 다른 쪽임을 안 것은 새로 연 것으로 세지 않고 unlike 에 센다
 // claims 는 주장의 글, open 은 확인하지 못했다고 남긴 글. 남긴 글은 보고서에 그대로 보이므로 말을 바꿔 적었어도 같은 것으로 본다
-export function leftOut(kept, { claims = [], open = [] }, opens, question = '') {
+export function leftOut(kept, { claims = [], open = [] }, opens, question = '', texts = new Map()) {
   const isSaid = (k) => claims.some((s) => isAbout(k.text, s)) || open.some((s) => isAbout(k.text, s) || isAbout(k.text, s, question) || isAbout(s, k.text, question));
   const isSame = (a, b) => isAbout(a.text, b.text, a.at === b.at ? undefined : question);
   const lost = kept.filter((k) => !isOpened(saidOf(k), opens) && !isNamedOpen(k, opens) && !isSaid(k));
   const gone = lost.filter((k, i) => !lost.slice(0, i).some((g) => isSame(k, g) || isSame(g, k)));
   const theirs = kept.flatMap((k) => placesIn(saidOf(k)).map((p) => p.key));
-  const newOf = (k) => [...new Set(opens.filter((u) => !k.opens.includes(u)).map((u) => u.replace(RAW, '')))], freshOf = (k) => newOf(k).filter((u) => !theirs.includes(u)).length;
-  const rows = gone.map(({ text, why, opens: then, at }) => ({ text, why, at, shut: placesIn(saidOf({ text, why })).filter((p) => !opens.includes(p.key)).map((p) => p.said), fresh: freshOf({ opens: then }), others: newOf({ opens: then }).length - freshOf({ opens: then }) }));
+  const newOf = (k) => [...new Set(opens.filter((u) => !k.opens.includes(u)).map((u) => u.replace(RAW, '')))], apart = (k) => newOf(k).filter((u) => !theirs.includes(u));
+  const rows = gone.map((k) => {
+    const mine = apart(k), fresh = mine.filter((u) => mayBe(k.text, texts.get(u)?.trim() && `${u} ${texts.get(u)}`, question)).length;
+    return { text: k.text, why: k.why, at: k.at, shut: placesIn(saidOf(k)).filter((p) => !opens.includes(p.key)).map((p) => p.said), fresh, unlike: mine.length - fresh, others: newOf(k).length - mine.length };
+  });
   const rivals = (r) => rows.filter((o) => !o.shut.length && o.fresh > 0 && o.fresh <= r.fresh).length;
   return rows.filter((r) => r.shut.length || !r.fresh || r.fresh < rivals(r));
 }

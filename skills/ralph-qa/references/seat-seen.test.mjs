@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
 import { sessionStart } from "./seat-answers.mjs";
 import { topLevel } from "./seat-payload.mjs";
-import { authorIn, authorParts, changedSince, treeOf, withoutNotes } from "./seat-seen.mjs";
+import { authorIn, authorParts, changedSince, isPlan, treeOf, withoutNotes } from "./seat-seen.mjs";
 
 const WIN = process.platform === "win32";
 
@@ -109,6 +109,105 @@ test("a document written since the session began is the author's; the user's, a 
   writeFileSync(join(w.repo, "a.txt"), "one\n");
   writeFileSync(join(w.repo, "README.md"), "rules\n");
   assert.deepEqual(listed(`review ${out("계획.md")}`), [], "with no diff it is what is judged");
+});
+
+// ── a review with no diff: the plan is what is judged ────────────────────────
+
+const A = "APPROVE";
+const RUN = ".omc/ultra-chain/261230-1858-7e09";
+/** The words of a command the runner gives, as a shell reads them. */
+const words = (command) => [...command.matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+// A repo with nothing changed, the run folder of a chain in it (ignored), its plan and its spec. The path has a space and Korean.
+function planned(t) {
+  const w = world(t);
+  writeFileSync(join(w.repo, "a.txt"), "one\n");
+  writeFileSync(join(w.repo, ".gitignore"), ".omc/\n.omx/\n");
+  w.git("add", ".gitignore");
+  w.git("commit", "-qm", "ignore");
+  const put = (name, text) => { const file = join(w.repo, ...name.split("/")); mkdirSync(join(file, ".."), { recursive: true }); writeFileSync(file, text); return file; };
+  const [plan, spec] = [put(`${RUN}/03-plan.md`, "# 계획\nPLAN-LINE\n"), put(`${RUN}/02-spec.md`, "# 명세\nSPEC-LINE\n")];
+  const env = { CLAUDE_CODE_SESSION_ID: "s1" };
+  w.session("claude-haiku-5-5", new Date(Date.now() - 3600000).toISOString());
+  const raw = (d) => readFileSync(join(d, "raw.md"), "utf8");
+  const again = (json) => { const [node, script, ...args] = words(json.next.at(-1)); assert.deepEqual([node, /seat-run\.mjs$/.test(script)], ["node", true]); return w.run(args, env); };
+  const axis = (p) => {
+    p.seats.forEach((s, i) => w.claude(`p${i}${p.dir.slice(-6)}`, s.prompt, [`답\nVERDICT: ${A}`]));
+    const v = w.run(["verdicts", "--iter", "1", "--from", p.dir], env).json.dir;
+    return w.run(["report", "--dir", v, "--runtime", "claude", "--no-gates", "계획 검토"], env).json.text.find((l) => l.startsWith("독립성 축"));
+  };
+  return { ...w, put, plan, spec, env, raw, again, axis };
+}
+const REVIEW = ["--no-gates", "계획 검토", "--adversarial", "--lens", "plan", "--agents", "3"];
+
+test("the session of 2026-12-30 (270w): spec.md empty, the plan and the spec as --author-file: doing what the stop says seats the round", (t) => {
+  const w = planned(t);
+  const { d, code, stderr, json } = w.prepare(["--author-file", w.plan, "--author-file", w.spec, ...REVIEW], { env: w.env });
+  assert.deepEqual([code, json.stop, json.dir], [3, "no-diff", d]);
+  assert.match(stderr, /보낼 diff 가 없다\. next 대로 이어 한다/);
+  assert.equal(json.next.length, 3, "one thing to do: the line and the command");
+  assert.match(json.next[0], /저자가 쓴 계획이어도 되고[^\n]*author-text 로 멈추지 않는다/);
+  assert.equal(json.next[1], `review ${w.plan.replaceAll("\\", WIN ? "/" : "\\")}`);
+  assert.doesNotMatch(json.next[2], /03-plan\.md/);
+  assert.match(json.next[2], /02-spec\.md[^\n]*--lens 'plan' --agents 3 --adversarial$/);
+  writeFileSync(join(d, "spec.md"), `${json.next[1]}\n`);
+  const done = w.again(json);
+  assert.equal(done.code, 0, done.stderr);
+  assert.equal(done.json.seats.length, 3);
+  assert.match(w.raw(d), /PLAN-LINE/);
+  assert.doesNotMatch(w.raw(d), /SPEC-LINE/);
+  assert.match(readFileSync(join(d, "seat-1.md"), "utf8"), /02-spec\.md/, "the spec goes to the seats that judge by it");
+  assert.doesNotMatch(readFileSync(join(d, "si-seat.md"), "utf8"), /02-spec\.md/);
+  assert.match(w.axis({ ...done.json, dir: d }), /프레이밍 ✅/, "what is judged is no framing of it");
+});
+
+test("the plan as a review line from the start stops nothing, written in this session or not; the spec beside it is still the author's", (t) => {
+  const w = planned(t);
+  const first = w.prepare(["--author-file", w.spec, ...REVIEW], { env: w.env, spec: `review ${w.plan}\n` });
+  assert.equal(first.code, 0, first.stderr);
+  assert.doesNotMatch(first.json.todo ?? "", /저자의 글/);
+  for (const [i, kind] of ["review", "file"].entries()) {
+    const spec = `review ${w.plan}\n${kind} ${RUN}/02-spec.md\n`;
+    const p = w.prepare(REVIEW, { env: w.env, spec, id: `a1b2c3d${i}` });
+    assert.deepEqual([p.json.stop, p.json.detail], ["author-text", [`${RUN}/02-spec.md`]], kind);
+    assert.match(p.json.message, /이번에 검토할 계획 자체면 그대로 두고/);
+    const kept = w.run(["prepare", "--dir", p.d, "--repo", w.repo, "--base", "HEAD", "--id", `a1b2c3d${i}`, ...REVIEW], w.env);
+    assert.equal(kept.code, 0, "sent back once");
+    assert.match(w.axis({ ...kept.json, dir: p.d }), /프레이밍 ⬜\([^\n]*02-spec\.md/);
+  }
+});
+
+test("a round with a diff: the plan in spec.md is sent back as before", (t) => {
+  const w = planned(t);
+  writeFileSync(join(w.repo, "a.txt"), "two\n");
+  for (const kind of ["review", "file", "gate"]) {
+    const { json } = w.prepare(["--no-gates", "x"], { env: w.env, spec: `${kind} ${RUN}/03-plan.md\n` });
+    assert.deepEqual([json.stop, json.detail], ["author-text", [`${RUN}/03-plan.md`]], kind);
+    assert.doesNotMatch(json.message, /계획 자체/, "said of a plan review alone");
+  }
+});
+
+test("which file is judged is not made up: the choices are shown, and after a build the base comes first", (t) => {
+  const w = planned(t);
+  const next = (...flags) => w.prepare(flags, { env: w.env }).json;
+  const lines = (json) => json.next.filter((l) => l.startsWith("review "));
+  const two = [w.put(".omx/plans/prd-가 나.md", "a\n"), w.put(".omx/plans/test-spec-가 나.md", "b\n")];
+  const both = next("--lens", "plan", ...two.flatMap((p) => ["--author-file", p]));
+  assert.deepEqual(lines(both).map((l) => l.replaceAll("\\", "/").split("/").at(-1)), ["prd-가 나.md", "test-spec-가 나.md"]);
+  assert.match(both.next[0], /어느 것인지 실행기는 모른다/);
+  assert.equal(lines(next("--lens", "plan")).length, 3, "none was given: the plans in the repo's own folders");
+  const built = next("--lens", "both", "--author-file", w.plan);
+  assert.match(built.next[0], /^이미 커밋한 작업이면[^\n]*--base 를 작업 전 커밋으로[^\n]*계획을 대신 검토하지 않는다/);
+  assert.match(built.next.at(-1), /--author-file '[^']*03-plan\.md'/, "the command is the one that was given");
+  writeFileSync(join(w.repo, "새 파일.mjs"), "x\n");
+  const bare = next();
+  assert.deepEqual(lines(bare), []);
+  assert.match(bare.detail.join("\n"), /한 줄에 하나씩 적는다: new 새 파일\.mjs/);
+  assert.equal(next("--lens", "plan", "--author-file", join(w.dir, "없음.md")).stop, "no-diff", "a file that is not there is no choice");
+  assert.deepEqual(["C:\\작업 폴더\\.omc\\ultra-chain\\a\\03-plan.md", "C:/x/.omx/plans/prd.md", "C:\\x\\.omc\\ultra-chain\\a\\02-spec.md", "docs/plan.md"].map(isPlan), [true, true, false, false]);
+});
+
+test("init says before the first prepare how a plan is put up for review", (t) => {
+  assert.match(planned(t).run(["init"]).json.next[0], /구현 전의 계획이나 문서를 검토하면[^\n]*'review <경로>' 줄로 쓴다\(저자가 쓴 계획이어도 된다/);
 });
 
 test("the session's beginning comes from its own record in either runtime, the inner one's of two", (t) => {

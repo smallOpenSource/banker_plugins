@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { list, missingRows, narrowProblem, planProblems, playsIn, readPlan, wayName } from './plan.mjs';
 import { DEVICES, browserPath, firstOpen, openBrowser } from './player.mjs';
-import { bugHint, cellsOf, doubt, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteDoubt, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem, wornHint } from './report.mjs';
+import { bugHint, cellsOf, doubt, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteDoubt, noteMeasured, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem, wornHint } from './report.mjs';
 import { serveGame } from './site.mjs';
 import { nextWork, readState, retryFailed, workOn, writeState } from './work.mjs';
 
@@ -127,6 +127,7 @@ const VERDICT_HELP = ['- code: 그림 오른쪽 위의 CODE 숫자. 그림이 �
 function afterRun(dir, plan, state, lost) {
   const file = path.join(dir, 'plan.json'), outs = plan.rows.map((r) => freshen(outcome(r, plan, state), state));
   noteShown(outs, state);
+  noteMeasured(outs, plan, state);
   writeState(dir, state);
   say(...outs.map(rowReport), ...lookReport(plan, state), ...playPictures(state));
   if (lost.starts.length) say('', NEXT, '빠진 시작 줄을 ' + file + ' 의 rows 에 더하고 run 을 다시 실행함. 누를 단추가 따로 있으면 tap 자리를 처음 화면의 눈금으로 고침', rowLines(plan, lost.starts));
@@ -149,7 +150,12 @@ async function run(argv) {
       bw = await browser();
       done = await workOn({ bw, dir, state, url: site.url, began }, plan, limit, say);
     } finally { if (bw) bw.close(); site.close(); }
-    if (!done) { say('여기까지 적어 둠. 아직 남은 일이 있음', NEXT, '같은 명령을 다시 실행함: ' + command('run', dir)); return 1; }
+    if (!done) {
+      noteMeasured(plan.rows.map((r) => outcome(r, plan, state)), plan, state);
+      writeState(dir, state);
+      say('여기까지 적어 둠. 아직 남은 일이 있음', NEXT, '같은 명령을 다시 실행함: ' + command('run', dir));
+      return 1;
+    }
   }
   return afterRun(dir, plan, state, lost);
 }

@@ -158,6 +158,50 @@ const runServe = (args) => new Promise((resolve) => {
   c.on('exit', (code) => resolve({ code, out }));
 });
 
+// A session asked `serve.mjs --help` for its options: a server came up with the whole project open, its .env too, for 720 minutes.
+test('--help, an option it does not know, one without its value and a start without a folder start nothing and leave no state file', (t) => {
+  const root = path.join(tmp(), '작업 폴더'), dir = path.join(root, 'project');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, '.env'), 'KEY=x\n');
+  const state = path.join(root, 'x.json');
+  t.after(async () => { for (const f of [`${dir}.server.json`, state]) if (fs.existsSync(f)) await stopServer(f); });
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [path.join(HERE, 'serve.mjs'), ...args], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    assert.doesNotMatch(r.stdout, /PREVIEW/, args.join(' '));
+    assert.deepEqual([fs.readdirSync(root), fs.readdirSync(dir)], [['project'], ['.env']], `nothing written: ${args.join(' ')}`);
+    return r;
+  };
+  for (const args of [['--help'], ['-h'], [dir, '--help'], ['--stop', '-h'], ['--port', '--help']]) {
+    const r = run(...args);
+    assert.deepEqual([r.status, r.stderr], [0, ''], args.join(' '));
+    assert.match(r.stdout, /^쓰는 법:\n {2}node serve\.mjs <폴더>/);
+  }
+  const wrong = [[[dir, '--prot', '3000'], /모르는 옵션입니다: "--prot"/], [['--open'], /모르는 옵션입니다: "--open"/], [[dir, '-p', '3000'], /모르는 옵션입니다: "-p"/], [['--stop', '--al'], /모르는 옵션입니다: "--al"/],
+    [[dir, '--port'], /--port 에 값이 없습니다/], [[dir, '--csp', '--state', state], /--csp 에 값이 없습니다/], [[dir, '--state='], /--state 에 값이 없습니다/], [[dir, '--minutes', ''], /--minutes 에 값이 없습니다/],
+    [[dir, '--port', 'abc'], /--port 는 0 에서 65535 사이의 수입니다/], [[dir, '--port=70000'], /65535/],
+    [[], /열 폴더를 주지 않았습니다/], [[''], /열 폴더를 주지 않았습니다/], [['--foreground', '--state', state], /열 폴더를 주지 않았습니다/], [[dir, 'other'], /폴더는 하나만 줍니다/]];
+  for (const [args, why] of wrong) {
+    const r = run(...args);
+    assert.equal(r.status, 2, `${args.join(' ')}: ${r.stderr}`);
+    assert.match(r.stderr, why);
+    assert.match(r.stderr, /쓰는 법:/);
+  }
+});
+
+test('the forms the skills call: a folder with its options, both ways of a value, and --stop by the folder or the state file alone', async (t) => {
+  const dir = site(), state = path.join(tmp(), '재생 1.json');
+  t.after(async () => { for (const f of [`${dir}.server.json`, state]) if (fs.existsSync(f)) await stopServer(f); });
+  const said = async (code, re, ...args) => { const r = await runServe(args); assert.equal(r.code, code, r.out); assert.match(r.out, re, args.join(' ')); };
+  await said(0, /^PREVIEW http/m, dir);
+  await said(0, /^STOP stopped$/m, '--stop', dir);
+  await said(0, /with Content-Security-Policy/, dir, '--csp', 'strict', '--minutes', '5', '--port=0');
+  await said(0, /^STOP stopped$/m, dir, '--stop');
+  await said(0, /^PREVIEW http/m, dir, "--csp=default-src 'self'; img-src a=b", '--state', state);
+  assert.equal(readState(state).csp, "default-src 'self'; img-src a=b");
+  await said(0, /^STOP stopped$/m, '--stop', '--state', state);
+  await said(0, /^STOP no-state$/m, '--stop');
+});
+
 test('a start asking another port than the running server is refused; the port its start asked for is not', async (t) => {
   const dir = site();
   const busy = net.createServer().listen(0, '127.0.0.1');

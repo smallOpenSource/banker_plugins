@@ -1,7 +1,7 @@
 // Tests for curate.mjs, the review page of the 3d-intro-build and motion-graphic-make skills.
 // Run from the repo root: node --test skills/3d-intro-build/references/curate.test.mjs
 import { strict as assert } from 'node:assert';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -408,6 +408,9 @@ test('a render approved in chat is recorded by its file, and the snapshots and t
 test('a file verdict shares its scene with the review page, and a page approval holds while the file is unchanged', async (t) => {
   const dir = project({ stage: 'clips' });
   const clip = { stage: 'clips', file: 'clips/flight-2.mp4' };
+  // Made a minute before the page approves it: on Windows the clock of Node runs up to 10ms behind the time a file just written gets
+  const made = new Date(Date.now() - 60_000);
+  fs.utimesSync(path.join(dir, clip.file), made, made);
   const e = await recordFile(dir, { ...clip, verdict: 'approve' }, NOW);
   assert.equal(e.id, 's2', 'the scene the page shows the file in');
   const s = await startCurate(dir);
@@ -525,6 +528,63 @@ test('a start ends at once and leaves the server running, until --stop or its id
   assert.match((await runCurate([dir, '--minutes', 'soon'])).out, /--minutes 는/);
   const none = await runCurate([path.join(dir, 'none')]);
   assert.deepEqual([none.code, /not a directory/.test(none.out)], [1, true]);
+});
+
+// `curate.mjs --help` started a review server for 720 minutes, in a folder with nothing to review too.
+test('--help, a wrong option and a start without a folder or its input start nothing and leave no state file', (t) => {
+  const dir = project(), stateFile = path.join(dir, 'curate.server.json'), before = fs.readdirSync(dir);
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'curate-')), bareState = path.join(bare, 'curate.server.json');
+  made.push(bare);
+  t.after(async () => { for (const f of [stateFile, bareState]) if (fs.existsSync(f)) await stopServer(f); });
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [path.join(HERE, 'curate.mjs'), ...args], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    assert.doesNotMatch(r.stdout, /CURATE/, args.join(' '));
+    assert.deepEqual([fs.readdirSync(dir), fs.readdirSync(bare)], [before, []], `nothing written: ${args.join(' ')}`);
+    return r;
+  };
+  for (const args of [['--help'], ['-h'], [dir, '--help'], ['--stop', '-h'], ['--port', '--help']]) {
+    const r = run(...args);
+    assert.deepEqual([r.status, r.stderr], [0, ''], args.join(' '));
+    assert.match(r.stdout, /^쓰는 법:\n {2}node curate\.mjs <프로젝트 폴더>/);
+  }
+  const wrong = [[[dir, '--prot', '3000'], /모르는 옵션입니다: "--prot"/], [['--open'], /모르는 옵션입니다: "--open"/], [[dir, '-p', '3000'], /모르는 옵션입니다: "-p"/],
+    [['--stop=1', dir], /모르는 옵션입니다: "--stop=1"/], [['--record', dir, '--scen', '1', '--verdict', 'approve'], /모르는 옵션입니다: "--scen"/],
+    [[dir, '--port'], /--port 에 값이 없습니다/], [[dir, '--port', '--minutes', '5'], /--port 에 값이 없습니다/], [[dir, '--minutes='], /--minutes 에 값이 없습니다/],
+    [['--record', dir, '--scene', '1', '--verdict'], /--verdict 에 값이 없습니다/], [['--record', dir, '--scene', '1', '--note', '--verdict', 'regenerate'], /--note 에 값이 없습니다/],
+    [[dir, '--port', 'abc'], /--port 는 0 에서 65535 사이의 수입니다/], [[dir, '--port=70000'], /65535/],
+    [[], /프로젝트 폴더를 주지 않았습니다/], [[''], /프로젝트 폴더를 주지 않았습니다/], [['--foreground'], /프로젝트 폴더를 주지 않았습니다/],
+    [[dir, 'other'], /프로젝트 폴더는 하나만 줍니다/], [[dir, '--scene', '1', '--verdict', 'approve'], /--scene, --verdict 는 페이지를 띄울 때 쓰지 않습니다/]];
+  for (const [args, why] of wrong) {
+    const r = run(...args);
+    assert.equal(r.status, 2, `${args.join(' ')}: ${r.stderr}`);
+    assert.match(r.stderr, why);
+    assert.match(r.stderr, /쓰는 법:/);
+  }
+  for (const args of [[bare], ['--foreground', bare]]) {
+    const r = run(...args);
+    assert.deepEqual([r.status, /curate-input\.json 이 없습니다/.test(r.stderr)], [1, true], args.join(' '));
+  }
+});
+
+test('the forms the skills call: a start with its options, and every other command by its folder', async (t) => {
+  const dir = project(), stateFile = path.join(dir, 'curate.server.json');
+  t.after(async () => { if (fs.existsSync(stateFile)) await stopServer(stateFile); });
+  const said = async (re, ...args) => { const r = await runCurate(args); assert.equal(r.code, 0, `${args.join(' ')}: ${r.out}`); assert.match(r.out, re, args.join(' ')); };
+  await said(/^CURATE http/m, dir, '--minutes', '5', '--port=0');
+  fs.renameSync(path.join(dir, 'curate-input.json'), path.join(dir, 'aside.json'));
+  await said(/already running/, dir); // the page reads its input at each view, so a running one goes on while the list is made anew
+  fs.renameSync(path.join(dir, 'aside.json'), path.join(dir, 'curate-input.json'));
+  await said(/^STOP stopped$/m, '--stop', dir);
+  await said(/^STATUS stills 판정 없음/, '--status', dir);
+  await said(/regenerate/, '--record', dir, '--scene', '1', '--verdict', 'regenerate', '--note', '--force 라는 글자를 빼고 a=b 는 둠');
+  assert.equal(readDecisions(dir).stills.scenes[0].note, '--force 라는 글자를 빼고 a=b 는 둠');
+  await said(/./, '--record', dir, '--scene', '1', '--verdict', 'pending', '--note', '');
+  await said(/reject/, '--record', dir, '--scene', '1', '--verdict', 'reject', '--take', '2');
+  await said(/./, '--archive', dir);
+  await said(/^승인을 decisions\.json 의 stills/, '--approve-all', dir);
+  await said(/./, '--record', dir, '--stage', 'render', '--file', 'clips/flight-2.mp4', '--verdict', 'approve');
+  await said(/^APPROVED render/, '--approved', dir, '--stage', 'render', '--file=clips/flight-2.mp4');
+  await said(/^STOP no-state$/m, '--stop');
 });
 
 test('--status tells at once how far the verdicts have come', async () => {

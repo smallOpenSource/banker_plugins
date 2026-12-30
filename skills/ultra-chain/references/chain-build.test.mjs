@@ -3,7 +3,7 @@
 import { test, after } from "node:test";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,9 @@ const LEDGER = fileURLToPath(new URL("./chain-ledger.mjs", import.meta.url));
 const CLEAN = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|CODEX|BANKER|OMC)_/.test(k)));
 const put = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, typeof value === "string" ? value : JSON.stringify(value)); };
 const line = (text) => `${JSON.stringify(text)}\n`;
+// On Windows the clock of Node runs up to 10ms behind the time a file gets: what comes after the write is stamped after it only once
+// the clock is past that time. Between an edit and its review there are seconds.
+const passed = (file) => { const { mtimeMs } = statSync(file); while (Date.now() <= mtimeMs) { /* a few ms */ } };
 
 // A session in a repository of its own: its OMC state, its calls and its reviewers.
 function session() {
@@ -195,7 +198,7 @@ function chain({ base = true } = {}) {
   if (base) gate();
   const started = node(LEDGER, "event", dir, "--stage", "build", "--status", "started").stdout;
   return { ...s, dir, g, git, gate, started, node, baseline: () => writeFileSync(join(dir, "05-baseline.md"), `${g}\n`),
-    edit: (name = "a.txt") => { writeFileSync(join(s.repo, name), "two\n"); log("Write", { file_path: join(s.repo, name), content: "two" }); },
+    edit: (name = "a.txt") => { writeFileSync(join(s.repo, name), "two\n"); passed(join(s.repo, name)); log("Write", { file_path: join(s.repo, name), content: "two" }); },
     ralph: () => { log("Skill", { skill: "oh-my-claudecode:ralph" }); s.ralph(); }, now: () => JSON.parse(node(LEDGER, "show", dir).stdout).now,
     stop: (reason) => { const r = node(LEDGER, "event", dir, "--stage", "build", "--status", "stopped", "--reason", reason); return { code: r.status, err: r.stderr }; } };
 }
