@@ -50,7 +50,7 @@ function valueRows(doc) {
   const rows = Object.entries(doc.inputs).map(([k, d]) => [d.label, `\`${d.value}\``, [...new Set(all.filter((x) => usedIn(doc, k, x)).map((x) => expand(doc, bare(at(x)))))].join(', '), alongside(doc, d)]);
   if (!rows.length) return [];
   const table = [['바꿀 값', '지금 값', '값이 든 단계', '함께 볼 것'], ['---', '---', '---', '---'], ...rows].map((r) => `| ${r.map(cell).join(' | ')} |`);
-  return ['', '값을 바꾸면 적힌 단계의 명령과 정상 글을 모두 고침. `<이름>` 은 채워야 하는 값. HTML 판에서는 입력란 한 곳만 고침', '', ...table];
+  return ['', '이 파일에서는 값이 저절로 바뀌지 않음. 다른 값을 쓰려면 적힌 단계의 명령과 정상 글을 읽는 사람이 직접 모두 고침. `<이름>` 은 채워야 하는 값. HTML 판에서는 입력란 한 곳만 고치면 됨', '', ...table];
 }
 
 export function plainText(doc) {

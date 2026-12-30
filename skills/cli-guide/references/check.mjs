@@ -133,7 +133,7 @@ function checkInputs(doc) {
 }
 
 const LEFT = ['틀의 예시. 제목, 자리, 단계, 명령을', '실제로 실행했는지, 어떤 OS 와 판에서 했는지 적음', '실행하지 못했으면 그렇다고 적음'];
-const RANGE = '확인 범위', NOT_YET = /확인 전/, SAYS_RAN = /(?:실행|확인)(?:함|했)|돌림|돌려 ?봄/;
+const RANGE = '확인 범위', NOT_YET = /^(?!실패).*확인 전/, SAYS_RAN = /(?:실행|확인)(?:함|했)|돌림|돌려 ?봄/;
 
 // 틀에 남은 글과, 무엇을 확인했는지 적는 곳
 function checkRange(doc, add) {

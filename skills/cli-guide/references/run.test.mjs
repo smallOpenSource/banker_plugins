@@ -59,6 +59,18 @@ test('run: 호출마다 새 프로세스여도 clone 과 push 가 시험용 저�
   assert.equal(git('-C', w, 'log', '-1', '--format=%an'), 'cli-guide');
 });
 
+test('run: 작업 폴더만 바꿔 1번부터 다시 돌리면 같은 이름의 거절이 나오고, 올린 뒤에 그 방법을 알림', () => {
+  const lab = bare('reject'), work = { label: '작업 폴더', kind: 'text', value: 'w' };
+  const dir = guide([`git clone -q ${URL1} "{{work}}"`, 'cd "{{work}}" && git checkout -q -b feat/a && git commit -q --allow-empty -m "$$"', 'cd "{{work}}" && git push origin feat/a'], { inputs: { work } });
+  const all = (name) => [1, 2, 3].map((n) => run(dir, n, ['--set', `work=${at(name).replace(/\\/g, '/')}`, '--repo', `${URL1}=${lab}`]));
+  const first = all('again-1');
+  assert.deepEqual(first.map((r) => r.status), [0, 0, 0], first.map((r) => r.err).join(''));
+  assert.deepEqual(first.map((r) => /손으로 commit, push 하지 않음/.test(r.last.next)), [false, false, true]);
+  const again = all('again-2');
+  assert.deepEqual(again.map((r) => r.status), [0, 0, 1]);
+  assert.match(again[2].err, /rejected/);
+});
+
 test('run: 시험용이 아닌 주소가 하나라도 있으면 돌리기 전에 멈춤', () => {
   const lab = bare('only'), mark = at('ran'), dir = guide([`echo x > ${slash(mark)} && git ls-remote ${URL1}`, `echo x > ${slash(mark)} && git ls-remote git@git.example.com:team/other.git`]);
   assert.equal(run(dir, 1).status, 2);
@@ -148,6 +160,11 @@ test('기록: 돌린 뒤 고친 명령과 안 돌린 명령은 "실행함" 이�
   assert.equal(cold(dir), '2(단계 2)');
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/- 정상: 끝남\n\n### 확인/, '- 정상(예상, 확인 전): three\n\n### 확인'));
   assert.equal(cold(dir), '');
+});
+
+test('기록: 실패 줄만 확인 전이라고 적은 단계의 안 돌린 명령은 알림', () => {
+  assert.equal(cold(guide(['echo one'], { ...RAN, after: '- 정상: 끝남\n- 실패(예상, 확인 전): 거절됨' })), '1(단계 1)');
+  assert.equal(cold(guide(['echo one'], { ...RAN, after: '- 정상(예상, 확인 전): 끝남\n- 실패(예상, 확인 전): 거절됨' })), '');
 });
 
 test('기록: 실패한 명령은 안 남고, 넣은 값은 파일에 안 적히고, 값이 달라도 같은 명령', () => {
