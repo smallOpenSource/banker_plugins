@@ -2,6 +2,10 @@
 
 > Claude Code와 Codex CLI를 위한 QA·감사·문서·아키텍처·위키·미디어 스킬 모음.
 
+[![플러그인 소개: 화면으로 보기](https://img.shields.io/badge/%ED%94%8C%EB%9F%AC%EA%B7%B8%EC%9D%B8%20%EC%86%8C%EA%B0%9C-%ED%99%94%EB%A9%B4%EC%9C%BC%EB%A1%9C%20%EB%B3%B4%EA%B8%B0-F6C945?style=for-the-badge&labelColor=241B04)](https://banker-intro.banker-plugins.workers.dev/)
+
+스킬과 커맨드마다 입력하는 말과 결과 화면을 보여 주는 [소개 페이지](https://banker-intro.banker-plugins.workers.dev/)입니다(영어, 한국어).
+
 [![npm](https://img.shields.io/npm/v/@kaydash9999/banker-plugins)](https://www.npmjs.com/package/@kaydash9999/banker-plugins)
 [![License: MIT AND GPL-3.0-or-later](https://img.shields.io/badge/license-MIT%20AND%20GPL--3.0--or--later-blue.svg)](#라이선스--서드파티)
 [![npm downloads](https://img.shields.io/npm/dm/@kaydash9999/banker-plugins)](https://www.npmjs.com/package/@kaydash9999/banker-plugins) [![GitHub stars](https://img.shields.io/github/stars/smallOpenSource/banker_plugins)](https://github.com/smallOpenSource/banker_plugins)

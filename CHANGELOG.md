@@ -15,6 +15,7 @@
 - `audit-security`: trivy 의 사용 통계와 판 확인, semgrep 의 판 확인을 끈다. 도구마다 바깥으로 나가는 것을 스킬 글에 적었다.
 
 ### Added
+- README 맨 위에 플러그인 소개 페이지로 가는 버튼. 스킬과 커맨드마다 입력하는 말과 결과 화면을 영어와 한국어로 보여 준다.
 - 새 스킬 `persona-feedback-ui`: 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토하고, 승인한 개선만 소스에 구현한다. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않는다.
   - 확인은 두 번이다. 패널 구성을 먼저 묻고, 고칠 항목은 시안 그림을 보인 뒤에 묻는다. 승인하기 전에는 개선본을 만들지 않는다.
   - 결과는 보고서 2개(`01-uiux-improvement.html`, `02-persona-feedback.html`), 원본과 개선본(`mock.html`, `modify.html`), 전후 대조 화면(`mirror.html`), 장마다 전후 화면과 의견 하나를 보이는 브리핑(`presentational.html`), 모두를 한 파일로 묶은 `reviews.html` 이다.
