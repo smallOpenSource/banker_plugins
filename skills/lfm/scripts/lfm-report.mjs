@@ -236,11 +236,14 @@ function authorProblems(groups, evidence, authors) {
   });
 }
 
-// 표 밖의 "참고" 줄에 사람 이름과 주소 하나를 적은 것 [{ url, people }]. 사이트의 이름과 글의 제목은 사람으로 보지 않는다
+// 읽을 수 없는 주소("https://<주소>")면 null
+const partsOf = (url) => { try { return new URL(url); } catch { return null; } };
+// 표 밖의 "참고" 줄에 사람 이름과 주소 하나를 적은 것 [{ url, people }]. 사이트의 이름과 글의 제목은 사람으로 보지 않는다. 읽을 수 없는 주소를 적은 줄은 견주지 않는다
 function notedIn(doc) {
   const lines = [...doc.sections].flatMap(([s, body]) => body.split('\n').filter((l) => !/^\s*\|/.test(l) && (s === '고른 그룹' || /^\s*(?:- *)?참고/.test(l))));
   return lines.flatMap((l) => {
-    const urls = l.match(/https?:\/\/[^\s/|)>]+[^\s|)>,;]*/g) ?? [], people = urls.length === 1 ? namesIn(l.replace(urls[0], ' ')).filter((n) => !isOrganization(n, urls[0]) && !letters(new URL(urls[0]).pathname).includes(letters(n))) : [];
+    const urls = l.match(/https?:\/\/[^\s/|)>]+[^\s|)>,;]*/g) ?? [], place = urls.length === 1 && partsOf(urls[0]);
+    const people = place ? namesIn(l.replace(urls[0], ' ')).filter((n) => !isOrganization(n, urls[0]) && !letters(place.pathname).includes(letters(n))) : [];
     return people.length ? [{ url: urls[0], people }] : [];
   });
 }
@@ -627,8 +630,8 @@ function withoutEmpty(text) {
 
 // 적은 이름이 그 주소의 것인가. 이름의 영문 낱말이 모두 주소에 있고, 그 가운데 하나는 호스트 이름이 아닌 자리에 있어야 한다
 function namesPage(item, url) {
-  const words = (item.split('(')[0].toLowerCase().match(/[a-z0-9]{4,}/g) ?? []), { host, pathname } = new URL(url);
-  return words.length > 1 && words.every((w) => letters(host + pathname).includes(w)) && words.some((w) => !letters(host).includes(w) && letters(pathname).includes(w));
+  const words = (item.split('(')[0].toLowerCase().match(/[a-z0-9]{4,}/g) ?? []), { host, pathname } = partsOf(url) ?? {};
+  return Boolean(host) && words.length > 1 && words.every((w) => letters(host + pathname).includes(w)) && words.some((w) => !letters(host).includes(w) && letters(pathname).includes(w));
 }
 
 // 이슈와 PR 의 주소를 { owner, repo, n } 으로. issues, pull, api 의 주소는 같은 자료다

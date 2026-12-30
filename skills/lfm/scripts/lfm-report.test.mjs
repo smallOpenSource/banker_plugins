@@ -3474,6 +3474,15 @@ test("참고 줄에 적은 이름을 받은 쪽의 필자와 견주고, 받지 �
   const said = (line, by = ["Danilo Sato"], title = "Parallel Change") => review(noted(line), [], { authors: () => by, titleOf: () => title }).problems.filter((p) => p.startsWith("참고 줄"));
   assert.match(said(LINE)[0], /^참고 줄: "Martin Fowler" 의 글로 적은 쪽의 필자는 Danilo Sato 임\(https:\/\/martinfowler\.com\/bliki\/ParallelChange\.html\)\. 이름을 그 필자로 고침$/);
   for (const [line, ...more] of [[LINE, []], [LINE.replace("Martin Fowler", "Danilo Sato")], [`참고: Parallel Change ${PARALLEL}`], ["참고: Zero Downtime Moves https://x.example/a", ["Jane Roe"], "Zero Downtime Moves"], ["참고: Mercari Engineering 블로그 https://engineering.mercari.com/en/blog/a", ["Jane Roe"]]]) assert.deepEqual(said(line, ...more), [], line);
+  // 틀의 자리를 채우지 않았거나 잘못 적은 주소. "Invalid URL" 로 검사 전체가 멈추었다
+  for (const broken of ["https://[글 주소]", "https://<주소>", "https://example.com:글/a"]) {
+    const unopened = GOOD.replace("- 웹 검색: 됨", "- 웹 검색: 됨\n- 열지 않은 1차 자료: Online Migration Guide");
+    assert.doesNotThrow(() => review(unopened, [], { opened: () => [{ url: broken, result: "curl: (3) URL rejected" }] }), broken);
+    for (const line of [`참고: Jane Doe, ${broken}`, `- 참고: Jane Doe ${broken}, ${PARALLEL}`]) assert.deepEqual(said(line), [], line);
+    for (const text of [noted(`참고: Jane Doe, ${broken}`), GOOD.replace("\n## 관점별 자료", () => `\nJane Doe 의 글: ${broken}\n\n## 관점별 자료`), GOOD.replaceAll("| Stripe |", "| Jane Doe |").replaceAll("https://c.example/st", () => broken)]) {
+      withPages(text, ({ check }) => { const r = check(); assert.doesNotMatch(r.stdout + r.stderr, /Invalid URL/, broken); assert.match(r.stdout, /다음 할 일/, broken); });
+    }
+  }
   withPages(noted(LINE), ({ check }) => assert.match(check().stdout, /원문을 받음: [^\n]*"https:\/\/martinfowler\.com\/bliki\/ParallelChange\.html"/));
   withPages(noted(LINE), ({ check }) => assert.match(check().stdout, /- 참고 줄: "Martin Fowler" 의 글로 적은 쪽의 필자는 Danilo Sato 임/), { ...PAGES, [PARALLEL]: `Parallel Change\n13 May 2014\nDanilo Sato\n${PAD}\nIn the expand phase you augment the interface.` });
 });
