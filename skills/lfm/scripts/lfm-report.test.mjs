@@ -106,11 +106,24 @@ test("관점 표를 아래 표에서 다시 계산하고, 그 절 말고는 그�
   assert.ok(text.includes("| GitHub | 옮긴 구절 없음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 있음 | 옮긴 구절 없음 | 옮긴 구절 없음 |"));
   assert.ok(text.includes("| GitLab | 옮긴 구절 없음 | 옮긴 구절 없음 | 있음 | 있음 | 옮긴 구절 없음 | 옮긴 구절 없음 |"));
   assert.ok(text.includes("| Stripe | 있음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 있음 |"));
-  const rest = (t) => t.replace(/## 관점별 자료[^]*?(?=## 공통)/, "").replace(/^- 원문과 대조하지 못함: [^\n]*\(임시 폴더를 받지 않음\)\n/m, "").replace("; 받은 글이 없어 세지 못함)", ")");
+  const rest = (t) => t.replace(/## 관점별 자료[^]*?(?=## 공통)/, "").replace(/^- 원문과 대조하지 못함: [^\n]*\(임시 폴더를 받지 않음\)\n/m, "").replace("; 받은 글이 없어 세지 못함)", ")").replaceAll(" (확인 못 함)", "");
   assert.equal(rest(text), rest(GOOD).replace("까닭(전제 1):", "까닭(전제: 5명):"));
   assert.equal(run("check", file).stdout, r.stdout);
   assert.equal(readFileSync(file, "utf8"), text);
 }));
+
+test("폴더 없이 결과 파일만 검사하면 대조하지 못했다는 한계와 적용 항목의 표시를 파일과 글에 넣음", () => {
+  inDir((file) => {
+    writeFileSync(file, GOOD);
+    const r = run("check", file), answer = sent(r.stdout);
+    assert.equal(r.status, 0, r.stdout);
+    for (const text of [answer, readFileSync(file, "utf8")]) {
+      assert.match(text, /^- 원문과 대조하지 못함: https:\/\/[^\n]*\(임시 폴더를 받지 않음\)$/m);
+      assert.equal(text.match(/^\| M-\d+ \| [^|]* \(확인 못 함\) \|/gm)?.length, 2, text);
+    }
+    assert.match(answer, /^- 판정: [^\n]*이 가운데 2줄은 근거를 확인하지 못함\(한계에 적음\)$/m);
+  });
+});
 
 test("답에 전제, 그룹, 판정 건수, 적용 항목 표 전체, 한계가 들어감. --full 은 파일 전체", () => inDir((file) => {
   writeFileSync(file, GOOD);
