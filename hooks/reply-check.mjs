@@ -28,7 +28,7 @@
  *   뒤 턴에서는 모두 합쳐 한 번만 막는다. 여러 번 막으므로 stop_hook_active 가 아니라 기록에 남은 이 훅의 말을 센다. 뒤에서 도는
  *   일이 있거나 사용자가 그만두라고 했으면 막지 않는다. `[넘길 글]`(다른 스킬이 부른 때)은 글이 나온 것이고 답으로 보내지 않는다.
  * - lfm-report.mjs(lfm)도 같은 횟수로 막는다. 검사가 두 번 돌려보내자 "통과하지 못했다" 는 답으로 끝낸 세션이 있었다. 마지막 검사가
- *   청한 것과 명령은 new 가 만든 폴더의 기록(.start.json)에서 읽는다. 둘째부터는 되풀이하지 않고, 하나도 돌려보내지 않는 finish 하나만 청한다. 폴더가 없거나(clean 이 지움), 다른 스킬이 불렀거나(--next),
+ *   청한 것과 명령은 new 가 만든 폴더의 기록(.start.json)에서 읽는다. 둘째부터는 되풀이하지 않고, 하나도 돌려보내지 않는 finish 하나만 청한다. 돌려보낸 채 폴더가 없어졌고 clean 이 지운 자취가 없으면 한 턴에 한 번 막는다. clean 이 지웠거나, 다른 스킬이 불렀거나(--next),
  *   이번 턴에 다른 스킬도 불렀거나, 글이 이미 나왔으면 막지 않는다. 검사를 한 번도 받지 않은 때는 "웹 조사 불가" 와 물음으로 끝낸 답, 스크립트를 부르지 않은 뒤 턴도 둔다.
  * - research-report.mjs(deep-research)도 lfm 과 같은 횟수로, 같은 까닭으로 막는다. 조사만 하고 "검증 절차를 거치지 않았다" 고 스스로 적은 답으로 끝낸
  *   세션이 있었다. 할 일은 기록에 남은 마지막 check 나 offline 의 출력에서 읽는다. 이 대화에서 스스로 불린 deep-research 만 보므로 다른 스킬이 부른 턴에는
@@ -299,7 +299,7 @@ export const replyOf = (jsonl, script) => repliesOf(jsonl, script).replies.pop()
 
 // ---------- 글을 내지 않고 끝낸 인터뷰, lfm, deep-research ----------
 const MOCKUP_UNFINISHED = 'single-mockup 의 넘김이 아직 끝나지 않았습니다.';
-const UNFINISHED = '인터뷰의 글이 아직 나오지 않았습니다.', LFM_UNFINISHED = 'lfm 의 글이 아직 나오지 않았습니다.', RESEARCH_UNFINISHED = 'deep-research 의 보고서가 아직 나오지 않았습니다.';
+const UNFINISHED = '인터뷰의 글이 아직 나오지 않았습니다.', LFM_UNFINISHED = 'lfm 의 글이 아직 나오지 않았습니다.', LFM_GONE = '검사가 남은 채 임시 폴더가 지워졌습니다.', RESEARCH_UNFINISHED = 'deep-research 의 보고서가 아직 나오지 않았습니다.';
 const BLOCKS = 3;
 const EMITTED = /^\s*(?:\d+[\t→])?\[(?:보낼 글|넘길 글|보낼 글 없음)\]\s*$/m;
 const STARTED = /^\s*(\S.*banker-interview-[^\\/\n]+[\\/]items\.json)\s*$/m; // new 의 첫 줄
@@ -362,14 +362,14 @@ function afterRun(before, { asked, text, emits }, kind) {
 
 /** 인터뷰, lfm, deep-research 가 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. fed 는 이번 턴에 어느 훅이든 막았는지. */
 export function progressOf(jsonl, script = INTERVIEW) {
-  const turn = { touched: false, blocks: 0, resent: 0, strays: 0, fed: false };
+  const turn = { touched: false, blocks: 0, gone: 0, resent: 0, strays: 0, fed: false };
   const kind = KINDS[script];
   let state = { file: '', open: '', from: '', refused: false, mute: false, past: 0, ...turn };
   for (const e of eventsOf(jsonl, script)) {
     if (e.text !== undefined) state = afterRun(state, e, kind);
     else if (e.fed !== undefined) {
       const mine = Number(e.fed.includes(kind.mark)), resent = Number([UNSENT_REPLY, EXTRA_REPLY].some((x) => e.fed.includes(x)));
-      state = { ...state, fed: true, blocks: state.blocks + mine, past: state.past + mine, resent: state.resent + resent, strays: state.strays + Number(e.fed.includes(STRAY_REPLY)) };
+      state = { ...state, fed: true, blocks: state.blocks + mine, gone: state.gone + Number(e.fed.includes(LFM_GONE)), past: state.past + mine, resent: state.resent + resent, strays: state.strays + Number(e.fed.includes(STRAY_REPLY)) };
     } else if (!e.word.startsWith('<task-notification>')) state = { ...state, ...turn, open: QUIT.test(e.word) ? '' : state.open };
   }
   return state;
@@ -408,10 +408,10 @@ const mayStop = (answer, state) => !state.touched || NO_WEB.test(answer) || (!st
 function unfinishedLfm(answer, state, jsonl) {
   const [, file, dir = dirname(file)] = [...state.open.matchAll(/ "([^"]*)"/g)].map((m) => m[1]);
   let start;
-  try { start = JSON.parse(readFileSync(join(dir, '.start.json'), 'utf8')); } catch { return ''; } // 폴더를 지웠으면 이어 갈 수 없음
+  try { start = JSON.parse(readFileSync(join(dir, '.start.json'), 'utf8')); } catch { return existsSync(dir) ? '' : goneReport(state, file, jsonl); }
   if (start.next || (start.sent && !state.refused) || !lfmCalls(jsonl).alone) return '';
   if (!start.again && mayStop(answer, state)) return '';
-  return state.blocks && start.again && start.file ? closingReport(start, dir, jsonl) : unfinishedReport(start, file, dir);
+  return state.blocks > state.gone && start.again && start.file ? closingReport(start, dir, jsonl) : unfinishedReport(start, file, dir);
 }
 
 const OUT_ARG = /--out(?:=|\s+)(?:"([^"\n]+)"|'([^'\n]+)'|([^\s<"']+))/;
@@ -429,6 +429,18 @@ function closingReport(start, dir, jsonl) {
     `${LFM_UNFINISHED} 검사가 청한 것은 더 하지 않아도 됩니다. 사용자에게 묻지 않고, 같은 턴에서 이 명령 하나만 실행합니다: ${lfmCommand('finish', dir)}${out ? ` --out "${resolve(start.cwd ?? '', out)}"` : ''}`,
     `이 명령은 다시 돌려보내지 않습니다. 확인하지 못한 줄은 빼고, 무엇을 왜 뺐고 무엇이 남았는지 한계에 적은 글과 결과 파일을 냅니다. 빈 곳을 지어내 채우지 않습니다.`,
     `${OPEN} 이 나오면 그 출력의 [지금 할 일] 을 하고, 그 글을 글자 그대로 마지막 답으로 보냅니다. 사용자가 그만두라고 직접 말했을 때만 그 말에 맞는 답을 다시 보내고 끝냅니다. 이 확인이 있었다는 말은 하지 않습니다.`,
+  ].join('\n');
+}
+
+/** 검사가 돌려보낸 채 폴더가 없어졌고 clean 이 지웠다는 출력도 없을 때의 이유. 폴더를 직접 지우고 글 없이 끝낸 세션이 있었다(275w). 한 턴에 한 번만. 없는 폴더를 붙인 check 는 새 폴더를 만들어 이어 간다. */
+function goneReport(state, file, jsonl) {
+  if (!state.refused || !state.touched || state.gone || !lfmCalls(jsonl).alone) return '';
+  const kept = existsSync(file);
+  return [
+    `${LFM_UNFINISHED} ${LFM_GONE} 사용자에게 묻지 않고, 같은 턴에서 이어 갑니다.`,
+    kept ? `결과 파일 ${file} 은 그대로 두고 실행합니다: ${state.open}` : `결과 파일도 없으므로 ${lfmCommand('new', '<중심 방법>')} 을 다시 실행하고, 조사한 것으로 결과를 다시 써서 그 출력에 보인 check 를 실행합니다.`,
+    ...(kept ? ['이 명령이 새 폴더를 만들고, 쪽을 다시 받을 명령을 보입니다. 그대로 받은 뒤 check 를 다시 실행합니다. 받지 못한 쪽이 있어도 이어 갑니다.'] : []),
+    `${OPEN} 이 나오면 그 출력의 [지금 할 일] 을 하고, 그 글을 글자 그대로 마지막 답으로 보냅니다. 임시 폴더는 clean 으로만 지웁니다. 사용자가 그만두라고 직접 말했을 때만 그 말에 맞는 답을 다시 보내고 끝냅니다. 이 확인이 있었다는 말은 하지 않습니다.`,
   ].join('\n');
 }
 

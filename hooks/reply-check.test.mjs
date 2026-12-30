@@ -532,7 +532,31 @@ test("lfm: 막지 않음. 뒤에서 도는 일, 그만두라는 말, 하위 에�
   assert.equal(lfmStop(ended, {}, said.replace(/^[^\n]*/, "웹 조사 불가: getaddrinfo ENOTFOUND a.example")), "", "clean 이 첫 줄을 바꾸게 함");
   assert.ok(lfmStop(ended));
   assert.equal(lfmStop([...items, tool({ command: `node "${LFM}" clean "${dir}"` }, `임시 폴더를 지움: ${dir}`)]), "");
-  assert.equal(lfmStop(items), "", "폴더가 없음");
+});
+
+// 2026-12-28 Windows 의 세션(275w): clean 이 거절되자 rm -r 로 폴더를 지우고 "끝내지 못했다" 는 답으로 끝냄
+test("lfm: 검사가 돌려보낸 채 폴더를 직접 지우고 끝내면 한 턴에 한 번 막고, 새 폴더로 이어 갈 명령 하나를 냄", () => {
+  const { dir, file, begun, check, clean } = study("--out lfm.md --no-questions"), first = check(), active = { stop_hook_active: true };
+  const removed = tool({ command: `rm -r "${dir}" && echo removed` }, "removed"), items = [begun, first, removed];
+  rmSync(dir, { recursive: true });
+  const reason = lfmStop(items), told = blockedBy(reason);
+  assert.match(reason, /^lfm 의 글이 아직 나오지 않았습니다\. 검사가 남은 채 임시 폴더가 지워졌습니다\. /);
+  assert.ok(reason.includes(`결과 파일 ${file} 은 그대로 두고 실행합니다: node "${LFM}" check "${file}" "${dir}"\n`), reason);
+  assert.equal(lfmStop([...items, told], active), "", "한 번만");
+  for (const said of ["그만해", "stop"]) assert.equal(lfmStop([...items, word(said)]), "", said);
+  assert.equal(lfmStop([...items, word("이제 README 를 고쳐 줘")]), "", "스크립트를 부르지 않은 뒤 턴");
+  assert.equal(lfmStop([begun, removed]), "", "검사를 받은 적이 없음");
+  assert.equal(lfmStop([...items, tool({ skill: "my:plan", args: "" }, "Launching skill", "Skill")]), "", "다른 스킬도 부름");
+  // 청한 명령이 새 폴더를 만들고, 다시 멈추면 전처럼 막음
+  const on = check(), fresh = / check "[^"\n]+" "([^"\n]+)"/.exec(on[1].message.content[0].content)[1];
+  assert.notEqual(fresh, dir);
+  assert.match(lfmStop([...items, told, on], active), /마지막 check 가 청한 것/);
+  assert.match(lfmStop([...items, told, on, blockedBy(lfmStop([...items, told, on], active))], active), new RegExp(`이 명령 하나만 실행합니다: [^\\n]* finish "`));
+  rmSync(file);
+  rmSync(fresh, { recursive: true });
+  const lost = lfmStop(items);
+  assert.match(lost, /결과 파일도 없으므로 node "[^"\n]+" new "<중심 방법>" 을 다시 실행하고/);
+  assert.doesNotMatch(lost, / check "/);
 });
 
 // ---------- 보고서를 내지 않고 끝낸 deep-research ----------

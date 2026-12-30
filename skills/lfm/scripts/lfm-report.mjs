@@ -1219,7 +1219,7 @@ function check(file, given, full) {
   startAsking(dirs, { over, still: still > 0 && seen.rows.some(sourced) }); // 건너뛰어도 낼 줄이 없으면 한 번 더 보인다
   const code = judged({ ...seen, closing: closed }, over);
   // 더 묻지 않고 끝낸 글은 바뀐 것 없이 다시 불러도 그대로 낸다
-  note(home, { closed, ...(code ? { mark, still, turns: turns + 1, free: !askedKind(dirs) } : { mark: over ? markOf(file, home, seen.counts) : '', still: over ? STILL_MAX : 0, turns: 0, free: false }) });
+  note(home, { closed, tried: Boolean(own.tried || (own.mark && !same)), ...(code ? { mark, still, turns: turns + 1, free: !askedKind(dirs) } : { mark: over ? markOf(file, home, seen.counts) : '', still: over ? STILL_MAX : 0, turns: 0, free: false }) });
   if (code && still) console.log(`앞에서 청한 뒤로 바뀐 것 없이 다시 실행함. 위의 것을 하지 않고 또 실행하면 더 묻지 않음. 가리지 않은 줄을 모두 빼고, 못 한 것을 한계에 적은 글로 끝냄`);
   return code;
 }
@@ -1342,20 +1342,22 @@ function pagesOf(dir) {
 
 // 검사가 묻는 것에 답하지 않고 그만둔 세션이 있었다. 본문을 받은 쪽이 있으면 지우지 않고 돌려보낸다.
 // 부른 스킬이 있으면 한 번. 직접 부른 실행은 check 를 다시 돌리지 않는 동안 두 번까지, 모두 합쳐 네 번까지
+// 고친 뒤에도 걸린 조사에는 처음부터 finish 를 보인다. 거절된 뒤 폴더를 직접 지우고 글 없이 끝낸 세션이 있었다(275w)
+const KEEP_DIR = '임시 폴더를 직접 지우지 않음. 지우면 받은 원문과 가린 것이 없어져 글이 나오지 않음';
 function tooEarly(dir) {
-  const { next, sent, why, again, brief, held = 0, idle = 0 } = readStart(dir), hold = !sent && again && (next ? !held : idle < IDLE_MAX && held < HELD_MAX);
+  const { next, sent, why, again, brief, tried, held = 0, idle = 0 } = readStart(dir), hold = !sent && again && (next ? !held : idle < IDLE_MAX && held < HELD_MAX);
   const read = hold ? [...pagesOf(dir).values()].filter((p) => p.ok).length : 0;
   if (!read) return false;
   note(dir, { held: held + 1, idle: idle + 1 });
   if (held && !next) {
-    console.log(`폴더를 아직 지우지 않음. 검사가 남아 있음(${why}). 본문을 받은 쪽이 ${read}곳 있어 결과를 낼 수 있음\n\n[다음 할 일] 청한 것을 더 하지 않을 것이면 이 명령 하나만 실행함: ${command('finish', dir)}\n다시 돌려보내지 않고, 확인하지 못한 줄을 빼고 남은 것을 한계에 적은 글을 냄`);
+    console.log(`폴더를 아직 지우지 않음. 검사가 남아 있음(${why}). 본문을 받은 쪽이 ${read}곳 있어 결과를 낼 수 있음\n\n[다음 할 일] 청한 것을 더 하지 않을 것이면 이 명령 하나만 실행함: ${command('finish', dir)}\n다시 돌려보내지 않고, 확인하지 못한 줄을 빼고 남은 것을 한계에 적은 글을 냄\n${KEEP_DIR}`);
     return true;
   }
   const lost = next && why.startsWith(LOST);
   if (lost) passLost(dir);
   console.log(`폴더를 아직 지우지 않음. 검사가 남아 있음(${why}). 본문을 받은 쪽이 ${read}곳 있어 결과를 낼 수 있음${next
-    ? `\n\n[다음 할 일] ${lost ? '구절은 더 고치지 않아도 됨. 원문에 없는 구절의 줄만 빼고 이어 가므로 그대로 실행함' : '앞의 check 가 청한 것을 하고 실행함'}: ${again}\n정말 이어 갈 수 없을 때만 clean 을 한 번 더 실행함. 그러면 가린 것이나 "조사 못 함" 이 넘길 글로 나오고, 부른 스킬은 그것으로 이어 감. 부른 스킬까지 멈추지 않음`
-    : `\n지금 그만두면 아래의 것이 빠진 글이 나감. 도구가 막혀 더 할 수 없을 때만 clean 을 다시 실행함\n\n마지막 check 가 청한 것(이미 했거나 할 수 없으면 맨 끝의 명령만 실행함. 못 한 것만 빼고 이어 감):\n${brief}`}`);
+    ? `\n\n[다음 할 일] ${lost ? '구절은 더 고치지 않아도 됨. 원문에 없는 구절의 줄만 빼고 이어 가므로 그대로 실행함' : '앞의 check 가 청한 것을 하고 실행함'}: ${again}\n정말 이어 갈 수 없을 때만 clean 을 한 번 더 실행함. 그러면 가린 것이나 "조사 못 함" 이 넘길 글로 나오고, 부른 스킬은 그것으로 이어 감. 부른 스킬까지 멈추지 않음\n${KEEP_DIR}`
+    : `\n지금 그만두면 아래의 것이 빠진 글이 나감${tried ? `\n더 할 수 없으면 이 명령 하나를 그대로 실행함(다시 돌려보내지 않고 글을 냄): ${command('finish', dir)}` : '. 도구가 막혀 더 할 수 없을 때만 clean 을 다시 실행함'}\n${KEEP_DIR}\n\n마지막 check 가 청한 것(이미 했거나 할 수 없으면 맨 끝의 명령만 실행함. 못 한 것만 빼고 이어 감):\n${brief}`}`);
   return true;
 }
 

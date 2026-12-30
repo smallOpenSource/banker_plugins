@@ -319,8 +319,12 @@ function quotedIn(text, s) {
 // 괄호 앞이 글에 낱말 그대로 있으면 그 앞만 남긴다. 괄호 안은 글에 없는 이름일 수 있어 버린다
 const passageOf = (row) => (row.near ? `${Object.values(row.near).join(' ')} ${row.quote}` : '');
 const words = (s) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
+// 그 줄의 그룹 이름을 적은 것("Stripe", "PostgreSQL 프로젝트")은 글에 없는 이를 지어낸 것이 아니다. 그것만 남아 그만둔 세션이 있어(275w) 돌려보내지 않고 "적혀 있지 않음" 으로 센다
+const groupName = (s) => letters(s.replace(/\s*\([^()]*\)\s*$/, '').replace(/\s*(?:프로젝트|팀)$/, ''));
 function bareWho(row, cells) {
-  const text = passageOf(row), head = /^([^()]+?)\s*\([^()]*\)$/.exec(cells?.[0] ?? '')?.[1];
+  const text = passageOf(row);
+  if (text && cells?.length > 1 && !quotedIn(text, cells[0]) && groupName(cells[0]) && groupName(cells[0]) === groupName(row.group)) return [UNSAID, ...cells.slice(1)];
+  const head = /^([^()]+?)\s*\([^()]*\)$/.exec(cells?.[0] ?? '')?.[1];
   if (!head || !text || quotedIn(text, cells[0]) || words(head).length < 2 || !` ${words(text)} `.includes(` ${words(head)} `)) return cells;
   return [head, ...cells.slice(1)];
 }

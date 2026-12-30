@@ -546,12 +546,12 @@ test("구절마다 앞뒤 문장을 보이고, 누가 무엇을 언제 하는지
   assert.equal(ids.length, 9);
   const rest = ids.filter((i) => ![id("쓰로틀링"), id("전환 뒤"), id("트리거가"), id("이관 중")].includes(i)).map((i) => [i, "적혀 있지 않음", "이관 단계", "늘", "같음"]);
 
-  sheet(dir, [...rest, [id("쓰로틀링"), "gh-ost", "서비스의 원본 쓰기", "늘", "같음"], [id("전환 뒤"), "the tool", "원본", "성공했을 때", "같음"], [id("트리거가"), "Percona 팀", "도구", "if any triggers", "같음"], [id("이관 중"), "the tool", "원본", "if there are any errors"]]);
+  sheet(dir, [...rest, [id("쓰로틀링"), "gh-ost", "서비스의 원본 쓰기", "늘", "같음"], [id("전환 뒤"), "the tool", "원본", "성공했을 때", "같음"], [id("트리거가"), "다른 팀", "도구", "if any triggers", "같음"], [id("이관 중"), "the tool", "원본", "if there are any errors"]]);
   const wrong = check().stdout;
   assert.match(wrong, /적은 줄에 고칠 것 4개:/);
   assert.match(wrong, /쓰로틀링[^\n]*언제\("늘"\)가 구절과 다름\. 구절에 조건이 있으므로 이 말을 그대로 옮김: "when throttling"\n/);
   assert.match(wrong, /전환 뒤[^\n]*언제\("성공했을 때"\)가 보인 글에 없음\. [^\n]*"If there are any errors"\n/);
-  assert.match(wrong, /트리거가[^\n]*누가\("Percona 팀"\)가 보인 글에 없음\. [^\n]*\(예: "the tool"\), 없으면 "적혀 있지 않음"\n/);
+  assert.match(wrong, /트리거가[^\n]*누가\("다른 팀"\)가 보인 글에 없음\. [^\n]*\(예: "the tool"\), 없으면 "적혀 있지 않음"\n/);
   assert.match(wrong, /이관 중[^\n]*칸이 넷/);
   assert.equal(idsIn(wrong.slice(wrong.indexOf("아래는 받은"))).length, 4, "다 적은 줄은 다시 보이지 않음");
 
@@ -944,6 +944,8 @@ test("직접 부른 lfm: 표의 꼴이 걸린 채 clean 을 부르면 고칠 것
   assert.equal(status, 1);
   assert.match(form, /^고칠 것 1개/);
   assert.ok(stdout.trim().endsWith(form), stdout);
+  assert.doesNotMatch(stdout, / finish /, "한 번도 고쳐 보지 않음");
+  assert.match(stdout, /\n임시 폴더를 직접 지우지 않음\. /);
 }, ONLINE));
 
 test("누가: 괄호 앞이 글에 낱말 그대로 있을 때만 받음. 언제는 괄호를 붙이면 걸림", () => {
@@ -956,6 +958,16 @@ test("누가: 괄호 앞이 글에 낱말 그대로 있을 때만 받음. 언제
   // "Post" 는 PostgreSQL 의 조각일 뿐임
   assert.match(wrongs([["Post (PostgreSQL)"], ["Shopify (GitLab)"], ["(Percona)"]]), /적은 줄에 고칠 것 3개:\n[^]*누가\("Post \(PostgreSQL\)"\)가[^]*누가\("Shopify \(GitLab\)"\)가[^]*누가\("\(Percona\)"\)가/);
   assert.match(wrongs([["PostgreSQL", "However (운영 중)"]]), /적은 줄에 고칠 것 1개:\n[^\n]*언제\("However \(운영 중\)"\)가/);
+});
+
+// 2026-12-28 Windows 의 Claude Code 세션(275w): 남은 여섯 줄 가운데 다섯이 누가 칸의 그룹 이름뿐이었는데 그만두고 폴더를 지움
+test("누가: 그 줄의 그룹 이름이면 글에 없어도 적혀 있지 않음으로 셈. 다른 그룹과 다른 이름은 걸림", () => {
+  const wrongs = (named, who) => withPages(SCHEMA.replaceAll("Stripe |", () => `${named} |`), ({ dir, check }) => {
+    sheet(dir, [[idOf(check().stdout, "인덱스"), who, "작업량", "늘", "같음"]]);
+    return check().stdout;
+  }, ONLINE);
+  for (const [named, who] of [["Stripe", "Stripe"], ["Stripe (결제)", "stripe"], ["Stripe 프로젝트", "Stripe 프로젝트"], ["Stripe", "Stripe 팀"], ["Stripe 프로젝트 (공식 문서)", "Stripe"]]) assert.doesNotMatch(wrongs(named, who), /누가\("/, `${named} / ${who}`);
+  for (const who of ["GitHub", "Shopify", "프로젝트", "Stripe 고객"]) assert.match(wrongs("Stripe", who), new RegExp(`누가\\("${who}"\\)가 보인 글에 없음`), who);
 });
 
 test("글에 적은 공통 관행의 수가 표의 서로 다른 이름 수와 다르면 걸림", () => {
@@ -3641,7 +3653,9 @@ test("검사를 그만두려고 되풀이하면 finish 하나로 끝남. 돌려�
     assert.match(back.stdout, /^받은 글이 말한다고 적은 방법 2개가 아직 근거 표나 그 방법의 칸에 없음/);
     assert.match(back.stdout, /\n- 구절들이 같은 일을 말하지 않으면 한 이름으로 묶지 않음\. [^\n]*"그룹 고유 관행" 표에 넣고[^\n]* 보기: [0-9a-f]{6} \| (?:dual writing|checksumming|postpone|rollback) \| 다름\n/);
     const once = run("clean", dir);
-    for (const r of [first, back, once]) assert.doesNotMatch(r.stdout, / finish /, "처음에는 알려 주지 않음");
+    for (const r of [first, back]) assert.doesNotMatch(r.stdout, / finish /, "처음에는 알려 주지 않음");
+    assert.match(once.stdout, /\n더 할 수 없으면 이 명령 하나를 그대로 실행함[^\n]*: node "[^"\n]+lfm-report\.mjs" finish "[^"\n]+"\n임시 폴더를 직접 지우지 않음\.[^]*마지막 check 가 청한 것/, "고친 뒤에도 걸렸으면 첫 clean 부터 보임");
+    assert.doesNotMatch(once.stdout, /clean 을 다시 실행함/);
     const twice = run("clean", dir);
     assert.equal(twice.status, 1);
     assert.match(twice.stdout, /^폴더를 아직 지우지 않음\.[^\n]*\n\n\[다음 할 일\] [^\n]*이 명령 하나만 실행함: node "[^"\n]+lfm-report\.mjs" finish "[^"\n]+"\n/);
