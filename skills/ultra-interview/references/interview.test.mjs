@@ -187,6 +187,13 @@ test('걸린 낱말을 지우고 다시 내면 사라진 말과 되살릴 줄을
   assert.match(out, /삭제 1: #20 "공휴일을 신청 일수에서 뺄 것인가\?" 범위 밖\(첫 판은 주말만 다룸\)/);
 });
 
+// 2026-12-28 Rocky 8 세션(267ra): "공휴일을 연차 사용 일수에서 뺄지?" 를 "빼지 않음(휴일은 차감하지 않는 방식)" 으로 정해 앞뒤가 반대로 읽힘
+test('공휴일을 뺄지 묻는 줄에는 법이 정하면 묻지 않는 것과, 정한 내용을 한 가지로 읽히게 적는 꼴을 알림', () => {
+  const out = ask(draft(E(1), P(13, { text: '공휴일을 연차 사용 일수에서 뺄지?' }))).out;
+  assert.match(out, /연차로 차감해도 되는지까지 읽은 조문이 정하면 묻지 않고 그 조문의 E[^\n]*"뺄지" 가 두 가지로 읽히므로[^\n]*"공휴일은 연차에서 차감하지 않음"/);
+  assert.doesNotMatch(ask(draft(E(1), P(2, { text: '첨부 파일의 최대 크기는?' }))).out, /차감/, '다른 말에는 붙이지 않음');
+});
+
 test('"법정 공휴일" 은 공휴일이 남으면 됨', () => {
   const file = draftFile(holiday(P(19, { text: '법정 공휴일과 주말을 휴가 일수에서 뺄지?' })));
   assert.equal(run('ask', file).code, 1);
@@ -1056,8 +1063,8 @@ test('마지막 글은 세션 기록에서 센 주소와 결과를 적고, 모�
       const end = run('final', file), text = body(end.out);
       assert.equal(end.code, 0, end.out + end.err);
       const first = name === 'CODEX_THREAD_ID' ? '받은 결과를 기록에서 읽지 못함' : 'HTTP 404';
-      assert.ok(text.includes('\n- 조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음\n- 항목 조사에 쓴 주소 밖에 연 곳 4곳 가운데 본문을 받은 곳 1곳: https://a.example/how (' + first
-        + '), https://b.example/how (본문을 받음), https://c.example/how (HTTP 403), https://d.example/how (curl: (7) Failed to connect to d.example port 443: Could not connect to server)\n'), text);
+      assert.ok(text.includes('\n- 조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음\n- 항목 조사에 쓴 주소 밖에 연 곳 4곳 가운데 쪽을 받은 곳 1곳(찾던 글이 그 쪽에 있었는지는 세지 않음): https://a.example/how (' + first
+        + '), https://b.example/how (쪽을 받음), https://c.example/how (HTTP 403), https://d.example/how (curl: (7) Failed to connect to d.example port 443: Could not connect to server)\n'), text);
       assert.doesNotMatch(text, /충분히 조사함|before\.example|비밀|google/);
       assert.match(text, /^요구사항 확정[^]*이 요구사항으로 구현할까요\?\n$/);
     } finally { delete ENV[name]; }
@@ -1200,7 +1207,7 @@ test('lfm 이 정말 연 곳은 항목의 조사에 다시 써도 세고, 모자
   const text = passes(Object.assign(draft(E(1, { url: PLACES[0] }), P(2)), LFM_ENDED));
   assert.match(text, /\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 그룹 2곳뿐[^\n]*\n- 연 곳 3곳: https:\/\/basecamp\.com[^]*\n## 질문 /);
   const bare = passes(Object.assign(draft(E(1, { url: PLACES[0] }), P(2)), LFM_ENDED, { masters: { failed: '검사를 마치지 못함' } }));
-  assert.match(bare, /\n- 연 곳 3곳: https:\/\/basecamp\.com\/handbook\/benefits-and-perks 본문을 받음, /, 'opened 를 빠뜨려도 기록에서 채움');
+  assert.match(bare, /\n- 연 곳 3곳: https:\/\/basecamp\.com\/handbook\/benefits-and-perks 쪽을 받음, /, 'opened 를 빠뜨려도 기록에서 채움');
 }));
 
 // 2026-12-28 Rocky 8 세션(170r2): lfm 은 두 곳만 열었는데, 그 사이에 항목 때문에 연 법령 쪽까지 세어 돌려보내지 않고 연 곳의 수도 적지 않음
@@ -1248,6 +1255,17 @@ test('WebFetch 로 연 쪽: 표시가 나온 기록에서 그 줄부터만, 받�
   assert.deepEqual(seen(rows), main);
   assert.deepEqual(seen(rows, [mark]), main.concat([['https://sub.example/', 'HTTP 403']]));
   assert.deepEqual(webFetched({}, name), []);
+});
+
+// 2026-12-28 Rocky 8 세션(267ra): 옮긴 주소만 알려 준 답이 "본문을 받음" 으로 세어짐
+test('옮긴 주소만 알려 준 답(300번대)은 받은 쪽으로 세지 않고, 옮겨 간 주소를 열었으면 그 주소만 셈', () => {
+  const old = 'https://about.gitlab.com/handbook/people-group/time-off-and-absence/', moved = 'https://handbook.gitlab.com/handbook/people-group/time-off-and-absence/';
+  const told = 'REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically.\n\n    Original URL: ' + old + '\n    Redirect URL (from the server\'s Location header — server-supplied, not verified): ' + moved + '\n    Status: 301 Moved Permanently';
+  const rows = [{ timestamp: at(1), message: { content: [{ type: 'tool_use', id: 'r', name: 'WebFetch', input: { url: old } }] } }, resultRow(2, 'r', told, 301)].concat(visit(3, 'm', moved));
+  logged(rows, [], (env) => {
+    assert.deepEqual(webFetched(env, 'about.gitlab.com').map((p) => p.result), ['HTTP 301(옮긴 주소만 받음)', '본문을 받음']);
+    assert.deepEqual(openedPages(env, '').map((p) => [p.url, p.result, p.ok, p.answered]), [[old, 'HTTP 301(옮긴 주소만 받음)', false, true], [moved, '본문을 받음', true, true]]);
+  });
 });
 
 // 2026-12-28 macOS Codex 세션: "curl ... | head -c 1500" 으로 <head> 만 받고 "양식 구조 안내 페이지 본문을 열어 확인" 이라고 적었는데 그대로 나감
@@ -1952,7 +1970,44 @@ test('원문이 말하는 조건이 인용에 빠졌으면 원문을 보이고, 
 test('사용자의 말과 견줄 때, 사용자가 하지 않은 말을 정한 내용에 더하지 않았는지 보게 함', () => {
   const file = asked(E(1), P(2, { text: '증빙 파일은 언제 받는가?' })), said = '증빙 파일은 병가만 받아';
   save(file, { ...draft(E(1), P(2, { text: '증빙 파일은 언제 받는가?', decided: '병가 신청에만 증빙 파일 첨부 필수', how: '사용자 답변' })), replies: [said], heard: [{ said, items: [2] }] });
-  assert.match(once(ROOT, 'final', file).out, /^사용자의 말과 항목\. [^\n]*사용자가 하지 않은 말\(필수, 선택, 수, 조건\)을 decided 에 더했으면 뺌\n- "증빙 파일은 병가만 받아" -> #2 /m);
+  assert.match(once(ROOT, 'final', file).out, /^사용자의 말과 항목\. [^\n]*decided 에 더한 말\(필수, 선택, 수, 조건\)을 뺄지는 [^\n]*사용자가 보낸 글 전체로 봄\. 글 어디에도 없는 말만 빼고[^\n]*\n- "증빙 파일은 병가만 받아" -> #2 /m);
+});
+
+// 2026-12-28 Rocky 8 세션(267ra)의 글 그대로. final 이 "반차는 있고 ..." -> #9 짝 하나만 보이며 하지 않은 말을 빼라고 하자 모델이 병가를 지웠고, #23 "병가만" 과 어긋난 글이 확정됨
+const LEAVES = '답할게. 신청은 직원 누구나 하고 승인은 팀장 한 명만 해. 반차는 있고 시간 단위 휴가는 없어. 증빙 파일은 병가만 받아. 알림은 메일로만 보내. PC 랑 휴대폰 둘 다에서 써야 해. 로그인은 지금 쓰는 사내 구글 계정이야. 팀장이 자리를 비우면 인사팀이 대신 승인해. 첫 판에 통계는 필요 없어. 여기에 없는 것은 네가 추천하는 대로 정하고 정한 것을 알려 줘';
+const KINDS = '휴가 종류를 연차, 반차, 기타 중 어디까지 둘지?', NINE = '연차, 반차, 병가. 시간 단위 휴가는 없음';
+const leaves = (nine, to = [23], more = []) => ({ ...draft(E(1), ANSWER(2, '인증 = 기존 사내 구글 계정 로그인', '지금 쓰는 사내 구글 계정으로 로그인'), ANSWER(9, KINDS, nine), ANSWER(10, '승인 흐름을 팀장 승인 한 단계로 할지, 다단계로 할지?', '팀장 한 명이 승인하는 한 단계'),
+  ANSWER(11, '승인자 부재 시 대리 승인자를 지정하는 기능을 둘지?', '팀장이 자리를 비우면 인사팀이 대신 승인'), ANSWER(23, '증빙 파일을 받을 휴가 종류는?', '병가만 증빙 파일 첨부'), ANSWER(24, '알림 수단은?', '메일로만 알림'), ANSWER(25, '사용 기기는?', 'PC 와 휴대폰 모두에서 사용'),
+  ANSWER(26, '첫 판에 통계 화면을 둘지?', '첫 판에는 통계 없음'), ANSWER(27, '신청할 수 있는 사람은?', '직원 누구나 신청'), P(29, { text: '기타 휴가 종류를 둘지?', decided: '기타 휴가 종류는 두지 않음', how: '추천' }), ...more), replies: [LEAVES],
+heard: heard(['답할게', '인사'], ['신청은 직원 누구나 하고', [27]], ['승인은 팀장 한 명만 해', [10]], ['반차는 있고 시간 단위 휴가는 없어', [9]], ['증빙 파일은 병가만 받아', to], ['알림은 메일로만 보내', [24]], ['PC 랑 휴대폰 둘 다에서 써야 해', [25]],
+  ['로그인은 지금 쓰는 사내 구글 계정이야', [2]], ['팀장이 자리를 비우면 인사팀이 대신 승인해', [11]], ['첫 판에 통계는 필요 없어', [26]], ['여기에 없는 것은 네가 추천하는 대로 정하고 정한 것을 알려 줘', '맡김']) });
+const LINK_9 = '{"said":"증빙 파일은 병가만 받아","items":[23,9]}';
+// 견주라는 글까지 받은 파일
+function compared9(to) {
+  const file = draftFile(leaves(NINE, to)), r = once(ROOT, 'ask', file);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^꼴은 모두 맞음/, r.out);
+  return { file, out: r.out };
+}
+
+test('말의 짝을 보일 때 사용자가 보낸 글 전체와, 다른 구절에 있어 빼면 안 되는 말과 이을 줄을 함께 보임', () => {
+  const { out } = compared9();
+  assert.ok(out.includes('\n사용자가 보낸 글 전체: "' + LEAVES + '"\n'), out);
+  assert.ok(out.includes('\n- #9 의 "병가" 은(는) 사용자의 다른 구절 "증빙 파일은 병가만 받아" 에 있으므로 빼지 않음. 그 구절에서 온 말이면 heard 의 그 줄을 이렇게 바꿈: ' + LINK_9 + '\n'), out);
+  assert.equal((out.match(/빼지 않음\. 그 구절에서/g) || []).length, 1, '다른 줄에는 걸리지 않음');
+  assert.doesNotMatch(compared9([23, 9]).out, /빼지 않음\. 그 구절에서/, '이미 이은 것은 알리지 않음');
+});
+
+test('짝을 견준 뒤 정한 내용에서 사용자의 말이 사라지면 한 번 되묻고, 그 뒤에는 막지 않음', () => {
+  const cut = '연차와 반차. 시간 단위 휴가는 없음', { file } = compared9(), back = resend(file, leaves(cut));
+  assert.equal(back.code, 1);
+  assert.match(back.out, /^고칠 것 1건/);
+  assert.ok(back.out.includes('- #9 의 정한 내용에서 "병가" 이(가) 사라짐. 앞의 내용은 "' + NINE + '". 그 말이 있는 곳: 사용자의 말 "증빙 파일은 병가만 받아", #23 "병가만 증빙 파일 첨부". 사용자가 한 말이거나 그 항목과 어긋나면 되살림. 그 구절에서 온 말이면 heard 의 그 줄을 이렇게 바꿈: ' + LINK_9), back.out);
+  assert.equal(once(ROOT, 'ask', file).code, 0, '한 번만 알림');
+  assert.match(body(resend(compared9().file, leaves(NINE, [23, 9])).out), /\| 9 \| [^|]* \| 연차, 반차, 병가\. 시간 단위 휴가는 없음 \|/);
+  const moved = resend(compared9().file, leaves(cut, [23, 30], [ANSWER(30, '병가를 이 화면에 두는가?', '병가를 둠')]));
+  assert.doesNotMatch(moved.out, /사라짐/, '새 번호로 옮긴 말은 사라진 것이 아님');
+  assert.doesNotMatch(resend(compared9().file, leaves('반차와 연차, 병가를 둠. 시간 단위는 없음')).out, /사라짐/, '말만 다듬은 것');
 });
 
 // 법령 주소의 꼴을 가짜 서버의 경로에 둠. curl 설정(CURL_HOME)으로 이름을 돌리면, 경로에 한글이 있을 때 Windows 의 curl 이 그것을 읽지 않아 진짜 사이트로 나감

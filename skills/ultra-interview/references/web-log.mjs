@@ -73,7 +73,8 @@ function webFetch(row, asked, add) {
   parts.filter((c) => c.type === 'tool_use' && c.name === 'WebFetch' && c.input).forEach((c) => { asked.set(c.id, c.input.url); add(c.input.url, null); });
   parts.filter((c) => c.type === 'tool_result' && asked.has(c.tool_use_id)).forEach((c) => {
     const code = Number(row.toolUseResult && row.toolUseResult.code) || 0;
-    if (code) add(asked.get(c.tool_use_id), code < 400 ? '본문을 받음' : 'HTTP ' + code, code < 400, true);
+    // 300번대는 옮긴 주소만 알려 준 것이라 쪽을 받은 것이 아님. 옮긴 주소를 열었으면 그 주소를 따로 셈
+    if (code) add(asked.get(c.tool_use_id), code < 300 ? '본문을 받음' : 'HTTP ' + code + (code < 400 ? '(옮긴 주소만 받음)' : ''), code < 300, true);
     else if (c.is_error) add(asked.get(c.tool_use_id), '오류로 받지 못함', false);
   });
 }
