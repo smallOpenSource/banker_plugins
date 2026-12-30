@@ -64,6 +64,7 @@
 | skills/audit-web-page |  |  |  |  |  |
 | skills/build-testbox |  |  |  |  |  |
 | skills/cleansing-memory |  |  |  |  |  |
+| skills/cli-guide |  |  |  |  |  |
 | skills/codebase-video |  |  |  |  |  |
 | skills/compact-copy |  |  |  |  |  |
 | skills/compact-wiki |  |  |  |  |  |
