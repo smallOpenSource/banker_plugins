@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { branchOnly, isBackedTwice, isToldBy } from "./claim-basis.mjs";
+import { branchOnly, isBackedTwice, isToldBy, stateSources } from "./claim-basis.mjs";
 import { brokenAt, countWait } from "./dead-end.mjs";
 import { isOpened, leftOut, placesIn, seenByVoters, urlsIn } from "./left-out.mjs";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
@@ -1968,4 +1968,30 @@ test("열지 않고 지운 줄: 새로 연 쪽의 받은 글에 그 자료의 �
   assert.equal(left("상반된 보고", "Electron"), 0, "견줄 이름이 없으면 모름");
   assert.equal(left("Node 24.21 부터 고쳐졌다는 보고", "fixed in v24.21"), 0);
   assert.equal(left("Node 24.21 부터 고쳐졌다는 보고", "fixed in v22.3"), 1);
+});
+
+// ---------- PR 과 이슈의 상태 ----------
+
+// 2026-12-30 Rocky 8 세션(271r)의 값. 상태와 코드의 동작을 묶었고 저마다 출처가 하나인데, 두 대목에 retryDelay 가 있어 "높음" 이었다
+const PR_API = "https://api.github.com/repos/nodejs/node/pulls/64017", TIED = "Windows 재시도 대기 계산(retryDelay 를 1000 으로 나눔)을 고치려던 PR #64017 은 병합되지 않고 닫혔다. 현재 main 의 Windows 대기는 Sleep(i * retryDelay) 로 나누지 않는다.";
+const DIVIDED = "This also fixes the `retryDelay` calculation on Windows where the `retryDelay` is divided by `1000`", SLEEPS = "Sleep(i * retryDelay);";
+test("확신의 상한: PR 이나 이슈의 상태를 말하는 주장은 그 상태를 말하는 출처가 둘이 아니면 보통까지", () => {
+  const top = (claim, sources) => finishWrong((d) => {
+    Object.assign(d.claims[1], { claim, sources: sources.map(([url, quote]) => ({ url, quote })) });
+    for (const [url] of sources) if (!d.pages.some((p) => p.url === url)) d.pages.push({ url, primary: true, read: true });
+    for (const v of d.claims[1].votes) v.why = "주장과 소스: 같음";
+  });
+  assert.match(top(TIED, [[PR_API, DIVIDED], [NODE_FILE, SLEEPS]]), /^C-1: 확신은 "보통" 까지임\(PR 이나 이슈의 상태\(병합, 닫힘\)를 말하는 대목이 서로 다른 출처 둘에 없음\. "보통" 으로 적거나, 상태와 코드의 지금 동작을 두 주장으로 나눠 표를 다시 받음\)$/);
+  // 나눈 두 주장
+  const STATE = "PR #64017 은 병합되지 않고 닫혔다", CODE = "현재 main 의 Windows 대기는 Sleep(i * retryDelay) 이고 retryDelay 를 나누지 않는다";
+  const CLOSED = '"number": 64017, "state": "closed", "merged": false', LANDED = [REPORT, "closed #64017 in favor of #64698. Landed in 5a9fd828"];
+  assert.equal(top(STATE, [[PR_API, CLOSED], LANDED]), "");
+  assert.match(top(STATE, [[PR_API, CLOSED], ["https://github.com/nodejs/node/pull/64017", "64017 Closed"]]), /다른 쪽의 대목을 출처로 더해 표를 다시 받음\)$/, "같은 PR 의 웹 쪽과 API 쪽은 한 출처");
+  assert.match(top(CODE, [[NODE_FILE, SLEEPS]]), /까지임\(출처가 하나\)$/);
+  assert.equal(top(CODE, [[NODE_FILE, SLEEPS], [DOC, "wait of retryDelay milliseconds longer on each try"]]), "");
+});
+test("PR 이나 이슈의 상태를 말하는 주장인지: 다른 것이 닫히거나 합쳐졌다는 말은 걸지 않음", () => {
+  const isState = (claim) => stateSources({ claim, sources: [] }) !== null;
+  for (const s of [TIED, "이슈 #64016 은 PR #64698 로 고쳐져 닫혔다", "nodejs/node#64698 은 2026-08-20 에 머지됐다", "The pull request was closed without being merged", "Issue 64016 is closed", "PR #64017 은 대기 계산을 고친다. 병합되지 않고 닫혔다", "이슈는 닫힘"]) assert.equal(isState(s), true, s);
+  for (const s of ["파일 핸들이 닫힌 뒤에만 지워진다", "rmSync on a closed file throws EBADF", "이슈 #64016 은 파일 핸들이 닫힌 뒤에도 실패한다는 보고다", "이슈 #64016 은 닫힌 파일 핸들에서 난다", "PR #5 는 closed file 에서 던지는 오류를 바꿨다", "The issue says the handle is closed too late", "PR #5 는 두 목록을 병합하는 함수를 더했다", "PR #5 는 나머지 오류도 다시 시도하게 한다", "PR #64698 이 대기 계산을 고쳤다", "두 가지가 병합됐다"]) assert.equal(isState(s), false, s);
 });
