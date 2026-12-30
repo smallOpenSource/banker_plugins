@@ -34,7 +34,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { handOver, slideBrief, slideLines } from './briefs.mjs';
-import { saysOf } from './changed-values.mjs';
+import { deniesOf, saysOf } from './changed-values.mjs';
 import { PF, hashJson, hashPath, readJson, writeJson } from './run-state.mjs';
 
 export const PREVIEWS = 'previews/look.json', SHOTS = 'shots/look.json';
@@ -213,9 +213,13 @@ export function slidesLeft(runDir, screens = withSlides(runDir)) {
 }
 const staleSlides = (screens) => `그림을 찍은 뒤 장이 바뀌었거나 찍지 않은 화면: ${screens.join(', ')}\n할 일: briefing shoot 를 실행. 바뀌지 않은 그림은 다시 찍지 않음`;
 
-const SAME = ['그대로 둠', '고치지 않음'];
+const SAME = ['그대로 둠', '고치지 않음'], MADE_IT = ['고침', '일부 고침'];
 /** The boxes show other texts than before, and the slide says that nothing was done and not what is there now. */
-const unsaid = (r) => Boolean(r.slide?.texts) && SAME.includes(r.slide.result) && !saysOf(r.slide.texts, Object.values(wordsIn(r.slide)).join(' '));
+function unsaid({ slide }) {
+  if (!slide?.texts) return false;
+  if (SAME.includes(slide.result)) return !saysOf(slide.texts, Object.values(wordsIn(slide)).join(' '));
+  return MADE_IT.includes(slide.result) && deniesOf(slide.texts, `${slide.head}\n${slide.body}`);
+}
 const WRONG = 'agents/briefing-wrong.json', RETRIES = 3, KINDS = { fits: isWrong, texts: unsaid };
 function wrongOf(runDir) {
   try { return readJson(join(runDir, WRONG)).slides ?? {}; } catch { return {}; }
@@ -242,12 +246,12 @@ function refusedNow(runDir, screens) {
 }
 export const slidesPassed = (runDir, screens) => refusedNow(runDir, screens).filter((x) => !x.stops.length).map((x) => x.r.id);
 
-const UNSAID = '상자 안 글자가 두 화면에서 다른데 장의 글이 그것을 말하지 않음';
+const UNSAID = '상자 안 글자가 두 화면에서 다른데 장의 글이 그것을 말하지 않음', DENIED = '상자 안 글자가 두 화면에서 다른데 장의 글은 바꾸지 않았다고만 함';
 /** Whoever looked has the last word, until RETRIES: only a slide or a picture that is made again gets another answer. */
 export function slidesWrong(runDir, screens = withSlides(runDir)) {
   const wrong = refusedNow(runDir, screens).filter((x) => x.stops.length);
   if (!wrong.length) return '';
-  const why = ({ r, stops }) => [stops.includes('fits') ? fitsOf(r) : '', stops.includes('texts') ? `결과 표시가 "${r.slide.result}" 이고 ${UNSAID}` : ''].filter(Boolean).join('. ');
+  const why = ({ r, stops }) => [stops.includes('fits') ? fitsOf(r) : '', stops.includes('texts') ? `결과 표시가 "${r.slide.result}" 이고 ${SAME.includes(r.slide.result) ? UNSAID : DENIED}` : ''].filter(Boolean).join('. ');
   return [`글이나 결과 표시가 그림과 다른 장 ${wrong.length}개`, ...wrong.flatMap((x) => [`  ${x.r.id}(${x.r.file} 의 slides[${numberIn(x.r.id) - 1}]): ${why(x)}${x.again ? `. 고쳐서 다시 본 횟수 ${x.again}` : ''}`, ...slideLines(x.r.slide).map((l) => `    ${l}`)]),
     '할 일: 그 장의 now, head, body 를 그림과 바뀐 값에 맞게 고침. 결과 표시가 다르면 그 문제를 실제로 고친 항목의 번호를 그 장의 items 에 더함(다른 화면의 항목도 됨). 고침인데 남은 것이 있으면 body 에 남은 것을 적음. 상자 안 글자가 달라졌으면 무엇이 무엇으로 바뀌었는지 화면의 글자 그대로 적음(긴 글은 한 낱말이면 됨). 검토한 쪽이 적은 fits 는 고치지 않음',
     `${RETRIES}번 고쳐서 다시 보아도 다르면 그 장은 더 막지 않고, 남은 까닭을 결과 보고에 그대로 적음. 고치지 않고 다시 부른 것은 세지 않음`,

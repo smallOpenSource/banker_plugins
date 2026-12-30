@@ -12,6 +12,7 @@
 //   textDiff(a, b)                 { cur, aft }: the texts that one list has more often than the other, or null when none
 //   quoted(list)                   the first of them in quotes, long ones cut, and how many there are besides
 //   saysOf(texts, words)           whether `words` name a text that came, or where none came one that is gone
+//   deniesOf(texts, words)         whether `words` say that something stayed or was not done, and nowhere what changed
 // A change set gave a date field another date, which its item had not asked for. The slides said that the date had stayed,
 // and the user was told nothing. Nothing here judges a change: it is put before the one who looks and before the user.
 // Another wrote the state of a seat in the place of its floor, and nobody learned that the floor was gone.
@@ -133,6 +134,18 @@ export function saysOf({ cur, aft }, words) {
   const plain = (text) => wordsOf(text.normalize('NFC').toLowerCase()), [was, now] = [cur, aft].map((list) => list.flatMap(plain)), come = more(now, was), wanted = come.length ? come : more(was, now);
   const names = (t, w) => (w.length > ENOUGH ? t.startsWith(w.slice(0, ENOUGH)) : t.startsWith(w) && !/^\d/.test(t.slice(w.length)));
   return !wanted.length || plain(words).some((t) => wanted.some((w) => names(t, w)));
+}
+
+/** The parts of a sentence that say something of their own: "2층은 그대로 두고 | 상태를 덧붙임". */
+const CLAUSE = /[.,;\n]\s*|(?<=[가-힣](?:고|며|되|면서|지만|는데)|\s채로?)\s+/u;
+const NOT_DONE = /지(?:는|도)?\s*(?:않(?!으면|은|는)|못)|(?:변경|변화|차이)(?:한 것|된 것)?(?:은|는|이|가|도)?\s*없/, STAYED = /그대로|현재대로|지금(?:대로|처럼)|유지/;
+/** Words for a change of a text. One that only makes it larger or darker is none. */
+const TOLD = /덧붙|붙[이임여어인]|더[하한함해]|추가|바[꾸꿈꿨뀌뀐뀜꿔]|고[치친침쳐쳤]|달라|넣|없[애앤앰]|[뺐뺀뺌]|빼|지[우운움워]|함께|표시(?:[하한함해된됨]|\s*$)|적[어음]|알[려리림]|구분/;
+/** One clause that tells of the change is enough. A slide with the result 고침 said only that the text had stayed. */
+export function deniesOf(texts, words) {
+  const clauses = words.normalize('NFC').split(CLAUSE).filter(Boolean), done = clauses.filter((c) => !NOT_DONE.test(c));
+  if (done.length === clauses.length && !clauses.some((c) => STAYED.test(c))) return false;
+  return !done.some((c) => TOLD.test(c) && !STAYED.test(c)) && !saysOf(texts, done.join(' '));
 }
 
 /** 2층 and 3층 are one word here, and a time or a number none: those change with the data. What the source still writes is only not shown now. */

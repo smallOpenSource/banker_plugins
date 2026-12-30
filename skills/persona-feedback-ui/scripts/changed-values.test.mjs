@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { madeLines } from './lib/agent-files.mjs';
-import { changedHere, changedValues, droppedHere, droppedIn, droppedLine, quoted, saysOf, textDiff, valueLine } from './lib/changed-values.mjs';
+import { changedHere, changedValues, deniesOf, droppedHere, droppedIn, droppedLine, quoted, saysOf, textDiff, valueLine } from './lib/changed-values.mjs';
 import { hashJson, readJson, writeJson } from './lib/run-state.mjs';
 
 import { answer, change, item, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
@@ -123,6 +123,15 @@ test('the texts of two boxes, and whether a slide names one that came', () => {
   for (const [words, expected] of [['자리 이름과 층을 그대로 둠 A1 이름과 층 표시는 바뀌지 않음', false], ['예약됨 표시와 재선택 방지는 추가하지 않아 A1을 처음 화면에서 다시 선택할 수 있음', false], ['층 표시 대신 이용 가능으로 보임', true]]) assert.equal(saysOf(texts, words), expected, words);
   assert.deepEqual([saysOf({ cur: ['3/4'], aft: ['12/2'] }, '날짜 120개'), saysOf({ cur: ['3/4'], aft: ['12/2'] }, '12월로 바뀜')], [false, true]);
   assert.deepEqual([saysOf({ cur: ['2층'], aft: [] }, '그대로 둠'), saysOf({ cur: ['2층'], aft: [] }, '2층이 없어짐')], [false, true]);
+});
+
+// A slide with the result 고침 said this of a box that read 2층 자리 before and 2층 자리 · 예약 마감 after.
+test('a slide that says only that the text stayed denies the change, and an honest one does not', () => {
+  const texts = textDiff(['2층 자리'], ['2층 자리 · 예약 마감']), all = (expected, list) => { for (const words of list) assert.equal(deniesOf(texts, words), expected, words); };
+  all(true, ['자리 층수 표시는 현재대로 둠\n2층 자리라는 글자를 바꾸지 않음', '층수 표시를 유지함', '2층이라는 말에는 변경이 없음', '안내의 글자 크기를 키움\n2층 자리라는 글자는 그대로임', '층수는 그대로 두고 예약 마감은 더하지 않음', '상태를 표시하지 않음']);
+  all(false, ['2층이라는 말은 그대로 두고 상태를 덧붙임', '층수 뒤에 상태를 붙임\n2층 자리라는 글자는 바꾸지 않음', '2층 자리라는 글자를 바꾸지 않고 예약 마감을 더함', '2층 자리는 그대로이고 뒤에 예약 마감이 보임', '2층 자리는 그대로 둔 채 상태를 표시함',
+    '좌석 상태를 글자로 표시\n층 안의 위치는 표시하지 않음', '좌석을 상태로 구분\n눌린 모습은 별도로 표시하지 않음', '좌석 상태를 색뿐 아니라 글자로 알림', '20분 안에 앉지 않으면 취소됨을 보임', '2층 자리']);
+  assert.deepEqual([deniesOf(textDiff(['2층 자리'], []), '2층 자리를 그대로 둠\n다른 글은 바꾸지 않음'), deniesOf(textDiff(['2층 자리'], []), '이름은 그대로 두고 2층 자리를 없앰')], [false, false]);
 });
 
 test('one word of what came is always enough: numbers, nothing left, marks, a long word, a long box', () => {

@@ -171,9 +171,9 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 
 ## 결과 보고
 
-`finish` 의 출력을 자르지 않고(`head`, `tail` 없이) 끝까지 읽는다. 답은 맨 끝의 `결과 보고에 그대로 옮길 줄` 을 통째로 붙이는 것으로 시작한다. 데이터셋의 출처 표시와 라이선스도 그 안에 있다. 보내기 전에 건 예약을 거둔다("두 확인"). 그 아래에 경로, 항목마다의 상태, 한계를 적는다. 아래를 빠뜨리지 않는다.
+`finish` 의 출력을 자르지 않고(`head`, `tail` 없이) 끝까지 읽는다. 답은 맨 끝의 `결과 보고에 그대로 옮길 줄` 을 통째로 붙이는 것으로 시작한다. 데이터셋의 출처 표시와 라이선스도 그 안에 있다. 보내기 전에 건 예약을 거둔다("두 확인"). 그 아래에 항목마다의 상태와 한계를 적는다. 아래를 빠뜨리지 않는다.
 
-- 결과 파일의 경로: `out/mock.html`, `out/modify.html`, `out/01-uiux-improvement.html`, `out/02-persona-feedback.html`, `out/mirror.html`, `out/presentational.html`, `out/reviews.html`
+- 결과 파일의 경로 일곱(옮길 줄의 맨 앞에 있음): `out/mock.html`, `out/modify.html`, `out/01-uiux-improvement.html`, `out/02-persona-feedback.html`, `out/mirror.html`, `out/presentational.html`, `out/reviews.html`
 - 구현한 항목과 그 가운데 일부만 해소한 항목, 거절과 보류한 항목, 시안 없이 승인한 항목, 보지 못한 조합
 - 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받았으면 그 사실
 - 아무도 보지 않은 시안 그림이 있으면 그 사실. 열지 않은 그림을 확인했다고 적지 않음

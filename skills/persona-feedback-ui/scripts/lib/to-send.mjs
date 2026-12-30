@@ -13,7 +13,7 @@ const FILE = 'to-send.json', SHOWN = 3;
 /** What is said of each text and what comes below it. */
 const TEXTS = {
   1: { called: '확인 1의 글', below: "'물을 것' 의 물음을 번호 목록으로" }, 2: { called: '확인 2의 글', below: "'물을 것' 의 물음을 번호 목록으로" },
-  finish: { called: "finish 가 낸 '결과 보고에 그대로 옮길 줄'", below: '결과 파일의 경로와 나머지 보고를' },
+  finish: { called: "finish 가 낸 '결과 보고에 그대로 옮길 줄'", below: '나머지 보고를' },
 };
 
 /** Without a session nothing will ask, so nothing is kept. */

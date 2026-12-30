@@ -159,7 +159,7 @@ function done(t) {
 
 test('a last report that shortened or left out lines is sent back once, with the whole text', (t) => {
   const dir = done(t), reply = `개선을 마쳤습니다.\n${LINES.slice(0, 1).join('\n')}\n데이터셋은 공개 자료입니다.`, reason = stopAt(dir, { last_assistant_message: reply });
-  assert.match(reason, /finish 가 낸 '결과 보고에 그대로 옮길 줄' 가운데 5줄이 빠지거나 바뀜\(예: 항목으로 만들지 않음: O17[^\n]*그 아래에 결과 파일의 경로와 나머지 보고를 적어 지금 다시 보냄/);
+  assert.match(reason, /finish 가 낸 '결과 보고에 그대로 옮길 줄' 가운데 5줄이 빠지거나 바뀜\(예: 항목으로 만들지 않음: O17[^\n]*그 아래에 나머지 보고를 적어 지금 다시 보냄/);
   assert.equal(between(reason), LINES.join('\n'));
   assert.equal(stopAt(dir, { last_assistant_message: '다 끝났습니다' }), null, 'a later answer is no report');
 });

@@ -437,6 +437,19 @@ test('a slide that says that nothing was done names the text that its box shows 
   assert.doesNotMatch((await build(dir)).err, /그림과 다른 장/);
   assert.ok(madeLines(dir).join('\n').includes('상자 안 글자가 달라졌는데 장의 글이 말하지 않은 채 남은 장 1개\n  S01 5번째 장 상자 안 글자: 현재 화면에만 "2층 자리". 개선 화면에만 "이용 가능"'));
 });
+test('a slide with the result 고침 that says only that nothing changed is sent back, three times at most, and an honest one is not', async (t) => {
+  const dir = await briefed(t), NTH = 'S01 2번째 장', change1 = (head, body) => change(dir, S1, (d) => { Object.assign(d.slides[1], { head, body }); });
+  updateRun(dir, (r) => { Object.assign(r.phases.compare, { status: 'done', startedAt: '2026-01-02T03:04:05.000Z', elapsedMs: 1, totalElapsedMs: 1 }); });
+  change(dir, INDEX, (d) => { for (const s of d.shots) if (s.boxes['#save']) s.texts = { '#save': [s.name.startsWith('cur-') ? '2층 자리' : '2층 자리 · 예약 마감'] }; });
+  const shoot = async () => (await ok(pf(dir, 'briefing', 'shoot'))).out, denied = new RegExp(`${NTH}\\([^\\n]*: 결과 표시가 "일부 고침" 이고 상자 안 글자가 두 화면에서 다른데 장의 글은 바꾸지 않았다고만 함`);
+  change1('층수라는 말은 그대로 두고 상태를 덧붙임', '나머지는 바꾸지 않음');
+  assert.doesNotMatch(await shoot(), denied);
+  for (const n of [0, 1, 2]) { change1('자리 층수 표시는 현재대로 둠', `2층 자리라는 글자를 바꾸지 않음 ${n}`); assert.match(await shoot(), denied); }
+  change1('자리 층수 표시는 현재대로 둠', '2층 자리라는 글자를 바꾸지 않음 3');
+  const out = await shoot();
+  assert.doesNotMatch(out, denied);
+  assert.match(out, new RegExp(`더 막지 않는 장: [^\\n]*${NTH}`));
+});
 test('a slide that is refused in every form stops nothing after three mended ones, and the user reads why', async (t) => {
   const dir = await briefed(t), NTH = 'S01 2번째 장', shoot = async () => (await ok(pf(dir, 'briefing', 'shoot'))).out, mend = (text) => change(dir, S1, (d) => { d.slides[1].body = text; });
   updateRun(dir, (r) => { Object.assign(r.phases.compare, { status: 'done', startedAt: '2026-01-02T03:04:05.000Z', elapsedMs: 1, totalElapsedMs: 1 }); });
