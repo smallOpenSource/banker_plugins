@@ -17,7 +17,7 @@ const urlsOf = (claim) => (Array.isArray(claim.sources) ? claim.sources : []).ma
 // 문서와 소스를 함께 출처로 단 주장
 export const isMixed = (claim) => { const code = urlsOf(claim).map(isCode); return code.includes(true) && code.includes(false); };
 // 검증자가 까닭의 끝에 적은 "주장과 소스: 같음" 이나 "다름". 없으면 빈 글. 문서와 소스를 견주게 하면, 둘의 차이를 바로 말한 주장이 반증으로 떨어진다
-export const sameSaid = (why) => Array.from(why.matchAll(/주장과 소스 ?: ?(같음|다름)/g), (m) => m[1]).pop() ?? '';
+export const sameSaid = (why) => Array.from(why.replace(/[*`]/g, '').matchAll(/주장과 소스 ?: ?(같음|다름)/g), (m) => m[1]).pop() ?? '';
 
 // 공백과 따옴표를 빼고 견주어, 옮긴 조각이 있는 첫 줄과 끝 줄을 찾는다. 없으면 null
 function placeOf(text, quote) {

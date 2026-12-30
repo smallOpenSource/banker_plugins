@@ -1,9 +1,13 @@
 // 열어 보라고 돌려보낸 자료를 기억해, 열지 않고 목록에서 지운 것을 가린다. 의존성 없음, Node 16.7 이상.
 // 2026-12-29 Windows 세션(255w)이 "검색 요약에서만 봄" 이라고 적은 자료 둘을 열지 않고 지우자, 보고서가 "적은 각도와 연 쪽을 모두 읽음" 이라고 했다.
-import { fetched, isSearchPage, parsed } from './open-log.mjs';
-import { addressKey, ownPages } from './web-log.mjs';
+import { BODY, fetched, isSearchPage, parsed } from './open-log.mjs';
+import { textOf } from './page-text.mjs';
+import { addressKey, openedPages, ownPages, toolOutputs } from './web-log.mjs';
 
-const urlsIn = (s) => (s.match(/https?:\/\/[^\s|)>\]"'`,]+/g) ?? []).map((u) => u.replace(/[.;:]+$/, ''));
+// 주소 바로 뒤에 붙여 쓴 조사와 어미("pulls/64017을", "fs.html에서는"). 한글 경로("/법령/도로교통법", "/wiki/C언어")는 목록에 없는 말이라 남는다
+const TAIL = /(?<=[\w/%~-])(?:(?:으로|로|에서|에게|에|까지|부터|과|와|처럼|보다|이라고|라고|이라는|라는|이란|란|이라|라|이며|며|이고|고|이나|나|이다|다|임|인|입니다|만|뿐)?(?:은|는|도|만|의)?|이|가|을|를|및|등)$/;
+// 글에 적힌 주소들. 괄호는 짝이 맞고 안에 한글이나 주소가 없을 때만 주소로 본다("/wiki/Foo_(bar)" 는 주소, "/64017(병합됨)" 은 설명)
+export const urlsIn = (s) => (s.match(/https?:\/\/(?:\([^\s():\uac00-\ud7a3]*\)|[^\s|()>\]"'`,])+/g) ?? []).map((u) => u.replace(/[.;:]+$/, '').replace(TAIL, '').replace(/[.;:]+$/, ''));
 
 // 견줄 낱말. 괄호 안의 형편("검색 요약에서만 봄")은 뺀다. 한글은 조사와 어미가 달라도 같게 앞 두 글자만 본다
 const wordsOf = (s) => [...new Set((s.replace(/https?:\/\/\S+|\([^()]*\)/g, ' ').toLowerCase().match(/[a-z_$][\w$]*|\d+(?:\.\d+)*|[가-힣]{2,}/g) ?? []).map((w) => (/^[가-힣]/.test(w) ? w.slice(0, 2) : w)))];
@@ -32,21 +36,55 @@ export function opensOf(dir, env, mark) {
   return [...new Set([...raw, ...keys(ownPages(env, mark)), ...raw.map((k) => RAW + k)])];
 }
 
+// 이 조사가 그 쪽의 본문을 받았는지 알려 주는 함수. 답은 'read', 'failed'(받지 못함), 'none'(연 기록이 없음), 'unknown'(기록을 읽지 못해 모름)
+// theirs 는 검증자가 연 주소들. 조사를 나눠 맡은 하위 에이전트(Claude Code)가 연 쪽은 받은 것으로 보고, 검증자만 연 쪽은 보지 않는다. 받은 결과를 모르는 것(셸의 curl)은 받은 것으로 둔다
+export function ownReads(dir, env, mark, theirs) {
+  const seen = new Map(), add = (url, ok) => { const key = keyOf(url); seen.set(key, seen.get(key) || ok); }, isVoters = new Set(theirs.map(keyOf));
+  for (const o of fetched(dir)) add(o.url, o.result === BODY);
+  const rows = (list) => list.forEach((p) => add(p.url, p.ok || /^(?:받은 결과를 기록에서|받았는지 모름)/.test(p.result)));
+  let known;
+  const isKnown = () => {
+    if (known === undefined) {
+      known = Boolean(toolOutputs(env)?.some((o) => o.out.includes(mark) || o.input.includes(mark)));
+      rows(ownPages(env));
+      rows((openedPages(env) ?? []).filter((p) => !isVoters.has(keyOf(p.url))));
+    }
+    return known;
+  };
+  return (url) => {
+    if (textOf(dir, url) || seen.get(keyOf(url))) return 'read';
+    const isSure = isKnown(), got = seen.get(keyOf(url));
+    return got ? 'read' : got === false ? 'failed' : isSure ? 'none' : 'unknown';
+  };
+}
+
 // 처음 돌려보낸 때의 글과 그때까지 연 쪽을 남긴다. 다시 돌려보내도 처음 것을 둔다. at 은 함께 돌려보낸 것끼리 같다
 export const remember = (kept, items, opens) => [...kept, ...items.filter((i) => !kept.some((k) => k.text === i.text)).map((i) => ({ ...i, opens, at: kept.length }))];
 
 const saidOf = (k) => `${k.text} ${k.why}`;
+// 글에 이름만 적은 파일들("src/node_file.cc" 는 "node_file.cc"). 제품 이름(Node.js)은 뺀다
+const FILE = /(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.(?:c|cc|cpp|cxx|h|hh|hpp|m|mm|rs|go|pyi?|java|kt|swift|rb|cs|[cm]?[jt]s|[jt]sx|md|html?|json|txt|ya?ml|toml|sh|ps1|php|rst|pdf|xml|diff|patch)(?![\w-])/gi;
+const PRODUCT = /^(?:node|next|vue|nuxt|three|express)\.js$/i;
+// 주소 없이 파일 이름이나 이슈 번호만 적은 자료를, 돌려보낸 뒤에 열었는가. 적은 이름을 모두 열었을 때만이고, 글의 판 번호가 연 주소에 없으면 다른 판일 수 있어 아니라고 본다
+// 2026-12-30 Windows 세션(268w)은 "node_file.cc 원문은 이 세션이 열지 않음" 을 돌려받고 그 파일을 연 뒤 지웠는데, 보고서가 "새로 연 쪽이 없고" 라고 했다
+export function isNamedOpen(k, opens) {
+  const s = saidOf(k).replace(/https?:\/\/\S+/g, ' '), fresh = opens.filter((u) => !k.opens.includes(u)).map((u) => u.replace(RAW, ''));
+  const files = [...new Set((s.match(FILE) ?? []).filter((n) => !PRODUCT.test(n)))], numbers = placesIn(s).length ? [] : numbersIn(s);
+  const versions = files.length ? Array.from(s.matchAll(/(?<![\w.])v?(\d+)\.(?:x|\d+)|\bNode(?:\.js)? v?(\d+)/gi), (m) => m[1] ?? m[2]) : [];
+  const isFile = (u, name) => u.split('/').pop().toLowerCase() === name.toLowerCase().replace(/\.(?:md|html?)$/, u.startsWith('github.com/') ? '$&' : '') && versions.every((v) => new RegExp(`(?<!\\d)${v}(?!\\d)`).test(u));
+  return files.length + numbers.length > 0 && placesIn(saidOf(k)).every((p) => opens.includes(p.key)) && files.every((n) => fresh.some((u) => isFile(u, n))) && numbers.every((n) => fresh.some((u) => u.endsWith(`#${n}`)));
+}
 // 돌려보낸 뒤 열지도, 남기지도 않은 자료. 글이 자료를 가리키면 그것을 연 적이 있는지 보고, 열지 않은 것을 shut 에 적는다
-// 가리키지 않으면 열었는지 바로 알 수 없어 새로 연 쪽의 수(fresh)를 본다. 연 쪽이 같은 때까지 빠진 것보다 적으면 어느 것을 열었는지 모르므로 모두 싣는다
+// 가리키지 않으면 열었는지 바로 알 수 없어 새로 연 쪽의 수(fresh)를 본다. 다른 줄에 주소로 적은 자료를 연 것은 others 로 따로 센다. 연 쪽이 같은 때까지 빠진 것보다 적으면 어느 것을 열었는지 모르므로 모두 싣는다
 // claims 는 주장의 글, open 은 확인하지 못했다고 남긴 글. 남긴 글은 보고서에 그대로 보이므로 말을 바꿔 적었어도 같은 것으로 본다
 export function leftOut(kept, { claims = [], open = [] }, opens, question = '') {
   const isSaid = (k) => claims.some((s) => isAbout(k.text, s)) || open.some((s) => isAbout(k.text, s) || isAbout(k.text, s, question) || isAbout(s, k.text, question));
   const isSame = (a, b) => isAbout(a.text, b.text, a.at === b.at ? undefined : question);
-  const lost = kept.filter((k) => !isOpened(saidOf(k), opens) && !isSaid(k));
+  const lost = kept.filter((k) => !isOpened(saidOf(k), opens) && !isNamedOpen(k, opens) && !isSaid(k));
   const gone = lost.filter((k, i) => !lost.slice(0, i).some((g) => isSame(k, g) || isSame(g, k)));
   const theirs = kept.flatMap((k) => placesIn(saidOf(k)).map((p) => p.key));
-  const freshOf = (k) => new Set(opens.filter((u) => !k.opens.includes(u)).map((u) => u.replace(RAW, '')).filter((u) => !theirs.includes(u))).size;
-  const rows = gone.map(({ text, why, opens: then, at }) => ({ text, why, at, shut: placesIn(saidOf({ text, why })).filter((p) => !opens.includes(p.key)).map((p) => p.said), fresh: freshOf({ opens: then }) }));
+  const newOf = (k) => [...new Set(opens.filter((u) => !k.opens.includes(u)).map((u) => u.replace(RAW, '')))], freshOf = (k) => newOf(k).filter((u) => !theirs.includes(u)).length;
+  const rows = gone.map(({ text, why, opens: then, at }) => ({ text, why, at, shut: placesIn(saidOf({ text, why })).filter((p) => !opens.includes(p.key)).map((p) => p.said), fresh: freshOf({ opens: then }), others: newOf({ opens: then }).length - freshOf({ opens: then }) }));
   const rivals = (r) => rows.filter((o) => !o.shut.length && o.fresh > 0 && o.fresh <= r.fresh).length;
   return rows.filter((r) => r.shut.length || !r.fresh || r.fresh < rivals(r));
 }
@@ -54,7 +92,7 @@ export function leftOut(kept, { claims = [], open = [] }, opens, question = '') 
 // ---------- 검증자가 연 쪽 ----------
 
 const LINKED = /\/(?:pulls?|issues)\/(\d+)/g, NAMED = /(?:\bPR|\bpull request|\bissue|이슈|풀 리퀘스트|#)\s*#?\d{2,}(?:\s*(?:,|과|와|및|and)\s*#?\d{2,})*/gi;
-const numbersIn = (s) => [...new Set([...Array.from(s.matchAll(LINKED), (m) => m[1]), ...(s.replace(/https?:\/\/\S+/g, ' ').match(NAMED) ?? []).flatMap((m) => m.match(/\d{2,}/g))])];
+export const numbersIn = (s) => [...new Set([...Array.from(s.matchAll(LINKED), (m) => m[1]), ...(s.replace(/https?:\/\/\S+/g, ' ').match(NAMED) ?? []).flatMap((m) => m.match(/\d{2,}/g))])];
 
 // 확인하지 못했다고 적은 PR 이나 이슈를 검증자가 열고 적은 말. votes: [{ by, why, urls }]
 // 2026-12-29 Windows 세션(255w)은 "PR 64698 의 병합 여부는 확인하지 않음" 이라고 보냈는데, 검증자 3 은 그 PR 을 열어 merged_at 을 적었다

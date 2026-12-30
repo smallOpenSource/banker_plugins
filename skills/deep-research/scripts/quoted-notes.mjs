@@ -1,0 +1,101 @@
+// 보고서에 그대로 나가는 마무리 글("conflicts", 주소를 단 "missed")과 "읽었다" 고 적은 쪽을, 이 세션이 정말 받은 것과 대조한다. 의존성 없음, Node 16.7 이상.
+// 2026-12-28 macOS Codex 세션(268mx)은 검증자가 잘못 읽은 말을, 그 이슈를 열지 않고 "conflicts" 에 옮겼다. 이슈 64016 에 없는 말이 보고서에 실렸고, "pages" 에는 읽은 쪽으로 적혔다.
+import { isSearchPage, parsed } from './open-log.mjs';
+import { compare } from './page-text.mjs';
+import { numbersIn, urlsIn } from './left-out.mjs';
+
+const text = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+const short = (s) => (s.length > 60 ? `${s.slice(0, 60)}...` : s);
+const bare = (url) => url.replace(/#.*$/, '').replace(/\/$/, '');
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const sourcesOf = (item) => (Array.isArray(item?.sources) ? item.sources : []).filter(isObject);
+const QUOTE = '<그 쪽 원문의 글자 그대로>', isBlank = (s) => !s || /^<[^<>]*>$/.test(s);
+const NO_BODY = '그 쪽의 말을 옮기지 않고, 이 줄 대신 "missed" 에 번호, 주소, 받은 오류를 글로 적음';
+
+// 적을 꼴. ids 가 없으면 "missed" 의 것
+export const noteShape = (ids, urls) => ({ ...(ids ? { id: ids } : {}), sources: urls.map((url) => ({ url, quote: QUOTE })), note: ids ? '<주장과 무엇이 엇갈리는지>' : '<조사하지 못한 것과 그 까닭>' });
+// 이 세션이 쓴 말만. 원문의 대목은 뺀다
+export const saidIn = (item) => (isObject(item) ? [text(item.id), text(item.note)].filter(Boolean).join(': ') : text(item));
+// 견주기에 쓸 글. 이 세션이 쓴 말에 출처의 주소를 붙인다
+export const noteText = (item) => [saidIn(item), ...sourcesOf(item).map((s) => text(s.url))].join(' ').trim();
+// 보고서에 실을 글. 대목을 곁에 두어 읽는 사람이 견줄 수 있게 한다
+export const sayNote = (item) => (isObject(item) ? `${saidIn(item).replace(/[\s.]+$/, '')}. 원문 대목: ${sourcesOf(item).map((s) => `"${text(s.quote)}" ${text(s.url)}${s.unmatched === '' ? '' : ' (원문과 대조하지 못함)'}`).join(' / ')}` : text(item));
+
+// 이 조사의 폴더와 검증자의 폴더에 받아 둔 글과 견준다. 어디서든 같으면 그 대목은 그 쪽에 있다
+function compareAll({ dir, others }, url, quote) {
+  const mine = compare(dir, url, quote);
+  return mine?.same ? mine : others.map((d) => compare(d, url, quote)).find((r) => r?.same) ?? mine;
+}
+
+const isEmpty = (quote) => !quote || quote === QUOTE;
+const noQuote = (url) => ({ say: `근거 대목("quote")이 없음: ${short(url)}` });
+// 원문과 견주지 못한 쪽. 이 세션이 다른 도구로 읽었으면 "대조하지 못함" 으로 싣고, 받지 못했으면 돌려보낸다
+function unseenWrong(ctx, url, quote, why) {
+  if (!['read', 'unknown'].includes(ctx.own(url))) return { say: `본문을 받지 못한 쪽임(${why}): ${short(url)}. ${NO_BODY}` };
+  return isEmpty(quote) ? noQuote(url) : null;
+}
+// 출처 하나. { say, fetch: 받을 주소 } 이거나 null. 견주지 못한 까닭은 s.unmatched 에 둔다
+function sourceWrong(ctx, s) {
+  const url = text(s.url), quote = text(s.quote), u = parsed(url);
+  if (!u || isSearchPage(u)) return { say: `출처가 연 쪽의 주소가 아님: ${short(url) || '(비었음)'}` };
+  const got = compareAll(ctx, url, quote);
+  s.unmatched = got?.same ? '' : got?.why ?? '원문을 받지 않음';
+  if (!got) return { say: `이 세션이 원문을 받지 않은 쪽임: ${short(url)}`, fetch: url };
+  if (got.why) return unseenWrong(ctx, url, quote, got.why);
+  if (isEmpty(quote)) return noQuote(url);
+  return got.same ? null : { say: `받은 원문에 없는 대목임: "${short(got.lost)}" ${short(url)} (원문: ${got.file})` };
+}
+
+// "note" 에 적은 주소와 이슈 번호 가운데 출처에도 주장에도 없는 것
+function looseIn(ctx, sources, note) {
+  const urls = sources.map((s) => bare(text(s.url))), known = [...sources.map((s) => `${text(s.url)} ${text(s.quote)}`), ...ctx.claims.values()].join('\n');
+  return [...new Set([...urlsIn(note).filter((u) => !urls.includes(bare(u))), ...numbersIn(note).filter((n) => !new RegExp(`(?<!\\d)${n}(?!\\d)`).test(known))])];
+}
+
+// 대목을 단 줄
+function objectWrong(ctx, key, item) {
+  const ids = text(item.id).match(/C-\d+/g) ?? [], sources = sourcesOf(item), note = text(item.note), loose = looseIn(ctx, sources, note);
+  return [
+    ...((key === 'conflicts' && ctx.claims.size && !ids.length) || ids.some((id) => !ctx.claims.has(id)) ? [{ say: '"id" 가 있는 주장의 번호(예: "C-1")가 아님' }] : []),
+    ...(isBlank(note) ? [{ say: `"note" 가 비었음. ${key === 'missed' ? '조사하지 못한 것과 그 까닭을' : '읽은 대목이 주장과 무엇이 엇갈리는지'} 적음` }] : []),
+    ...(sources.length ? sources.map((s) => sourceWrong(ctx, s)).filter(Boolean) : [{ say: '"sources" 가 비었음. 이 세션이 받아 읽은 쪽의 주소와 대목을 적고, 없으면 이 줄을 뺌' }]),
+    ...(loose.length ? [{ say: `"note" 에 대목 없이 적은 자료가 있음: ${loose.map(short).join(', ')}. 그 쪽의 대목을 "sources" 에 더하거나 뺌` }] : []),
+  ];
+}
+
+// 글로만 온 "conflicts". 앞의 꼴이거나 검증자의 말을 옮긴 것이다. 글에서 번호와 주소를 옮겨 채운 꼴을 보인다
+function stringWrong(ctx, item) {
+  const ids = [...new Set(item.match(/\bC-\d+/g) ?? [])].filter((id) => ctx.claims.has(id)).join(', '), urls = [...new Set(urlsIn(item))].filter((u) => parsed(u) && !isSearchPage(parsed(u)));
+  const shape = JSON.stringify(noteShape(ids || (ctx.claims.size ? 'C-<번호>' : ''), urls.length ? urls : ['<받아 읽은 주소>']));
+  return [{ say: `글로만 적어 받지 않음: "${short(item)}". 이 꼴로 바꿈: ${shape}. 받아 읽은 대목이 없으면 이 줄을 뺌` }, ...urls.filter((u) => !compareAll(ctx, u, '')).map((u) => ({ say: `이 세션이 원문을 받지 않은 쪽임: ${short(u)}`, fetch: u }))];
+}
+
+// "missed" 의 글에 든 주소. 받지 못한 쪽이면 되고, 본문을 받은 쪽이면 대목이 있어야 한다. 연 쪽 목록에 없는 주소는 research-report.mjs 가 따로 알린다
+function missedWrong(ctx, item) {
+  return urlsIn(item).filter((u) => parsed(u) && !isSearchPage(parsed(u)) && ctx.isListed(u) && !ctx.isShut(u)).flatMap((u) => {
+    const got = compare(ctx.dir, u, '');
+    if (got?.why || (!got && ctx.own(u) === 'failed')) return [];
+    const how = `그 쪽의 말이면 이 꼴로 바꿈: ${JSON.stringify(noteShape('', [u]))}. 찾는 대목이 없었으면 그 까닭을 "pages" 의 "read" 에 적고 여기서는 주소를 뺌`;
+    return [got ? { say: `본문을 받은 쪽을 대목 없이 적음: ${short(u)}. ${how}` } : { say: `이 세션이 원문을 받지 않은 쪽임: ${short(u)}. ${how}`, fetch: u }];
+  });
+}
+
+// 한 줄에서 고칠 것 [{ say, fetch }]
+// ctx: { dir, others: 검증자의 폴더들, own: ownReads 의 답, claims: 번호와 글의 Map, isListed(url): 누가 연 쪽인가, isShut(url): 읽지 못했다고 적은 쪽인가 }
+export function noteWrong(ctx, key, item) {
+  if (isObject(item)) return objectWrong(ctx, key, item);
+  if (!text(item)) return [];
+  return key === 'conflicts' ? stringWrong(ctx, text(item)) : missedWrong(ctx, text(item));
+}
+export const notesWrong = (ctx, data) => ['missed', 'conflicts'].flatMap((key) => (Array.isArray(data[key]) ? data[key] : []).flatMap((item, i) => noteWrong(ctx, key, item).map((w) => ({ ...w, say: `${key} ${i + 1}번째: ${w.say}` }))));
+
+// 읽었다고 적었으나 이 세션이 받은 적이 없는 쪽. 주장의 출처는 대목을 따로 견주므로 뺀다. 기록을 읽지 못해 모르면 묻지 않는다
+export function pagesWrong(own, data, by = new Map()) {
+  const used = data.claims.flatMap((c) => sourcesOf(c).map((s) => bare(text(s.url)))), said = [...new Set((data.pages ?? []).filter((p) => p.read === true).map((p) => text(p.url)))];
+  return said.filter((url) => parsed(url) && !isSearchPage(parsed(url)) && !used.includes(bare(url))).flatMap((url) => {
+    const how = own(url);
+    if (how !== 'none' && how !== 'failed') return [];
+    if (how === 'failed') return [{ url, say: `pages: 본문을 받지 못한 쪽을 읽었다고 적음: ${short(url)}. "read" 에 받은 오류를 적음` }];
+    return [{ url, say: `pages: 이 세션이 연 기록이 없는 쪽을 읽었다고 적음: ${short(url)}. ${by.has(bare(url)) ? '검증자만 연 쪽은 스크립트가 출처 목록에 적으므로 이 줄을 뺌' : '이 줄을 뺌'}. 이 세션이 쓸 쪽이면 fetch 로 받아 읽음` }];
+  });
+}
