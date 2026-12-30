@@ -28,7 +28,7 @@
  *   뒤 턴에서는 모두 합쳐 한 번만 막는다. 여러 번 막으므로 stop_hook_active 가 아니라 기록에 남은 이 훅의 말을 센다. 뒤에서 도는
  *   일이 있거나 사용자가 그만두라고 했으면 막지 않는다. `[넘길 글]`(다른 스킬이 부른 때)은 글이 나온 것이고 답으로 보내지 않는다.
  * - lfm-report.mjs(lfm)도 같은 횟수로 막는다. 검사가 두 번 돌려보내자 "통과하지 못했다" 는 답으로 끝낸 세션이 있었다. 마지막 검사가
- *   청한 것과 명령은 new 가 만든 폴더의 기록(.start.json)에서 읽는다. 폴더가 없거나(clean 이 지움), 다른 스킬이 불렀거나(--next),
+ *   청한 것과 명령은 new 가 만든 폴더의 기록(.start.json)에서 읽는다. 둘째부터는 되풀이하지 않고, 하나도 돌려보내지 않는 finish 하나만 청한다. 폴더가 없거나(clean 이 지움), 다른 스킬이 불렀거나(--next),
  *   이번 턴에 다른 스킬도 불렀거나, 글이 이미 나왔으면 막지 않는다. 검사를 한 번도 받지 않은 때는 "웹 조사 불가" 와 물음으로 끝낸 답, 스크립트를 부르지 않은 뒤 턴도 둔다.
  * - research-report.mjs(deep-research)도 lfm 과 같은 횟수로, 같은 까닭으로 막는다. 조사만 하고 "검증 절차를 거치지 않았다" 고 스스로 적은 답으로 끝낸
  *   세션이 있었다. 할 일은 기록에 남은 마지막 check 나 offline 의 출력에서 읽는다. 이 대화에서 스스로 불린 deep-research 만 보므로 다른 스킬이 부른 턴에는
@@ -74,7 +74,7 @@ const CLOSE = '[보낼 글 끝]';
 const NONE = '[보낼 글 없음]';
 const HANDED = '[넘길 글]'; // 부른 스킬에 넘긴 글. 답으로 보내지 않음. 앞만 잘라 본 출력(head)도 있어 여는 표지를 봄
 const SETUP = 'setup-check.'; // 부르는 것 자체가 글을 냄
-const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final', 'lfm-report.mjs': 'check', 'research-report.mjs': 'check|offline', 'visual-loop.mjs': 'report', 'vendor-check.mjs': 'final', 'play-qa.mjs': 'report' }; // 스크립트마다 보낼 글을 내는 명령
+const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final', 'lfm-report.mjs': 'check|finish', 'research-report.mjs': 'check|offline', 'visual-loop.mjs': 'report', 'vendor-check.mjs': 'final', 'play-qa.mjs': 'report' }; // 스크립트마다 보낼 글을 내는 명령
 const INTERVIEW = 'interview.mjs';
 const LFM = 'lfm-report.mjs';
 const RESEARCH = 'research-report.mjs';
@@ -411,7 +411,25 @@ function unfinishedLfm(answer, state, jsonl) {
   try { start = JSON.parse(readFileSync(join(dir, '.start.json'), 'utf8')); } catch { return ''; } // 폴더를 지웠으면 이어 갈 수 없음
   if (start.next || (start.sent && !state.refused) || !lfmCalls(jsonl).alone) return '';
   if (!start.again && mayStop(answer, state)) return '';
-  return unfinishedReport(start, file, dir);
+  return state.blocks && start.again && start.file ? closingReport(start, dir, jsonl) : unfinishedReport(start, file, dir);
+}
+
+const OUT_ARG = /--out(?:=|\s+)(?:"([^"\n]+)"|'([^'\n]+)'|([^\s<"']+))/;
+/** 마지막으로 부른 lfm 이 받은 --out. new 에 넘기지 않아 스크립트가 모를 때 씀. 셸이 풀 글자가 든 것은 버림. */
+function outOf(jsonl) {
+  const calls = jsonl.split('\n').filter((l) => /lfm/.test(l)).map(parsed).filter((e) => e && !e.isSidechain).flatMap(skillsIn).filter(isLfm);
+  const [, ...found] = OUT_ARG.exec(calls.pop()?.args ?? '') ?? [], out = found.find(Boolean) ?? '';
+  return /["`$]/.test(out) ? '' : out;
+}
+
+/** 한 번 막은 뒤에도 멈췄을 때의 이유. 같은 일을 되풀이해 청하자 세 번 다 멈춘 세션이 있어(272r), 돌려보내지 않는 명령 하나만 청함. */
+function closingReport(start, dir, jsonl) {
+  const out = start.out ? '' : outOf(jsonl);
+  return [
+    `${LFM_UNFINISHED} 검사가 청한 것은 더 하지 않아도 됩니다. 사용자에게 묻지 않고, 같은 턴에서 이 명령 하나만 실행합니다: ${lfmCommand('finish', dir)}${out ? ` --out "${resolve(start.cwd ?? '', out)}"` : ''}`,
+    `이 명령은 다시 돌려보내지 않습니다. 확인하지 못한 줄은 빼고, 무엇을 왜 뺐고 무엇이 남았는지 한계에 적은 글과 결과 파일을 냅니다. 빈 곳을 지어내 채우지 않습니다.`,
+    `${OPEN} 이 나오면 그 출력의 [지금 할 일] 을 하고, 그 글을 글자 그대로 마지막 답으로 보냅니다. 사용자가 그만두라고 직접 말했을 때만 그 말에 맞는 답을 다시 보내고 끝냅니다. 이 확인이 있었다는 말은 하지 않습니다.`,
+  ].join('\n');
 }
 
 /** start 는 new 가 만든 폴더의 기록. again 과 brief 는 마지막 check 가 청한 명령과 글이고, 검사를 받은 적이 없으면 없음. */

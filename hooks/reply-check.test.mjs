@@ -459,6 +459,24 @@ test("lfm: 검사가 돌려보낸 채 끝내면 막고, 마지막 check 가 청�
   assert.equal(lfmStop([begun, first, tool({ command: `node "${LFM}" check "${file}" "${dir}" | tail -1` }, "[지금 할 일] clean 을 실행한 뒤 보냄")]), "", "지난 글을 잘라 봄");
 });
 
+// 2026-12-28 Rocky 8 의 Claude Code 세션(272r): 같은 일을 세 번 청하자 세 번 다 멈춰 글 없이 끝남. --out 은 new 에 넘기지 않았음
+test("lfm: 한 번 막은 뒤에도 멈추면 돌려보내지 않는 finish 하나만 청함. 모르던 --out 은 부른 말에서 찾음", () => {
+  const { dir, begun, check } = study("--no-questions"), first = [begun, check()], home = dirname(dir), told = blockedBy(lfmStop(first));
+  assert.doesNotMatch(lfmStop(first), /\bfinish\b/, "처음에는 알려 주지 않음");
+  for (const items of [[...first, told], [...first, told, check(), told]]) {
+    const reason = lfmStop(items, { stop_hook_active: true });
+    assert.match(reason, /^lfm 의 글이 아직 나오지 않았습니다\. [^\n]*이 명령 하나만 실행합니다: /);
+    assert.ok(reason.includes(`: node "${LFM}" finish "${dir}" --out "${join(home, "lfm.md")}"\n`), reason);
+    assert.doesNotMatch(reason, /마지막 check 가 청한 것|" check "/);
+  }
+  assert.equal(lfmStop([...first, told, tool({ command: `node "${LFM}" finish "${dir}"` }, printed(STOPPED))], { stop_hook_active: true }), "", "글이 나와 그대로 보냄");
+  assert.match(lfmStop([...first, told, tool({ command: `node "${LFM}" finish "${dir}"` }, printed("낸 글"))], { stop_hook_active: true }), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다/);
+  const known = study("--out 낸것.md"), ran = known.check();
+  assert.ok(lfmStop([known.begun, ran, told]).includes(` finish "${known.dir}"\n`), "new 가 --out 을 받음");
+  const none = study();
+  assert.doesNotMatch(lfmStop([none.begun, told]), /\bfinish\b/, "검사를 받은 적이 없음");
+});
+
 test("lfm: 시작하고 검사를 받지 않은 채 끝내면 막음. 웹이 막혔다는 답과 분야를 좁히는 물음은 둠", () => {
   const { dir, file, begun } = study("--out lfm.md"), plain = study();
   const reason = lfmStop([begun]);

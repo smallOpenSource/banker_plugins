@@ -403,7 +403,7 @@ function askMeaning(dir, rows, again, { cellsOf, before, differs }) {
   const wrong = rows.map((r) => [r, cellsOf(r) ? meaningProblem(r, cellsOf(r), differed(r)) : 'new']).filter(([, p]) => p);
   const fix = wrong.filter(([, p]) => p !== 'new'), show = wrong.slice(0, AT_ONCE).map(([r]) => r);
   const back = (r) => (before(r) ? `. 앞에서 "같음" 이던 이름 "${before(r).name}" 으로 되돌리면 다시 묻지 않음` : '');
-  const out = wrong.map(([row]) => ({ row, why: verdictIn(cellsOf(row)) === '버림' ? `${ABANDONED}를 말하는 구절이라고 적고 고치지 않음` : differed(row) ? '구절이 관행과 다른 말을 한다고 적고 고치지 않음' : '구절이 이 관행을 말하는지 가리지 못함' }));
+  const out = wrong.map(([row]) => ({ row, why: verdictIn(cellsOf(row)) === '버림' ? `${ABANDONED}를 말하는 구절이라고 적고 고치지 않음` : differed(row) || verdictIn(cellsOf(row)) === '다름' ? '구절이 관행과 다른 말을 한다고 적고 고치지 않음' : '구절이 이 관행을 말하는지 가리지 못함' }));
   const todo = ([r, p]) => {
     if (p !== 'new') return `${p}${back(r)}`;
     return before(r) ? `이름만 바뀜. "${r.id} | <같음이나 다름>" 만 적음` : `아직 적지 않음. 누가: ${whoHint(r)}. 언제: ${whenHint(r)}${r.doubt ? `. 판정: ${doubtSay(r)}. ${DOUBT_ASK}` : ''}`;
@@ -466,7 +466,9 @@ function askShared(dir, items, again, { sheet, cellsOf, differs, agreed }) {
 
 // { wrong: [[것, 까닭]], text: 할 일을 적은 글 } 을 차례로 봄. 처음 묻는 것은 횟수에 세지 않는다. 되풀이한 것과, 본 구절의 이름만 바꾼 것은 저마다 sendBack 이 끊는다.
 // 끊기면 뜻을 가리지 못한 줄은 out 으로 표에서 빼고, 견주지 못한 공통 관행은 left 로 답에 남긴다. last 면 더 묻지 않는다
-function meanings(dirs, rows, again, last, agreed) {
+// closing(finish) 이면 뜻을 물은 적이 없는 줄은 빼지 않고 견주지 않았다고 남긴다. 물었는데 답하지 않은 줄은 빼되, 가린 줄이 하나도 없으면 남긴다. 뜻을 묻기 전에 그만둔 세션(272r)은 원문과 대조한 11줄이 모두 빠져 낼 글이 없었다
+const unasked = (rows, wrong, asked) => wrong.filter(([r, p]) => p === 'new' && !(r.why || r.doubt || r.cut || r.under?.length) && (!asked.includes(r.id) || wrong.length === rows.length)).map(([r]) => r);
+function meanings(dirs, rows, again, { last, closing }, agreed) {
   const dir = dirs[0], sheet = readSheet(dir), told = dirs.map(toldIn), asked = told.flatMap((t) => t.asked);
   const known = { sheet, ...reader(sheet, readBefore(dirs), agreed), agreed, differs: together(told.flatMap((t) => t.differs), []) };
   tell(dir, { differs: together(known.differs, [...sheet].filter(([, c]) => isOther(c)).map(([id]) => id)) });
@@ -482,9 +484,11 @@ function meanings(dirs, rows, again, last, agreed) {
   remember(dir, unread);
   remember(dir, rows.filter((r) => !unread.includes(r)), known.cellsOf);
   if (eachTodo) return { todo: eachTodo, brief: each.brief(), left: [], out: [] };
-  const shared = askShared(dir, sharedOf(rows.filter((r) => !unread.includes(r))), again, known);
+  const spared = closing ? unasked(rows, each.wrong, asked) : [];
+  const shared = askShared(dir, sharedOf(rows.filter((r) => !unread.includes(r) || spared.includes(r))), again, known);
   tell(dir, { shared: together(toldIn(dir).shared, shared.wrong.map(([s]) => `${s.id} ${letters(s.first)}`)) });
-  return { todo: back(shared), left: shared.left, out: each.out };
+  const kept = spared.length ? [{ line: `구절이 받은 원문에 있는 것만 확인하고, 앞뒤 문장까지 읽어 뜻이 같은지는 견주지 않은 관행 ${spared.length}줄: ${together(spared.map((r) => `"${r.first}"`), []).join(', ')}` }, ...spared.map((r) => ({ name: r.first }))] : [];
+  return { todo: back(shared), left: [...kept, ...shared.left], out: each.out.filter((o) => !spared.includes(o.row)) };
 }
 
 // ---------- 다른 그룹의 같은 일 ----------
@@ -765,6 +769,11 @@ function askHits(dir, open, items, again) {
 }
 
 const titleNote = (h) => `- "${h.under[0]}" 은 절 제목 "${h.quote}" 아래의 첫 문장임. 제목은 구절이 아님.${h.under[1] ? ` 다음 문장이 그 일을 더 잘 말하면 그것을 넣음: ${h.under.slice(1).map((s) => `"${s}"`).join(', ')}.` : ''} 어느 문장도 그 일을 말하지 않으면 ${SHEET} 의 ${h.id} 줄을 "다름" 으로 고침`;
+// 구절들이 한 가지 일이 아닐 때의 길. 이것을 보이지 않자 "묶으면 근거 없는 관행이 된다" 며 세 번 멈춘 세션이 있었다(272r)
+function apartSay(items) {
+  const [one, two] = items.flatMap((m) => m.found.filter((h) => !h.first));
+  return two ? [`- 구절들이 같은 일을 말하지 않으면 한 이름으로 묶지 않음. 그 방법을 말하는 구절은 저마다 제 이름으로 "${OWN}" 표에 넣고(반대 근거 칸 없음), 그 방법을 말하지 않는 구절은 넣지 않고 ${SHEET} 의 줄을 "다름" 으로 고침. 보기: ${one.id} | ${one.said} | 다름`] : [];
+}
 // 그 방법을 말한다고 적은 줄을 근거 표로 옮기라는 글. 두 그룹 이상이면 공통 관행이다
 function askTake(items, again) {
   const cell = (s) => s.replace(/(?<!\\)\|/g, '\\|');
@@ -781,6 +790,7 @@ function askTake(items, again) {
     '[다음 할 일] 결과 파일에서 아래를 한 번에 고침',
     '- 위의 줄을 더함. "<이름>" 은 구절들이 모두 말하는 일 하나로 짓고 방법마다 글자까지 같게 적음. "<반대 근거>" 는 한 번 찾아 채움',
     '- 그 방법의 "찾은 관행" 칸을 그 이름으로 바꾸고, 적용 항목에 판정을 한 줄 더함',
+    ...apartSay(items),
     `고친 뒤 실행함: ${again}`,
   ].join('\n');
 }
@@ -812,7 +822,7 @@ function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] })
     const absent = lacking.some((m) => m.method === method), words = allWords(dirs, method, own), { total, alone, hits: shown } = findWords(pages, words, absent);
     const judged = (h) => {
       const id = markOf(['못 찾음', method, h.quote].map(letters)), cells = verdictOf(sheets.find((s) => s.has(id))?.get(id)), first = rows.find((r) => taken(r, h))?.first;
-      return { ...h, id, first, wrong: hitProblem({ ...h, id }, cells), reason: reasonIn(cells), same: cells?.[1] === '같음' && (Boolean(first) || !others.some((r) => taken(r, h))) };
+      return { ...h, id, first, wrong: hitProblem({ ...h, id }, cells), said: cells?.[0], reason: reasonIn(cells), same: cells?.[1] === '같음' && (Boolean(first) || !others.some((r) => taken(r, h))) };
     };
     const whole = (list) => list.map((h) => { const { text } = pages.find((p) => p.url === h.url); return { ...h, under: underTitle(text, h.quote), near: around(text, h.quote), ...stanceOf(text, h) }; });
     const steps = absent ? findSteps(pages, rows.map((r) => r.quote)).filter((h) => !others.some((r) => taken(r, h))) : [];
@@ -835,8 +845,8 @@ function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] })
 // ---------- 밖에서 부르는 것 ----------
 
 // { todo: 답 대신 낼 글, brief: 그 글의 짧은 것. 없으면 todo, why: 그 까닭. 없으면 글의 첫 문장, unmatched: 대조하지 못한 줄, left: 끝내 고치지 못한 것 [{ name, line }], out: 끝내 풀리지 않아 뺄 줄 [{ row, why }] }
-// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글, seek: 그 방법마다 받은 글에서 가린 것, apart: 같은 일로 가렸으나 공통 관행으로 옮기지 않은 것, compared: 견준 짝의 수, loose: 옮기지 않았거나 견주지 못한 짝의 수, unlooked: 짝을 찾은 뒤에 넣은 고유 관행의 이름. 찾아본 적이 없으면 null. cited: 반대 근거에 옮긴 것 [{ urls, quotes }], noted: 필자를 적은 참고 줄의 주소
-export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, twoIn, title, lacking = [], linked = [], cited = [], noted = [] }) {
+// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. closing 이면 뜻을 물은 적이 없는 줄도 그렇다고 적고 둔다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글, seek: 그 방법마다 받은 글에서 가린 것, apart: 같은 일로 가렸으나 공통 관행으로 옮기지 않은 것, compared: 견준 짝의 수, loose: 옮기지 않았거나 견주지 못한 짝의 수, unlooked: 짝을 찾은 뒤에 넣은 고유 관행의 이름. 찾아본 적이 없으면 null. cited: 반대 근거에 옮긴 것 [{ urls, quotes }], noted: 필자를 적은 참고 줄의 주소
+export function reviewQuotes(dirs, rows, { fetch, again, last = false, closing = false, groups, twoIn, title, lacking = [], linked = [], cited = [], noted = [] }) {
   const dir = dirs[0];
   if (!dir) return { ...seekMethods([], [], lacking, [], { again, last }), out: [], unmatched: rows.map((r) => ({ urls: urlsIn(r.url), why: '임시 폴더를 받지 않음' })) };
   const all = matched(dir, rows), ask = last ? [] : newlyAsked(dir, [...all, ...[...cited.map((c) => c.urls), noted].map((urls) => ({ unasked: urls.filter((u) => !received(dir, u)) }))]), lost = all.filter((r) => r.lost !== undefined);
@@ -845,7 +855,7 @@ export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, t
   if (lost.length + titled.length + cut.length && !last && sendBack(dirs, 'lost', LOST_MAX) && sendBack(dirs, MEANING)) return { todo: askLost(dir, lost, titled, cut, { fetch, again }) };
   const seek = seekMethods(dirs, all, lacking, [...groups, ...rows], { again, last, linked });
   if (seek.todo) return seek;
-  const kept = all.filter((r) => r.lost === undefined), { todo, brief, left, out } = meanings(dirs, kept, again, last, paired(dirs, { twoIn, title }).agreed);
+  const kept = all.filter((r) => r.lost === undefined), { todo, brief, left, out } = meanings(dirs, kept, again, { last, closing }, paired(dirs, { twoIn, title }).agreed);
   const pairs = todo ? { todo, brief, left: [] } : pairing(dirs, kept.filter((r) => !out.some((o) => o.row === r)), { groups, twoIn, title, again, last });
   return { todo: pairs.todo, brief: pairs.brief, facts: seek.facts, seek: seek.seek, apart: pairs.apart, compared: pairs.compared, loose: pairs.loose, unlooked: pairs.unlooked, left: [...seek.left, ...left, ...pairs.left, ...titled.map((r) => ({ line: `${r.first} (${r.group}): 구절 ${r.quote} 은 절 제목이고 본문의 문장이 아님` })), ...cut.filter((r) => !out.some((o) => o.row === r)).map((r) => ({ line: `${r.first} (${r.group}): 구절이 온전한 문장이 아님. 온전한 문장: "${r.cut.whole}"` }))], out: [...lost.map((row) => ({ row, why: '구절이 받은 원문에 없음' })), ...out], unmatched: [...all.filter((r) => r.why && !out.some((o) => o.row === r)), ...cited.map((c) => citedIn(dir, c)).filter((c) => c.why)] };
 }
