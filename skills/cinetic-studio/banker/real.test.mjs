@@ -61,6 +61,9 @@ test("진짜 ffmpeg: 움직이는 영상은 통과하고 검은 영상과 멈춘
   lavfi(k, "good.mp4", "testsrc2=s=640x360:r=30:d=4");
   answerAll(k, k.studio("check", "good.mp4").out);
   has(k.studio("check", "good.mp4"), 0, "흠 없음");
+  const form = readFileSync(join(k.dir, "studio", "check-002", "verify.md"), "utf8"); // 까닭을 적은 장이 모두 그림에 있음
+  assert.match(form, /번 장: [^\n]* 까닭: 시험 영상이라 일부러 둠\n  - 볼 곳: look-/);
+  assert.ok(!form.includes("그 장을 뽑지 못함"), form);
   lavfi(k, "black.mp4", "color=black:s=640x360:r=30:d=4");
   has(k.studio("check", "black.mp4"), 1, "거의 모두가 검은 화면", "거의 모두가 멈춘 화면");
   lavfi(k, "still.mp4", "testsrc2=s=640x360:r=30:d=4", `select=eq(n\\,0),loop=119:1,setpts=N/30/TB,${TAGS}`);

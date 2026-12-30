@@ -976,6 +976,43 @@ test("play-qa: SKILL.md 의 앞머리가 lfm 과 같은 꼴로 이 훅을 부름
   assert.equal(front("play-qa"), front("lfm").replace("lfm-report.mjs", "play-qa.mjs"));
 });
 
+// ---------- 파이썬으로 부르는 cinetic-studio ----------
+// 2026-12-28 macOS 의 세션(276m): 글을 요약으로 새로 써서 까닭 두 줄이 빠지고 고치기 전의 초 수가 실림
+const FILM = "cinetic-studio 완료. 승인받지 않은 관문: 이야기와 문구\n- 영상: /p/film/a-r2.mp4\n- 까닭을 적고 넘긴 것: 5.7초부터 8.6초까지 거의 멈춘 화면. 일부러 둔 것인가 까닭: 읽을 시간\n- 까닭을 적고 넘긴 것: 258번 장: 이 묶음과 다음 묶음을 잇는, 눈에 보이는 것은 무엇인가 까닭: 상표";
+const REWRITTEN = "영상이 완성되어 독립 검토에서 APPROVE를 받았습니다.\n\n**검사:** 4.5~8.6초의 거의 멈춘 화면은 일부러 둔 것입니다.", CREDITS = "\n\n음원 표기:\n- A Song, https://example.com/a";
+const studio = (answer, items, more = {}) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "studio.py", () => lines(ASK, ...items))?.reason ?? "";
+const STUDIO_RUNS = [
+  "S=/p/skills/cinetic-studio; python3 -B -X utf8 \"$S/banker/studio.py\" report --dir \"$PWD\" \"$PWD/a-r2.mp4\" --verdict 'APPROVE, 검사 e68efa2c, 확인 번호 9746, 못 본 항목: 없음'; echo \"exit=$?\"",
+  "/opt/py/bin/python3 -B -X utf8 '/내 폴더/skills/cinetic-studio/banker/studio.py' report --dir film",
+  "& 'C:/Program Files/Python312/python.exe' -B -X utf8 'C:/p/banker/studio.py' `\n  report --dir 'D:/내 영상'",
+  "ST=\"python3 -B -X utf8 /p/banker/studio.py\"; $ST report --dir film a.mp4",
+];
+
+test("cinetic-studio: 파이썬으로 부른 report 의 글이 답에 없거나 줄이 빠지면 막고, 음원 표기 목록은 그 아래에 둘 수 있음", () => {
+  for (const command of STUDIO_RUNS) {
+    const made = tool({ command }, printed(FILM), command.startsWith("&") ? "PowerShell" : "Bash");
+    const got = studio(REWRITTEN, [made]);
+    assert.ok(got.includes(`\n[보낼 글]\n${FILM}\n[보낼 글 끝]`), command);
+    assert.match(got, /남겨도 되는 것은 표기할 음원 목록과/);
+    assert.ok(studio(FILM.split("\n").slice(0, 3).join("\n") + CREDITS, [made]), "까닭 줄 하나가 빠짐");
+    assert.deepEqual([studio(FILM, [made]), studio(FILM + CREDITS, [made])], ["", ""], command);
+    const told = blockedBy(got), active = { stop_hook_active: true };
+    assert.ok(studio(REWRITTEN, [made, told], active) && !studio(REWRITTEN, [made, told, told], active) && !studio(FILM + CREDITS, [made, told], active), "두 번까지");
+    assert.equal(studio(REWRITTEN, [made, tool({ command }, "아직: 까닭이 바뀜\n지금 할 일: 다시 검사함")]), "", `다시 불러 돌려보냄: ${command}`);
+    assert.match(studio("보고를 마쳤습니다.", [tool({ command: `${command} | head -3` }, `[보낼 글]\n${FILM.split("\n")[0]}`)]), /잘려 일부만 보였습니다/);
+  }
+});
+
+test("cinetic-studio: 막지 않음. 글을 내지 않은 명령, 스크립트를 읽음, 다음 턴, 하위 에이전트. 앞머리가 lfm 과 같은 꼴로 이 훅을 부름", () => {
+  const made = tool({ command: STUDIO_RUNS[0] }, printed(FILM)), check = tool({ command: "python3 -B -X utf8 /p/banker/studio.py check --dir film report.mp4" }, "흠 없음\n지금 할 일: 확인하는 에이전트를 새로 띄움");
+  assert.equal(studio("확인하는 에이전트를 기다리는 중", [check]), "");
+  assert.ok(studio(REWRITTEN, [made, check]), "check 는 앞의 글을 거두지 않음");
+  assert.equal(studio("읽었습니다", [tool({ command: "sed -n 1,40p /p/banker/studio.py" }, 'print("[보낼 글]")')]), "");
+  assert.deepEqual([studio("네", [made, word("파일은 어디 있어")]), studio(REWRITTEN, [made], { agent_id: "a1" })], ["", ""]);
+  const front = (name) => readFileSync(join(here, "..", "skills", name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0].split("\nhooks:\n")[1];
+  assert.equal(front("cinetic-studio"), front("lfm").replace("lfm-report.mjs", "studio.py"));
+});
+
 test("뒤에서 돈 명령: 글을 내지 않는 실행의 결과도 읽음", () => {
   const items = [ASK, tool({ command: `node "${IVM}" new` }, "Command running in background with ID: b9z. Output is being written to: /tmp/tasks/b9z.output"), tool({ file_path: "/tmp/tasks/b9z.output" }, `1\t${ITEMS}`, "Read")];
   assert.equal(progressOf(lines(...items)).touched, true);
