@@ -200,6 +200,9 @@ export function fetchPages(dir, urls, find) {
 
 // 원문과 옮긴 글의 꾸밈(공백, 따옴표, 마크다운 표시, 링크 주소)만 지운다. 부호와 글자는 남긴다
 const plain = (s) => entities(s).normalize('NFC').replace(/\]\([^()\s]*\)/g, '').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\s\u200b\ufeff`*_"'\u2018\u2019\u201c\u201d[\]|#\\]/g, '');
+// 줄바꿈을 글자 \n(역슬래시와 n)으로 적은 것을 빈칸으로. 원문의 코드에도 그 글자가 있을 수 있어, 적은 그대로 먼저 견준 뒤에만 쓴다
+// 2026-12-30 macOS Codex 세션(272mx)의 보고서는 이렇게 적은 대목 4곳을, 받은 쪽에 있는데도 "받은 원문에 없는 대목임" 이라고 했다
+export const unbroken = (s) => s.replace(/\\[nrt]/g, ' ');
 
 // 받아 둔 쪽의 글. 받은 적이 없으면 빈 글
 export const textOf = (dir, url) => (fs.existsSync(textFile(dir, url)) ? fs.readFileSync(textFile(dir, url), 'utf8') : '');
@@ -208,9 +211,10 @@ export const textOf = (dir, url) => (fs.existsSync(textFile(dir, url)) ? fs.read
 export function compare(dir, url, quote) {
   const file = textFile(dir, url), failed = failFile(dir, url);
   if (!fs.existsSync(file)) return fs.existsSync(failed) ? { why: fs.readFileSync(failed, 'utf8') } : null;
-  const page = plain(fs.readFileSync(file, 'utf8').replace(/^[ \t]*>[ \t]?/gm, ''));
+  const body = fs.readFileSync(file, 'utf8').replace(/^[ \t]*>[ \t]?/gm, ''), page = plain(body);
+  const isIn = (p) => page.includes(plain(p)) || (unbroken(p) !== p && plain(unbroken(body)).includes(plain(unbroken(p))));
   const parts = quote.split(/\s*(?:\.{3,}|\u2026)\s*|["\u201d]\s*[\s/]\s*["\u201c]/).filter((p) => plain(p).length > 1);
-  const lost = parts.length ? parts.find((p) => !page.includes(plain(p))) : quote;
+  const lost = parts.length ? parts.find((p) => !isIn(p)) : quote;
   if (lost === undefined) return { same: true };
   return page.length < SHORT ? { why: '받은 글이 너무 짧음(스크립트로 채우는 쪽이나 봇 확인 쪽일 수 있음)' } : { lost, file };
 }
