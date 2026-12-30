@@ -146,8 +146,8 @@ function endOfRalph(calls, outs) {
 // How far ralph-qa's script has come. Its output may be cut or stand among others: only a whole object is read.
 function lastOfSeats(calls, saidBy) {
   const ran = calls.flatMap((c) => [...c.text.matchAll(/seat-run\.mjs["']?\s+(init|prepare|verdicts|report)\b/g)].map((m) => m[1])).at(-1);
-  const text = saidBy(SEATS).at(-1) ?? "", { next, seats, ok } = parsed((text.match(/^\{\r?\n[^]*?^\}/gm) ?? []).at(-1) ?? "");
-  return { seatStep: ran, reported: ran === "report", stuck: ok === false || BROKE.test(text), seats: ran === "prepare" && Array.isArray(seats) ? seats.filter((s) => typeof s?.seat === "string" && typeof s.prompt === "string") : [], next: Array.isArray(next) ? next.filter((s) => typeof s === "string" && /^node\s/.test(s)) : [] };
+  const text = saidBy(SEATS).at(-1) ?? "", { next, seats, ok, stop, dir } = parsed((text.match(/^\{\r?\n[^]*?^\}/gm) ?? []).at(-1) ?? "");
+  return { seatStep: ran, seatStop: ran === "prepare" && ok === false ? stop : null, seatFolder: typeof dir === "string" ? dir : null, reported: ran === "report", stuck: ok === false || BROKE.test(text), seats: ran === "prepare" && Array.isArray(seats) ? seats.filter((s) => typeof s?.seat === "string" && typeof s.prompt === "string") : [], next: Array.isArray(next) ? next.filter((s) => typeof s === "string" && /^node\s/.test(s)) : [] };
 }
 
 // ── lfm and ultra-interview, by what lies in their folders ───────────────────
