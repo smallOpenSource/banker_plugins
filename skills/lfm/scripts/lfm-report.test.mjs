@@ -1487,7 +1487,7 @@ const LACK = {
   text: zero([["GitHub", GH], ["Shopify", FERRY], ["Stripe", DOCDB]], ["검토와 검증, 하나는 복제본의 표를, 하나는 스냅숏을 견줌", "작업 순서, 하나는 쓰기를 멈추고 하나는 경로를 바꿈"],
     [["복제본에서 이관을 시험", "검토와 검증", "GitHub", "Build your trust in gh-ost by testing it on replicas."],
       ["전환 때 원본 쓰기를 멈춤", "작업 순서", "Shopify", "Ghostferry mandates that you stop writes to the dataset you are copying at a stage of execution called cutover."],
-      ["스냅숏으로 정합성 검사", "검토와 검증", "Stripe", "we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots"]])
+      ["스냅숏으로 정합성 검사", "검토와 검증", "Stripe", "After the replication syncs between the source and target shard, we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots"]])
     .replace("\n## 고른 그룹", () => "| 이중 쓰기(dual write) | 자료 못 찾음(세 그룹 본문에서 이중 쓰기 관행 확인 안 됨) |\n| 백필(batch backfill) | 자료 못 찾음(세 그룹 본문에서 배치 백필 관행 확인 안 됨) |\n\n## 고른 그룹")
     .replace("- 웹 검색: 됨", "- 웹 검색: 됨\n- \"자료 못 찾음\" 관행(이중 쓰기, 백필)은 세 그룹의 본문에서 확인하지 못함"),
   pages: {
@@ -1618,7 +1618,7 @@ test("바꾸면 청함의 횟수가 그대로 남고, 까닭이 무엇이든 모
 // 2026-12-28 Windows 의 Claude Code 세션(223w): 걸린 다섯 줄을 "다름" 으로만 적고, pgroll 의 기능 목록에 있는 되돌리기를 "자료 못 찾음" 으로 냄. 기능 목록의 줄은 한 번도 보이지 않았음
 const PGROLL = "https://github.example/pgroll", FEATURES = "Zero-downtime migrations (no database locking, no breaking changes).\n\nKeep old and new schema versions working simultaneously.\n\nAutomatic columns backfilling when needed.\n\nInstant rollback in case of issues during migration.\n\nWorks against existing schemas, no need to start from scratch.";
 const NAMED_METHOD = {
-  text: LACK.text.replace(DOCDB, PGROLL).replaceAll(DOCDB, PGROLL).replaceAll("| Stripe |", "| pgroll |").replace("we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots", "the migration can be completed once clients moved to the new schema")
+  text: LACK.text.replace(DOCDB, PGROLL).replaceAll(DOCDB, PGROLL).replaceAll("| Stripe |", "| pgroll |").replace("After the replication syncs between the source and target shard, we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots", "the migration can be completed once clients moved to the new schema")
     .replace(/^\| 이중 쓰기\(dual.*\n/m, "").replace(/^\| 백필\(batch.*$/m, "| 단계적 컷오버와 롤백 | 자료 못 찾음(찾은 말: canary release, rollback, switchover) |").replace(/^- "자료 못 찾음" 관행.*\n/m, ""),
   pages: { ...LACK.pages, [PGROLL]: `${PAD}\n\nFeatures\n\n${FEATURES}\n\n${PAD}\n\nThis greatly simplifies client application rollout, also allowing for instant rollbacks.\n\nthe migration can be completed once clients moved to the new schema. ${PAD}` },
 };
@@ -2945,6 +2945,98 @@ test("바로 뒤 문장이 못 한다고 하면, 그 제한을 푸는 옵션과 
     assert.match(out, /같은 쪽의 옵션: --preserve-triggers\. [^\n]*제한: "The use of triggers means that the tool will not work[^\n]*\n {4}--preserve-triggers Preserves old triggers when specified\./);
   }, { ...PAGES, "https://c.example/st": `${PAGES["https://c.example/st"]}\n\n${page}` });
   withPages(GOOD.replace('"four steps"', `"${made}"`), ({ check }) => assert.doesNotMatch(check().stdout, /같은 쪽의 옵션/), { ...PAGES, "https://c.example/st": `${PAGES["https://c.example/st"]}\n\n${page.replace("will not work if any triggers are already defined on the table", "works well")}` });
+});
+
+// ---------- 잘린 구절과 버린 방식 ----------
+
+// Rocky 8 세션의 쪽(gh-ost 의 why-triggerless.md). 버린 방식의 부담을 말한 문장에서 앞뒤를 잘라 그 그룹의 관행으로 올렸음
+const PRICE = "With triggers, for every `INSERT`, `DELETE`, `UPDATE` on our often busy table, we pay the necessary price of the additional write (onto ghost or changelog table), but also the price of interpreting the trigger body.";
+const WHOLE = PRICE.replace(/`/g, ""), HALF = "we pay the necessary price of the additional write (onto ghost or changelog table)", REASONS = "Here are reasons why we choose to design a triggerless solution to schema migrations.", BINLOGS = "It uses the binary log stream to capture table changes, and asynchronously applies them onto the ghost table.";
+const WHY_PAGE = { ...PAGES, "https://a.example/gh": `${PAGES["https://a.example/gh"]}\n\n# Why triggerless\n\n${REASONS}\n\n### Triggers, overhead\n\nMySQL stored routines are interpreted, never compiled. ${PRICE}\n\nWe know this to be a visible overhead on very busy tables.\n\n${BINLOGS}\n` };
+const withRow = (name, quote) => GOOD.replace("\n## 품질 기준 후보", () => `| ${name} | 작업 순서 | GitHub | https://a.example/gh | "${quote}" |\n\n## 품질 기준 후보`).replace("| 되돌리기 | 자료 못 찾음(찾은 말: rollback, revert, undo the switch) |", `| 이중 쓰기 | ${name} |`);
+const BOTH_WAYS = "쓰기를 두 경로에 함께 보냄";
+
+test("잘린 구절: 문장을 여는 조건절이나 뒤집는 뒷말이 빠지면 온전한 문장을 냄. 한국어도 같고, 멀쩡한 구절은 두고 봄", () => {
+  const { sentenceAt } = claims, at = (page, quote) => { const from = page.indexOf(quote); assert.ok(from >= 0, quote); return sentenceAt(page, [from, from + quote.replace(/[.!?]$/, "").length]); };
+  const cut = (page, quote) => { const { before, after } = at(page, quote); return [before, after]; };
+  const page = WHY_PAGE["https://a.example/gh"], half = at(page, HALF);
+  assert.deepEqual([half.whole, half.before], [WHOLE, "With triggers"]);
+  assert.match(half.after, /^, but also the price/);
+  assert.deepEqual(cut(page, PRICE), ["", ""]);
+  assert.deepEqual(cut("First. For large tables, copy the rows in batches. Last.", "copy the rows in batches."), ["For large tables", ""]);
+  assert.deepEqual(cut("You can drop the column, unless a view still reads it.", "You can drop the column"), ["", ", unless a view still reads it."]);
+  for (const [text, quote] of [["Locks are short. Copy the rows in batches. But stop on lag.", "Copy the rows in batches"], ["For example, we copy the rows in batches.", "we copy the rows in batches"], ["For data integrity reasons, we stop writes.", "we stop writes"], ["We not only copy the rows, but also verify them.", "We not only copy the rows"], ["- When it fails\n- copy the rows again", "copy the rows again"], ["The tool then copies rows in batches of 500.", "copies rows in batches"]]) assert.deepEqual(cut(text, quote), ["", ""], text);
+  const korean = "먼저 읽는다. 트리거를 쓰면 바뀔 때마다 두 테이블에 함께 기록하지만, 원본의 부담이 커진다. 끝.";
+  assert.deepEqual(cut(korean, "두 테이블에 함께 기록하"), ["트리거를 쓰면", "지만, 원본의 부담이 커진다."]);
+  assert.equal(at(korean, "두 테이블에 함께 기록하").whole, "트리거를 쓰면 바뀔 때마다 두 테이블에 함께 기록하지만, 원본의 부담이 커진다.");
+  for (const [text, quote] of [["다른 화면 두 테이블에 함께 기록한다.", "두 테이블에 함께 기록한다"], ["우리는 중단 없이 두 테이블에 함께 기록한다.", "두 테이블에 함께 기록한다"]]) assert.deepEqual(cut(text, quote), ["", ""], text);
+});
+
+test("버린 방식 찾기: 문장이 쓰는 것을 같은 쪽이 쓰지 않는다고 하거나 남의 도구를 말하면 그 글을 냄", () => {
+  const { doubtIn } = claims, page = WHY_PAGE["https://a.example/gh"];
+  assert.equal(doubtIn(page, WHOLE, "GitHub gh-ost"), REASONS);
+  assert.equal(doubtIn("우리는 트리거를 쓰지 않는다. 로그를 읽는다.", "트리거를 쓰면 두 테이블에 함께 기록한다.", "가나"), "우리는 트리거를 쓰지 않는다.");
+  for (const theirs of ["Existing online migration tools support the notion of throttling.", "The Facebook solution uses a non-atomic swap.", "기존 도구들은 트리거로 바뀐 것을 옮긴다."]) assert.equal(doubtIn(theirs, theirs, "GitHub gh-ost"), theirs);
+  assert.equal(doubtIn("The Facebook solution swaps tables.", "The Facebook solution swaps tables.", "Facebook"), "");
+  for (const ok of [BINLOGS, "With pgroll, you can roll back at once.", "We copy the rows in batches.", "It works without triggers."]) assert.equal(doubtIn(`${page}\nThe table without pgroll is faster.`, ok, "Xata pgroll"), "", ok);
+});
+
+test("앞뒤가 잘린 구절은 온전한 문장으로 바꾼 줄을 보이고, 버린 방식이면 늘도 같음도 받지 않으며 끝내 표와 방법 칸에서 빠짐", () => withPages(withRow(BOTH_WAYS, HALF), ({ dir, file, check, edit }) => {
+  const first = check().stdout, row = `| ${BOTH_WAYS} | 작업 순서 | GitHub | https://a.example/gh | "${WHOLE}" |`;
+  assert.match(first, /^문장의 앞이나 뒤가 잘려 뜻이 달라질 수 있는 구절 1개\n/);
+  assert.ok(first.includes(`이 줄로 바꿈: ${row}\n`) && first.includes('잘린 말 "With triggers", ", but also'), first);
+  edit(`| ${BOTH_WAYS} | 작업 순서 | GitHub | https://a.example/gh | "${HALF}" |`, row);
+  const asked = check().stdout, id = idOf(asked, BOTH_WAYS);
+  assert.ok(asked.includes(`판정: 같은 쪽이 "${REASONS}" 이라고 함.`) && /- "버림": /.test(asked), asked);
+  assert.match(asked, new RegExp(`${id} [^]*?\\n {2}언제: 구절에 조건이 있으므로 이 말을 그대로 옮김: "With triggers"`));
+  const others = idsIn(asked).filter((i) => i !== id).map(plainRow), say = (when, verdict) => { sheet(dir, [...others, [id, "we", "두 테이블", when, verdict]]); return check().stdout; };
+  const wrong = say("늘", "같음");
+  assert.match(wrong, /언제\("늘"\)가 구절과 다름/);
+  assert.match(wrong, /그러면 "버림"\. 그 그룹이 지금 그렇게 한다는 말이/);
+  assert.match(say("With triggers", `같음: ${REASONS}`), /그러면 "버림"/, "쓰지 않는다는 말은 쓴다는 근거가 아님");
+  assert.match(say("With triggers", "버림"), /남의 도구라고 적은 줄임\. 결과 파일에서 줄을 지움\./);
+  for (let n = 0; n < 6 && !/\[보낼 글\]/.test(check().stdout); n += 1) { touched(dir); const out = check().stdout; if (/^공통 관행 1개의 구절들이/.test(out)) more(dir, [idsIn(out)[0], "test on a", "run on a", "같음"]); pairsIn(out).forEach((p) => more(dir, differ(p))); }
+  const done = readFileSync(file, "utf8");
+  assert.ok(!done.includes(`| ${BOTH_WAYS} |`), done);
+  assert.match(done, new RegExp(`확인하지 못해 뺀 것: ${BOTH_WAYS} \\(GitHub\\): 그 그룹이 버렸거나 비판하는 방식, 남의 도구를 말하는 구절이라고 적고`));
+}, WHY_PAGE));
+
+test("버림이라 적은 줄을 지우면 되돌리라고 하지 않고, 쓰지 않는 것이 관행이면 원문의 말을 붙여 지나감", () => {
+  withPages(withRow(BOTH_WAYS, WHOLE), ({ dir, check, edit }) => {
+    const asked = check().stdout, id = idOf(asked, BOTH_WAYS);
+    sheet(dir, idsIn(asked).map((i) => (i === id ? [i, "we", "두 테이블", "With triggers", "버림"] : plainRow(i))));
+    check();
+    edit(`| ${BOTH_WAYS} | 작업 순서 | GitHub | https://a.example/gh | "${WHOLE}" |\n`, "");
+    edit(`| 이중 쓰기 | ${BOTH_WAYS} |\n`, "");
+    assert.match(check().stdout, /^공통 관행 1개의 구절들이/);
+  }, WHY_PAGE);
+  withPages(withRow("부담 때문에 트리거를 쓰지 않음", WHOLE), ({ dir, check }) => {
+    const asked = check().stdout, id = idOf(asked, "부담 때문에");
+    sheet(dir, idsIn(asked).map((i) => (i === id ? [i, "we", "두 테이블", "With triggers", `같음: ${REASONS}`] : plainRow(i))));
+    assert.match(check().stdout, /^공통 관행 1개의 구절들이/);
+  }, WHY_PAGE);
+});
+
+test("못 찾은 방법에 걸린 줄이 버린 방식을 말하면, 같음만으로 근거 표에 넣으라고 하지 않음", () => {
+  const text = GOOD.replace("| 되돌리기 | 자료 못 찾음(찾은 말: rollback, revert, undo the switch) |", "| 이중 쓰기 | 자료 못 찾음(찾은 말: additional write, second copy, mirrored insert) |");
+  withPages(text, ({ dir, check }) => {
+    const asked = check().stdout, id = idsIn(asked).find((i) => new RegExp(`${i} [^\\n]*\\n(?: {2}앞: [^\\n]*\\n)? {2}구절: With triggers`).test(asked));
+    assert.ok(id && asked.includes(`판정: 같은 쪽이 "${REASONS}"`), asked);
+    sheet(dir, [[id, "additional write", "같음"]]);
+    assert.match(check().stdout, new RegExp(`- ${id}: 같은 쪽이 "[^"]*triggerless[^"]*" 이라고 함\\.[^\\n]*그러면 "다름"`));
+    sheet(dir, [[id, "additional write", "버림"]]);
+    assert.doesNotMatch(check().stdout, /근거 표나 그 방법의 칸에 없음|가리지 않은 것/);
+  }, WHY_PAGE);
+});
+
+test("한국어 쪽에서도 잘린 구절을 온전한 문장으로 바꾸게 함", () => {
+  const whole = "트리거를 쓰면 바뀔 때마다 두 테이블에 함께 기록하지만, 원본의 부담이 커진다.", page = `${PAGES["https://a.example/gh"]}\n\n우리는 트리거를 쓰지 않는다.\n\n${whole}\n`;
+  withPages(withRow(BOTH_WAYS, "바뀔 때마다 두 테이블에 함께 기록"), ({ check, edit }) => {
+    const first = check().stdout;
+    assert.ok(first.includes(`"${whole}" |`) && /^문장의 앞이나 뒤가 잘려/.test(first), first);
+    edit('"바뀔 때마다 두 테이블에 함께 기록"', `"${whole}"`);
+    assert.ok(check().stdout.includes('판정: 같은 쪽이 "우리는 트리거를 쓰지 않는다." 이라고 함.'));
+  }, { ...PAGES, "https://a.example/gh": page });
 });
 
 test("SKILL.md 의 틀에 스크립트가 보는 절과 칸이 모두 있음", () => {
