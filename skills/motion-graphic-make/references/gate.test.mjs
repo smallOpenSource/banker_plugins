@@ -13,9 +13,16 @@ import { readState, stopServer } from './preview-lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
+function clearStills(dir) {
+  const shots = dir + '/.hyperframes/artifacts/snapshots';
+  const files = fs.existsSync(shots) ? fs.readdirSync(shots, { recursive: true }).map(String) : [];
+  for (const f of files.filter((x) => x.endsWith('.png'))) fs.rmSync(shots + '/' + f);
+}
+
 // Takes a still per --at time, whose bytes are the time and the text of index.html, in a new run folder; a render
-// copies index.html. Every call is one line of calls.log. A file named `broken` makes it exit 7.
+// copies index.html and clears the stills away, as hyperframes 0.8.216 does. Every call is one line of calls.log. A file named `broken` makes it exit 7.
 const FAKE = `import fs from 'node:fs';
+${clearStills}
 const [cmd, dir, ...rest] = process.argv.slice(2);
 fs.appendFileSync('calls.log', [cmd, dir, ...rest].join(' ') + '\\n');
 if (fs.existsSync('broken')) process.exit(7);
@@ -29,6 +36,7 @@ if (cmd === 'snapshot') {
 } else {
   fs.mkdirSync('renders', { recursive: true });
   fs.writeFileSync(value('--output'), html);
+  clearStills('.');
 }
 `;
 
@@ -257,6 +265,50 @@ test('next: a page that is down, a composition edited later, and a render before
   assert.match(gate('next', dir).text, /^\[기다림\] 정지 화면의 승인이 모두 있습니다[^\n]* render /);
   edit(dir, 'moved 2', 60);
   assert.match(gate('next', dir).text, /^\[지금 할 일\] 정지 화면을 찍은 뒤에 컴포지션이 바뀌었습니다[^\n]* --at 0\.5,2/);
+});
+
+// Approved stills, then an approved render, which cleared the stills away; the page is down.
+async function finished(t) {
+  const dir = reviewed(t);
+  gate('approve', dir);
+  assert.equal(gate('render', dir, '--output', 'renders/a.mp4').code, 0);
+  gate('approve', dir);
+  await stopServer(path.join(dir, 'curate.server.json'));
+  assert.equal(fs.existsSync(path.join(dir, json(dir, 'curate-input.json').snapshotScenes[0].takes[0].file)), false);
+  return dir;
+}
+
+test('stills the render cleared away stay approved until the composition changes', async (t) => {
+  const dir = await finished(t);
+  const done = gate('next', dir);
+  assert.match(done.text, /^\[검토 끝\] /);
+  assert.equal(done.code, 0);
+  edit(dir, 'moved 2', 60);
+  const again = /정지 화면을 승인한 뒤에 컴포지션이 바뀌었습니다\.[^\n]* snapshot "[^"]*" --at 0\.5,2/;
+  assert.match(gate('next', dir).text, again);
+  assert.match(gate('render', dir, '--output', 'renders/a.mp4').text, again);
+  assert.equal(rendered(dir), 1);
+  fs.rmSync(path.join(dir, 'curate-input.json'));
+  assert.match(gate('next', dir).text, /^\[지금 할 일\] 검토받은 정지 화면이 없습니다/, 'cleared away, and edited after the approval');
+});
+
+test('an approval older than an edit that left its still the same holds once a render let it through', async (t) => {
+  const dir = reviewed(t);
+  gate('approve', dir);
+  const file = path.join(dir, 'decisions.json');
+  const record = json(dir, 'decisions.json');
+  for (const s of record.snapshots.scenes) s.at = new Date(Date.now() - 120_000).toISOString();
+  fs.writeFileSync(file, JSON.stringify(record));
+  assert.equal(gate('render', dir, '--output', 'renders/a.mp4').code, 0);
+  assert.match(gate('next', dir).text, /^\[기다림\] 렌더의 승인이 없습니다/);
+});
+
+test('a still that is gone without an approval is taken again, not approved', (t) => {
+  const dir = reviewed(t);
+  clearStills(dir);
+  assert.match(gate('next', dir).text, / 승인이 없고 그림 파일도 없는 장면: 0\.5초, 2초\.[^\n]* snapshot "[^"]*" --at 0\.5,2/);
+  assert.match(gate('render', dir, '--output', 'renders/a.mp4').text, /렌더하지 않았습니다/);
+  assert.equal(rendered(dir), 0);
 });
 
 test('a person who wants no page gets the files, and the verdict in chat goes on record without a server', (t) => {

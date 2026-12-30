@@ -1,7 +1,7 @@
 // review-stop.mjs: motion-graphic-make 가 계획 승인이나 검토 페이지를 건너뛰고 끝내는 것을 막는 Stop 훅
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -83,6 +83,18 @@ test("gate.mjs 를 거치지 않고 렌더하고 끝내면 막음. 그림을 지
   const bare = project({ stills: false, render: true });
   const last = [CALLED, PLAN_OK, snapshot(bare), word("렌더한 것도 봤어. 승인. 마무리해 줘"), tool({ command: `ffprobe "${join(bare, "renders", "a.mp4")}"` })];
   assert.match((await stop("마쳤습니다. 미리보기 서버는 켠 적이 없습니다.", last)).reason, /\[지금 할 일\] 검토받은 정지 화면이 없습니다/);
+});
+
+test("승인된 정지 화면을 렌더가 지웠으면 막지 않고, 승인한 뒤에 컴포지션이 바뀌었으면 막음", async () => {
+  const dir = project({ stills: false, render: true }), file = ".hyperframes/artifacts/snapshots/r1/frame-00-at-0.5s.png", at = new Date(Date.now() + 1000).toISOString();
+  const scene = (id, f) => ({ id, label: id, takes: [{ file: f, take: 1, prompt: "막대" }] }), ok = (id, chosen) => ({ scenes: [{ id, verdict: "approve", chosen, at }] });
+  writeFileSync(join(dir, "curate-input.json"), JSON.stringify({ stage: "render", scenes: [scene("render", "renders/a.mp4")], snapshotScenes: [scene("0.5s", file)] }));
+  writeFileSync(join(dir, "decisions.json"), JSON.stringify({ snapshots: ok("0.5s", file), render: ok("render", "renders/a.mp4") }));
+  const turn = [CALLED, PLAN_OK, snapshot(dir), ALL_OK, tool({ command: `node gate.mjs next "${dir}"` })];
+  assert.equal(await stop("마쳤습니다", turn), null);
+  const later = Date.now() / 1000 + 60;
+  utimesSync(join(dir, "index.html"), later, later);
+  assert.match((await stop("마쳤습니다", turn)).reason, /\[지금 할 일\] 정지 화면을 승인한 뒤에 컴포지션이 바뀌었습니다/);
 });
 
 test("막지 않음: 사용자의 판정을 기다림, 페이지를 원하지 않는다고 적음, 아직 만든 것이 없음, 앞서 있던 프로젝트", async () => {
