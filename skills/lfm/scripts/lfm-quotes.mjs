@@ -675,6 +675,8 @@ export function noteForeign(dirs, list, known) {
 
 // 받으려고 한 주소인가(실패한 것도 듦)와, 받아 둔 글들
 export const received = (dir, url) => compare(dir, url, '') !== null;
+// 본문을 받아 두었는가. 받지 못한 주소와, 봇 확인 쪽일 수 있는 짧은 글은 아니다. 404 를 받은 주소를 읽었다고 돌려보낸 세션이 있었다
+export const hasBody = (dir, url) => Boolean(compare(dir, url, '')?.file);
 export function bodiesIn(dirs) {
   const folders = dirs.map((d) => path.join(d, 'raw')).filter((d) => fs.existsSync(d));
   return folders.flatMap((d) => fs.readdirSync(d).filter((n) => n.endsWith('.md')).map((n) => fs.readFileSync(path.join(d, n), 'utf8')));

@@ -2727,6 +2727,36 @@ test("모델 지식이나 읽지 못한 자료로 적은 것이 근거 표나 �
   withPages(GOOD.replace("- 웹 검색: 됨", "- 웹 검색: 됨\n- 읽지 못한 1차 자료: https://a.example/gh (404)"), ({ check }) => assert.match(check().stdout, /- 한계: "읽지 못한 1차 자료" 에 읽은 것이 있음: https:\/\/a\.example\/gh \(본문을 받았음\)/));
 });
 
+// 2026-12-28 macOS 의 Codex 세션(271mx): 받기가 HTTP 404 로 끝난 두 주소를 "읽은 것이 있음(본문을 받았음)" 으로 돌려보내, 틀에 없는 줄 이름으로 바꾸어 지나감
+test("받기에 실패한 주소를 읽지 못했다고 적으면 두고, 본문을 받았거나 가져오기 도구로 읽은 주소면 돌려보냄", () => {
+  const GONE = "https://docs.example/gone", READ = /"읽지 못한 1차 자료" 에 읽은 것이 있음: (\S+) \(본문을 받았음\)/;
+  const saying = (url) => GOOD.replace("- 웹 검색: 됨", `- 웹 검색: 됨\n- 읽지 못한 1차 자료: ${url} (HTTP 404)`);
+  const fail = (dir) => {
+    const fake = join(dir, "fake-curl.cjs");
+    writeFileSync(fake, `const cp = require("child_process"), real = cp.spawnSync;
+cp.spawnSync = (name, args, o) => { if (name !== "curl") return real(name, args, o); require("fs").writeFileSync(args[args.indexOf("-o") + 1], "<p>Not Found</p>"); return { status: 0, stdout: "404\\ntext/html; charset=utf-8", stderr: "" }; };
+require("module").syncBuiltinESMExports();`);
+    const got = spawnSync(process.execPath, ["-r", fake, script, "fetch", dir, GONE], { env: ENV, encoding: "utf8" });
+    assert.match(got.stdout, /^\[받지 못함\] https:\/\/docs\.example\/gone: HTTP 404/, got.stderr);
+  };
+  // Claude Code 의 가져오기 도구가 받은 응답 코드를 세션 기록에 둔 채 검사함
+  const withClaude = (dir, file, code) => {
+    const project = join(dir, "config", "projects", "p");
+    mkdirSync(project, { recursive: true });
+    const rows = [{ message: { content: [{ type: "tool_use", id: "p", name: "WebFetch", input: { url: GONE, prompt: "p" } }] } }, { toolUseResult: { code }, message: { content: [{ type: "tool_result", tool_use_id: "p", content: "text" }] } }];
+    writeFileSync(join(project, "s-1.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n"));
+    return spawnSync(process.execPath, [script, "check", file, dir], { env: { ...ENV, CLAUDE_CONFIG_DIR: join(dir, "config"), CLAUDE_CODE_SESSION_ID: "s-1" }, encoding: "utf8" });
+  };
+  withPages(saying(GONE), ({ dir, file, check }) => {
+    fail(dir);
+    assert.doesNotMatch(check().stdout, READ, "404 만 받음");
+    assert.doesNotMatch(withClaude(dir, file, 404).stdout, READ, "가져오기 도구도 404 를 받음");
+    assert.equal(READ.exec(withClaude(dir, file, 200).stdout)?.[1], GONE, "원문은 못 받았으나 가져오기 도구로 읽음");
+  });
+  withPages(saying("https://a.example/gh"), ({ check }) => assert.equal(READ.exec(check().stdout)?.[1], "https://a.example/gh"));
+  withPages(saying(GONE), ({ check }) => assert.doesNotMatch(check().stdout, READ, "봇 확인 쪽일 수 있는 짧은 글"), { ...PAGES, [GONE]: "Checking your browser" });
+});
+
 // 2026-12-28 Windows 세션(207w): 따옴표 뒤에 "(항목 7)" 을 붙인 구절이 원문대로 고쳐도 두 번 걸리고 clean 도 거절되어, 부른 연쇄가 통째로 멈춤. 구절과 원문의 줄바꿈은 그 세션의 것
 const SEMVER = "https://a.example/gh", RFC = "https://b.example/gl";
 const SPECS = {

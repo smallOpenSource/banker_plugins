@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LOST, SHEET, allWords, askedKind, authorsOf, barredIn, bodiesIn, citedIn, doersIn, fetchInto, looked, lostNow, namesIn, namesakes, noteCut, noteForeign, noteLimits, noNewPairs, noteUnmatched, noteUnread, outLines, pageOf, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, sourcesOf, startAsking, takenOut, vanished } from './lfm-quotes.mjs';
+import { LOST, SHEET, allWords, askedKind, authorsOf, barredIn, bodiesIn, citedIn, doersIn, fetchInto, hasBody, looked, lostNow, namesIn, namesakes, noteCut, noteForeign, noteLimits, noNewPairs, noteUnmatched, noteUnread, outLines, pageOf, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, sourcesOf, startAsking, takenOut, vanished } from './lfm-quotes.mjs';
 import { fetched } from './open-log.mjs';
 import { LEAKED, NAMESAKE, SAW_NONE, UNMOVED, falseSearch, foreignRows, foreignSay, knownClaims, knownSay, lackingClaims, lackingLeft, lackingSay, leakProblem, measuredGaps, measuredLimits, measuredOwn, ownerOf, ownerless, readClaims, readSay, searchClaim, unbacked, unmarked, unmarkedSay, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
 import { otherWords } from './lfm-pairs.mjs';
@@ -583,10 +583,10 @@ function unsoughtLimits(lines, tables, made, more) {
     return [`한계: 실패 사례를 검색했다고 적었으나 이 대화에 그런 검색이 없음: "${short(plain(s))}". 지금 ${lacking ? `${againstQuery(lacking.name)} 를 검색해` : '그 실패를 검색해'} 결과를 적거나, 검색하지 않을 것이면 "검색하지 않음" 으로 고침`];
   });
 }
-function falseLimits(body, tables, { got, bodies }, made, hunt) {
+function falseLimits(body, tables, { got, read, bodies }, made, hunt) {
   const lines = body.split('\n').filter((l) => /^\s*- /.test(l) && !BY_SCRIPT.test(l));
   const web = searchClaim(body, tables['공통 관행'].rows.map((r) => plain(r['반대 근거'] ?? '')), made, hunt?.blocked ?? []);
-  return [...(web ? [web] : []), ...glimpsedProblems(lines, tables, got), ...absentProblems(lines, tables), ...unsoughtLimits(lines, tables, made, hunt), ...knownClaims(body, evidenceRows(tables), bodies()).map(knownSay), ...readClaims(body, got).map(readSay)];
+  return [...(web ? [web] : []), ...glimpsedProblems(lines, tables, got), ...absentProblems(lines, tables), ...unsoughtLimits(lines, tables, made, hunt), ...knownClaims(body, evidenceRows(tables), bodies()).map(knownSay), ...readClaims(body, read).map(readSay)];
 }
 
 // 표의 공통 관행은 둘인데 한계와 답에 "공통 관행 3개", "공통 관행 세 가지" 라고 적은 세션이 있었다. 줄이 아니라 서로 다른 이름을 센다
@@ -678,7 +678,7 @@ const tablesIn = (doc) => Object.fromEntries(SECTIONS.map((s) => [s, tableOf(doc
 
 // { problems, overlap: 그 가운데 공통 관행이 0건인 까닭이 없다는 것, doubts: 걸린 공통 관행의 이름, table: "관점별 자료" 표, missing: 그룹마다 자료 없는 관점, dropped: 찾았으나 뺀 관점 가운데 까닭이 한계에 있는 것, bare: 없는 것, tables, groups }
 // log: 이 대화에서 연 주소와 검색한 글을 내는 함수들. words: 방법마다 앞에서 적은 말까지 내는 함수. found: 찾았는데 표에 없는 줄
-export function review(text, asked = [], { opened = () => [], searches = () => null, hunt, words = (_, own) => own, unseen = () => [], closed = () => false, cited = () => ({}), authors = () => [], titleOf = () => '', got = () => false, bodies = () => [] } = {}, found = []) {
+export function review(text, asked = [], { opened = () => [], searches = () => null, hunt, words = (_, own) => own, unseen = () => [], closed = () => false, cited = () => ({}), authors = () => [], titleOf = () => '', got = () => false, read = () => false, bodies = () => [] } = {}, found = []) {
   const doc = parse(text);
   const tables = tablesIn(doc);
   const groups = tables['고른 그룹'].rows.map((r) => plain(r['그룹'] ?? ''));
@@ -716,7 +716,7 @@ export function review(text, asked = [], { opened = () => [], searches = () => n
     ...groundProblems(tables['계획 적용 항목'].rows, known, premisesOf(doc.premise)),
     ...limitProblems(doc.sections.get('한계') ?? '', groups, hunt?.blocked.length && !made.length ? null : made),
     ...numberProblems(doc.sections.get('한계') ?? '', premisesOf(doc.premise)),
-    ...falseLimits(doc.sections.get('한계') ?? '', tables, { got, bodies }, made, hunt),
+    ...falseLimits(doc.sections.get('한계') ?? '', tables, { got, read, bodies }, made, hunt),
     ...unreadProblems(doc.sections.get('한계') ?? ''),
     ...emptyClaims(doc.sections.get('한계') ?? '').map((n) => `한계: "${n}" 에 "없음" 과 항목이 함께 있음. 항목이 맞으면 "없음" 줄을 지움`),
     ...openedProblems(doc.sections.get('한계') ?? '', opened),
@@ -1001,7 +1001,8 @@ function examine(file, dir, full) {
   const hunt = searchesIn(process.env) ?? undefined, made = hunt?.words ?? null, book = seenAddresses(process.env, path.basename(file), bodiesIn(dirs)), unseen = (t) => unseenIn(t, book).filter((u) => !dirs.some((d) => received(d, u.url)));
   const pages = openedPages(process.env, home && nameIn(home)), opened = [...(home ? fetched(home) : []), ...(pages ?? [])], keys = new Set(opened.map((o) => addressKey(o.url)));
   const closed = (u) => Boolean(book && pages) && !keys.has(addressKey(u)) && !dirs.some((d) => received(d, u)); // 연 것을 가릴 기록이 없으면 막지 않는다
-  const log = { words: (method, own) => allWords(dirs, method, own), searches: () => made, hunt, unseen, opened: () => opened, closed, cited: (c) => citedIn(home, c), authors: (u) => authorsOf(dirs, u), titleOf: (u) => pageOf(dirs, u, []).title ?? '', got: (cell) => (cell.match(/https?:\/\/[^\s|)>]+/g) ?? ['']).every((u) => dirs.some((d) => received(d, u))), bodies: () => bodiesIn(dirs) };
+  const whole = (u) => dirs.some((d) => hasBody(d, u)); // 가져오기 도구로만 읽은 쪽은 원문이 없어 read 에만 든다
+  const log = { words: (method, own) => allWords(dirs, method, own), searches: () => made, hunt, unseen, opened: () => opened, closed, cited: (c) => citedIn(home, c), authors: (u) => authorsOf(dirs, u), titleOf: (u) => pageOf(dirs, u, []).title ?? '', got: (cell) => (cell.match(/https?:\/\/[^\s|)>]+/g) ?? ['']).every(whole), read: (u) => whole(u) || (pages ?? []).some((p) => p.ok && p.url === u), bodies: () => bodiesIn(dirs) };
   const found = (t) => takenOut(dirs, evidenceRows(tablesIn(parse(t)))).filter((r) => !r.url || !isBarred(dirs, r));
   const judge = (t) => review(t, asked, log, found(t)), result = judge(text), rows = evidenceRows(result.tables), foreign = foreignIn(dirs, result.tables), ours = rows.filter((r) => sourced(r) && !foreign.some((f) => sameRow(f.row, r)));
   const goneFrom = (t) => vanished(dirs, evidenceRows(tablesIn(parse(t))), limitsIn(t)).filter((r) => !isBarred(dirs, r));
