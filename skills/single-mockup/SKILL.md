@@ -406,7 +406,7 @@ node "<R>/handoff.mjs" "<작업 폴더>" --site "<사이트>"
 | `<R>` | `<이 스킬 폴더 절대 경로>/references` | npm 길 `~/.codex/skills/banker-single-mockup/references` |
 | `<R>`(이어서) | 같음 | 플러그인 길 `~/.codex/plugins/cache/<마켓플레이스>/banker/<버전>/skills/single-mockup/references`. `CODEX_HOME` 이 있으면 `~/.codex` 대신 그 폴더 |
 | 독립 검토와 한글 검수 | Agent 도구(general-purpose)로 `handoff.mjs` 가 낸 줄을 줌. 이어 보냄은 `SendMessage` | `spawn_agent` 로 `handoff.mjs` 가 낸 줄을 줌. 태스크 이름은 줄 맨 앞의 이름. 이어 보냄은 `followup_task` |
-| 좌석 기다리기 | 한 메시지에서 모두 `run_in_background: false` 로 띄움(그 인자가 없으면 뺌). 답이 도구 결과로 와서 턴이 끝나지 않음. 백그라운드로 떴거나 이어 보냈을 때만 `좌석의 답을 기다리는 중` 한 줄로 차례를 끝내고, 끝났다는 알림을 받아 이어 감 | 띄운 턴에서 `wait_agent` 를 `timeout_ms` 3600000 으로 부르고, 모두 끝날 때까지 다시 부름. 하위 에이전트가 끝나도 세션을 다시 부르지 않음. 그 전에는 "기다리는 중" 이라는 글도 답으로 보내지 않음 |
+| 좌석 기다리기 | 한 메시지에서 모두 `run_in_background: false` 로 띄움(그 인자가 없으면 뺌). 답이 도구 결과로 와서 턴이 끝나지 않음. 백그라운드로 떴거나 이어 보냈을 때만 `좌석의 답을 기다리는 중` 한 줄로 차례를 끝내고, 끝났다는 알림을 받아 이어 감 | 띄운 턴에서 `wait_agent` 를 `timeout_ms` 600000 으로 부름. 답(FINAL_ANSWER)을 아직 받지 못한 에이전트가 있을 때만 부르고, 모두 받았으면 부르지 않음. 하나만 소식이 와도, 시간이 다 돼도 돌아오므로 그때마다 다시 보고, 답이 남은 에이전트가 있을 때만 다시 부름. 끝난 에이전트에 더 시킬 때는 `followup_task`(v1 은 `send_input`). `send_message` 는 끝난 에이전트를 다시 움직이지 않아 기다려도 올 답이 없음. 둘 다 없는 판이면 새로 띄움. 하위 에이전트가 끝나도 세션을 다시 부르지 않음. 모두 받기 전에는 "기다리는 중" 이라는 글도 답으로 보내지 않음 |
 | 스크린샷 보기 | Read 도구 | `view_image` |
 | 브라우저 실행 | 그대로 | 샌드박스가 Chromium 을 막으면 샌드박스 밖 실행 승인을 요청 |
 

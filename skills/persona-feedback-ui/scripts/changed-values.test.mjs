@@ -1,10 +1,13 @@
 // The values that change sets replace and the texts they take off the screen: what the edits say, and which sets of a run count. No browser.
 import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { madeLines } from './lib/agent-files.mjs';
-import { changedHere, changedValues, droppedHere, droppedIn, droppedLine, quoted, saysOf, textDiff, valueLine } from './lib/changed-values.mjs';
-import { readJson, writeJson } from './lib/run-state.mjs';
+import { changedHere, changedValues, deniesOf, droppedHere, droppedIn, droppedLine, quoted, saysOf, textDiff, valueLine } from './lib/changed-values.mjs';
+import { hashJson, readJson, writeJson } from './lib/run-state.mjs';
 
 import { answer, change, item, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
 
@@ -25,6 +28,39 @@ for (const [name, base, edits, expected] of [
 ]) {
   test(`changed values: ${name}`, () => { assert.deepEqual(lines(base, ...edits), expected); });
 }
+
+// A session of Codex wrote ' + (s.name + ' 선택') + ' into a button, and the report said that it now read 선택') + '.
+const SEAT = `'<div><h3>' + s.name + '</h3><span class="state ' + s.state + '">' + s.floor + '층 자리</span></div><button data-seat="' + s.id + '">선택</button></div>').join("");`;
+const NAMED = replace(`<button data-seat="' + s.id + '">선택</button>`, `<button data-seat="' + s.id + '" data-mx-item="S01-4">' + (s.name + ' 선택') + '</button>`, 'template');
+const STATED = replace(`<span class="state ' + s.state + '">' + s.floor + '층 자리</span>`, `<span class="state ' + s.state + '" data-mx-item="S01-1">' + s.floor + '층 자리 · ' + (s.state === 'free' ? '예약 가능' : '예약 마감') + '</span>`, 'template');
+const button = (text) => replace('>선택<', `>${text}<`, 'template');
+for (const [name, edit, expected] of [
+  ['a string in brackets', NAMED, ['글자 "선택" 대신 "선택"(다른 말과 이어짐)']],
+  ['a comparison and an arrow', button("' + s.all.map((x) => (x.n > 1 ? '여러 자리' : '한 자리')).join('') + '"), ['글자 "선택" 대신 "여러 자리", "한 자리"']],
+  ['a template in a call', button("' + f(`${x}개`) + '"), ['글자 "선택" 대신 "개"']],
+  ['a template literal', button("${s.full ? '마감' : `${s.n}석`}"), ['글자 "선택" 대신 "마감", "석"']],
+  ['the name of an element', button(`' + $("day").value + '일`), ['글자 "선택" 대신 "일"']],
+  ['a quote in a string', button("' + (s.a === 'x' ? 'It\\'s' : '글') + '"), ['글자 "선택" 대신 "It\'s", "글"']],
+  ['an attribute', replace('<button data-seat', `<button aria-label="' + s.name + ' 고르기" data-seat`, 'template'), []],
+]) {
+  test(`changed values: no code is told as words, ${name}`, () => { assert.deepEqual(lines(SEAT, edit), expected); });
+}
+test('changed values: an attribute that code puts together is told by its words', () => {
+  assert.deepEqual(lines('<b aria-label="날짜">1</b>', replace('aria-label="날짜"', `aria-label="' + s.name + ' 고르기"`, 'template')), ['읽어 주는 이름 "날짜" 대신 "고르기"']);
+});
+test('a run tells what code puts together as the measured page shows it, and without one as parts', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-made-')), docs = new Map(), put = (file, kind, value) => docs.set(file, { kind, value });
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'base.html'), `<script>${SEAT}</script>`);
+  const sets = [['S01-1', STATED], ['S01-4', NAMED]].map(([id, edit]) => ({ items: [{ item: id, option: 'A' }], edits: [edit] }));
+  for (const s of sets) put(`previews/changes/g/${s.items[0].item}-A.json`, 'change-set', s);
+  put('approval-2.json', 'approval', { approvedItems: sets.map((s) => ({ item: s.items[0].item, changesSha256: hashJson(s) })) });
+  assert.deepEqual(changedHere(dir, docs).map((c) => c.line), ['글자 "층 자리" 대신 "층 자리 ·", "예약 가능", "예약 마감"', '글자 "선택" 대신 "선택"(다른 말과 이어짐)']);
+  const page = (...rows) => ({ items: rows.map(([text, id = null]) => ({ screen: 'S01', state: 'a', visible: true, text, item: id })) });
+  put('elements.json', 'elements', page(['창가 A1'], ['2층 자리'], ['선택'], ['칸막이 B2'], ['3층 자리'], ['선택']));
+  put('shots/aft/elements.json', 'elements', page(['창가 A1'], ['2층 자리 · 예약 가능', 'S01-1'], ['창가 A1 선택', 'S01-4'], ['칸막이 B2'], ['3층 자리 · 예약 마감', 'S01-1'], ['칸막이 B2 선택', 'S01-4'], ['층을 선택', 'S01-9']));
+  assert.deepEqual(changedHere(dir, docs).map((c) => c.line), ['글자 "2층 자리", "3층 자리" 대신 "2층 자리 · 예약 가능", "3층 자리 · 예약 마감"', '글자 "선택" 대신 "창가 A1 선택", "칸막이 B2 선택"']);
+});
 
 test('changed values: a record that puts a value back leaves nothing to tell, one of another item does', () => {
   const there = { items: ['S01-1', 'S01-2'], edits: [replace('value="3/4"', 'value="12/29"')] }, back = (id) => ({ items: [id], edits: [replace('value="12/29"', 'value="3/4"')] });
@@ -87,6 +123,15 @@ test('the texts of two boxes, and whether a slide names one that came', () => {
   for (const [words, expected] of [['자리 이름과 층을 그대로 둠 A1 이름과 층 표시는 바뀌지 않음', false], ['예약됨 표시와 재선택 방지는 추가하지 않아 A1을 처음 화면에서 다시 선택할 수 있음', false], ['층 표시 대신 이용 가능으로 보임', true]]) assert.equal(saysOf(texts, words), expected, words);
   assert.deepEqual([saysOf({ cur: ['3/4'], aft: ['12/2'] }, '날짜 120개'), saysOf({ cur: ['3/4'], aft: ['12/2'] }, '12월로 바뀜')], [false, true]);
   assert.deepEqual([saysOf({ cur: ['2층'], aft: [] }, '그대로 둠'), saysOf({ cur: ['2층'], aft: [] }, '2층이 없어짐')], [false, true]);
+});
+
+// A slide with the result 고침 said this of a box that read 2층 자리 before and 2층 자리 · 예약 마감 after.
+test('a slide that says only that the text stayed denies the change, and an honest one does not', () => {
+  const texts = textDiff(['2층 자리'], ['2층 자리 · 예약 마감']), all = (expected, list) => { for (const words of list) assert.equal(deniesOf(texts, words), expected, words); };
+  all(true, ['자리 층수 표시는 현재대로 둠\n2층 자리라는 글자를 바꾸지 않음', '층수 표시를 유지함', '2층이라는 말에는 변경이 없음', '안내의 글자 크기를 키움\n2층 자리라는 글자는 그대로임', '층수는 그대로 두고 예약 마감은 더하지 않음', '상태를 표시하지 않음']);
+  all(false, ['2층이라는 말은 그대로 두고 상태를 덧붙임', '층수 뒤에 상태를 붙임\n2층 자리라는 글자는 바꾸지 않음', '2층 자리라는 글자를 바꾸지 않고 예약 마감을 더함', '2층 자리는 그대로이고 뒤에 예약 마감이 보임', '2층 자리는 그대로 둔 채 상태를 표시함',
+    '좌석 상태를 글자로 표시\n층 안의 위치는 표시하지 않음', '좌석을 상태로 구분\n눌린 모습은 별도로 표시하지 않음', '좌석 상태를 색뿐 아니라 글자로 알림', '20분 안에 앉지 않으면 취소됨을 보임', '2층 자리']);
+  assert.deepEqual([deniesOf(textDiff(['2층 자리'], []), '2층 자리를 그대로 둠\n다른 글은 바꾸지 않음'), deniesOf(textDiff(['2층 자리'], []), '이름은 그대로 두고 2층 자리를 없앰')], [false, false]);
 });
 
 test('one word of what came is always enough: numbers, nothing left, marks, a long word, a long box', () => {

@@ -397,7 +397,7 @@ test('what the conversation shows', async (t) => {
   change(dir, 'checkpoint-2/manifest.json', (m) => { m.opened = { method: 'path-only', ok: false }; });
   const { out, code, err } = await pf(dir, 'checkpoint', 'open', '2');
   assert.equal(code, 0, err);
-  for (const part of [/draft\.html\n브라우저로 열지 못함/, /전체 8건, 화면 변경 항목 7건, 문구 변경 항목 1건, 권고대로 승인하면 구현 5건/, /바뀌는 문구 10개\n  S01-3 저장 단추/, /시안 없음 1건\n  S01-5 개선 5\(고칠 위치를 찾지 못함\)/, /남은 충돌 1건\n  S01-1, S01-3: 같은 자리/, /조합 미점검 1건\n  확인 조작 X01/,
+  for (const part of [/draft\.html\n제시본을 브라우저로 열지 못해/, /전체 8건, 화면 변경 항목 7건, 문구 변경 항목 1건, 권고대로 승인하면 구현 5건/, /바뀌는 문구 10개\n  S01-3 저장 단추/, /시안 없음 1건\n  S01-5 개선 5\(고칠 위치를 찾지 못함\)/, /남은 충돌 1건\n  S01-1, S01-3: 같은 자리/, /조합 미점검 1건\n  확인 조작 X01/,
     /되돌리기 어려운 변경 1건\n  S01-5/, /확신 미달\. 기본 권고는 보류 1건\n  D04\(S01-4\) 누가 씁니까 1\) 모든 직원\(안 A\).*3\) 모름\(보류\)/, /나머지 2개는 제시본에서/]) assert.match(out, part);
   assert.equal(out.match(/S01-3 저장 단추: 저장 에서/g).length, 8);
 });
@@ -483,12 +483,13 @@ test('checkpoint 2 lists the changed words of every item that would change, and 
   assert.doesNotMatch(out, /쓰지 않는 문구/, 'the item keeps the screen');
 });
 test('checkpoint 2 says how it stands and whether the page was opened', async (t) => {
-  for (const [method, expected] of [['browser', /\n기본 브라우저로 열었음\n/], ['path-only', /\n브라우저로 열지 못함\. 위 파일을/], ['not-tried', /\n아직 열지 않음\. draft open 을 실행/]]) {
+  for (const [method, expected] of [['browser', /\n기본 브라우저로 열었음\n/], ['path-only', /\n제시본: \S.*draft\.html\n제시본을 브라우저로 열지 못해 그림을 보여 드리지 못했습니다\. 위 파일을 직접 열어 보신 뒤 답해 주십시오\. [^\n]*\n[^]*\n물을 것\n[^]*\n그림을 읽는 도구로 연 그림은 모델만 봄\. 사용자에게 보였다고 말하지 않음\n묻기 전에:/], ['not-tried', /\n아직 열지 않음\. draft open 을 실행/]]) {
     const dir = proposalRun(t);
     change(dir, 'checkpoint-2/manifest.json', (m) => { m.opened = { method, ok: method === 'browser' }; });
     const { out } = await pf(dir, 'checkpoint', 'open', '2');
     assert.match(out, /^확인 2: 처음 보임\. 아직 답을 받지 않음\n/);
     assert.match(out, expected);
+    assert.equal(out.split('열지 못').length, method === 'path-only' ? 2 : 1, 'told once');
     assert.match((await pf(dir, 'checkpoint', 'open', '2')).out, /^확인 2: 이어감\. 보인 내용이 그대로임\n/);
   }
 });

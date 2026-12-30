@@ -100,7 +100,7 @@ const lastMatch = (texts, re) => texts.flatMap((t) => [...t.matchAll(re)].map((m
  * allowed, `kinds`: the kinds of sub-agent the runtime listed, or null, `startedAfter(name)`: one was started after the skill was first
  * called, `failed(name)`: the skill's own call came back as an error, `tripped`: so did the last call of all, `steps`: how many skills, sub-agents and scripts of the work,
  * `agentSince(at)`: a sub-agent was started after `at` (ms), `ran(re)`: a command, a file written or the name of a sub-agent
- * matches, `gates`: a gate was run, `skills`: the names the runtime listed, or null.
+ * matches, `gates`: a gate was run, `skills`: the names the runtime listed, or null, `ralphEnd`: endOfRalph.
  */
 export function readHand(since, { file, codex = false, env = process.env } = {}) {
   const rows = rowsOf(file && existsSync(file) ? [file] : sessionFiles(codex, env));
@@ -114,7 +114,7 @@ export function readHand(since, { file, codex = false, env = process.env } = {})
   const ran = saidBy(SCRIPTS), last = ran.at(-1) ?? "", listed = rows.filter((r) => r.attachment?.type === "skill_listing").flatMap((r) => r.attachment.names ?? []);
   return { called, said: mine.some((r) => r.said), broke: BROKE.test(last) && !SPOKE.test(last), cutOff: outs.some((o) => CUT_OFF.test(o.text)), noWeb: ran.some((t) => /웹 조사 불가: \S/.test(t)),
     whole: read.some((r) => r.at > 0 && r.at <= since), agentSince: (at) => calls.some((c) => c.agent && c.at > at), ran: (re) => calls.some((c) => re.test(c.text)), gates: calls.some((c) => /gate-evidence\.mjs["']?\s+(?:init|run)\b/.test(c.text)),
-    skills: listed.length ? listed : null, items: lastMatch(saidBy(BEGINS["ultra-interview"]), ITEMS), lfm: lastMatch(saidBy(BEGINS.lfm), FOLDER), search: read.some((r) => r.search), ...lastOfSeats(calls, saidBy), ...agentsIn(calls, outs, callsIt, codex), kinds: kindsIn(rows) };
+    skills: listed.length ? listed : null, items: lastMatch(saidBy(BEGINS["ultra-interview"]), ITEMS), lfm: lastMatch(saidBy(BEGINS.lfm), FOLDER), search: read.some((r) => r.search), ralphEnd: endOfRalph(calls, outs), ...lastOfSeats(calls, saidBy), ...agentsIn(calls, outs, callsIt, codex), kinds: kindsIn(rows) };
 }
 
 // The sub-agents among the calls. The place in the record says which came first: two rows may bear the same millisecond.
@@ -130,6 +130,14 @@ function agentsIn(calls, outs, callsIt, codex) {
 function kindsIn(rows) {
   const deltas = rows.filter((r) => r.attachment?.type === "agent_listing_delta").map((r) => r.attachment);
   return deltas.length ? [...deltas.reduce((all, { addedTypes = [], removedTypes = [] }) => { addedTypes.forEach((t) => all.add(t)); removedTypes.forEach((t) => all.delete(t)); return all; }, new Set())] : null;
+}
+
+// The `done` of the banker ralph (Codex) with no `start` after it: { at, ok: its output says complete }, or null, also when it was refused.
+function endOfRalph(calls, outs) {
+  const last = calls.filter((c) => /ralph-state\.mjs["']?\s+(?:start|done)\b/.test(c.text)).at(-1);
+  if (!last || !/ralph-state\.mjs["']?\s+done\b/.test(last.text)) return null;
+  const out = outs.filter((o) => o.id === last.id).map((o) => o.text).join("\n");
+  return /"ok": ?false/.test(out) ? null : { at: last.at, ok: /"status": ?"complete"/.test(out) };
 }
 
 // How far ralph-qa's script has come. Its output may be cut or stand among others: only a whole object is read.
@@ -324,7 +332,15 @@ const roleIn = (r) => (/architect|critic/i.exec(r.role ?? "") ?? /architect|crit
 const passes = (r) => approved(r.line) || /WATCH/.test(r.line);
 const MAX = 5;
 
-/** Where the review of the plan stands: { agreed, against, next: { role, round, silent } }, by the answers in the runtime's records. */
+// The last answer that held the plan back before the Critic `k` approved it, when no Architect was asked since: the plan mended
+// after it was shown to the Critic alone. An Architect asked again in the same sub-agent has an answer of its own there before.
+function unseenBy(architects, all, k) {
+  const back = all.filter((r) => r.at < k.at && /ITERATE|REJECT|REVISE|BLOCK/.test(r.line ?? "") && !passes(r)).at(-1);
+  const again = (a) => a.start >= back.at || (a.at > back.at && architects.some((b) => b.file === a.file && b.at < a.at));
+  return back && !architects.some((a) => a.line && again(a)) ? back : null;
+}
+
+/** Where the review of the plan stands: { agreed, against, alone, next: { role, round, silent } }, by the answers in the runtime's records. */
 function reviewAt(c, env) {
   const all = readReviews({ codex: c.codex, since: c.since, env, planned: false })?.after.filter(roleIn) ?? [];
   const [architects, critics] = ["architect", "critic"].map((role) => all.filter((r) => roleIn(r) === role)), [a, k, last] = [architects.at(-1), critics.at(-1), all.at(-1)];
@@ -333,7 +349,9 @@ function reviewAt(c, env) {
   if (!last.line) return { next: { role: roleIn(last), round: (roleIn(last) === "architect" ? round + 1 : round) || 1, silent: last } };
   const against = [same ? k : null, same || !c.codex ? a : null].find((r) => r?.line && !passes(r));
   if (against) return { against, next: round < MAX ? { role: "architect", round: round + 1 } : null };
-  return same && approved(k.line) ? { agreed: k } : { next: { role: "critic", round: round || 1 } };
+  if (!same || !approved(k.line)) return { next: { role: "critic", round: round || 1 } };
+  const alone = c.hand().called("ralph-qa") ? null : unseenBy(architects, all, k); // its seats are named critic too
+  return alone ? { alone, next: { role: "architect", round: round + 1 } } : { agreed: k };
 }
 
 // Nothing of the review is on record yet: the plan itself, the first reviewer, or the one after those already started.
@@ -351,12 +369,17 @@ function firstOf(c, ref, skillDoc, files) {
 }
 
 /**
- * What is left of a plan whose skill has been called: { agreed: the Critic's answer } or { text, judged }. `ref(name)`: a file of
+ * What is left of a plan whose skill has been called: { agreed: the Critic's answer } or { text, judged, alone: the plan mended after
+ * the answer of that name went back to the Critic and not to the Architect }. `ref(name)`: a file of
  * ralph-qa's references, `skillDoc`: this skill's own SKILL.md, `show`: the command that gives the next step.
  */
 export function planLeft(c, { env, ref, skillDoc, show, clip }) {
-  const { agreed, against, next } = reviewAt(c, env), files = planFiles(c), then = `${show} 로 다음 하나를 받음`;
+  const { agreed, against, alone, next } = reviewAt(c, env), files = planFiles(c), then = `${show} 로 다음 하나를 받음`;
   if (agreed) return { agreed };
+  if (alone) {
+    const call = files.length && (!c.codex || c.hand().called("codex-plan")) ? `. 부를 것: ${reviewer(c, ref, "architect", next.round, files)}` : "";
+    return { alone: alone.label, text: `${alone.label} 의 "${clip(alone.line)}" 뒤에 고친 계획을 Critic 만 다시 봤음. 같은 계획을 Architect 에게도 보임${call}. Architect 가 막지 않으면 합의를 기록하고, 막으면 고쳐서 둘에게 다시 보임` };
+  }
   if (c.codex && !c.hand().called("codex-plan")) {
     const said = against ? `마지막 판정은 ${against.label} 의 "${clip(against.line)}" 임. 지적대로 계획을 고쳐 Architect 와 Critic 에게 차례로 다시 보임` : "OMX ralplan 의 SKILL.md 에서 아직 하지 않은 첫 단계(계획, Architect 의 검토, Critic 의 판정)를 지금 함";
     return { judged: Boolean(against), text: `${said}. 판정이 나오기 전에 OMX 의 실행 오류로 끝났으면 ${ref("codex-plan.md")} 를 읽고 그 절차로 이어 감` };

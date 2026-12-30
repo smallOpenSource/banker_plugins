@@ -1289,6 +1289,11 @@ test("audit-security 의 확인 스크립트가 detect-secrets 의 값을 SHA-1 
   save("detect-secrets.json", ds(sha1("다른 값")));
   assert.deepEqual([check().status, /^판정: 일부만 잼 /.test(check().last)], [2, true]);
   assert.match(check().text, /^값을 꺼내지 못한 지적: 1건$/m);
+  // without the SHA-1 the value is unknown: no crash, and not "none is there"
+  save("detect-secrets.json", ds(undefined));
+  assert.deepEqual([check().status, /^판정: 일부만 잼 /.test(check().last)], [2, true], check().text);
+  assert.match(check().text, /^읽은 시크릿 결과: "detect-secrets\.json" 1건/m);
+  assert.match(check().text, /^값을 꺼내지 못한 지적: 1건$/m);
 });
 
 // 두 세션이 리포트를 쓰기 전에 돌리고 다시 돌리지 않았다(2026-12-30)

@@ -1276,6 +1276,8 @@ test("visual: compare, the page of the real output, the pictures, the judges, th
   for (const k of ["mock", "actual"]) writeFileSync(join(dir, "visual", `${k}-list.png`), "PNG");
   const judges = showOf(dir).now;
   assert.match(judges, /새 판정자 3명\(judge#1, judge#2, judge#3\)을 띄움[^\n]*visual\/mock-list\.png, [^\n]*visual\/actual-list\.png\)[^\n]*--stage visual --status note --file "/);
+  // one judge of three answered {"name": "judge#3", "score": 100, ...}, was asked again, and the wait for it never ended
+  assert.match(judges, /name 은 판정자 번호가 아니라 보기 이름 그대로\. \{"name": "list", "score": <0~100>, "verdict": "<pass\|revise\|fail>", "differences": \[\]\}[^\n]*다시 시키지 않고 받음\(점수나 판정을 지어 채우지 않음\)/);
   say(dir, "visual", "note", { visual: [{ name: "list", verdict: "unverified", note: "판정자 없음" }] });
   assert.match(showOf(dir).now, /--stage visual --status done/);
   // pictures from before the code was worked on again are none of the new pass

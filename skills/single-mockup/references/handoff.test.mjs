@@ -104,7 +104,7 @@ for (const runtime of ['claude', 'codex']) {
     const first = run(s);
     assert.deepStrictEqual([first.status, first.json.ok, sum(s)], [1, false, null], first.stderr);
     assert.match(first.text, /^\[다음 할 일\] 좌석 3개에/);
-    assert.match(first.text, runtime === 'claude' ? /run_in_background: false/ : /wait_agent/);
+    assert.match(first.text, runtime === 'claude' ? /run_in_background: false/ : /`wait_agent` 를 `timeout_ms` 600000 [^\n]*FINAL_ANSWER[^\n]*있을 때만[^\n]*모두 받았으면 부르지 않음[^\n]*`followup_task`[^\n]*`send_message` 는 끝난 에이전트를 다시 움직이지 않/);
     assert.doesNotMatch(first.text, runtime === 'claude' ? /wait_agent/ : /run_in_background/);
     assert.deepStrictEqual(answerAll(s, first.text), SEATS.slice(0, 3));
     const second = run(s);

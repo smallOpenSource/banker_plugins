@@ -455,25 +455,25 @@ function asked(...items) {
   return file;
 }
 const finish = (file, items, more, ...args) => { save(file, Object.assign(draft(...items), more)); return run('final', file, ...args); };
-const DONE = { decided: '사유는 선택 입력', how: '추천' };
+const DONE = { decided: '사유는 선택 입력', how: '추천' }, STATS_ASK = { text: '첫 판에 통계를 넣는가?' };
 
 test('처음에 센 번호가 사라지면 막고, 범위 밖이라고 적으면 삭제로 셈', () => {
-  const file = asked(E(1), P(2), P(3));
+  const file = asked(E(1), P(2), P(3, STATS_ASK));
   const gone = finish(file, [E(1), P(2, DONE)]);
   assert.equal(gone.code, 1);
   assert.match(gone.out, /사용자에게 보낸 #3 이\(가\) 사라짐/);
-  const said = finish(file, [E(1), P(2, DONE), P(3, { removed: '통계는 다음 판' }), P(4, { ...DONE, how: '사용자 답변' })]);
+  const said = finish(file, [E(1), P(2, DONE), P(3, { ...STATS_ASK, removed: '통계는 다음 판' }), P(4, { ...DONE, how: '사용자 답변' })]);
   assert.equal(said.code, 0, said.out);
-  assert.match(said.out, /^- 전체 항목: 3 \(처음 3, 루프 중 추가 1: #4, 삭제 1: #3 "사유 입력이 필수인가\?" 범위 밖\(통계는 다음 판\)\)$/m);
+  assert.match(said.out, /^- 전체 항목: 3 \(처음 3, 루프 중 추가 1: #4, 삭제 1: #3 "첫 판에 통계를 넣는가\?" 범위 밖\(통계는 다음 판\)\)$/m);
 });
 
 test('질문을 다시 보내도 처음 번호는 그대로이고, 늘어난 번호가 글에 나옴', () => {
   const file = asked(E(1), P(2));
-  save(file, draft(E(1), P(2, DONE), P(3)));
+  save(file, draft(E(1), P(2, DONE), P(3, STATS_ASK)));
   const again = run('ask', file);
   assert.match(again.out, /\n## 정한 것\n\n\| # \| 물음 \| 정한 내용 \| 정한 방법 \|\n[^]*\| 2 \| 사유 입력이 필수인가\? \| 사유는 선택 입력 \| 추천 \|[^]*\n## 가정 \(/);
   assert.match(again.out, /^\*\*모호도 1\/3 = 33\.3%\*\*[^\n]*\n\n항목 3개 \(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
-  assert.match(finish(file, [E(1), P(2, DONE), P(3, DONE)]).out, /^- 전체 항목: 3 \(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
+  assert.match(finish(file, [E(1), P(2, DONE), P(3, { ...STATS_ASK, decided: '넣지 않음', how: '추천' })]).out, /^- 전체 항목: 3 \(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
 });
 
 test('가정이 정한 것으로 옮겨가도 내역의 합이 전체와 같음', () => {
@@ -501,7 +501,7 @@ test('ask 를 거치지 않은 final 은 질문 턴의 글로 내고, 열린 질
   const open = finish(asked(E(1), P(2)), [E(1), P(2)]);
   assert.match(open.out, /#2 아직 열린 질문임/);
   assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: undefined }).out, /^\[보낼 글\][^]*전문가 작업 방식은 조사를 마치지 못함/);
-  assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: [{ m: 'M-1', verdict: '적용' }] }).out, /masters 의 M-1: verdict/);
+  assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: [{ m: 'M-1', verdict: '적용' }] }).out, /masters 의 M-1: items\(반영한 번호\)와 note\(까닭\)가 모두 비어 있음\./);
 });
 
 test('진전 없이 멈춘 항목은 미달로 냄', () => {
@@ -622,7 +622,7 @@ test('다른 스킬이 부른 final 은 보내지 말고 같은 턴에서 이어
 
 // 실제 세션(2026-12-28): final 을 다시 돌려 받은 글 대신 요약을 새로 써, 셈과 추천 표시가 사라졌다
 test('확인을 적은 뒤의 final 은 머리와 끝 물음까지 채운 글을 마지막 답으로 냄', () => {
-  const file = asked(E(1), P(2), P(3)), items = [E(1), P(2, DONE), P(3, { decided: '팀장', how: '사용자 답변' })];
+  const who = { text: '승인자는 누구인가?' }, file = asked(E(1), P(2), P(3, who)), items = [E(1), P(2, DONE), P(3, { ...who, decided: '팀장', how: '사용자 답변' })];
   const before = finish(file, items), after = finish(file, items, { confirmed: '틀린 것 없어. 마무리해 줘' });
   assert.match(tailOf(after.out), /^\[지금 할 일\] [^\n]*지금 마지막 답으로 보내고 턴을 끝냄\./);
   assert.match(body(after.out), /^요구사항 확정: 전체 3개 \(사용자 답변 1, 추천 1, 확인받은 가정 1, 미해결 0\)\n\n## 정한 것\n[^]*\n- 내역: [^\n]*\n\n이 요구사항으로 구현할까요\?\n$/);
@@ -1925,6 +1925,132 @@ test('보존을 묻는 문장을 바꿔도 법 검사를 이어 받고, 받아 �
   assert.equal(told.code, 0, told.out);
 });
 
+// 2026-12-30 Rocky 8 세션(268r): 시행령 제22조①6호를 읽어 적고도 "해당하는지는 사내 정책 판단" 이라며 몇 년 보관할지 묻고,
+// 시행령에서 "보존" 만 찾아 보고 "그 휴일을 정한 대목은 찾지 못함" 이라며 공휴일을 뺄지 물음. 법의 글은 그 세션과 229mx 세션이 받은 것
+const ACT = LAW_URL('근로기준법'), RULES = LAW_URL('근로기준법 시행령');
+const ACT_TEXT = ['[시행 2026. 12. 10.] [법률 제21784호, 2026. 6. 9., 일부개정]', '제41조(근로자의 명부) ① 사용자는 각 사업장별로 근로자 명부를 작성하여야 한다.', KEEPING, '제43조(임금 지급) ① 임금은 통화(通貨)로 직접 근로자에게 그 전액을 지급하여야 한다.', '제44조(가) 나', '제45조(가) 나',
+  '제55조(휴일) ① 사용자는 근로자에게 1주에 평균 1회 이상의 유급휴일을 보장하여야 한다. <개정 2018.3.20>\n\n ② 사용자는 근로자에게 대통령령으로 정하는 휴일을 유급으로 보장하여야 한다. 다만, 근로자대표와 서면으로 합의한 경우 특정한 근로일로 대체할 수 있다. <신설 2018.3.20>', LEAVE_TEXT.split('\n').slice(1).join('\n\n ')].join('\n\n');
+const REST = '② 법 제55조제2항 본문에서 "대통령령으로 정하는 휴일"이란 「관공서의 공휴일에 관한 규정」 제2조 각 호(제1호는 제외한다)에 따른 공휴일 및 같은 영 제3조에 따른 대체공휴일을 말한다. <신설 2018.6.29>';
+const RULES_TEXT = ['[시행 2026. 12. 10.]', '제21조(근로자 명부 작성의 예외) 사용기간이 30일 미만인 일용근로자에 대하여는 근로자 명부를 작성하지 아니할 수 있다.', DECREE, '제27조의2(임금명세서의 기재사항) 나', '제28조(가) 나', '제29조(가) 나\n 8. 연장근로, 야간근로 또는 휴일근로를 시킨 경우에는 그 시간수', '제30조(휴일) ① 법 제55조제1항에 따른 유급휴일은 1주 동안의 소정근로일을 개근한 자에게 주어야 한다. <개정 2018.6.29>\n\n ' + REST].join('\n\n');
+const NOT_FOUND = "근로기준법 전문: '공휴일' 낱말 없음. 제55조②는 '대통령령으로 정하는 휴일' 을 유급 보장하라고만 하고, 시행령 전문에서 그 휴일을 정한 대목과 연차 일수 계산에서 공휴일을 빼는 규정은 찾지 못함";
+const SAID_22 = "시행령 제22조①6호 '휴가에 관한 서류' 를 법 제42조의 중요 서류로 적시. 법 제42조는 3년간 보존";
+const ROW_24 = { text: '휴가 신청과 승인 기록을 몇 년 보관할 것인가?', notLaw: "시행령 제22조①6호가 '휴가에 관한 서류' 를 법 제42조의 3년 보존 대상으로 적시함. 신청·승인 기록이 그 서류에 해당하는지와 그 이상의 보관 기간은 사내 정책 판단" };
+const ROW_15 = { text: '신청 일수에서 공휴일을 뺄 것인가?', notLaw: "근로기준법 전문에 '공휴일' 낱말 없음. 공휴일 제외는 사내 취업규칙의 운영 선택" };
+const LIST_16 = { text: '공휴일 목록은 어디서 가져오는가(수기 관리, 외부 제공, 사내 관리자 화면)?', notLaw: '목록의 출처는 운영 선택' };
+const BOTH = { [ACT]: ACT_TEXT, [RULES]: RULES_TEXT };
+const actDraft = (rows, research) => ({ items: [I(1)].concat(rows.map(([n, item]) => P(n, item))), research: research.map(([items, opened, result]) => ({ items, opened, result })) });
+/** 돌려보낸 글에서 #n 에 바꿔 적으라는 줄 */
+const answersIn = (out, n) => JSON.parse('[' + new RegExp('^- (?:#\\d+, )*#' + n + '(?:, #\\d+)* "법이 정하지 않음" 이 아님[^\\n]*묻지 않음: (\\{.*?\\})\\. 들지 않으면', 'm').exec(out)[1] + ']');
+function putRows(d, rows) {
+  const next = JSON.parse(JSON.stringify(d));
+  rows.forEach((row) => { const at = next.items.findIndex((i) => i.n === row.n); if (at < 0) next.items.push(row); else next.items[at] = row; });
+  return next;
+}
+
+test('읽은 조문이 보관 기간의 대상과 값을 정했으면 "드는지는 사내 판단" 이라고 적어도 묻지 않고, 바꿔 적을 줄을 보임', () => {
+  const d = actDraft([[24, ROW_24]], [[[1], [ACT], '제42조를 읽음'], [[24], [RULES], SAID_22]]), file = withPages(d, BOTH), back = once(ROOT, 'ask', file);
+  assert.equal(back.code, 1, back.out);
+  const [row] = answersIn(back.out, 24);
+  assert.deepEqual([row.n, row.kind, row.text, row.url], [24, 'E', '휴가 신청과 승인 기록의 보존 기간 = 3년', RULES], '이 번호의 조사 줄이 연 주소를 씀');
+  assert.match(row.basis, /^제42조 “사용자는 근로자 명부와 [^”]*3년간 보존하여야 한다\.” 근로기준법 시행령 제22조 “휴가에 관한 서류”$/);
+  save(file, putRows(d, [row]));
+  const sent = runIn(ROOT, 'ask', file);
+  assert.equal(sent.code, 0, sent.out);
+  assert.match(body(sent.out), /^\| 24 \| 휴가 신청과 승인 기록의 보존 기간 = 3년 \| E \|/m);
+  assert.doesNotMatch(body(sent.out), /\*\*#24\*\*|확인하지 못한 것/);
+});
+
+test('끝까지 고치지 않으면 스크립트가 그 조문의 가정으로 바꿔 내고, 다음 턴에 추천으로 정해도 같음. 사용자가 정한 값은 그대로 둠', () => {
+  const d = actDraft([[24, ROW_24], [15, ROW_15]], [[[1, 15], [ACT, RULES], NOT_FOUND], [[24], [RULES], SAID_22]]), file = withPages(d, BOTH), sent = untilSent(file);
+  assert.match(body(sent.out), /^\| 24 \| 휴가 신청과 승인 기록의 보존 기간 = 3년 \| E \|[^]*^\| 15 \| 공휴일은 연차에서 차감하지 않음[^|]*\| E \|/m);
+  assert.doesNotMatch(body(sent.out), /\*\*#(?:24|15)\*\*|확인하지 못한 것/);
+  assert.match(body(sent.out), /규정은 찾지 못함 \(받아 둔 글에 이 문장이 있음: “② 법 제55조제2항 본문에서 /, '고치지 않은 틀린 조사 결과에는 그 문장을 붙임');
+  assert.deepEqual(noted(sent.out).map((i) => [i.n, i.kind]), [[24, 'E'], [15, 'E']]);
+  const talk = { replies: ['틀린 것 없어'], heard: [{ said: '틀린 것 없어', note: '마무리' }], confirmed: '틀린 것 없어' }, next = JSON.parse(JSON.stringify(d));
+  Object.assign(next.items[1], { decided: '5년', how: '추천' });
+  save(file, { ...next, ...talk });
+  const closed = runIn(ROOT, 'final', file);
+  assert.equal(closed.code, 0, closed.out);
+  assert.match(body(closed.out), /보존 기간 = 3년 \| E \|/);
+  Object.assign(next.items[1], { decided: '5년', how: '사용자 답변', said: '기록은 5년 보관해' });
+  save(file, { ...next, ...talk, replies: ['기록은 5년 보관해. 틀린 것 없어'], heard: [{ said: '기록은 5년 보관해', items: [24] }].concat(talk.heard) });
+  assert.match(body(runIn(ROOT, 'final', file).out), /^\| 24 \| [^\n]* \| 5년 \| 사용자 답변/m);
+});
+
+test('공휴일을 뺄지는 시행령의 그 항까지 따라가, 찾지 못했다는 말 대신 그 구절과 바꿔 적을 줄을 보임', () => {
+  const d = actDraft([[15, ROW_15], [16, LIST_16]], [[[1, 15, 16], [ACT, RULES], NOT_FOUND]]), file = withPages(d, BOTH), back = once(ROOT, 'ask', file).out, [row] = answersIn(back, 15);
+  assert.deepEqual([row.n, row.kind, row.text], [15, 'E', '공휴일은 연차에서 차감하지 않음(유급휴일이라 그날에는 연차를 쓰지 않음)']);
+  assert.ok(row.basis.includes('제55조 “② 사용자는 근로자에게 대통령령으로 정하는 휴일을 유급으로') && row.basis.includes('근로기준법 시행령 제30조 “' + REST), row.basis);
+  assert.match(back, /찾지 못했다고 적은 말이 있으면 고침/);
+  assert.match(back, /- #16 받아 둔 조문에 "휴일" 을\(를\) 말하는 문장이 있음: “② 법 제55조제2항/, '같은 조사 줄의 틀린 말도 함께 알림');
+  const next = putRows(d, [row]);
+  next.research[0].result = '근로기준법 제55조②가 유급으로 보장하라는 휴일을 시행령 제30조②가 「관공서의 공휴일에 관한 규정」의 공휴일과 대체공휴일로 정함';
+  save(file, next);
+  const sent = runIn(ROOT, 'ask', file);
+  assert.equal(sent.code, 0, sent.out);
+  assert.match(body(sent.out), /^- \*\*#16\*\* 공휴일 목록은 어디서/m, '목록의 출처는 사람이 고름');
+  assert.doesNotMatch(body(sent.out), /\*\*#15\*\*/);
+});
+
+test('주말과 공휴일을 함께 물으면 공휴일만 새 번호의 가정으로 옮기고 주말은 그대로 물음', () => {
+  for (const [text, left] of [['주말과 공휴일은 신청 일수에서 뺄 것인가?', '주말은 신청 일수에서 뺄 것인가?'], ['공휴일과 주말을 휴가 일수에서 어떻게 뺄까?', '주말을 휴가 일수에서 어떻게 뺄까?'], ['주말·공휴일 및 회사 휴무일을 신청 일수에서 어떻게 처리할까?', '주말 및 회사 휴무일을 신청 일수에서 어떻게 처리할까?']]) {
+    const d = actDraft([[4, { text, notLaw: '회사가 고름' }]], [[[4], [ACT, RULES], '두 글을 읽음']]), file = withPages(d, BOTH), rows = answersIn(once(ROOT, 'ask', file).out, 4);
+    assert.deepEqual(rows.map((r) => [r.n, r.kind, r.kind === 'P' ? r.text : '']), [[4, 'P', left], [5, 'E', '']]);
+    const next = putRows(d, rows);
+    next.research[0].items.push(5);
+    save(file, next);
+    const sent = runIn(ROOT, 'ask', file);
+    assert.equal(sent.code, 0, sent.out);
+    const kept = body(untilSent(withPages(d, BOTH)).out);
+    for (const out of [body(sent.out), kept]) assert.ok(/^\| 5 \| 공휴일은 연차에서 차감하지 않음/m.test(out) && out.includes('**#4** ' + left), out);
+  }
+});
+
+test('보관 기간과 다른 것을 함께 물으면 기간만 새 번호의 가정으로 옮기고 나머지는 그대로 물음', () => {
+  for (const [text, left] of [['휴가 기록의 보관 기간과 삭제 담당자는?', '휴가 기록의 삭제 담당자는?'], ['휴가 신청 이력을 얼마 동안 보관하고 누가 조회하는가?', '휴가 신청 이력을 누가 조회하는가?'], ['휴가 기록을 몇 년 보관할까, 누가 지울까?', '휴가 기록을 몇 년 보관할까, 누가 지울까?']]) {
+    const sent = body(untilSent(withPages(actDraft([[2, { text, notLaw: '회사가 고름' }]], [[[2], [ACT, RULES], SAID_22]]), BOTH)).out);
+    assert.ok(/^\| 3 \| 휴가 (?:신청 이력|기록)의 보존 기간 = 3년 \| E \|/m.test(sent) && sent.includes('**#2** ' + left), sent);
+  }
+});
+
+test('나눠 옮길 줄이 여럿이어도 새 번호가 겹치지 않음', () => {
+  const d = actDraft([[2, { text: '휴가 기록의 보관 기간과 삭제 담당자는?', notLaw: '회사가 고름' }], [3, { text: '주말과 공휴일을 휴가 일수에서 뺄까?', notLaw: '회사가 고름' }]], [[[2, 3], [ACT, RULES], SAID_22]]), file = withPages(d, BOTH), out = once(ROOT, 'ask', file).out;
+  assert.deepEqual([answersIn(out, 2), answersIn(out, 3)].map((rows) => rows.map((r) => r.n)), [[2, 4], [3, 5]]);
+  const sent = body(untilSent(file).out);
+  assert.ok(/^\| 4 \| 휴가 기록의 보존 기간 = 3년/m.test(sent) && /^\| 5 \| 공휴일은 연차에서/m.test(sent) && sent.includes('**#2** 휴가 기록의 삭제 담당자는?') && sent.includes('**#3** 주말을 휴가 일수에서 뺄까?'), sent);
+});
+
+test('사람이 고를 것은 두 법을 다 읽은 뒤에도 물을 수 있음', () => {
+  const kept = E(8, { text: '휴가 신청 기록의 보존 기간 = 3년', url: ACT, basis: '제42조 “3년간 보존하여야 한다.” 시행령 제22조 “휴가에 관한 서류”' });
+  for (const [text, notLaw, result, more] of [
+    ['공휴일 목록은 어디서 가져오는가(수기 관리, 외부 제공)?', '목록의 출처는 운영 선택', '제30조②가 공휴일을 정함'],
+    ['날짜 선택기에 주말·공휴일 표시나 선택 제한이 필요한가?', '표시 방식은 법이 정하지 않는 제품 선택', '제30조②가 공휴일을 정함'],
+    ['취업규칙이 정한 창립기념일 휴일을 휴가 일수에서 뺄 것인가?', '취업규칙이 정하는 회사 휴일이라 회사가 고름', '제30조②의 공휴일은 관공서의 공휴일임. 창립기념일은 여기에 들지 않음'],
+    ['공휴일을 휴가 일수에서 뺄지?', '상시 4명 이하 사업장이라 회사가 고름', '제30조②가 공휴일을 정하나 이 사업장은 여기에 들지 않음: 제11조의 상시 4명 이하'],
+    ['화면의 임시 신청 기록을 며칠 보관할지?', '화면의 일이라 회사가 고름', '제42조와 제22조를 읽음. “휴가에 관한 서류” 가 아닌 임시 저장본'],
+    ['휴가 신청 기록을 법정 보존 기간보다 더 오래 보관할지?', '제42조의 3년은 하한이고 더 둘지는 회사가 고름', '제42조와 제22조를 읽음', [kept]]
+  ]) {
+    const d = actDraft([[2, { text, notLaw }]], [[[2, 8].slice(0, more ? 2 : 1), [ACT, RULES], result]]), r = runIn(ROOT, 'ask', withPages({ ...d, items: d.items.concat(more || []) }, BOTH));
+    assert.equal(r.code, 0, text + '\n' + r.out);
+    assert.match(body(r.out), /^- \*\*#2\*\* /m, text);
+  }
+});
+
+test('까닭에 스스로 적은 조문과 값이 답이면 하위 법령이 없어도 가정으로 바꾸게 하고, 받아 둔 글에 없는 값은 근거로 보이지 않음', () => {
+  const trade = LAW_URL('전자상거래 등에서의 소비자보호에 관한 법률 시행령', '000600'), said = { text: '대금결제 기록을 몇 년 보관할까?', notLaw: '제6조는 대금결제 기록을 5년 보존하라고 함. 더 둘지는 회사가 고름' };
+  const page = '[시행 2026. 1. 1.]\n제6조(사업자가 보존하는 거래기록의 대상 등) ① 사업자가 보존하여야 할 거래기록의 대상ㆍ범위 및 기간은 다음 각 호와 같다.\n 1. 표시ㆍ광고에 관한 기록: 6개월\n 2. 대금결제 및 재화등의 공급에 관한 기록: 5년 보존';
+  const make = (item) => actDraft([[2, item]], [[[2], [trade], '제6조를 읽음']]), [row] = answersIn(once(ROOT, 'ask', withPages(make(said), { [trade]: page })).out, 2);
+  assert.deepEqual([row.text, row.url, /제6조 “2\. 대금결제 및 [^”]*: 5년 보존”$/.test(row.basis)], ['대금결제 기록의 보존 기간 = 5년', trade, true]);
+  for (const item of [{ ...said, notLaw: said.notLaw.replace('5년', '7년') }, { ...said, notLaw: '제6조는 대금결제 기록을 정하지 않음. 5년 보존은 다른 기록의 값임' }]) assert.doesNotMatch(once(ROOT, 'ask', withPages(make(item), { [trade]: page })).out, /적은 조문이 답을 정함/);
+});
+
+test('법을 이미 받았으면 번호를 잇지 않은 첫 안내에서 하위 법령을 받는 명령까지 함께 알림', () => {
+  const d = actDraft([[15, ROW_15], [24, { text: ROW_24.text }]], [[[1], [ACT], '제42조와 제55조를 읽음']]), out = once(ROOT, 'ask', withPages(d, { [ACT]: ACT_TEXT })).out;
+  assert.match(out, /#15 [^\n]*함께 할 것: 읽은 조문이 "휴일" 을\(를\) 하위 법령에 맡김[^\n]*시행령 에서[^\n]*--find "휴일"/);
+  assert.match(out, /#24 [^\n]*함께 할 것: 읽은 조문이 "보존" 을\(를\) 하위 법령에 맡김[^\n]*--find "보존"/);
+  assert.doesNotMatch(out, /조문을 받아 읽은 것이 없어/);
+});
+
 test('앞에서 걸린 보존 물음은 번호와 문장이 바뀌어도 이어 보고, 끝내 읽지 않으면 묻지 않고 가정으로 옮김', () => {
   const act = LAW_URL('근로기준법'), make = (item, n) => ({ items: [I(1), P(n, item)], research: [{ items: [n], opened: [act], result: '제42조는 계약 서류를 3년 보존. 휴가 기록은 명시 없음' }] });
   const file = draftFile(make({ text: '신청 기록의 보존 기간은 사내 규정으로 몇 년인지? (근로기준법 기록 조항은 아직 확인 못 함)' }, 2));
@@ -2237,7 +2363,7 @@ test('까닭 칸에 "없음" 만 적은 것은 빈 칸으로 읽고, 그렇게 �
     refused(draft(E(1), I(2, { basis: no })), /#2 basis\(읽은 대목이나 추론 근거\)가 비어 있음/);
     refused(draft(E(1), I(2, { text: '대상은 법인 1곳, 직원 80명', oneFact: no })), /#2 한 줄에 사실이 여럿/);
     refused(draft(E(1), I(2, { text: '승인 단계는 미정', hasAnswer: no })), /#2 답이 없는 줄로 보임/);
-    refused(withMasters([{ m: 'M-1', practice: '작게 나눠 배포한다', verdict: '제외', note: no }]), /masters 의 M-1: verdict 는/);
+    refused(withMasters([{ m: 'M-1', practice: '작게 나눠 배포한다', verdict: '제외', note: no }]), /masters 의 M-1: items\(반영한 번호\)와 note\(까닭\)가 모두 비어 있음\./);
   }
   refused({ ...draft(I(1), P(2)), noWeb: '없음', research: [] }, /조사에 연 웹 주소가 하나도 없음/);
 });
@@ -2253,4 +2379,119 @@ test('뜻이 있는 까닭과, 답으로 적은 "없음" 은 그대로 둠', () 
   const end = (confirmed, replies) => finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { confirmed, replies, heard: replies.map((said) => ({ said, note: '마무리' })) }).out;
   assert.match(end('없음', ['없음']), /가정 \(사용자가 확인함: "없음"\)/);
   assert.match(end('없음', ['나머지는 추천대로 해']), /가정 \(사용자가 고치지 않음\. 확인했다는 말은 없음\)/);
+});
+
+// ---------- 번호와 물음과 답의 짝 ----------
+
+// 2026-12-28 Windows 세션(268w)의 항목 파일을 줄여 씀. 첫 초안을 돌려보낸 뒤 번호를 다시 매기자, 스크립트가 보낸 적 없는 #15 와 #16 의 옛 글로 되돌리라고 함.
+// 따른 끝에 확정 글의 #15 "승인 이력의 보관 기간은?" 이 "팀장 1명이 승인", #16 "공휴일은 ... 뺄 것인가?" 가 "승인 응답 기한 48시간" 으로 나가고, 맡긴 뒤에도 공휴일을 두 번 더 물음
+const KEEP_15 = '승인 이력의 보관 기간은?', DAYS_16 = '공휴일은 휴가 일수에서 뺄 것인가?', STEP = '승인 단계는 직속 팀장 1단계로 시작하는가?', DUE = '승인 응답 기한을 둘 것인가?', REST_20 = '휴가 기간 중 주말 같은 쉬는 날을 휴가 일수에서 뺄 것인가?';
+const SAID_268 = '승인은 팀장 한 명만 해. 여기에 없는 것은 네가 추천하는 대로 정하고 정한 것을 알려 줘';
+const rows268 = (...rows) => { const d = holiday(null, ...rows); d.items.splice(1, 1); return d; };
+const FIRST = [P(12, { text: STEP }), P(15, { text: KEEP_15 }), P(16, { text: DAYS_16 })], SECOND = [P(15, { text: STEP }), P(16, { text: DUE })];
+const told268 = (...rows) => ({ ...rows268(...rows), replies: [SAID_268], heard: [{ said: '승인은 팀장 한 명만 해', items: [15] }, { said: '여기에 없는 것은 네가 추천하는 대로 정하고 정한 것을 알려 줘', note: '맡김' }] });
+const added = (out) => (out.match(/이 줄을 새로 더함: \{[^\n]*?\}(?=\. 요청 범위)/g) || []).map((s) => JSON.parse(s.slice(s.indexOf('{'))));
+
+test('보내기 전에 번호를 다시 매기면, 빠진 말을 옛 번호로 되돌리라 하지 않고 새 번호로 더하게 함', () => {
+  const file = draftFile(rows268(...FIRST));
+  assert.equal(run('ask', file).code, 1);
+  for (const more of [[], [P(17, { text: '반차를 허용하는가?' })]]) {
+    const { out } = resend(file, rows268(...SECOND, ...more));
+    assert.doesNotMatch(out, /이 줄로 되돌림/, '고치지 않고 다시 내도 같음');
+    assert.match(out, /앞 초안의 물음 "승인 이력의 보관 기간은\?" 이\(가\) 번호를 다시 매기며 빠져[^\n]*#15 은\(는\) 이제 다른 물음이므로 그대로 두고/);
+    assert.deepEqual(added(out).map((i) => i.text), [KEEP_15, DAYS_16]);
+    assert.equal(new Set(added(out).map((i) => i.n).concat(SECOND.concat(more).map((i) => i.n))).size, 4 + more.length, '있는 번호와도, 서로도 겹치지 않음');
+  }
+  // 되돌린 뒤 이어 걸릴 것(읽을 조문, 조사 줄)도 같은 글에서 알림
+  const { out } = resend(file, rows268(...SECOND));
+  assert.match(out, /"승인 이력의 보관 기간은\?"[^\n]*되돌린 줄에 할 일: 조문을 받아 읽은 것이 없어[^\n]*끝내 못 읽었으면 [^\n]*이 줄을 이렇게 바꿈: \{"n":\d+,"kind":"I","text":"승인 이력의 보관 기간 = 법령이 정하는 값을 따름/);
+  assert.match(out, /"공휴일은 휴가 일수에서 뺄 것인가\?"[^\n]*research 줄\(예: 1번째 줄\)의 items 에 \d+ 을\(를\) 더하고/);
+  // 끝까지 더하지 않아도 조문을 읽지 못한 기간은 묻지 않고 가정으로 냄
+  const sent = body(pushed(file, rows268(...SECOND)));
+  assert.match(sent, /^\| \d+ \| 승인 이력의 보관 기간 = 법령이 정하는 값을 따름/m);
+  assert.doesNotMatch(sent, /^- \*\*#\d+\*\* 승인 이력의 보관/m);
+  // 다른 번호로 옮겨 적은 물음은 그 번호를 따라감
+  const next = draftFile(rows268(...FIRST));
+  assert.equal(run('ask', next).code, 1);
+  assert.doesNotMatch(resend(next, rows268(...SECOND, P(20, { text: KEEP_15 }), P(21, { text: DAYS_16 }))).out, /정하는 줄이 없음/);
+  assert.match(resend(next, rows268(...SECOND, P(20, { text: '승인 이력을 누가 보는가?' }), P(21, { text: DAYS_16 }))).out, /- #20 의 "보관 기간" 을\(를\) 정하는 줄이 없음\. [^\n]*이 줄로 되돌림: \{"n":20,"text":"승인 이력의 보관 기간은\?"/);
+});
+
+test('같은 물음의 두 번호에서 같은 말이 빠지면 하나만 알리고, 앞에서 정한 내용을 그대로 되돌릴 줄에 적음', () => {
+  const file = draftFile(rows268(P(16, { text: DAYS_16, decided: '공휴일은 차감하지 않음', how: '추천' }), P(20, { text: REST_20, decided: '주말과 공휴일은 휴가 일수에서 뺌', how: '추천' })));
+  assert.equal(run('ask', file).code, 1);
+  const lost = resend(file, rows268(P(16, { text: '휴가 일수는 어떻게 세는가?', decided: '달력으로 셈', how: '추천' }), P(20, { text: '휴가 기간 중 주말을 휴가 일수에서 뺄 것인가?', decided: '주말은 휴가 일수에서 뺌', how: '추천' }))).out.split('\n').filter((l) => /정하는 줄이 없음/.test(l));
+  assert.equal(lost.length, 1, lost.join('\n'));
+  assert.match(lost[0], /이 줄로 되돌림: \{"n":20,[^\n]*"decided":"주말과 공휴일은 휴가 일수에서 뺌","how":"추천","notLaw":"</);
+});
+
+test('추천에 맡긴 뒤에는 빠진 물음을 새로 묻지 않고 앞에서 정한 내용으로 닫음. 맡기지 않았으면 물음으로 올림', () => {
+  const full = P(20, { text: REST_20, decided: '주말과 공휴일은 휴가 일수에서 뺌', how: '추천' }), half = P(20, { text: '휴가 기간 중 주말을 휴가 일수에서 뺄 것인가?', decided: '주말은 휴가 일수에서 뺌', how: '추천' });
+  const step = P(15, { text: STEP, decided: '팀장 1명', how: '사용자 답변' });
+  const end = (talk) => { const file = draftFile({ ...told268(step, full), ...talk }); assert.equal(run('ask', file).code, 1); return body(pushed(file, { ...told268(step, half), ...talk })); };
+  const out = end({});
+  assert.match(out, /^\| 20 \| 휴가 기간 중 주말 같은 쉬는 날을 [^|]* \| 주말과 공휴일은 휴가 일수에서 뺌 \| 추천 \(확인 못 함\) \|$/m);
+  assert.doesNotMatch(out, /^- \*\*#/m, '다시 묻지 않음');
+  assert.match(out, /- #20 에서 빠진 "공휴일" 을\(를\) 앞에서 정한 내용으로 되살림\(법으로 확인한 것은 아님\)/);
+  const open = end({ replies: ['승인은 팀장 한 명만 해'], heard: [{ said: '승인은 팀장 한 명만 해', items: [15] }] });
+  assert.match(open, /^- \*\*#21\*\* 휴가 기간 중 주말 같은 [^\n]*\(앞에서 적은 답: "주말과 공휴일은 휴가 일수에서 뺌"\)/m);
+});
+
+test('기간을 묻는 줄에 다른 번호의 답이 적히면 돌려보내고, 끝까지 그대로면 확정 글에 싣지 않음', () => {
+  const file = draftFile(rows268(P(15, { text: KEEP_15 }), P(24, { text: STEP })));
+  const first = body(untilSent(file).out);
+  assert.match(first, /^\| 15 \| 승인 이력의 보관 기간 = 법령이 정하는 값을 따름/m);
+  const wrong = { ...told268(P(15, { text: KEEP_15, decided: '팀장 1명이 승인', how: '사용자 답변' }), P(24, { text: STEP, decided: '승인 단계는 팀장 1명', how: '사용자 답변' })) };
+  wrong.heard[0].items = [15, 24];
+  const back = resend(file, wrong, 'final').out;
+  assert.match(back, /- #15 정한 내용 "팀장 1명이 승인" 은\(는\) 물음 "승인 이력의 보관 기간은\?" 의 답이 아니고 #24 [^\n]*가정으로 보낸 번호이므로 이 줄로 되돌림: \{"n":15,"text":"승인 이력의 보관 기간 = 법령이/);
+  const out = body(pushed(file, wrong, 'final'));
+  assert.match(out, /^\| 15 \| 승인 이력의 보관 기간 = 법령이 정하는 값을 따름/m);
+  assert.match(out, /^\| 24 \| [^|]* \| 승인 단계는 팀장 1명 \| 사용자 답변/m);
+  assert.doesNotMatch(out, /\| 팀장 1명이 승인 \|/);
+  for (const decided of ['3년', '퇴사할 때까지', '회사 규정대로', '승인 이력은 지우지 않음', '반년']) {
+    const d = told268(P(15, { text: KEEP_15, decided, how: '사용자 답변' }), P(24, { text: STEP, decided: '팀장', how: '추천' }));
+    assert.doesNotMatch(ask(d).out, /의 답이 아니고/, decided);
+  }
+});
+
+test('보낸 번호의 물음만 다른 것으로 바꾸고 답을 그대로 두면 알아보고, 답은 앞의 물음에 남김', () => {
+  const due = { decided: '승인 응답 기한 48시간', how: '추천' }, file = asked(E(1), P(16, { text: DUE, ...due }), P(17, { text: '반차를 허용하는가?', decided: '반차 허용', how: '추천' }));
+  const d = draft(E(1), P(16, { text: '휴가 신청에 사유를 받는가?', ...due }), P(17, { text: '반차를 허용하는가?', decided: '반차 허용', how: '추천' }));
+  assert.match(resend(file, d).out, /- #16 은\(는\) 다른 글로 사용자에게 보낸 번호임\.[^\n]*정한 내용 "승인 응답 기한 48시간" 은\(는\) 앞의 물음의 답이라 옮기지 않고 #16 에 둠/);
+  const out = pushed(file, d);
+  assert.match(body(out), /^\| 16 \| 승인 응답 기한을 둘 것인가\? \| 승인 응답 기한 48시간 \| 추천/m);
+  assert.deepEqual(asks(out), ['- **#18** 휴가 신청에 사유를 받는가?']);
+});
+
+test('같은 물음이 두 번호에 있으면 하나로 합치고, 이미 정한 것은 다시 묻지 않음', () => {
+  const twice = (more) => draft(E(1), P(2, { text: '신청 화면에 잔여 일수를 보여 주는가?', ...more }), P(3, { text: '잔여 일수를 신청 화면에 보여 주는가?' }));
+  refused(twice({}), /- #3 은\(는\) #2 과 같은 물음임\. [^\n]*이렇게 바꿈: \{"n":3,[^\n]*"removed":"#2 과 같은 물음"\}/);
+  refused(twice({ decided: '보여 줌', how: '추천' }), /- #3 은\(는\) #2 과 같은 물음임\(이미 "보여 줌" \(으\)로 정함\)/);
+  const file = draftFile(twice({ decided: '보여 줌', how: '추천' })), out = body(untilSent(file).out);
+  assert.match(out, /\*\*모호도 0\/2 = 0\.0%\*\*[^]*삭제 1: #3 "[^"]*" 겹침\(#2 과 같은 물음\)/);
+  passes(draft(E(1), P(2, { text: '병가를 휴가 일수에서 빼는가?' }), P(3, { text: '반차를 휴가 일수에서 빼는가?' })));
+});
+
+test('짝을 견줄 때 정한 내용에 물음의 말이 거의 없으면 물음도 보임', () => {
+  const d = { ...draft(E(1), P(2, { text: '승인자는 누구인가?', decided: '팀장', how: '사용자 답변' }), P(3, { text: '사용 기기는?', decided: '사용 기기는 PC', how: '사용자 답변' })), replies: ['팀장이 승인하고 기기는 PC 야'], heard: [{ said: '팀장이 승인하고 기기는 PC 야', items: [2, 3] }] };
+  assert.match(once(ROOT, 'ask', draftFile(d)).out, /-> #2 "팀장" \(물음은 "승인자는 누구인가\?"\), #3 "사용 기기는 PC"\n/);
+});
+
+test('note 가 없는 관행은 보낼 글에도 그 까닭으로 나옴', () => {
+  const file = draftFile(withMasters([{ m: 'M-2', practice: '승인자를 한 명으로 둔다', verdict: '적용', items: [] }]));
+  assert.match(body(untilSent(file).out), /^- 전문가 작업 방식 의 M-2: items\(반영한 번호\)와 note\(까닭\)가 모두 비어 있음$/m);
+});
+
+test('fetch 는 주소의 한글을 인코딩해 보내고, 찾은 말이 든 문장을 둘레 글보다 먼저 모두 냄', async () => {
+  const seen = [], filler = '<p>다른 조문</p>'.repeat(1500);
+  const server = http.createServer((q, s) => { seen.push(q.url); s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><body><p>제55조(휴일) 휴일을 보장한다.</p>' + filler + '<p>앞 문장이다. 제30조(휴일) 법 제55조제2항 본문의 휴일은 공휴일을 말한다. 뒤 문장이다.</p>' + filler + '</body></html>'); });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), url = 'http://127.0.0.1:' + server.address().port + '/법령?lsNm=근로기준법&q=%EB%B2%95#머리';
+  try {
+    const out = await new Promise((done) => execFile(process.execPath, [TOOL, 'fetch', path.join(dir, 'items.json'), url, '--find', '휴일'], { cwd: ROOT, env: ENV, encoding: 'utf8' }, (e, got) => done(got)));
+    assert.deepEqual(seen, [encodeURI('/법령?lsNm=근로기준법') + '&q=%EB%B2%95'], out);
+    const top = out.split('\n').slice(0, 6).join('\n');
+    assert.match(top, /\n {2}\d+: 제55조\(휴일\) 휴일을 보장한다\.\n {2}\d+: 제30조\(휴일\) 법 제55조제2항 본문의 휴일은 공휴일을 말한다\.\n--- /);
+  } finally { server.close(); }
 });

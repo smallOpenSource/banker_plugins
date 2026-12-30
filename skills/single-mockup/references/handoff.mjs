@@ -443,7 +443,7 @@ function readSeats(w, tools) {
 
 const WAIT = {
   claude: '- 기다리기: 한 메시지에서 모두 `run_in_background: false` 로 띄움(그 인자가 없으면 뺌). 답이 도구 결과로 와서 턴이 끝나지 않음. 백그라운드로 떴거나 SendMessage 로 이어 보냈을 때만 `좌석의 답을 기다리는 중` 한 줄로 차례를 끝내고, 끝났다는 알림을 받아 이어 감',
-  codex: '- 기다리기: 띄운 턴에서 `wait_agent` 를 `timeout_ms` 3600000 으로 부르고, 모두 끝날 때까지 다시 부름. 하위 에이전트가 끝나도 세션을 다시 부르지 않으니 그 전에 답을 보내 턴을 끝내지 않음'
+  codex: '- 기다리기: 띄운 턴에서 `wait_agent` 를 `timeout_ms` 600000 으로 부름. 답(FINAL_ANSWER)을 아직 받지 못한 에이전트가 있을 때만 부르고, 모두 받았으면 부르지 않음. 하나만 소식이 와도, 시간이 다 돼도 돌아오므로 그때마다 다시 보고, 답이 남은 에이전트가 있을 때만 다시 부름. 끝난 에이전트에 더 시킬 때는 `followup_task`(v1 은 `send_input`). `send_message` 는 끝난 에이전트를 다시 움직이지 않아 기다려도 올 답이 없음. 둘 다 없는 판이면 새로 띄움. 하위 에이전트가 끝나도 세션을 다시 부르지 않으니 모두 받기 전에 답을 보내 턴을 끝내지 않음'
 };
 const HOW = {
   claude: '- 새로 띄움은 Agent 도구(general-purpose, model 없이), 이어 보냄은 SendMessage. SendMessage 가 없으면 새로 띄움',

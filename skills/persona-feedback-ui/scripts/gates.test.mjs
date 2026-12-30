@@ -39,6 +39,8 @@ function alone(dir, argv, more) {
 const NO_BROWSER = { CHROME: join(import.meta.dirname, 'no-browser-here') }, IN_SESSION = { CLAUDE_CODE_SESSION_ID: 'gates-session' };
 const without = (dir, ...argv) => alone(dir, argv, NO_BROWSER);
 /** The lines at the end of `finish` that the answer has to carry. */
+/** The heading of the files and the seven files, at the start of the lines to copy. */
+const FILE_LINES = 8;
 const copiedOf = ({ out }) => out.slice(out.lastIndexOf('\n결과 보고에 그대로 옮길 줄\n')).trim().split('\n').slice(1).map((l) => l.replace(/^ {2}/, ''));
 /** `finish` ran in a session: the line is among those to copy, and the Stop hook sends an answer back that lacks it. */
 function heldBack(dir, r, line) {
@@ -303,8 +305,8 @@ describe('on a complete run', { skip: SKIP }, () => {
     });
 
     test('the last message names the files, every item with its status and reason, and the data set, in the words of 01', () => {
-      const { items } = read(done, 'items.json'), { source } = read(done, 'panel.json'), { out } = finished, last = out.slice(out.indexOf('\n결과 파일\n'));
-      for (const f of ['reviews.html', 'mirror.html', '01-uiux-improvement.html', '02-persona-feedback.html', 'modify.html', 'mock.html', 'presentational.html']) assert.ok(last.includes(`: ${join(done, 'out', f)}\n`), f);
+      const { items } = read(done, 'items.json'), { source } = read(done, 'panel.json'), { out } = finished, last = out.slice(/\n검사 \d+개: [^\n]*/.exec(out).index + 1);
+      for (const f of ['reviews.html', 'mirror.html', '01-uiux-improvement.html', '02-persona-feedback.html', 'modify.html', 'mock.html', 'presentational.html']) assert.equal(copiedOf(finished).slice(1, FILE_LINES).filter((l) => l.endsWith(`: ${join(done, 'out', f)}`)).length, 1, f);
       assert.match(last, /\n구현 항목 5건\n(?: {2}.*\n)*? {2}S01-1 개선 S01-1\n/);
       assert.match(last, /\n하지 않음 항목 \d건\n(?: {2}.*\n)*? {2}S01-2 개선 S01-2\. 사용자가 거절\. 권고는 .*\n/);
       for (const x of items) assert.equal(last.split(`\n  ${x.id} ${x.title}`).length, 2, x.id);
@@ -317,12 +319,13 @@ describe('on a complete run', { skip: SKIP }, () => {
       assert.match(out, /\n답의 첫머리: [^\n]*통째로 먼저 붙인 뒤[^\n]*\n결과 보고에 그대로 옮길 줄\n/);
       const copied = copiedOf(finished), told = copied.indexOf('합성 의견은 가설이고 실제 사용자 조사가 아님'), made = madeLines(done), { signals, closing } = read(done, 'report.json');
       assert.deepEqual(copied.slice(told - made.length, told), made, 'who wrote the opinions and what became of them, as counted');
-      const unusual = copied.slice(0, told - made.length);
+      assert.equal(copied[0], '결과 파일');
+      const unusual = copied.slice(FILE_LINES, told - made.length);
       assert.deepEqual(unusual.slice(0, 2), ['시험용 응답으로 진행한 실행. 사용자가 승인한 결과가 아님', '확인 2의 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받음']);
       assert.match(unusual[2], /^시안 그림 \d+장을 [^\n]*아무도 보지 않음/);
       assert.equal(unusual.at(-1), `평소와 다른 값: ${signals.join(', ')}`);
       assert.deepEqual(copied.slice(-3), sourceLines(source).slice(0, 3));
-      assert.equal(copied.length, unusual.length + made.length + 1 + sourceLines(source).length);
+      assert.equal(copied.length, FILE_LINES + unusual.length + made.length + 1 + sourceLines(source).length);
       // every limit is told once: whole in the lines to copy, or further up with its reason
       for (const l of closing.limits) assert.equal(out.split(`\n  ${l}\n`).length, 2, l);
       // what the comparison calls by selector and property is told as 01 tells it

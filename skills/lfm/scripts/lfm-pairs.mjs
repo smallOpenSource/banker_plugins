@@ -93,6 +93,49 @@ export function findPairs(rows, pages, read = [], wide = true) {
   return [...first, ...take(rest, PAIRS - first.length)].map((pair) => pair.map(({ keys, aside, ...d }) => d));
 }
 
+// 한 그룹의 고유 관행이라 적은 일을 다른 그룹의 받은 글도 말하는지. "새 표와 옛 표에 함께 기록" 을 한 그룹만의 것으로 둔 결과가 있었다. 받아 둔 다른 그룹의 글에 "Write to both tables" 가 있었으나 표로 옮기지 않았고, 짧은 목록 줄이라 위의 짝에도 들지 못했다.
+// 분야의 낱말을 정해 두지 않고, 그 줄의 원문 구절에 있는 낱말이 드물게 겹치는 줄을 찾는다. 관행과 그룹마다 가장 가까운 한 줄만 낸다
+const TWINS = 5, TWIN_NEAR = 0.3, STEP_WORTH = 0.7; // 보이는 수의 끝, 짝으로 볼 만큼 겹치는 정도(0 부터 1), 짧은 단계의 겹침에 매기는 값
+const CODE = /[={};$<>\\]|":/;
+const STEPS = 3, RUN = 8; // 단계의 목록으로 볼 잇단 짧은 줄의 수, 하나로 묶는 끝
+// 쪽에서 잇달아 나오는 짧은 줄의 묶음 [[줄]]. "Create a new table / Write to both tables / Move reads ..." 는 한 줄만 보아서는 무슨 절차인지 모른다
+export function stepsOf(page) {
+  const runs = [[]];
+  for (const line of page.split(/\r?\n/).filter((l) => l.trim())) {
+    const quote = cleaned(line.replace(MARK, '')), size = quote.split(' ').length;
+    if (size > 1 && size <= TITLE && !/[.:?!,|]$/.test(quote) && !CODE.test(quote)) runs[runs.length - 1].push(quote); else runs.push([]);
+  }
+  return runs.flatMap((r) => Array.from({ length: Math.ceil(r.length / RUN) }, (_, i) => r.slice(i * RUN, (i + 1) * RUN))).filter((r) => r.length >= STEPS);
+}
+// 견줄 것들: 단계의 목록은 " ... " 로 이은 하나로, 나머지는 한 줄씩
+function unitsOf({ group, url, text }) {
+  const steps = stepsOf(text), listed = new Set(steps.flat()), alone = [...new Set(linesOf(text))].filter((s) => s.length <= 400 && !listed.has(s) && !CODE.test(s) && !/\?$/.test(s));
+  return [...steps, ...alone.map((s) => [s])].map((s) => ({ group, url, quote: s.join(' ... '), roots: rootsOf(s.join(' ')), steps: s.length > 1 ? s.map(rootsOf) : [] }));
+}
+// rows: 고유 관행의 줄, read: 이미 옮겼거나 읽은 구절. [[표의 줄, { group, url, quote }]]
+export function findTwins(rows, pages, read = []) {
+  const old = [...rows.map((r) => r.quote), ...read].map(letters).filter(Boolean), used = (quote) => { const q = letters(quote); return old.some((r) => r.includes(q) || q.includes(r)); };
+  const lines = pages.flatMap(unitsOf);
+  const mine = rows.map((r) => ({ row: r, roots: rootsOf(r.quote) })), times = new Map();
+  for (const { roots } of [...lines, ...mine]) for (const r of roots) times.set(r, (times.get(r) ?? 0) + 1);
+  const weigh = (roots) => roots.reduce((n, r) => n + Math.log((lines.length + mine.length + 1) / times.get(r)) ** 2, 0);
+  const shared = (a, b, whole) => { const both = a.filter((r) => b.includes(r)); return both.length > 1 ? weigh(both) / whole : 0; };
+  // 목록은 그 가운데 한 단계의 낱말이 구절에 얼마나 있는지로, 한 줄은 두 글이 서로 얼마나 겹치는지로 본다
+  const near = (a, b) => (b.steps.length ? Math.max(...b.steps.map((s) => shared(s, a, weigh(s) / STEP_WORTH))) : shared(a, b.roots, Math.sqrt(weigh(a) * weigh(b.roots))));
+  const found = mine.flatMap(({ row, roots }) => [...new Set(lines.map((l) => l.group))].filter((g) => g !== row.group).flatMap((g) => lines.filter((l) => l.group === g && !used(l.quote))
+    .map((l) => ({ row, line: l, score: near(roots, l) })).sort((a, b) => b.score - a.score).slice(0, 1))).filter((f) => f.score >= TWIN_NEAR).sort((a, b) => b.score - a.score);
+  return found.slice(0, TWINS).map(({ row, line: { group, url, quote } }) => [row, { group, url, quote }]);
+}
+
+// 받은 글의 단계 목록 가운데, 둘 이상의 단계가 표의 구절(quotes)과 낱말을 나누는 것 하나. 없으면 빈 배열
+// 방법의 이름을 쓰지 않고 절차만 적은 글은 다른 말로도 찾지 못한다. "expand contract" 를 못 찾았다는 결과가 받은 글에 그 절차가 목록으로 있었다
+export function findSteps(pages, quotes) {
+  const said = quotes.map(rootsOf), known = (step) => { const own = rootsOf(step); return said.some((q) => own.filter((r) => q.includes(r)).length > 1); };
+  const lists = pages.flatMap(({ group, url, text }) => stepsOf(text).map((s) => ({ group, url, quote: s.join(' ... '), count: s.filter(known).length }))).filter((l) => l.count > 1);
+  const [best] = lists.sort((a, b) => b.count - a.count);
+  return best ? [{ group: best.group, url: best.url, quote: best.quote, next: '' }] : [];
+}
+
 // rows 와 같은 일을 말할 만한 쪽의 문장 가운데 가까운 것부터 셋. used: 이미 옮긴 구절
 export function sayAlike(rows, pages, used = []) {
   const old = used.map(letters), mine = rows.map(marked);

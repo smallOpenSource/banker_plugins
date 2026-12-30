@@ -415,17 +415,19 @@ async function answerCheckpoint(runDir, n, file, io) {
   if (status) writeJson(join(runDir, 'status.json'), { schemaVersion: 1, items: status });
   if (n === 1) finishCandidates(runDir);
   closeCheckpoint(runDir, n); // last: until then the same answer can be given again
-  io.stdout.write(`${[...reportOf(n, record, status, answer, docs), ...(unproven ? [unproven] : []), ...(n === 2 && record.answer !== 'stopped' ? ['다음: 승인 내용 기록, modify compose'] : [])].join('\n')}\n`);
+  io.stdout.write(`${[...reportOf(n, record, status, answer, docs), ...(unproven ? [unproven] : []), ...(n === 2 && record.answer !== 'stopped' ? [`다음: ${SHOW_READ} 턴을 끝내지 않고 이어서 승인 내용 기록, modify compose`] : [])].join('\n')}\n`);
   return 0;
 }
 
+/** Told with what comes after it: a session that is only told to send something may end its turn with it. */
+const SHOW_READ = "'승인으로 적은 것' 부터의 목록을 중간 글로 줄이지 않고 옮겨 보이고(답을 잘못 옮겼으면 사용자가 바로 알게 함),";
 /** What was made of the answer, with the names. The user reads it and sees at once when an item was taken for another one. */
 function understood(record, status, docs) {
   const { items } = docs.get('items.json').value, { decisions } = docs.get('decisions-2.json').value, approvedOf = (x) => record.approvedItems.find((a) => a.item === x.id);
   const list = (what, of, why) => { const here = items.filter((x) => of(status[x.id])); return [`${what} ${here.length}건`, ...here.map((x) => `  ${x.id} ${calledOf(decisions, x, approvedOf(x))}${why ? `: ${status[x.id].reason}` : ''}`)]; };
   const kept = (s) => s.status === 'rejected' && s.reason.startsWith(KEPT);
   return [...list('승인으로 적은 것', (s) => s.status === 'approved'), ...list('거절로 적은 것', (s) => s.status === 'rejected' && !kept(s), true), ...list('보류로 둔 것', (s) => s.status === 'deferred', true),
-    ...(items.some((x) => kept(status[x.id])) ? list('현재 화면을 유지하는 것', kept, true) : []), "사용자에게 보낼 바로 다음 글에 '승인으로 적은 것' 부터 여기까지의 목록을 줄이지 않고 옮김. 답을 잘못 옮겼으면 사용자가 바로 알게 함"];
+    ...(items.some((x) => kept(status[x.id])) ? list('현재 화면을 유지하는 것', kept, true) : [])];
 }
 
 function reportOf(n, record, status, answer, docs) {
@@ -543,6 +545,9 @@ function finishCandidates(runDir) {
 const NO_RING = '묻기 전에: 이 실행이 건 예약이 있으면 거둠(ScheduleWakeup 의 stop: true, CronDelete). 그래도 물은 뒤에 예약이나 알림이 다시 부르면 새 요약을 쓰지 않고, 권고와 확신이 든 그 물음의 글 전체를 그대로 다시 냄';
 const SHOW_FIRST = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 요약하거나 다시 짜면 훅이 되돌려 같은 글을 한 번 더 씀(Claude Code). 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
 
+/** A picture that the model opens for itself is on no screen of the user, and sessions said that they had shown it. */
+const UNSEEN = '그림을 읽는 도구로 연 그림은 모델만 봄. 사용자에게 보였다고 말하지 않음';
+
 async function openAndShow(runDir, n, stdout, noLook) {
   const run = readRun(runDir), entry = run.checkpoints.find((c) => c.n === n);
   assertInputUnchanged(run);
@@ -558,7 +563,7 @@ async function openAndShow(runDir, n, stdout, noLook) {
   const state = !resumed ? '처음 보임. 아직 답을 받지 않음' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
   const shown = [...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir, look.look, noLook)), ...decisionLines(runDir, n)];
   noteToSend(runDir, n, shown.join('\n'));
-  stdout.write(`${[`확인 ${n}: ${state}`, ...shown, ...questions(runDir, n), NO_RING, SHOW_FIRST, THEN_END].join('\n')}\n`);
+  stdout.write(`${[`확인 ${n}: ${state}`, ...shown, ...questions(runDir, n), ...(n === 2 && readable(runDir, 'checkpoint-2/manifest.json').opened.method === 'path-only' ? [UNSEEN] : []), NO_RING, SHOW_FIRST, THEN_END].join('\n')}\n`);
   return 0;
 }
 
@@ -610,7 +615,7 @@ const TIMES = ['승인 뒤에 걸리는 시간. 전체 실행 네 번에서 잰 
   '  비용 때문에 줄이거나 그만두려면 지금 답함. 승인하면 확인 2까지 비용이나 진행 여부를 다시 묻지 않음'];
 
 const WORDINGS = 8;
-const OPENED = { browser: '기본 브라우저로 열었음', 'path-only': '브라우저로 열지 못함. 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것. 그림은 아직 사용자에게 보이지 못함', 'not-tried': '아직 열지 않음. draft open 을 실행해 보인 뒤 답을 받음' };
+const OPENED = { browser: '기본 브라우저로 열었음', 'path-only': '제시본을 브라우저로 열지 못해 그림을 보여 드리지 못했습니다. 위 파일을 직접 열어 보신 뒤 답해 주십시오. 다른 PC 에서 보시려면 checkpoint-2 폴더를 통째로 옮기시면 됩니다', 'not-tried': '아직 열지 않음. draft open 을 실행해 보인 뒤 답을 받음' };
 function summaryTwo(runDir, look, noLook) {
   const { items } = readable(runDir, 'items.json'), { decisions } = readable(runDir, 'decisions-2.json'), previews = readable(runDir, 'previews.json'), { opened } = readable(runDir, 'checkpoint-2/manifest.json');
   const targets = targetsOf(decisions), c = previews.combination, out = [], count = (type) => items.filter((x) => x.display.final === type).length;

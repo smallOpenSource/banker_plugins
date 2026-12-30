@@ -95,7 +95,7 @@ test('by number: the checkpoint shows the numbers, the program picks the items, 
   assert.match(out, /\n {2}번호로 고르는 예: 권고 1, 2번만 하고 나머지는 하지 않음\n/);
   const r = await answerAs(dir, 2, { answer: 'changed', userText: FIRST_TWO, recommended: [1, 2] });
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /\n승인으로 적은 것 2건\n {2}S01-1 개선 1\n {2}S01-2 개선 2\n거절로 적은 것 3건\n {2}S01-3 개선 3: 사용자가 거절\n[^]*\n보류로 둔 것 2건\n {2}S01-5 개선 5: 시안 없음\n {2}S01-4 개선 4: 확신 미달\n현재 화면을 유지하는 것 1건\n {2}S01-8 개선 8: 권고안이 유지\n사용자에게 보낼 바로 다음 글에 /);
+  assert.match(r.out, /\n승인으로 적은 것 2건\n {2}S01-1 개선 1\n {2}S01-2 개선 2\n거절로 적은 것 3건\n {2}S01-3 개선 3: 사용자가 거절\n[^]*\n보류로 둔 것 2건\n {2}S01-5 개선 5: 시안 없음\n {2}S01-4 개선 4: 확신 미달\n현재 화면을 유지하는 것 1건\n {2}S01-8 개선 8: 권고안이 유지\n[^]*다음: '승인으로 적은 것' 부터의 목록을 중간 글로 [^\n]*턴을 끝내지 않고 이어서 승인 내용 기록, modify compose\n/);
   const a = approvalOf(dir);
   assert.deepEqual([a.approvedItems.map((x) => x.item), a.changes.map((c) => [c.target, c.to]), a.userText], [[item(1), item(2)], [3, 6, 7].map((n) => [item(n), 'reject']), FIRST_TWO]);
   assert.deepEqual([readRun(dir).checkpoints[1].sentBack, checkRun(dir)], [undefined, []]);

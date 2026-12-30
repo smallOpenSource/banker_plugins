@@ -124,6 +124,7 @@ function valuesOf(f, lines) {
   const line = lines[f.from - 1].replace(/\r$/, "");
   if (f.sha1) return hashed(line, f.sha1);
   if (f.code) return [...lines.slice(f.from - 1, f.to).join("\n").matchAll(/(["'`])([^\s"'`]+)\1/g)].map((m) => m[2]);
+  if (!f.cols) return []; // detect-secrets without the SHA-1: the value is not known, so it counts as not read
   if (f.to > f.from) return words(lines.slice(f.from - 1, f.to).join(" "));
   // gitleaks counts columns one off from the second line on
   return words(line.slice(Math.max(0, f.cols[0] - 2), f.cols[1] + 1));

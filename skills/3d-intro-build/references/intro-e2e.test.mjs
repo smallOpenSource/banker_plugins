@@ -220,6 +220,43 @@ test('the seam probe catches a clip that goes black for its last seconds', { ski
   assert.ok(r.failures.some((f) => /dive 1 -> conn 1: a near one-colour screen/.test(f)), r.failures.join('\n'));
 });
 
+// Stands in for a decoder that keeps an earlier frame on screen: once the page has been past the seam conn 1 -> dive 2
+// (2.1 vh), the exit's scene keeps the one-colour end of its clip up until the page is back near the seam.
+const KEEPS_THE_END = `(function () {
+  var cover = null, exit = function () { return document.querySelectorAll('.sw-scene')[1]; }, at = function () { return window.scrollY / window.innerHeight; };
+  document.addEventListener('seeked', function (e) {
+    var v = e.target;
+    if (cover || at() < 2.1 || v.parentNode !== exit() || v.currentTime < 1.95) return;
+    cover = document.createElement('canvas'); cover.width = v.videoWidth; cover.height = v.videoHeight; cover.className = 'sw-scene__video';
+    cover.getContext('2d').drawImage(v, 0, 0); v.after(cover);
+  }, true);
+  window.addEventListener('scroll', function () { if (cover && at() > 1.95 && at() < 2.1) { cover.remove(); cover = null; } });
+})();`;
+// The exit's clip never catches up: one colour on screen and a seek that does not end.
+const NEVER_CATCHES_UP = `document.addEventListener('seeked', function (e) {
+  var v = e.target, exit = document.querySelectorAll('.sw-scene')[1];
+  if (v.parentNode !== exit || exit.querySelector('canvas')) return;
+  var cover = document.createElement('canvas'), g = cover.getContext('2d'); cover.className = 'sw-scene__video';
+  g.fillStyle = 'rgb(88,31,152)'; g.fillRect(0, 0, cover.width, cover.height); v.after(cover);
+  Object.defineProperty(v, 'seeking', { get: function () { return true; } });
+}, true);`;
+
+// GitHub's slow arm64 Mac, 2026-12-30, webkit: a sound site failed with "a near one-colour screen for 0.78 vh (limit 0.57 vh)"
+test('a clip whose picture lags behind the scroll is not read as a blank screen; one that never catches up is not measured, and not a pass', { skip: !RUN && 'set INTRO_E2E=1 (needs Playwright)', timeout: 900_000 }, async (t) => {
+  const { dir } = await diveProject(t);
+  const measured = async (name, script, opts) => {
+    const { server, built } = await serveDive(t, dir, name);
+    fs.appendFileSync(path.join(built.outDir, 'scrub-engine.js'), `\n${script}\n`);
+    return probe(server.url, opts);
+  };
+  const late = await measured('site-late', KEEPS_THE_END, {});
+  assert.deepEqual(late.failures, []);
+  assert.deepEqual(late.boundaries.map((b) => (b.blankOnce || []).map((r) => r.fromVh)), [[], [1.21], [], []], 'the run seen the first time stays in the report');
+  const never = await measured('site-never', NEVER_CATCHES_UP, { settleMs: 500 });
+  assert.ok(never.failures.some((f) => /conn 1 -> dive 2: not measured \(a one-colour screen, but the clip was behind/.test(f)), never.failures.join('\n'));
+  assert.ok(!never.failures.some((f) => /near one-colour screen for/.test(f)), never.failures.join('\n'));
+});
+
 test('on a slow network the exit shows its own first frame as its poster; without connectorStills the next scene flickers in', { skip: !RUN && 'set INTRO_E2E=1 (needs Playwright)', timeout: 900_000 }, async (t) => {
   const { dir } = await diveProject(t);
   const own = await serveDive(t, dir);
@@ -536,7 +573,7 @@ for (const engine of ['firefox', 'webkit']) {
     for (const slowClipsMs of [0, 4000]) {
       const r = await seamProbe(browser, server.url, { viewport: { width: 1280, height: 720 }, slowClipsMs, reload: slowClipsMs > 0 });
       assert.equal(r.boundaries.length, 4);
-      assert.deepEqual(r.failures, [], JSON.stringify(r.boundaries.map((b) => [b.to, b.maxDiff, b.posterDiff, b.blank])));
+      assert.deepEqual(r.failures, [], `clips ${slowClipsMs} ms late: ${JSON.stringify(r.boundaries.map((b) => [b.to, b.maxDiff, b.posterDiff, b.blank, b.blankOnce]))}`);
       if (slowClipsMs) assert.equal(r.posterUnmeasured, 0, JSON.stringify(r.boundaries.map((b) => [b.to, b.posterDiff, b.posterWhy])));
     }
   });

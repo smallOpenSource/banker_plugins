@@ -13,7 +13,7 @@ import { exposures } from './names.mjs';
 import { badge, captionOf, compare, esc, frame, groupsOf, imagesIn, legendOf, list, newPage, opinionLine, pageProblems, pairProblems, partsOf, pieceOf, pngSize, row, table, tellProblems, textsIn, wordingTable } from './report-kit.mjs';
 import { exampleAnswer, presentedHash, requireApproval, unsettled } from './checkpoint.mjs';
 import { COUNTED, HELD, NOT_COUNTED, picksOf, recommendedOf, targetsOf } from './picks.mjs';
-import { PfError, assertInputUnchanged, beginPhase, finishPhase, hashInputs, hashPath, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
+import { PfError, assertInputUnchanged, beginPhase, finishPhase, goOn, hashInputs, hashPath, readJson, readRun, resolveRun, sha256, toCheckpointTwo, writeFileAtomic, writeJson } from './run-state.mjs';
 import { DOC_ITEM, NO_PREVIEW, checkRun, loadRun } from './schema.mjs';
 
 const NOTICE = '시안은 승인용 미리보기이며 최종 화면은 승인 뒤 새로 캡처';
@@ -311,10 +311,6 @@ function openFile(file) {
   });
 }
 
-/** A picture that the model opens for itself is on no screen of the user, and sessions said that they had shown it. */
-const unseenWords = (file) => `사용자에게 그대로 할 말: 제시본을 브라우저로 열지 못해 그림을 보여 드리지 못했습니다. ${file} 을 직접 열어 보신 뒤 답해 주십시오. 다른 PC 에서 보시려면 checkpoint-2 폴더를 통째로 옮기시면 됩니다.
-그림을 읽는 도구로 연 그림은 모델만 봄. 사용자에게 보였다고 말하지 않음`;
-
 async function show(runDir, { stdout, open }) {
   const file = join(runDir, FOLDER, 'draft.html'), manifestFile = join(runDir, FOLDER, 'manifest.json');
   if (!existsSync(file) || !existsSync(manifestFile)) throw new PfError('제시본이 없음. draft build 를 먼저 실행', 2);
@@ -323,7 +319,9 @@ async function show(runDir, { stdout, open }) {
   const reason = await open(file);
   // the first time counts: an answer that came after it stays one when the same page is opened again
   writeJson(manifestFile, { ...manifest, opened: { method: reason ? 'path-only' : 'browser', ok: !reason, at: manifest.opened.at ?? new Date().toISOString() } });
-  stdout.write(`제시본: ${file}\n${reason ? `브라우저로 열지 못함(${reason}). 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것\n${unseenWords(file)}` : '기본 브라우저로 열었음'}\n`);
+  // The words for the user are in the output of `checkpoint open 2`. They stood here, and a session sent them and ended its turn.
+  stdout.write(`${reason ? `브라우저로 열지 못함(${reason}). 멈출 까닭이 아님` : '기본 브라우저로 열었음'}\n`);
+  stdout.write(readRun(runDir).checkpoints.find((c) => c.n === 2)?.closedAt ? goOn(runDir) : `지금 할 일: ${toCheckpointTwo(runDir)}\n`);
   return 0;
 }
 
