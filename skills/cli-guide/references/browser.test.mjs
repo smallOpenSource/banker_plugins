@@ -228,7 +228,9 @@ function openIn(where, globalAt) {
   const bin = path.join(root, `${where}-bin`), code = `import(${JSON.stringify(pathToFileURL(path.join(HERE, 'browser.mjs')).href)}).then((m) => m.openBrowser({})).then((b) => console.log('됨', b.name), (e) => console.log(e.code, e.message, '|', e.next));`;
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\necho '${globalAt}'\n`, { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'npm.cmd'), `@echo ${globalAt}\r\n`);
+  // cmd 는 파일 안의 UTF-8 한글 경로를 깨뜨리므로 진짜 npm 처럼 node 가 찍음
+  fs.writeFileSync(path.join(bin, 'root.cjs'), `console.log(${JSON.stringify(globalAt)});\n`);
+  fs.writeFileSync(path.join(bin, 'npm.cmd'), '@node "%~dp0root.cjs"\r\n');
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:PATH|CLI_GUIDE_\w+)$/i.test(k)));
   return spawnSync(process.execPath, ['-e', code], { cwd: path.join(root, where), encoding: 'utf8', env: { ...env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } }).stdout;
 }

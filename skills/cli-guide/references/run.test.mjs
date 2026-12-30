@@ -11,7 +11,8 @@ import { howTo, scriptText } from './script.mjs';
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cgr-')));
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 const WIN = process.platform === 'win32', F = '```', URL1 = 'https://git.example.com/team/site.git';
-const slash = (p) => p.replace(/\\/g, '/'), at = (...p) => path.join(root, ...p);
+// 셸에 넣을 경로. 임시 폴더에 띄어쓰기나 한글이 있어도 한 낱말이 되게 따옴표로 감쌈
+const slash = (p) => `'${p.replace(/\\/g, '/')}'`, at = (...p) => path.join(root, ...p);
 let seq = 0;
 
 // 이 PC 의 git 설정이 끼어들지 않게 하고, 부른 쪽이 준 것만 더함
