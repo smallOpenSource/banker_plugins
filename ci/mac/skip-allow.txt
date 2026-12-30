@@ -114,3 +114,16 @@ omc-short	os	on Windows a junction whose target differs in letter case still cou
 omc-short	os	on Windows a scripts junction whose target is written in other letter case is still inside the plugin folder	Windows only
 omc-short	os	on Windows the tool's git also ignores repository variables written in other letter case	Windows only
 omc-short	os	the SKILL's PowerShell temp tar line keeps a hook name inside quotes and runs nothing without a temp folder	Windows PowerShell
+fast	os	프로필: Java 21 과 Python 이 없어도 나머지 줄로 만들고, 뺀 것과 까는 스킬을 알림(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	프로필: 나중에 깐 것에 맞춰 다시 쓰고, 한글 경로도 ASCII 로 적으며, 블록 밖의 글은 그대로 둠(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	프로필: 사람이 고친 블록, 옛 판의 블록, 끝이 없는 블록, UTF-8 이 아닌 글은 한 바이트도 바꾸지 않고 알림(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	프로필 확인: 없으면 프로필 없음, BOM 이 있으면 재작성 필요를 냄(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	프로필 자리: 5.1 에서는 pwsh 7 에게 묻고, 물을 수 없으면 5.1 의 자리를 바꾸며, 둘 다 없으면 쓰지 못했다고 알림(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	프로필: 답하지 않는 java, python 은 건너뛰어 다음 것을 보고, 없다고 적지 않으며, 자식을 남기지 않음(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	프로필: 답하지 않는 후보가 많아도 전체 시간에 끝이 있고, 보지 못한 자리가 있다고 알림(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	프로필: pwsh 7 이 답하지 않아도 끝나고, 찾지 못했다고 적지 않음(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	Git Bash 경로: 그 키만 끼워 넣고 있던 글은 한 글자도 바꾸지 않으며, 두 번째는 바꾸지 않음(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	Git Bash 경로: 다른 값은 덮지 않고, 깨진 JSON 과 UTF-8 이 아닌 글은 한 바이트도 바꾸지 않고 알림(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	Git Bash 경로: 자리는 CLAUDE_CONFIG_DIR, 없으면 홈의 .claude 이고, Claude Code 도 bash.exe 도 없으면 만들지 않음(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	오류 글에 줄바꿈이 있어도 답에 옮길 줄은 하나임(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
+fast	os	Windows PowerShell 5.1 과 pwsh 7 이 같은 프로필 자리를 냄	Windows PowerShell 5.1 은 Windows 에만 있음 (setup-pwsh)
