@@ -22,7 +22,7 @@ import { keepSlides, slidesLeft, slidesWrong } from './look.mjs';
 import { PfError, beginPhase, canSkip, filledIn, finishPhase, goOn, hashInputs, hashJson, hashPath, noteOutput, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { codexModel, codexRanOn } from './said-since.mjs';
 import { SLIDE_TEXTS, STYLE_PROPS, checkDocs, loadRun, slideTextProblem } from './schema.mjs';
-import { readSeats, runMerge, runTally } from '../consensus.mjs';
+import { readReplies, readSeats, runMerge, runTally } from '../consensus.mjs';
 
 const ROUNDS = 5;
 const FIXED = ['opinions.json', 'approval-2.json', 'out/modify.html'];
@@ -257,10 +257,21 @@ const merge = (runDir, stdout) => onRound(runDir, stdout, (dir, at) => {
   if (existsSync(join(dir, 'round.json'))) throw new PfError(`집계를 끝낸 회차: ${dir}. 다음 회차면 제안 좌석의 답을 새 round 폴더에 쓰고 다시 실행`, 2);
   return runMerge(dir, at);
 });
+const SAME_VOTES = 'same-votes.json';
+/**
+ * Seats that did not see each other seldom give the very same reasons for every vote: 8 of 262 recorded rounds, and in one
+ * run a loop had written them. Whether it was a loop no file tells, so the round goes back once and is then taken.
+ */
+function sameVotes(dir) {
+  const { voters } = readSeats(dir), given = readReplies(dir, voters, 'none').map((r) => r.items?.map((x) => [x?.id, String(x?.reason ?? '').trim()]));
+  if (voters.length < 3 || !given[0]?.length || given[0].some(([, why]) => !why) || new Set(given.map((g) => JSON.stringify(g))).size > 1 || existsSync(join(dir, SAME_VOTES))) return;
+  writeJson(join(dir, SAME_VOTES), { schemaVersion: 1, seats: voters.map((v) => v.seat) });
+  throw new PfError(`투표 좌석 ${voters.length}개의 까닭이 글자까지 같음: ${voters.map((v) => join(dir, `${v.seat}.md`)).join(', ')}. 집계하지 않음\n할 일: 좌석마다 하위 에이전트가 낸 답과 견줌. 세션이 지어 적었거나 한 답을 여러 파일에 썼으면 저마다의 답을 글자 그대로 옮겨 적음. 받은 답이 정말 같으면 고치지 않음. 그 뒤 같은 명령을 다시 실행. 좌석을 다시 띄우지 않음. 이 되돌림은 회차마다 한 번뿐임`);
+}
 function tally(runDir, stdout, { 'dry-run': dryRun = false, exclude = '' }) {
   const ids = exclude ? exclude.split(',').map(Number) : [];
   if (ids.some((n) => !Number.isInteger(n) || n < 1)) throw new PfError('--exclude 는 후보 번호: 3 또는 3,5', 2);
-  return onRound(runDir, stdout, (dir, at) => runTally(dir, { ...at, apply: true, dryRun, exclude: ids }));
+  return onRound(runDir, stdout, (dir, at) => { sameVotes(dir); return runTally(dir, { ...at, apply: true, dryRun, exclude: ids }); });
 }
 
 /** text.md as the rounds must have left it: the extracted texts with every accepted edit, and nothing else. */

@@ -220,6 +220,18 @@ describe('rerender on two screens that a script hides and shows', { skip: SKIP }
     const r = await seatRun([MARK, CLOSE]);
     assert.deepEqual([r.problems, r.unchecked, r.notes], ['', [], '다시 그린 뒤를 확인한 상태 2개']);
   });
+  test('it leaves a dialog that is a screen of its own by the button that closes it, and the list by the screen behind its three states', SLOW, async () => {
+    const press = (selector) => ({ do: 'click', selector }), state = (key, ...steps) => ({ key, caption: key, steps, ready: null }), at = (screen, key, selector, text) => ({ screen, state: key, probe: null, visible: true, selector, text, item: null, rect: { x: 0, y: 0, w: 1, h: 1 } }), seats = ['A1', 'A2', 'B1'];
+    const more = (dir) => {
+      writeJson(join(dir, 'screen-plan.json'), { screens: [{ id: 'S01', viewport: 'desktop', states: [state('a')] }, { id: 'S02', viewport: 'desktop', states: seats.map((id) => state(id, press(`[data-seat="${id}"]`))) }, { id: 'S03', viewport: 'desktop', states: [state('done', press('[data-seat="A1"]'), press('#ok'))] }] });
+      const items = [at('S01', 'a', '#seats > p', '2층 A1'), ...seats.map((id) => at('S02', id, '#book > h2', '예약 창')), at('S03', 'done', '#done > h2', '처리함')];
+      for (const f of ['elements.json', 'shots/aft/elements.json']) change(dir, f, (v) => { v.items = items; });
+      change(dir, 'after-plan.json', (v) => { v.states = []; });
+      change(dir, 'items.json', (v) => { v.items = [['S01', 'a'], ['S02', 'A2']].map(([screen, key], i) => ({ id: `S01-${i + 1}`, screen, state: key, wording: [] })); });
+    };
+    const r = await seatRun([MARK], { more });
+    assert.deepEqual([r.problems, r.unchecked, r.notes], ['', [], '다시 그린 뒤를 확인한 상태 2개']);
+  });
   test('it sees there that a mark is gone', SLOW, async () => {
     const r = await seatRun([["'<p>' + f", "'<p' + ((window.drawn = (window.drawn ?? 0) + 1) > 6 ? '' : ' data-mx-item=\"S01-1\"') + '>' + f"], CLOSE]);
     assert.match(r.problems, /S01:floor3 에서 다른 화면에 다녀온 뒤 표시가 사라짐: S01-1/);
