@@ -160,9 +160,17 @@ test("인터뷰: 덧붙인 말이 낸 글이나 기록과 다르면 다른 줄�
   assert.ok(interview(answer, [...sent, blockedBy(reason), word("마무리해 줘"), iv("final", printed(DECIDED))]), "새 턴");
 });
 
+// 274r: 표에는 근거 있는 가정으로 둔 번호를, 덧붙인 말은 추천으로 정한 것이라고 함
+test("인터뷰: 덧붙인 말이 정한 방법을 표와 다르게 부르면 막음", () => {
+  const said = (line) => interview([DECIDED, "", line].join("\n"), [ASK, begin(), iv("final", printed(DECIDED))])?.reason ?? "";
+  assert.match(said("#16 는 법에서 도출한 값이 아니라 추천으로 정한 것입니다. 근로기준법은 차감 여부는 정하지 않습니다."), /추천으로 정한 것은 #10, #17 이고 #16 은\(는\) 아님/);
+  assert.match(said("#10 은 추천이 아니라 근거로 정한 값입니다."), /그 글에서 #10 은\(는\) 추천으로 정한 것임/);
+});
+
 test("인터뷰: 덧붙인 말이 맞으면 줄이 많아도 막지 않음", () => {
   const sent = [ASK, begin(), fixed, iv("final", printed(DECIDED))], also = (...more) => interview([DECIDED, "---", ...more].join("\n"), sent);
   assert.equal(also("- 추천으로 정한 것은 #10(넘김 시한 2영업일)과 #17입니다. 바꾸고 싶으면 번호로 알려 주세요.", "- #16 은 추천값이나 추정치가 아니라 법이 정하는 값을 따릅니다.", "- 앞서 말한 #16(3년)은 쓰지 않았습니다.", "- 가정 #16 과 추천으로 정한 #10 을 훑어 주세요.", "- #8 은 2026년 11월 1일부터 적용합니다.", "- 항목 파일을 수정한 뒤 다시 셌습니다."), null);
+  assert.equal(also("- #10 은 법이 정한 값이 아니라 추천으로 정한 것입니다.", "- #8 은 추천이 아니라 답변대로 정한 것입니다.", "- #16 은 추천으로 정한 것이 아닙니다."), null);
   assert.equal(interview([DECIDED, MOVED].join("\n"), [ASK, begin(), iv("final", printed(DECIDED))]), null, "이 대화가 쓴 기록이 없으면 거짓이라고 할 수 없음");
   assert.equal(interview([DECIDED, "추천으로 정한 것은 #16입니다."].join("\n"), [ASK, begin(), iv("final --nested", `[넘길 글]\n${DECIDED}\n[넘길 글 끝]`)]), null, "부른 스킬에 넘긴 글");
 });

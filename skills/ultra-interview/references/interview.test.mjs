@@ -1193,10 +1193,12 @@ const at = (s) => new Date(Date.UTC(2026, 11, 28, 6, 0, s)).toISOString();
 const toolRow = (sec, id, name, input) => ({ timestamp: at(sec), message: { content: [{ type: 'tool_use', id, name, input }] } });
 const resultRow = (sec, id, content, code) => ({ timestamp: at(sec), toolUseResult: { code }, message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } });
 const visit = (sec, id, url, code = 200) => [toolRow(sec, id, 'WebFetch', { url }), resultRow(sec, id, 'x', code)];
-function logged(rows, sub, fn) {
+// 초안에 채우는 M-1 은 lfm 의 결과이므로, 기록에도 lfm 이 낸 글을 둠. 그것이 없는 기록은 gave 에 [] 를 줌
+const GAVE = '[넘길 글]\n# 전문가 작업 방식: 휴가 신청 화면\n- M-1 적용: 작게 나눠 배포한다\n[넘길 글 끝]';
+function logged(rows, sub, fn, gave = [resultRow(0, 'gave', GAVE)]) {
   const home = fs.mkdtempSync(path.join(ROOT, 'lfm-log-')), base = path.join(home, 'projects', 'p');
   const put = (file, list) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, list.map((r) => JSON.stringify(r) + '\n').join('')); };
-  put(path.join(base, 's1.jsonl'), rows);
+  put(path.join(base, 's1.jsonl'), gave.concat(rows));
   put(path.join(base, 's1', 'subagents', 'a.jsonl'), sub);
   const env = { CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's1' }, had = Object.fromEntries(Object.keys(env).map((k) => [k, ENV[k]]));
   Object.assign(ENV, env);
@@ -1278,9 +1280,9 @@ const curlOf = (url, tail) => 'const r = await tools.exec_command({cmd:"curl -sS
 // 두 런타임의 기록 꼴로 명령과 나온 글을 적고 fn 을 부름
 function shellLog(runtime, pairs, fn) {
   const home = fs.mkdtempSync(path.join(ROOT, 'shell-log-')), codex = runtime === 'codex', file = path.join(home, ...(codex ? ['sessions', '2026', '12', '28', 'rollout-x-s1.jsonl'] : ['projects', 'p', 's1.jsonl']));
-  const rows = pairs.flatMap(([url, tail, out], i) => (codex
+  const rows = (codex ? [{ payload: { type: 'custom_tool_call_output', call_id: 'gave', output: [{ type: 'input_text', text: GAVE }] } }] : [resultRow(0, 'gave', GAVE)]).concat(pairs.flatMap(([url, tail, out], i) => (codex
     ? [{ payload: { type: 'custom_tool_call', call_id: 'c' + i, input: curlOf(url, tail) } }, { payload: { type: 'custom_tool_call_output', call_id: 'c' + i, output: [{ type: 'input_text', text: 'Script completed\nWall time 0.8 seconds\nOutput:\n' }, { type: 'input_text', text: out }] } }]
-    : [toolRow(i, 'c' + i, 'Bash', { command: 'curl -sSL "' + url + '"' + tail }), resultRow(i, 'c' + i, out)]));
+    : [toolRow(i, 'c' + i, 'Bash', { command: 'curl -sSL "' + url + '"' + tail }), resultRow(i, 'c' + i, out)])));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, rows.map((r) => JSON.stringify(r) + '\n').join(''));
   const env = codex ? { CODEX_HOME: home, CODEX_THREAD_ID: 's1' } : { CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's1' }, had = Object.fromEntries(Object.keys(env).map((k) => [k, ENV[k]]));
@@ -1427,11 +1429,11 @@ const WAYS = [
   ['Codex 의 curl', exec('curl -sSL "' + KO + '"', ARTICLE), encodeURI(KO)], ['Codex 의 fetch', exec('node interview.mjs fetch items.json "' + KO + '"', OK_LINE(KO)), KO],
   ['Codex 의 옛 셸 도구', [{ payload: { type: 'function_call', call_id: 'c', arguments: JSON.stringify({ cmd: 'curl -sSL "' + encodeURI(KO) + '"' }) } }], KO], ['Codex 의 웹 도구', [{ payload: { type: 'web_search_call', action: { type: 'open_page', url: encodeURI(KO) } } }], KO]
 ];
-function recorded(rows, fn) {
-  if (!rows[0].payload) return logged(rows, [], fn);
+function recorded(rows, fn, gave) {
+  if (!rows[0].payload) return logged(rows, [], fn, gave);
   const home = fs.mkdtempSync(path.join(ROOT, 'codex-log-')), dir = path.join(home, 'sessions', '2026', '12', '28');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'rollout-x-s1.jsonl'), rows.map((r) => JSON.stringify(r) + '\n').join(''));
+  fs.writeFileSync(path.join(dir, 'rollout-x-s1.jsonl'), (gave || exec('node lfm-report.mjs check', GAVE)).concat(rows).map((r) => JSON.stringify(r) + '\n').join(''));
   const had = ENV.CODEX_HOME;
   Object.assign(ENV, { CODEX_HOME: home, CODEX_THREAD_ID: 's1' });
   try { return fn(); } finally { ENV.CODEX_HOME = had; delete ENV.CODEX_THREAD_ID; }
@@ -2989,3 +2991,42 @@ test('추천이 어긋난다는 알림은 한 번이고, 짝을 견준 뒤에 �
   assert.match(body(sent.out), /\| 14 \| /);
 });
 test('추천은 사용자가 이미 한 말을 부정하지 않는다는 규칙이 SKILL.md 에 있음', () => assert.match(SKILL, /추천값은 사용자가 이미 한 말을 부정하지 않는다/));
+
+// 2026-12-28 Windows 세션(274w): 규칙 넷을 괄호 안에 담은 한 줄과, 검사를 받지 않은 lfm 대신 손으로 적은 M-1~M-4 가 확정 글에 나감
+test('괄호 안에 쉼표로 이은 규칙도 사실 여럿으로 보고, 판 번호, 조항, 날짜, 자릿수, 값의 목록은 한 사실로 둠', () => {
+  for (const text of ['연차 발생 기준 = 근로기준법 제60조 (1년 80% 이상 출근 시 15일, 1년 미만 또는 80% 미만은 1개월 개근마다 1일, 3년 이상 계속 근로 시 2년마다 1일 가산, 총 25일 한도)', '첨부 규칙(파일 하나에 10MB 이하, 신청마다 5개까지)']) {
+    refused(draft(E(1), I(2, { text })), /#2 한 줄에 사실이 여럿으로 보임\(괄호 안에 쉼표로 이은 값\)/);
+    passes(draft(E(1), I(2, { text, oneFact: '한 조문의 한 규칙' })));
+  }
+  for (const text of ['구현 기술 = 사내 포털의 기존 스택(React 19, TypeScript, Node 22 서버)', '보존 대상 = 휴가에 관한 서류(제22조 제1항, 제42조)', '시행일 = 현행 판(2026. 12. 10. 시행, 2025년 10월 23일 개정)', '지원금 = 정액(1,000,000원 한도)', '알림 시점 = 시작 전(7일 전, 3일 전, 1일 전)', '반차 = 반나절(오전 4시간, 오후 4시간)', '연차 = 15일(1년간 80% 이상 출근 시)']) passes(draft(E(1), I(2, { text })));
+});
+const MADE_274 = [['M-1', '서버에서도 검증한다', [1]], ['M-2', '오류는 필드 옆에 보인다', []]].map(([m, practice, items]) => ({ m, practice, verdict: '적용', items, note: items.length ? undefined : '화면 지침에 둠' }));
+const OPEN_A = visit(25, 'a', 'https://example.com/a');
+const NOT_GIVEN = '[넘길 글]\n전문가 작업 방식 조사 못 함: 결과를 검사한 기록이 없음\n[넘길 글 끝]';
+test('lfm 이 결과를 낸 자취가 없는데 적은 M-n 은 lfm 의 결과로 세지 않고 조사 못 함으로 냄. 두 런타임 모두', () => {
+  const claude = lfmRun([]).concat(resultRow(21, 'left', NOT_GIVEN), OPEN_A), codex = codexRun(['https://example.com/a']).concat(exec('node lfm-report.mjs clean x', NOT_GIVEN));
+  for (const rows of [claude, codex]) recorded(rows, () => {
+    const file = draftFile({ ...draft(E(1), P(2)), masters: MADE_274 }), outs = [1, 2, 3].map(() => runIn(ROOT, 'ask', file)), last = outs[2];
+    assert.match(outs[0].out, /^masters 에 M-n 이 적혀 있으나 이 대화의 기록에 lfm 이 결과를 낸 자취가 없음\.[^]*\[다음 할 일\] M-n 줄은 lfm 의 check 가 \[넘길 글\] 을 낸 뒤에만 적음/);
+    assert.equal(last.code, 0, last.out);
+    assert.match(body(last.out), /\n- 조사를 마치지 못함[^\n]*\n- 전문가 작업 방식 조사 못 함: 조사 결과가 나온 기록이 없음/);
+    const end = finish(file, [E(1), P(2, DONE)], { masters: MADE_274 });
+    assert.equal(end.code, 0, end.out);
+    assert.match(body(end.out), /\n- 전문가 작업 방식 조사 못 함: 조사 결과가 나온 기록이 없음[^]*판정: [^\n]*전문가 작업 방식은 조사를 마치지 못함/);
+    assert.doesNotMatch(body(end.out), /M-[12]/);
+  }, []);
+});
+test('lfm 이 낸 글, 앞이 잘린 검사의 출력, 하위 에이전트의 lfm, 다른 대화의 결과 파일은 자취로 보고, 이 대화의 검사 전 결과 파일은 보지 않음', () => {
+  const made = () => ({ ...draft(E(1), P(2)), masters: MADE_274 }), shown = (rows, sub = []) => {
+    const file = asked(E(1), P(2));
+    return logged(rows.concat(OPEN_A), sub, () => /M-1 적용: 서버에서도/.test(finish(file, [E(1), P(2, DONE)], { masters: MADE_274 }).out), []);
+  };
+  const NAME = '# 전문가 작업 방식: 휴가 신청 화면\n', cat = bash('cat "' + FOLDER + '/lfm.md"', NAME), check = (out) => bash('node "/s/lfm-report.mjs" check "/t/lfm.md" "/t" | tail -5', out);
+  const begun = resultRow(1, 'new', FOLDER), gave = resultRow(2, 'x', GAVE);
+  for (const [rows, sub] of [[[begun, gave]], [[begun].concat(check('- M-2 적용\n[넘길 글 끝]'))], [[begun], [gave]], [bash('cat docs/01-masters.md', '     1\t' + NAME)]]) assert.equal(shown(rows, sub), true, JSON.stringify(rows));
+  for (const rows of [[begun].concat(cat), [begun].concat(check('고칠 것 3개')), lfmRun([])]) assert.equal(shown(rows), false, JSON.stringify(rows));
+  const file = draftFile(made());
+  logged([begun, gave].concat(OPEN_A), [], () => runIn(ROOT, 'ask', file), []);
+  logged(lfmRun([]).concat(OPEN_A), [], () => assert.doesNotMatch(runIn(ROOT, 'ask', file).out, /자취가 없음|조사 못 함/, '앞 세션에서 낸 것'), []);
+  assert.doesNotMatch(ask(made()).out, /자취가 없음|조사 못 함/, '기록이 없는 실행');
+});

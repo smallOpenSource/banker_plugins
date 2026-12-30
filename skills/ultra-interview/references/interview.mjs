@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compare as savedPage, fetchPages } from './page-text.mjs';
-import { droppedLfm, failedFetches, skippingRun, skipsResearch, userWords } from './session-log.mjs';
+import { droppedLfm, failedFetches, lfmGave, skippingRun, skipsResearch, userWords } from './session-log.mjs';
 import { bodilessPages, lfmPages, lossOf, lossSay, openedPages, rawAddresses, resultOf, searchesIn, unreadFiles, unsavedIn } from './web-log.mjs';
 
 const USAGE = [
@@ -238,11 +238,19 @@ const JOINS = /[\p{L}\p{N})](?:과|와)\s|\s및\s/u;
 // 이름과 값을 차례대로 짝지은 두 줄. 그대로 옮기게 보임
 const asPairs = (text) => { const [names, values] = text.split(/\s=\s/).map((s) => s.split(/(?<=[\p{L}\p{N})])(?:과|와)\s+|\s및\s+/u)); return names.length === 2 && values.length === 2 ? '(예: ' + names.map((s, k) => '"' + s.trim() + ' = ' + values[k].trim() + '"').join(', ') + ')' : ''; };
 const pairsUp = (text) => { const [name, value] = text.split(/\s=\s/); return Boolean(value) && JOINS.test(name) && JOINS.test(value) && !/(?:정하는|따름|따른다|따릅니다)/.test(value); };
+// 괄호 안에 쉼표로 이은 규칙. 연차가 생기는 규칙 넷을 "제60조 (1년 80% 이상 출근 시 15일, ... 총 25일 한도)" 한 줄에 담은 세션이 있음(274w).
+// 단위가 붙은 수와 그것이 무엇인지 말하는 낱말이 함께 있는 토막만 셈. 판 번호("React 19, Node 22"), 조항, 날짜, 값만 늘어놓은 것("7일 전, 1일 전")은 한 사실임
+const VALUE = /(?<![\d.])\d{1,3}(?:,\d{3})*(?:\.\d+)?\s*(?:%|년|개월|달|주|일|시간|분|초|회|번|명|곳|건|개|원|단계|자|[KMG]B)/g, A_DATE = /(?:\d{4}년\s*)?\d{1,2}월\s*\d{1,2}일|\d{4}\s*[-./]\s*\d{1,2}\s*[-./]\s*\d{1,2}|(?:제\s*)?\d+\s*(?:조|항|호)(?:의\s*\d+)?/g;
+function rulesInside(text) {
+  const isRule = (s) => { const said = s.replace(A_DATE, ''), left = said.replace(VALUE, ''); return left !== said && left.replace(/[^\p{L}]|오전|오후/gu, '').length > 1; };
+  return (text.match(/\([^)]*\)/g) || []).some((s) => s.slice(1, -1).split(/[,，]\s+|,(?=\D)/).filter(isRule).length > 1);
+}
 // 쉼표는 괄호와 따옴표 밖의 것만 봄. 이름을 늘어놓은 줄은 한 사실로 둠
 function manyFacts(text) {
   const bare = text.replace(/\([^)]*\)|"[^"]*"|`[^`]*`/g, '');
   const parts = bare.split(/[,，]\s+|,(?=\D)/).map((s) => s.trim()).filter(Boolean);
   if (parts.filter((s) => /\d/.test(s)).length >= 2) return '쉼표로 이은 값';
+  if (rulesInside(text.replace(/"[^"]*"|`[^`]*`/g, ''))) return '괄호 안에 쉼표로 이은 값';
   if (parts.slice(0, -1).some((s) => GOES_ON.test(s))) return '쉼표로 이은 문장';
   if (bare.split(/\s\+\s/).length > 2) return '+ 로 이은 것';
   if (SLASHED.test(bare)) return '빗금으로 이은 이름';
@@ -1411,7 +1419,8 @@ function honest(d, why) {
   return [d.groups.length ? '이 대화에서 연 쪽은 법령을 빼고 ' + d.groups.length + '곳임(기록에서 셈)' : NOT_OPENED].concat(String(why).split(/(?<=\.)\s+/).filter((s) => !overOpened(s, d)).map((s) => s.replace(/\.$/, ''))).join('. ');
 }
 const isFailed = (m) => isObject(m) && ('failed' in m || 'opened' in m);
-const hasRows = (d) => !isFailed(d.masters) && !filled(d.masters) && list(d.masters).length > 0;
+const wroteRows = (d) => !isFailed(d.masters) && !filled(d.masters) && list(d.masters).length > 0;
+const hasRows = (d) => wroteRows(d) && !d.unproved; // unproved: lfm 이 결과를 낸 자취가 없는데 적힌 M-n
 // 까닭이 말한 본문을 읽은 곳의 수가 opened 보다 적으면 { claimed, sites, fixed: 그 문장을 센 수로 바꾼 까닭 }. 항목 조사에 쓴 법령은 그룹이 아니라 세지 않음
 function lessRead(d) {
   const claimed = saidRead(d.masters.failed), own = d.research.flatMap((r) => r.opened).map((s) => addressKey(String(s)));
@@ -1468,7 +1477,7 @@ function sayRefusing(r, d) {
 // 파일을 고치면 되는 잘못만 봄. 조사가 모자란 것은 lfmLack 이 봄
 function checkMasters(d, final) {
   if (isFailed(d.masters)) return checkFailedLfm(d);
-  if (filled(d.masters)) return [];
+  if (filled(d.masters) || d.unproved) return [];
   const rows = list(d.masters);
   if (!rows.length) return final && !canCallLfm(d) ? ['masters 가 비어 있음. 조사하지 못한 까닭을 문장으로 적음'] : [];
   if (rows.some(isFailed)) return ['masters 에 M-n 줄과 failed 를 함께 적지 않음. lfm 의 결과가 있으면 failed 줄을 지움'];
@@ -1501,6 +1510,7 @@ function lfmLack(d) {
   const m = d.masters, tried = lfmTried(d), count = new Set(tried.opened.map((r) => addressKey(String(r.url)))).size;
   const why = String((isFailed(m) ? m.failed : filled(m) ? m : '') || '').replace(/^전문가 작업 방식 조사 못 함:\s*/, '');
   const unhunted = claimsSearch(d, why), over = isOver(d, why);
+  if (d.unproved) return Object.assign(tried, { why, count, unhunted, over, dropped: d.dropped, unproved: true });
   if (count >= LFM_MIN && filled(why) && !NOT_TRIED.test(why) && !unhunted && !over && !d.dropped) return null;
   return Object.assign(tried, { why, count, unhunted, over, dropped: d.dropped });
 }
@@ -1624,10 +1634,11 @@ const reason = (d, why) => (claimsSearch(d, why) ? NO_SEARCH : cell(honest(d, wh
 const noneLine = (d, lack) => (d.groups && !d.groups.length && !lack.count && reason(d, lack.why).indexOf(NOT_OPENED) < 0 ? [NOT_OPENED] : []);
 // 까닭이 검색을 말하지 않으면 하지 않은 사실을 글의 끝에 더함
 const huntLine = (d, why) => (d.unsearched && !/검색/.test(why) ? [NO_SEARCH] : []);
+const UNPROVED = '전문가 작업 방식 조사 못 함: 조사 결과가 나온 기록이 없음. 적혀 있던 관행은 검사를 거친 결과가 아니라 싣지 않음';
 // 조사가 모자란 채 나가는 글에는 그 사실과 연 곳을 언제나 적음
 function lackLines(d, lack, final) {
-  return ['조사를 ' + (lack.why || lack.count ? '마치지 못함' : '하지 않음') + (final ? '' : '. 요구사항을 마치기 전에 더 조사함')].concat(
-    lack.why ? '까닭: ' + reason(d, lack.why) : [], noneLine(d, lack),
+  return ['조사를 ' + (lack.why || lack.count || lack.unproved ? '마치지 못함' : '하지 않음') + (final ? '' : '. 요구사항을 마치기 전에 더 조사함')].concat(
+    lack.unproved ? UNPROVED : [],     lack.why ? '까닭: ' + reason(d, lack.why) : [], noneLine(d, lack),
     lack.count ? countOf(lack.opened) + ': ' + found(lack.opened) : [],
     lack.absent.length ? '적혀 있으나 연 기록이 없는 곳: ' + lack.absent.map((r) => cell(r.url)).join(', ') : [],
     lack.shared.length ? '항목을 조사하며 이미 연 곳: ' + lack.shared.map((r) => cell(r.url)).join(', ') : [],
@@ -1636,7 +1647,7 @@ function lackLines(d, lack, final) {
 // 마지막 글에는 모델이 적은 까닭 대신 세션 기록에서 센 주소와 결과를 적음. 기록이 없는 실행만 적힌 것을 씀
 function lackFacts(d, lack) {
   const pages = asPages(openedPages(process.env, d.mark)), own = d.research.flatMap((r) => r.opened).map(pathKey);
-  const head = ['조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음'];
+  const head = ['조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음'].concat(lack.unproved ? UNPROVED : []);
   if (!pages) return head.concat(lackLines(d, lack, true).slice(1), '연 주소는 항목 파일에 적힌 것임. 이 실행은 세션 기록이 없어 확인하지 못함');
   const rest = pages.filter((p) => own.indexOf(addressKey(p.url)) < 0), more = rest.length - PAGES_MAX;
   if (!rest.length) return head.concat('항목 조사에 쓴 주소 밖에 연 곳: 없음', huntLine(d, ''));
@@ -1880,10 +1891,10 @@ function visitsOf(d, turn) {
   const pages = d.noWeb ? null : openedPages(process.env, '');
   return pages && Array.from(new Set(turn.opened.concat(pages.map((p) => visitKey(p.url)))));
 }
-// 알린 것(told), 연 것으로 본 주소(opened), 연 쪽 모두(pages), 열어 본 법의 이름(laws), 읽은 것으로 본 저장소 파일(read), 돌려보낸 말(kept), 바로 앞 초안의 번호와 글(drafted), 법을 따르는 가정으로 옮긴 번호(moved), 기록에서 확인한 사용자의 말(spoken), 더 조사한다고 보낸 때까지 연 쪽의 수(promised), 검색한 적이 있음(searched), lfm 을 마치지 않고 지웠음(dropped)은 끝까지, 돌려보낸 횟수(back), 견줌(compared), 고칠 것을 알린 때의 표지(asked), 고칠 것을 더 묻지 않음(passed)은 글 하나를 낼 때까지 적어 둠. 낸 글에 실은 줄(sent)은 번호마다 마지막으로 보낸 꼴을 끝까지 적어 둠
+// 알린 것(told), 연 것으로 본 주소(opened), 연 쪽 모두(pages), 열어 본 법의 이름(laws), 읽은 것으로 본 저장소 파일(read), 돌려보낸 말(kept), 바로 앞 초안의 번호와 글(drafted), 법을 따르는 가정으로 옮긴 번호(moved), 기록에서 확인한 사용자의 말(spoken), 더 조사한다고 보낸 때까지 연 쪽의 수(promised), 검색한 적이 있음(searched), lfm 의 결과가 나왔음(gave), lfm 을 마치지 않고 지웠음(dropped)은 끝까지, 돌려보낸 횟수(back), 견줌(compared), 고칠 것을 알린 때의 표지(asked), 고칠 것을 더 묻지 않음(passed)은 글 하나를 낼 때까지 적어 둠. 낸 글에 실은 줄(sent)은 번호마다 마지막으로 보낸 꼴을 끝까지 적어 둠
 function readTurn(file) {
   const at = sibling(file, '.told.json'), v = fs.existsSync(at) ? readJson(at, '알린 기록') : {};
-  return { told: list(v.told), opened: list(v.opened), read: list(v.read), pages: list(v.pages), laws: list(v.laws), kept: list(v.kept), drafted: list(v.drafted).filter((i) => isObject(i) && filled(i.text)), sent: list(v.sent).filter((s) => isObject(s) && Number.isInteger(s.n) && filled(s.text)), moved: list(v.moved), spoken: list(v.spoken), promised: Number.isInteger(v.promised) ? v.promised : null, searched: v.searched === true, dropped: v.dropped === true, back: Number(v.back) || 0, compared: v.compared === true, asked: String(v.asked || ''), passed: v.passed === true };
+  return { told: list(v.told), opened: list(v.opened), read: list(v.read), pages: list(v.pages), laws: list(v.laws), kept: list(v.kept), drafted: list(v.drafted).filter((i) => isObject(i) && filled(i.text)), sent: list(v.sent).filter((s) => isObject(s) && Number.isInteger(s.n) && filled(s.text)), moved: list(v.moved), spoken: list(v.spoken), promised: Number.isInteger(v.promised) ? v.promised : null, searched: v.searched === true, gave: v.gave === true, dropped: v.dropped === true, back: Number(v.back) || 0, compared: v.compared === true, asked: String(v.asked || ''), passed: v.passed === true };
 }
 // 웹 검색을 한 번도 하지 않은 대화인지. 새 세션에서 이어 가면 그 기록에는 앞의 검색이 없어, 앞의 실행에서 본 것(turn.searched)도 셈. 기록이 없거나 웹을 쓰지 않는 때는 가리지 않음
 function neverSearched(d, turn) {
@@ -1896,6 +1907,13 @@ function leftLfm(d, turn) {
   const seen = droppedLfm(process.env);
   if (seen !== null) turn.dropped = seen;
   return !d.noWeb && turn.dropped;
+}
+// lfm 의 결과가 나온 자취 없이 M-n 을 적었는지. 새 세션에서 이어 가면 그 기록에는 앞의 lfm 이 없어, 앞의 실행에서 본 것(turn.gave)도 셈. 기록이 없으면 가리지 않음
+function madeRows(d, turn) {
+  if (!wroteRows(d) || !canCallLfm(d)) return false;
+  const seen = lfmGave(process.env);
+  turn.gave = turn.gave || seen === true;
+  return seen === false && !turn.gave;
 }
 const sentRows = (d) => d.items.filter((i) => Number.isInteger(i.n) && filled(i.text)).map((i) => JSON.parse(pasted(i)));
 const DONE = { back: 0, compared: false, asked: '', passed: false }; // 글을 낸 뒤의 셈
@@ -2011,6 +2029,7 @@ function pushes(d, record, turn, final, untrue) {
 // 전문가 작업 방식의 조사에서 다음에 할 일 하나
 function lfmTodo(lack, d, command) {
   const more = LFM_MIN - lack.count;
+  if (lack.unproved) return 'M-n 줄은 lfm 의 check 가 [넘길 글] 을 낸 뒤에만 적음. ' + (lack.count >= LFM_MIN ? 'masters 를 결과를 내지 못한 까닭(failed)과 연 곳(opened)으로 바꿈' : lfmCall(command)) + '. 직접 연 쪽에서 읽은 것은 M-n 이 아니라 그 항목의 근거로 적음';
   if (lack.dropped) return 'lfm 의 clean 을 거치지 않고 작업 폴더를 지워 조사가 끝나지 않았음. ' + lfmCall(command);
   if (lack.unhunted) {
     return '검색 도구를 지금 한 번 부름: Claude Code 는 WebSearch(query: "<요청의 분야> best practices guidelines"), Codex 는 web_search. 찾은 글을 열어 lfm 의 결과를 채우거나, failed 를 그 검색의 결과대로 고침. '
@@ -2025,7 +2044,7 @@ function lfmTodo(lack, d, command) {
 function askMore(lack, d, command, nth, last) {
   if (!nth) return false;
   const shared = lack.shared.length ? '. masters 에 적은 ' + lack.shared.length + '곳은 인터뷰 항목의 조사에도 쓴 주소이고, ' + (lack.log ? '세션 기록에 lfm 을 하는 동안 연 것으로 나오지 않아' : '이 실행에는 세션 기록이 없어 lfm 이 연 것인지 가릴 수 없어') + ' 세지 않음' : '';
-  say([nth > 1 ? '앞의 안내 뒤에 masters 가 그대로임. 다시 실행하는 것으로는 조사가 되지 않음. 지금 아래 할 일을 함' : '', lack.unhunted ? 'masters 의 까닭은 검색했다고 하는데 이 대화의 기록에 웹 검색이 한 번도 없음' : '', '항목은 모두 맞고 전문가 작업 방식만 모자람. 보낼 글은 아직 내지 않았음(lfm 이 연 곳으로 센 것 ' + lack.count + '곳, ' + LFM_MIN + '곳부터. 검색 요약만 본 주소는 세지 않음' + shared + (lack.absent.length ? '. masters 에 적은 ' + lack.absent.map((r) => r.url).join(', ') + ' 은(는) 세션 기록에 연 자취가 없어 세지 않음' : '') + ')',
+  say([nth > 1 ? '앞의 안내 뒤에 masters 가 그대로임. 다시 실행하는 것으로는 조사가 되지 않음. 지금 아래 할 일을 함' : '', lack.unproved ? 'masters 에 M-n 이 적혀 있으나 이 대화의 기록에 lfm 이 결과를 낸 자취가 없음. 그대로 두면 싣지 않고 조사 못 함으로 냄' : '', lack.unhunted ? 'masters 의 까닭은 검색했다고 하는데 이 대화의 기록에 웹 검색이 한 번도 없음' : '', '항목은 모두 맞고 전문가 작업 방식만 모자람. 보낼 글은 아직 내지 않았음(lfm 이 연 곳으로 센 것 ' + lack.count + '곳, ' + LFM_MIN + '곳부터. 검색 요약만 본 주소는 세지 않음' + shared + (lack.absent.length ? '. masters 에 적은 ' + lack.absent.map((r) => r.url).join(', ') + ' 은(는) 세션 기록에 연 자취가 없어 세지 않음' : '') + ')',
     lack.over ? 'masters 의 까닭이 기록과 다름. 이 대화에서 연 쪽은 법령을 빼고 ' + d.groups.length + '곳임. 열지 않고 글만 고치면 스크립트가 센 사실로 바꿔 냄. 더 열 수 없을 때만 failed 를 이 글로 바꿈: ' + JSON.stringify(honest(d, lack.why)) : '',
     '[다음 할 일] ' + lfmTodo(lack, d, command)
   ].filter(Boolean).concat(LFM_WRITE, '- 적은 뒤 다시 실행함. 더 열 수 없으면 한 것만 사실대로 적고(이미 적었으면 그대로 두고) 다시 실행함. '
@@ -2045,7 +2064,7 @@ function sendBack(d, record, turn, o, file, command) {
   }
   if (compare(d, turn, file, command)) return true;
   const lack = lfmLack(d);
-  const nth = lack ? pushes(d, record, turn, o.final, lack.unhunted || lack.over || lack.dropped) : 0;
+  const nth = lack ? pushes(d, record, turn, o.final, lack.unhunted || lack.over || lack.dropped || lack.unproved) : 0;
   return askMore(lack, d, command, nth, nth > 1 || o.final || turn.back + 1 >= BACK_MAX);
 }
 // 낼 글의 이름. 사용자가 가정을 훑기 전의 final 은 돌려보내지 않고 질문 턴의 글로 바꿔 냄
@@ -2104,7 +2123,7 @@ function write(asked, argv) {
   forget(sibling(file, '.' + asked + '.md'));
   forget(out);
   d.empty = d.noWeb ? [] : bodilessPages(process.env, d.mark).map(addressKey);
-  Object.assign(d, { failed: failedFetches(process.env).map(addressKey), visited: visitsOf(d, turn), words: userWords(process.env), spoken: turn.spoken, unsearched: neverSearched(d, turn), dropped: leftLfm(d, turn) });
+  Object.assign(d, { failed: failedFetches(process.env).map(addressKey), visited: visitsOf(d, turn), words: userWords(process.env), spoken: turn.spoken, unsearched: neverSearched(d, turn), dropped: leftLfm(d, turn), unproved: madeRows(d, turn) });
   if (d.words) turn.spoken = Array.from(new Set(turn.spoken.concat(d.replies.concat(d.confirmed || '').flatMap(split).filter((s) => isSpoken(s, d)))));
   adoptConfirm(d, o);
   d.unread = neverRead(d, turn);
