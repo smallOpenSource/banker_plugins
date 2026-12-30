@@ -174,3 +174,100 @@ export function ownerless(rows, items) {
     });
   });
 }
+
+// ---------- 누구의 글인가 ----------
+
+// 제3자의 안내 사이트와, 개인이 갈라 낸 저장소에 바깥 사람이 올린 PR 을 "GitHub (gh-ost)" 의 근거로 단 결과가 둘 있었다. 앞의 검사는 그룹의 이름이 표에 있는지만 보았다.
+// 도구의 이름은 남의 글에도 있으므로 주소의 주인(호스트, 저장소면 그 주인)과, 받은 쪽에 적힌 게시자와 필자로 가린다. 모델이 적은 선정 근거는 보지 않는다
+const FORGE = /^(?:www\.|api\.|raw\.|gist\.)?(github|gitlab|bitbucket|codeberg)\.(?:com|org)$/, RAW = /^(?:raw|gist)\.githubusercontent\.com$/;
+const FORGE_OWN = /^(?:about|blog|features|enterprise|security|resources|customer-stories|readme|solutions|topics|orgs|marketplace|explore|collections|site)$/; // 저장소의 주인이 아니라 사이트 자신의 자리
+const BY_PATH = /^(?:medium\.com|dev\.to|velog\.io|brunch\.co\.kr|blog\.naver\.com|docs\.rs|npmjs\.com|pypi\.org|crates\.io|hub\.docker\.com|youtube\.com)$/; // 첫 경로가 주인이나 꾸러미인 곳
+const BY_HOST = /\.(?:github\.io|gitlab\.io|medium\.com|substack\.com|wordpress\.com|blogspot\.com|tistory\.com|readthedocs\.io|hashnode\.dev|netlify\.app|vercel\.app|pages\.dev|notion\.site)$/; // 앞 마디가 주인인 곳
+const ANY_GROUP = /^(?:the|and|of|for|by|engineering|engineers?|teams?|blog|labs?|groups?|projects?|foundation|community|documentation|docs|official|authors?|maintainers?|developers?|online|open|source|data|databases?|migrations?|schemas?|services?|platforms?|infrastructure|systems?|tools?|toolkit|software|design|research|security|web|cloud|inc|corp|llc|ltd)$/;
+
+// { key: 견줄 주인, labels: 주인의 이름으로 볼 마디, forge: 저장소를 두는 곳의 이름, repo }. 주소가 아니면 null
+export function ownerOf(address) {
+  let url;
+  try { url = new URL(address.replace(/^https?:\/\/web\.archive\.org\/web\/[^/]+\/(?=https?:)/, '')); } catch { return null; }
+  const host = url.hostname.toLowerCase().replace(/^www\./, ''), parts = url.pathname.split('/').filter(Boolean).map((p) => p.toLowerCase());
+  const forge = RAW.test(host) ? 'github' : FORGE.exec(host)?.[1], at = forge && host.startsWith('api.') && parts[0] === 'repos' ? 1 : 0;
+  if (forge && parts[at] && !FORGE_OWN.test(parts[at])) return { key: `${forge}:${parts[at]}`, labels: [parts[at]], forge, repo: parts[at + 1] ?? '' };
+  if (BY_PATH.test(host)) { const own = parts.find((p) => !/^(?:package|packages|project|crates|r|u|c|channel|user)$/.test(p)) ?? ''; return { key: `${host}/${own}`, labels: [own.replace(/^@/, '')] }; }
+  if (BY_HOST.test(host)) return { key: host, labels: [host.split('.')[0]] };
+  const names = host.split('.'), size = /^(?:com?|or|org|ac|go|ne|net|gov|edu)$/.test(names[names.length - 2] ?? '') && names.length > 2 ? 3 : 2;
+  return { key: names.slice(-size).join('.'), labels: names.slice(0, -1) };
+}
+
+// 그룹의 이름에서 누구인지 가리키는 말. all 은 괄호 안까지, head 는 괄호 밖만
+const tokens = (s) => (s.match(/[\p{L}\p{N}][\p{L}\p{N}.+_-]*/gu) ?? []).filter((w) => !ANY_GROUP.test(w.toLowerCase())).map(fold).filter((w) => w.length > 1);
+function groupNames(group) {
+  const head = group.replace(/\([^()]*\)/g, ' '), whole = [head, ...(group.match(/\(([^()]*)\)/g) ?? [])].map(fold).filter((w) => w.length > 3);
+  const initials = (head.match(/(?<![\p{L}\p{N}])[A-Za-z]/gu) ?? []).join('').toLowerCase();
+  return { all: tokens(group), head: tokens(head), whole, initials: initials.length > 3 ? initials : '' };
+}
+// 주소의 한 마디가 그 이름인가. 짧은 말은 같아야 하고, 긴 말은 앞이나 뒤에 붙어도 된다(gitlab-org, netflixtechblog)
+const namedBy = (label, names) => [...names.all, ...names.whole].some((w) => label === w || (w.length > 3 && (label.startsWith(w) || label.endsWith(w))) || (label.length > 4 && w.startsWith(label))) || (names.initials !== '' && label === names.initials);
+
+// 받은 쪽에 적힌 게시자의 이름들: 제목의 마지막 마디, JSON-LD 의 publisher, 저작권 줄
+function publishersOf({ title = '', text = '' }) {
+  const last = title.split(/\s+[|\u00b7\u2022\u2013\u2014-]\s+/).slice(1).pop() ?? '';
+  return [last, ...[...text.matchAll(/publisher"?\s*:\s*\[?\s*\{[^{}]*?"?name"?\s*:\s*"([^"\n{}]+)/g)].map((m) => m[1]), ...(text.match(/(?:\u00a9|\(c\)|copyright)[^\n]{0,80}/gi) ?? [])].filter(Boolean);
+}
+// 쪽에 필자가 그 그룹 사람이라고 적혀 있는가: "Jane Doe is an engineer at Stripe"
+const PLACE_OF = /^[^\n]{0,120}?(?:\b(?:at|with|for|from)\b|@)\s*(?:the\s+)?([^\n]{2,40})/i;
+const worksFor = (text, author, names) => text.split(author).slice(1).some((after) => tokens(PLACE_OF.exec(after)?.[1] ?? '').slice(0, 1).some((w) => names.head.includes(w)));
+
+// 그 그룹이 낸 글이라고 주소의 이름으로, 또는 받은 쪽의 글로 확인되는가
+const byAddress = (group, owner) => owner.labels.map(fold).some((l) => l && namedBy(l, groupNames(group)));
+function confirmed(group, owner, page) {
+  const names = groupNames(group), by = page.authors ?? [];
+  if (byAddress(group, owner)) return true;
+  if (by.some((a) => fold(group).includes(fold(a)) || worksFor(page.text ?? '', a, names))) return true;
+  if (owner.forge) return Boolean(owner.repo) && names.head.includes(fold(owner.repo)) && !names.all.includes(owner.forge) && !/\bforked from\b/i.test(page.text ?? '');
+  return publishersOf(page).some((p) => tokens(p).some((w) => names.head.includes(w)));
+}
+
+// 고른 그룹이 낸 글로 확인되지 않은 줄 [{ row, url, owner }]. rows: [{ group, urls }], groups: [{ group, url }], pageOf: 주소 -> { title, text, authors }
+// 이름이 든 주소를 하나도 달지 않은 그룹은 "고른 그룹" 표의 주소와 주인이 같으면 받는다(주소에 이름이 없는 단체). 저장소를 두는 곳의 이름을 단 그룹은 그 이름의 주인이어야 한다
+// barred: 앞에서 걸린 주인 [{ key, group: 그 글을 단 그룹, known: 그때의 그룹들 }]. 걸린 글을 새로 세우거나 이름을 바꾼 그룹에 달아 남기지 못하게, 그때 있던 그룹의 것으로 확인될 때만 받는다
+export function foreignRows(rows, groups, pageOf, barred = []) {
+  const sure = (group, url) => { const owner = ownerOf(url); return !owner || confirmed(group, owner, pageOf(url)); };
+  const own = new Map(groups.map(({ group, url }) => {
+    const mine = [...new Set([...rows.filter((r) => r.group === group).flatMap((r) => r.urls), url])].filter((u) => ownerOf(u) && sure(group, u));
+    return [group, { keys: mine.map((u) => ownerOf(u).key), named: mine.some((u) => byAddress(group, ownerOf(u))), authors: mine.flatMap((u) => pageOf(u).authors ?? []), base: ownerOf(url) }];
+  }));
+  const mine = (group, url) => {
+    const owner = ownerOf(url), { keys, named, authors, base } = own.get(group), bars = barred.filter((b) => b.key === owner?.key);
+    if (!owner || (bars.length && !bars[0].known.includes(group))) return !owner;
+    if (keys.includes(owner.key) || (pageOf(url).authors ?? []).some((a) => authors.includes(a))) return true;
+    return !named && !bars.some((b) => b.group === group) && base?.key === owner.key && !groupNames(group).all.includes(owner.forge);
+  };
+  return rows.filter((r) => own.has(r.group)).flatMap((row) => { const url = row.urls.find((u) => !mine(row.group, u)); return url ? [{ row, url, owner: ownerOf(url) }] : []; });
+}
+
+// 돌려보낼 글. 같은 그룹과 주소의 줄은 한 줄로 모은다. name: 줄을 부르는 말을 내는 함수
+export function foreignSay(list, name) {
+  const at = new Map();
+  for (const f of list) { const key = [f.row.group, f.url, f.row.quote === undefined].join('\n'); at.set(key, [...(at.get(key) ?? []), f]); }
+  return [...at.values()].map((same) => {
+    const [{ row, url, owner }] = same, whose = owner.forge ? `${owner.forge} 저장소의 주인 ${owner.labels[0]}` : `${owner.key} 의 글`;
+    if (row.quote === undefined) return `${name(row)}: "${row.group}" 의 주소로 확인되지 않음: ${url} (${whose}). 그 그룹이 낸 저장소나 문서, 블로그의 주소로 바꿈`;
+    return `${same.map((f) => name(f.row)).join(', ')}: "${row.group}" 이 낸 글로 확인되지 않음: ${url} (${whose}). 그 그룹의 이름이나 도구를 다룬 남의 글은 근거가 아님. "${row.group}" 의 저장소, 문서, 블로그에서 같은 대목을 열어 주소와 구절을 함께 바꿈. 그런 대목이 없으면 이 줄을 지움. 그룹의 이름을 바꾸거나 이 글을 낸 곳을 새 그룹으로 세워 남기지 않음`;
+  });
+}
+
+// ---------- 전제 ----------
+
+export const LEAKED = /[.;,]?[ \t]*가정이면 가정이라고 적음\.?/g; // 틀의 안내문이 결과의 전제와 조정 까닭에 그대로 남은 세션이 있었다
+export const leakProblem = (text) => (text.search(LEAKED) < 0 ? '' : '틀의 안내문이 결과에 남음: "가정이면 가정이라고 적음". 전제 줄과 적용 항목에서 그 말을 지우고, 사용자가 말하지 않은 전제마다 끝에 "(가정)" 을 붙임');
+const MARKED = /가정|미정|미상|미지정|미확인|추론|추정|정해지|정해져|정해야|정하지|모름|모르|알 ?수 ?없|언급|말하지|주어지|요청|사용자(?:가|의| 말| 지정)|지시|명시|저장소(?:에서| 맥락)|README|package\.json|확인(?:함|해야)|보류/; // 정해지면 다시 본다는 말은 전제가 아니라 덧붙인 말이다
+// 사용자가 말한 것인지 가정인지 적지 않은 전제들. ";" 과 문장으로만 나눈다. 쉼표로 이은 것은 표시 하나를 함께 쓴다
+export function unmarked(premise) {
+  const own = premise.replace(LEAKED, '');
+  if (/^\s*(?:모두 |전부 )?가정\s*[:：]|(?:모두|전부) 가정/.test(own)) return [];
+  return own.split(/;|(?<=[^\d\s])\.(?=\s|$)/).map((s) => s.trim()).filter((s) => fold(s).length > 1 && !MARKED.test(s));
+}
+export function unmarkedSay(premise) {
+  const bare = unmarked(premise).map((s) => `"${s}"`).join(', ');
+  return bare ? [`적용 대상 전제: 사용자가 말한 것인지 가정인지 적지 않은 것이 있음: ${bare}. 저마다 끝에 하나를 붙임: 요청에 그 말이 있으면 "(요청)", 저장소에서 보았으면 "(저장소에서 확인)", 아니면 "(가정)"`] : [];
+}

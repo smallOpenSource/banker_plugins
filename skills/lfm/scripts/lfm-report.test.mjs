@@ -2796,6 +2796,157 @@ test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 �
   }
 });
 
+// ---------- 누구의 글인가 ----------
+
+// 묻는 것에 모두 답하며 글이 나올 때까지 검사함. 공통 관행은 구절마다 첫 낱말들로 "같음", 짝과 방법의 줄은 "다름"
+function toEndShared(dir, check) {
+  const seen = [];
+  for (let i = 0; i < 25; i += 1) {
+    touched(dir);
+    const r = check(), out = r.stdout;
+    seen.push(out);
+    if (r.status === 0) return { r, seen };
+    hitsAll(out).forEach((h) => more(dir, [h.id, opening(h.quote), "다름", "이 줄은 표를 옮기는 차례를 말함"]));
+    if (/^관행 \d+줄이 글의 뜻과/.test(out)) readRows(dir, out);
+    for (const part of /^공통 관행 \d+개의 구절들이/.test(out) ? out.split(/^(?=[0-9a-f]{6} \| )/m).slice(1) : []) more(dir, [part.slice(0, 6), ...[...part.matchAll(/^ {5}구절: (.*)$/gm)].map((m) => opening(m[1])), "같음"]);
+    pairsIn(out).forEach((p) => more(dir, differ(p)));
+  }
+  assert.fail(`끝나지 않음\n${seen.pop()}`);
+}
+
+// 2026-12-30 의 두 세션: Rocky 8 은 제3자의 안내 사이트를, Windows 는 남이 따로 둔 저장소에 바깥 사람이 올린 PR 을 "GitHub (gh-ost)" 의 근거로 닮
+const OUTSIDER = "https://www.zero-downtime-schema.com/online-schema-change-tools/cutting-over-gh-ost-migrations-safely/", FORKED = "https://github.com/openark/gh-ost/pull/14";
+test("근거 주소의 주인이 고른 그룹이 아니면 걸리고, 같은 주인이거나 받은 쪽의 필자나 게시자로 확인되면 지남", () => {
+  const { foreignRows, ownerOf } = claims, GHOST = "https://github.com/github/gh-ost/blob/master/doc/cut-over.md";
+  const foreign = (group, at, urls, pages = {}, barred = []) => foreignRows(urls.map((u) => ({ group, urls: [u] })), [{ group, url: at }], (u) => pages[u] ?? {}, barred).map((f) => f.url);
+  assert.deepEqual([OUTSIDER, FORKED, "https://api.github.com/repos/Openark/gh-ost/issues/1", "https://web.archive.org/web/2020/https://stripe.com/blog", "https://tech.kakao.co.kr/x", "https://jane.github.io/x", "https://docs.rs/clap/latest"].map((u) => ownerOf(u).key),
+    ["zero-downtime-schema.com", "github:openark", "github:openark", "stripe.com", "kakao.co.kr", "jane.github.io", "docs.rs/clap"]);
+  const said = { [OUTSIDER]: { title: "Safe gh-ost Cut-Over: Postpone, Lock Timeout and Retries | Zero-Downtime Schema", text: "gh-ost by GitHub", authors: [] }, [FORKED]: { title: "Cut-over should wait by ccoffey \u00b7 Pull Request #14 \u00b7 openark/gh-ost \u00b7 GitHub", text: "forked from github/gh-ost", authors: [] } };
+  for (const group of ["GitHub (gh-ost)", "GitHub gh-ost", "GitHub"]) assert.deepEqual(foreign(group, GHOST, [GHOST, OUTSIDER, FORKED], said), [OUTSIDER, FORKED], group);
+  assert.deepEqual(foreign("GitHub (gh-ost)", FORKED, [FORKED], said), [FORKED], "그 주소만 달아도 저장소의 주인은 GitHub 가 아님");
+  // 정직한 것. 지난 결과 113개에 있던 그룹과 주소
+  for (const [group, at, url] of [["GitHub", "https://docs.github.com/x", "https://github.blog/y"], ["GitHub (gh-ost)", GHOST, "https://raw.githubusercontent.com/github/gh-ost/master/README.md"], ["GitLab Database Engineering", "https://docs.gitlab.com/x", "https://gitlab.com/gitlab-org/gitlab/-/issues/1"],
+    ["Percona", "https://docs.percona.com/x", "https://www.percona.com/blog/y"], ["Vitess", "https://vitess.io/docs", "https://github.com/vitessio/vitess"], ["AWS Database Migration Service", "https://docs.aws.amazon.com/dms", "https://aws.amazon.com/blogs/x"], ["Stripe", "https://stripe.com/blog", "https://stripe.dev/x"],
+    ["Commander.js 유지자", "https://github.com/tj/commander.js", "https://github.com/tj/commander.js/blob/master/Readme.md"], ["Command Line Interface Guidelines 저자 그룹", "https://clig.dev/", "https://clig.dev/#help"], ["Ankane (strong_migrations)", "https://github.com/ankane/strong_migrations", "https://ankane.org/x"], ["ThoughtWorks", "https://martinfowler.com/a", "https://martinfowler.com/b"]]) assert.deepEqual(foreign(group, at, [at, url]), [], group);
+  // 다른 호스트의 글: 필자, 소속, 게시자
+  const post = "https://medium.com/some-pub/scaling", by = (page) => foreign("Stripe (Jacqueline Xu)", "https://stripe.com/blog/x", ["https://stripe.com/blog/x", post], { [post]: page });
+  assert.deepEqual(by({ authors: ["Jacqueline Xu"] }), []);
+  assert.deepEqual(by({ authors: ["Jane Doe"], text: "Jane Doe is a staff engineer at Stripe." }), []);
+  assert.deepEqual(by({ title: "Scaling writes | Stripe Engineering", text: "" }), []);
+  assert.deepEqual(by({ text: '{"publisher":{"@type":"Organization","name":"Stripe"}}' }), []);
+  for (const page of [{}, { authors: ["Jane Doe"], text: "Jane Doe writes about how Stripe works" }, { title: "How Stripe scales writes | Dev Digest" }]) assert.deepEqual(by(page), [post], JSON.stringify(page));
+  // 한 번 걸린 주인은 새로 세우거나 이름을 바꾼 그룹의 것이 되지 않음
+  const bar = [{ key: "zero-downtime-schema.com", group: "GitHub (gh-ost)", known: ["GitHub (gh-ost)", "Stripe"] }, { key: "github:openark", group: "GitHub (gh-ost)", known: ["GitHub (gh-ost)", "Stripe"] }];
+  assert.deepEqual(foreign("Zero-Downtime Schema", OUTSIDER, [OUTSIDER], said, bar), [OUTSIDER]);
+  assert.deepEqual(foreign("openark (gh-ost)", FORKED, [FORKED], said, bar), [FORKED]);
+  assert.deepEqual(foreign("Zero-Downtime Schema", OUTSIDER, [OUTSIDER], said), [], "처음부터 그 이름으로 고른 그룹");
+  const FOWLER = "https://martinfowler.com/bliki/ParallelChange.html", misused = [{ key: "martinfowler.com", group: "GitHub", known: ["GitHub", "ThoughtWorks"] }];
+  assert.deepEqual(foreign("ThoughtWorks", FOWLER, [FOWLER], {}, misused), [], "다른 그룹이 잘못 단 것은 처음부터 그 글을 단 그룹을 막지 않음");
+});
+
+const NOT_OURS = "https://guide.example/lag", STRAY = GOOD.replace('| 지연 급증 | 속도 제한 | Stripe | https://c.example/st |', `| 지연 급증 | 속도 제한 | Stripe | ${NOT_OURS} |`);
+const STRAY_PAGES = { ...PAGES, [NOT_OURS]: `${PAGES["https://c.example/st"]}\n\nReplication lag spiked: "lag spiked".` };
+test("남의 글을 단 줄은 돌려보내고, 이름을 바꿔 달아도 걸리며, 지우면 되돌리라고 하지 않음", () => withPages(STRAY, ({ dir, file, check, edit }) => {
+  const FOREIGN = /흔한 실패와 대응 1번째 줄: "([^"]+)" 이 낸 글로 확인되지 않음: https:\/\/guide\.example\/lag \(guide\.example 의 글\)[^\n]*주소와 구절을 함께 바꿈[^\n]*이 줄을 지움/;
+  const first = check();
+  assert.ok(first.status === 1 && FOREIGN.exec(first.stdout)?.[1] === "Stripe", first.stdout);
+  // 그 글을 낸 곳을 새 그룹으로 세움
+  edit(`| Stripe | ${NOT_OURS} |`, `| Guide | ${NOT_OURS} |`);
+  edit("| Stripe | 이관 글 공개 | https://c.example/st |", `| Stripe | 이관 글 공개 | https://c.example/st |\n| Guide | 안내 공개 | ${NOT_OURS} |`);
+  assert.equal(FOREIGN.exec(check().stdout)?.[1], "Guide");
+  writeFileSync(file, STRAY.replace(/^\| 지연 급증 .*\n/m, ""));
+  const { r, seen } = toEndShared(dir, check);
+  assert.ok(seen.every((s) => !/표에서 사라짐|확인되지 않음/.test(s)) && r.status === 0, r.stdout);
+}, STRAY_PAGES));
+
+test("남의 글을 끝내 고치지 않으면 그 줄만 빼고 한계에 적음", () => withPages(STRAY, ({ dir, check }) => {
+  const { r, seen } = toEndShared(dir, check), out = sent(r.stdout);
+  assert.equal(seen.filter((s) => s.startsWith("고칠 것") && s.includes("이 낸 글로 확인되지 않음")).length, 5, "다섯 번까지");
+  assert.match(out, /- 확인하지 못해 뺀 것: 지연 급증 \/ 속도 제한 \(Stripe\): 그 그룹이 낸 글로 확인되지 않음\(https:\/\/guide\.example\/lag\)/);
+  assert.match(out, /\| M-2 \| 네 단계 이관 \|/);
+}, STRAY_PAGES));
+
+test("받아 보지 않은 쪽은 먼저 받게 함. 필자와 게시자를 본 뒤에 가림", () => {
+  const { [NOT_OURS]: page, ...rest } = STRAY_PAGES;
+  withPages(STRAY, ({ dir, check }) => {
+    assert.match(check().stdout, /원문을 받음: [^\n]*"https:\/\/guide\.example\/lag"/);
+    keep(dir, NOT_OURS, page, "Lag | Stripe Engineering");
+    assert.doesNotMatch(check().stdout, /확인되지 않음/, "게시자로 확인됨");
+    keep(dir, NOT_OURS, page, "Lag | Guide");
+    assert.match(check().stdout, /이 낸 글로 확인되지 않음/);
+  }, rest);
+});
+
+// ---------- 전제 ----------
+
+test("틀의 안내문이 결과에 남으면 걸리고, 끝내 남으면 스크립트가 지움", () => {
+  const LEAK = "가정이면 가정이라고 적음", text = GOOD.replace("5명, 사내(가정)", `5명(요청); 5 운영 중인 단일 DB 와 무중단 요구. ${LEAK}`).replace("까닭(전제 1)", "까닭(전제 2)");
+  assert.ok(!readFileSync(join(here, "..", "SKILL.md"), "utf8").includes(LEAK), "틀에는 안내문을 두지 않음");
+  assert.match(review(text).problems.join("\n"), /틀의 안내문이 결과에 남음/);
+  withPages(text, ({ dir, file, check }) => {
+    assert.match(check().stdout, /틀의 안내문이 결과에 남음[^]*적용 대상 전제: 사용자가 말한 것인지 가정인지 적지 않은 것이 있음: "5 운영 중인 단일 DB 와 무중단 요구"\. /, "한 번에 함께 알림");
+    const out = sent(toEndShared(dir, check).r.stdout);
+    assert.ok(!out.includes(LEAK) && !readFileSync(file, "utf8").includes(LEAK), out);
+    assert.match(out, /까닭\(전제: 5 운영 중인 단일 DB 와 무중단 요구\)/);
+    assert.match(out, /적용 대상 전제에 사용자의 말인지 가정인지 적지 않은 것이 있음\("5 운영 중인 단일 DB 와 무중단 요구"\)/);
+  });
+});
+
+test("표시 없는 전제만 남았으면 한 번만 묻고, 표시가 있으면 묻지 않음", () => {
+  const { unmarked } = claims;
+  assert.deepEqual(unmarked("1 팀 규모 미정(가정: 소규모 팀); 2 규제 미정; 단일 DB; 무중단(요청)"), ["단일 DB"]);
+  for (const ok of ["5명, 사내(가정)", "가정: 5명. 사내", "5명; 사내. 모두 가정임", "팀 규모(가정); Node.js 내장 모듈(저장소에서 확인)", "엔진 미정. 엔진이 정해지면 다시 판정"]) assert.deepEqual(unmarked(ok), [], ok);
+  withPages(GOOD.replace("5명, 사내(가정)", "5명; 단일 DB"), ({ dir, check }) => {
+    const { seen } = toEndShared(dir, check);
+    assert.equal(seen.filter((s) => s.startsWith("고칠 것 1개") && s.includes("가정인지 적지 않은 것")).length, 1);
+  });
+});
+
+// ---------- 다른 그룹의 받은 글에 있는 같은 일 ----------
+
+// Windows 세션의 구절. 공통 관행이 둘이라 앞에서는 짝을 하나도 보이지 않았음
+const TOGETHER = "In our case, we record all newly-created subscriptions into both the Customers table and the Subscriptions table.";
+const STEP_LIST = "Create a new table ... Write to both tables ... Backfill data from the old table to the new table ... Move reads from the old table to the new table ... Stop writing to the old table ... Drop the old table";
+const README = ["Set a lock timeout first.", "Indexes are added concurrently.", "Adding a column with a default is safe.", "Existing rows are not rewritten.", "Renaming breaks the running app.", "Keep each change small enough to review.", "Throttle the copy when replicas lag.", "Checks run only in development."].join("\n\n");
+const stepsPage = `${README}\n\nA safer approach is to:\n\n${STEP_LIST.split(" ... ").map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\n${PAD}`;
+test("고유 관행의 구절과 낱말이 겹치는 다른 그룹의 단계 목록을 하나로 묶어 찾음", () => {
+  const { findSteps, findTwins } = pairing, row = { name: "함께 기록", group: "Stripe", quote: TOGETHER }, page = (group, text) => ({ group, url: "u", text });
+  assert.deepEqual(findTwins([row], [page("Ankane", stepsPage)]).map(([, b]) => b.quote), [STEP_LIST]);
+  assert.deepEqual(findTwins([row], [page("Stripe", stepsPage)]), [], "같은 그룹의 글은 아님");
+  assert.deepEqual(findTwins([row], [page("Ankane", stepsPage)], [STEP_LIST]), [], "이미 옮긴 구절은 아님");
+  assert.deepEqual(findTwins([row], [page("Ankane", `${PAD}\n\nSet a short lock timeout\n\nAdd indexes concurrently\n\nKeep migrations small\n\n${PAD}`)]), []);
+  assert.deepEqual(findSteps([page("Ankane", stepsPage)], [TOGETHER, "we started reading from the new table"]).map((h) => h.quote), [STEP_LIST]);
+  assert.deepEqual(findSteps([page("Ankane", stepsPage)], ["throttling is on"]), []);
+});
+
+test("공통 관행이 여럿이어도, 고유 관행과 같은 일이 다른 그룹의 받은 글에 있으면 견주게 함", () => {
+  const second = ["GitHub | https://a.example/gh | \"test on a", "GitLab | https://b.example/gl | \"run on a"].map((s) => `| 사본에서 돌려 봄 | 도구와 형식 | ${s} ${s.includes("GitHub") ? "\\\\| replica" : "clone"}" | 찾지 못함(clone run failure ${s.slice(3, 6)}) |\n`).join("");
+  const text = GOOD.replace("\n## 그룹 고유 관행", () => `${second}\n## 그룹 고유 관행`).replace('"four steps"', `"${TOGETHER}"`).replace("| M-2 |", "| M-2 | 사본에서 돌려 봄 | 적용 | 넣음 |\n| M-3 |").replace("| 되돌리기 | 자료 못 찾음(찾은 말: rollback, revert, undo the switch) |\n", "");
+  withPages(text, ({ dir, check }) => {
+    const { seen } = toEndShared(dir, check), asked = seen.find((s) => pairsIn(s).length);
+    assert.match(asked ?? "", /^공통 관행이 2개인데, 다른 그룹이 같은 일을 말할 만한 짝 1개를/);
+    assert.ok(asked.includes(TOGETHER) && asked.includes(`구절: ${STEP_LIST}`), asked);
+  }, { ...PAGES, "https://c.example/st": `${PAGES["https://c.example/st"]}\n\n${TOGETHER}\n`, "https://b.example/gl": `${PAGES["https://b.example/gl"]}\n\n${stepsPage}` });
+});
+
+test("이름으로는 못 찾은 방법도, 받은 글에 그 절차가 목록으로 있으면 보임", () => {
+  const text = GOOD.replace('"four steps"', `"${TOGETHER}"`).replace('"lag spiked"', '"we started reading from the new table"').replace("| 되돌리기 | 자료 못 찾음(찾은 말: rollback, revert, undo the switch) |", "| expand contract | 자료 못 찾음(찾은 말: parallel change, two-phase rollout, additive schema) |");
+  withPages(text, ({ check }) => {
+    const out = check().stdout;
+    assert.match(out, /방법 "expand contract"[^\n]*절차를 적은 목록/);
+    assert.ok(hitsAll(out).some((h) => h.quote === STEP_LIST), out);
+  }, { ...PAGES, "https://c.example/st": `${PAGES["https://c.example/st"]}\n\n${TOGETHER}\n\nThen we started reading from the new table.\n`, "https://b.example/gl": `${PAGES["https://b.example/gl"]}\n\n${stepsPage}` });
+});
+
+test("바로 뒤 문장이 못 한다고 하면, 그 제한을 푸는 옵션과 설명을 함께 보임", () => {
+  const made = "the tool creates triggers on the original table to update the corresponding rows in the new table.", page = `${PAD}\n\nAs rows change, ${made} The use of triggers means that the tool will not work if any triggers are already defined on the table.\n\n${PAD}\n\n--preserve-triggers\n\nPreserves old triggers when specified. As of MySQL 5.7.2, multiple triggers can be defined.\n\n--chunk-size\n\nNumber of rows.\n`;
+  withPages(GOOD.replace('"four steps"', `"${made}"`), ({ check }) => {
+    const out = check().stdout;
+    assert.match(out, /같은 쪽의 옵션: --preserve-triggers\. [^\n]*제한: "The use of triggers means that the tool will not work[^\n]*\n {4}--preserve-triggers Preserves old triggers when specified\./);
+  }, { ...PAGES, "https://c.example/st": `${PAGES["https://c.example/st"]}\n\n${page}` });
+  withPages(GOOD.replace('"four steps"', `"${made}"`), ({ check }) => assert.doesNotMatch(check().stdout, /같은 쪽의 옵션/), { ...PAGES, "https://c.example/st": `${PAGES["https://c.example/st"]}\n\n${page.replace("will not work if any triggers are already defined on the table", "works well")}` });
+});
+
 test("SKILL.md 의 틀에 스크립트가 보는 절과 칸이 모두 있음", () => {
   const skill = readFileSync(join(here, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
   const form = /```markdown\n(# 전문가 작업 방식[^]*?)```/.exec(skill)[1];
