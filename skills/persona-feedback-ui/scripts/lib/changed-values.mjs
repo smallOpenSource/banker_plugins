@@ -181,7 +181,7 @@ export const droppedLine = ({ texts, places, why }) => `${quoted(texts)}(${place
 
 /** Text of a page or of code, with one sign for each number and each value that code puts in. */
 const asRead = (s) => s.replace(/\\(["'`])/g, '$1').replace(/&amp;/g, '&').replace(/\$\{[^}]*\}|(["'`])\s*\+[^+"'`]+\+\s*["'`]|\d+/g, '0').replace(/\s+/g, ' ');
-const IN_QUOTES = /"([^"\n]+)"|“([^”\n]+)”|‘([^’\n]+)’|(?<!\w)'((?:[^'\n]|(?<=\w)'(?=\w))+)'/g;
+export const IN_QUOTES = /"([^"\n]+)"|“([^”\n]+)”|‘([^’\n]+)’|(?<!\w)'((?:[^'\n]|(?<=\w)'(?=\w))+)'/g;
 export function leftOut({ asked, edits, base, shown }) {
   const words = [...new Set(asked.flatMap((t) => [...t.matchAll(IN_QUOTES)].map((m) => m.slice(1).find(Boolean).trim())))], there = asRead([base, ...edits.map((e) => e.text), ...shown].join('\n'));
   return words.filter((w) => /\p{L}/u.test(w) && !there.includes(asRead(w)));

@@ -1,0 +1,122 @@
+{
+ "repository": "https://github.com/Leonxlnx/cinetic",
+ "commit": "07e41b240ad41e3831732b2257e491882b6c4ef3",
+ "folder": "skills/cinetic-studio",
+ "renamed": {
+  "studio-guide.md": "SKILL.md",
+  "LICENSE-cinetic.md": "LICENSE.txt"
+ },
+ "files": {
+  "LICENSE-cinetic.md": {
+   "sha256": "4575a543ab88dad12ccea7d97e563d0bce5b448b06072e65d3264497dad326df"
+  },
+  "assets/effects.html": {
+   "sha256": "9dfcafebd66d1f2e25f3dfcb24782b9297385e77d0b99d54b917616ecea5f1a2"
+  },
+  "assets/listen.html": {
+   "sha256": "a49620d654bdea27dc37788ebbb7a155c761241a34da438035bc7214245d1622"
+  },
+  "assets/pair.html": {
+   "sha256": "05df7b1258fd9bb82778346695ba1411981073cf1e71362b598ccd8a5420d6bc"
+  },
+  "assets/phrasing.html": {
+   "sha256": "b7263d7c0687190f1e26388b8562ab522e1fe2868bb09743851845ae87be560c"
+  },
+  "assets/review.html": {
+   "sha256": "47f69175037498a5956319054955f9195dd65997001c58b120317224473479bb"
+  },
+  "assets/script.html": {
+   "sha256": "b2e3f302d5916c6c4019d16454d04e2d86a9782efcc59ded3c007429733dc18b"
+  },
+  "assets/sequence.html": {
+   "sha256": "4ca5dd07999b3b40dfc4807b91cd4aed1c0614f4e70740f211ee0664dab73b95"
+  },
+  "assets/studies.html": {
+   "sha256": "b0e7538affce3cae1a1716cad49a27c5d30f1dc659653d4c3ecaaac01f4ffc5a"
+  },
+  "references/catalog.json": {
+   "sha256": "196e4aa5add7932b11fbc8008b1c739876c874de8499a1ee634793a668be4b46"
+  },
+  "references/directing.md": {
+   "sha256": "d2ba0d889daca2ced8d2d759c833ab220ffc83d4d8e6a7091ad5e35da2f57f31"
+  },
+  "references/effects.md": {
+   "sha256": "604abd5fdedbc7d4dae18f9300af7a9531a69d81cf06a7580ccaa06d43171f8e"
+  },
+  "references/graphic-tools.md": {
+   "sha256": "c0f5fab9b869fe6be4b5d6b9d000f7749a6618c6c7a77a095d46accd051db968"
+  },
+  "references/launch.md": {
+   "sha256": "77b943315fe597561310f03001c7677ba4723906d838dd4d19c618dde73dce41"
+  },
+  "references/motion-design.md": {
+   "sha256": "2b1e783063c162c79d18f62ed9d2e1941b01ef6e092fc4eaea22fa87dbc9ef59"
+  },
+  "references/tools.md": {
+   "sha256": "74da8c7b4d5bdd6b32bafb762a4efc1dcde52bb2d147d6ba4c1015f38078c50a"
+  },
+  "references/type-and-vfx.md": {
+   "sha256": "b0a187becdf680984b8ed9ea2bae1e8fe4a8fdf32aa3a2b701896bb27cca1df5"
+  },
+  "scripts/canvas_movie.py": {
+   "sha256": "e60566943eeee7063cd16900fd10038253b345c198992a0e895e00717b089059",
+   "original": "8fe973c3e268a5a271b9f8474e178f36cb3e358090b0234e488d4ab04d97201b"
+  },
+  "scripts/footage.py": {
+   "sha256": "3fdf811531b0821532aeb99e324d9fce4dc3fc465d0e4df7ae9b4b2649a04162"
+  },
+  "scripts/fx.py": {
+   "sha256": "0f6d87f19a187759c3fea933e258d40a4c20339c50e33c625a708fe8c4ba52a3"
+  },
+  "scripts/fx_preview.py": {
+   "sha256": "e0ea715636d4290249dde8e0a6ed43e52189cd3ac850a6efc0ff3e2d71ef4f11"
+  },
+  "scripts/graphic.py": {
+   "sha256": "95483de8c828709d16fee67885775b8a14d8cac53afa54871d0b6143aa2e6328"
+  },
+  "scripts/graphic_study.py": {
+   "sha256": "d3a9d8aece4576cad997c7ff4919b15479493b0071450e9b32f829124ea001e1"
+  },
+  "scripts/kinetic.py": {
+   "sha256": "c4f78b8f2eeb58bd018f8bebf6648538ee1e1c07c8c6212ffde70e68ffbf555f"
+  },
+  "scripts/launch_study.py": {
+   "sha256": "7d730fc74f029ec2b65d933c0e4d426f08c5a300d4b0ad49559d4bc003ddda38"
+  },
+  "scripts/lettering.py": {
+   "sha256": "06fee3532e0698ad400c76ce7d1a6336fdc8eef77149db91f7e84f7e6cf1f393",
+   "original": "aa911dcf470e89964418dfa572acff81bbfb17c7f037f48fc6772a81efc78db6"
+  },
+  "scripts/listen.py": {
+   "sha256": "663d40e660b4f3aa728e1c9a1016c9fc1bcd240dda57371f69ae42d0bb4e101e"
+  },
+  "scripts/motion.py": {
+   "sha256": "3c0ef39e3fdae3b7640d87f977a82c7f05b7d1e80c740f3ac0a606fdd6886b32"
+  },
+  "scripts/reflow.py": {
+   "sha256": "6569151c26270114160ba16b427f43bf2aa561e96ed88fd492b55484686197c9"
+  },
+  "scripts/review.py": {
+   "sha256": "6d50624cd035a8a027aee4ca381708e390b6f8f3de9d1327f14560a696b4ee85"
+  },
+  "scripts/rhythm.py": {
+   "sha256": "3629192efdd5378fb8af6321409199d7148d458d2faae1d923e1bcd5b2b64fe5"
+  },
+  "scripts/sound.py": {
+   "sha256": "8668e4b8b81074bdf45421f9173dfb15f807b2b6d0d4c17d55ef2eab859396d6"
+  },
+  "scripts/stage.py": {
+   "sha256": "cbfba7d0abbae6dc1e30ad89925ff1376399903d14fd2f070603c93ad212c5cd"
+  },
+  "scripts/study.py": {
+   "sha256": "56b6689d8c03677a21f870355165f9c85d74d6e49088b72f327b0e6ba56f7543"
+  },
+  "scripts/tempo.py": {
+   "sha256": "6688516374011af959baf683b5d0aa0887752e2dfe5f85d5dd69c131e50d7df7"
+  },
+  "studio-guide.md": {
+   "sha256": "9b5a28808d048b68e95a1b6f5344eaa108ba738a6531608af6f91ad3b68104dd",
+   "original": "7d6929be0fda2d95592aab7044c4791a52840b2a9d143df098a7561e00761711"
+  }
+ }
+}

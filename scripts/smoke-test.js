@@ -3,7 +3,7 @@
 /*
  * S6 verification harness (no network). Run: `node scripts/smoke-test.js`.
  * npm pack -> install the tarball into a TEMP prefix + TEMP HOME (npm's cache and logs in the TEMP folder too) -> dry-run setup for both
- * targets -> assert planned actions match the manifest (84 skills + 2 command prompts, AGENTS.md
+ * targets -> assert planned actions match the manifest (86 skills + 2 command prompts, AGENTS.md
  * untouched, no writes). Exits non-zero on any failed assertion.
  */
 const fs = require('fs');
@@ -95,7 +95,7 @@ try {
   // the dry-run prints the package-relative source with the OS separator (skills\x on Windows): match on /
   const codexOut = bankerRun(['setup', '--codex', '--scope', 'project', '--dry-run'], { cwd: home, env }).replace(/\\/g, '/');
   const copies = (codexOut.match(/\[dry-run\] copy skills\//g) || []).length;
-  ok(copies === 84, `codex dry-run plans 84 skill copies (got ${copies})`);
+  ok(copies === 86, `codex dry-run plans 86 skill copies (got ${copies})`);
   const codexOnlyNames = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.filter((s) => s.target === 'codex-only').map((s) => s.name);
   const coCopies = (codexOut.match(/\[dry-run\] copy codex\/skills\//g) || []).length;
@@ -298,6 +298,15 @@ try {
       ['skills/video-gen/vendor/canvaskit/THIRD-PARTY-NOTICES.md', n, 'upstream ICU and FreeType license texts quoted as published; they name their own files']),
     ...['3d-intro-build', 'motion-graphic-make', 'ultra-chain', 'video-build-guide'].map((s) =>
       [`skills/${s}/references/preview-lib.mjs`, '.txt', 'a MIME type the preview server serves; no file is written']),
+    ...['timing.csv', 'delta.csv'].map((n) =>
+      ['skills/cinetic-studio/references/tools.md', n, 'the vendored guide names the working files its tools write']),
+    ...['proof.txt', 'delta.csv'].map((n) =>
+      ['skills/cinetic-studio/scripts/review.py', n, 'a working file of the vendored tool; SKILL.md warns about a DRM PC']),
+    ['skills/cinetic-studio/scripts/rhythm.py', 'timing.csv', 'a working file of the vendored tool; SKILL.md warns about a DRM PC'],
+    ['skills/cinetic-studio/SKILL.md', '.txt', 'the warning that a DRM may encrypt the working files of the vendored tools'],
+    ['skills/cinetic-studio/NOTICE.md', '.txt', 'says why the license file was renamed'],
+    ['skills/cinetic-studio/NOTICE.md', 'LICENSE.txt', 'the name of the license file in the source repository'],
+    ['skills/cinetic-studio/banker/vendor-sha256.json', 'LICENSE.txt', 'the same name, in the list of renamed files'],
     ['skills/editable-motion-graphic/scripts/preview-lib.mjs', '.txt', 'a MIME type the preview server serves; no file is written'],
   ];
   // Every text file under skills/ and commands/, in any letter case (a DRM matches NOTES.TXT too). A file that is
@@ -364,8 +373,8 @@ try {
   bankerRun(['setup', '--codex', '--scope', 'user'], { cwd: home2, env: env2 });
   const instDir = path.join(home2, '.codex', 'skills');
   const installed = fs.readdirSync(instDir).filter((d) => d.startsWith('banker-') && d !== 'banker-STALE');
-  const wantSkills = 84 + 2 + codexOnlyNames.length;
-  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 84 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
+  const wantSkills = 86 + 2 + codexOnlyNames.length;
+  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 86 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
   ok(['banker-setup', 'banker-front-qa', 'banker-graceful-pause'].every((d) => installed.includes(d)),
      'the commands and the codex-only skills are installed as Codex skills');
   ok(!installed.includes('banker-ultraqa'), 'the real codex install has no banker-ultraqa (claude-only; Codex keeps OMX $ultraqa)');
@@ -810,6 +819,10 @@ try {
   }
   // PRIVACY.md (0.8.0) is the telemetry privacy notice; files[] must ship it beside LICENSE/README/CHANGELOG.
   ok(fs.existsSync(path.join(pkgRoot, 'PRIVACY.md')), 'PRIVACY.md is npm-packaged (files[] ships it alongside LICENSE/README/CHANGELOG)');
+  ok(fs.existsSync(path.join(pkgRoot, 'SETTINGS.md')), 'SETTINGS.md is npm-packaged (the README links to it for the settings each part changes)');
+  // The npm registry cuts a readme at 64 * 1024 characters (readmeTrim in npm-registry-couchapp), so the npm page would lose the license section at the end.
+  const readmeChars = fs.readFileSync(path.join(pkgRoot, 'README.md'), 'utf8').length;
+  ok(readmeChars <= 64 * 1024, `README.md is short enough for the npm page to show all of it (${readmeChars} of ${64 * 1024} characters)`);
   // Tests are repo-only. obsidize.test.mjs sits INSIDE skills/obsidizer/, so shipping it
   // lets a runtime scanning the skill dir surface a test double as skill content.
   for (const f of [path.join('skills', 'obsidizer', 'obsidize.test.mjs'), path.join('hooks', 'obsidize-hook.test.mjs'),
@@ -846,7 +859,9 @@ try {
       .map((n) => path.join('skills', 'setup-persona-feedback', 'scripts', `${n}.test.mjs`)),
     ...['cbv', 'common', 'docs', 'e2e', 'find-blender', 'media', 'parts', 'pour', 'run', 'test-kit']
       .map((n) => path.join('skills', 'codebase-video', 'references', `${n}.test.mjs`)),
+    ...['browser', 'docs', 'faults', 'guide', 'hl', 'run'].map((n) => path.join('skills', 'cli-guide', 'references', `${n}.test.mjs`)),
     ...['av', 'docs', 'kit', 'lab', 'page', 'whole'].map((n) => path.join('skills', 'video-build-guide', 'references', `${n}.test.mjs`)),
+    ...['real', 'studio', 'vendor'].map((n) => path.join('skills', 'cinetic-studio', 'banker', `${n}.test.mjs`)),
     ...['emg.test.mjs', 'test_emg.py', 'test_fake_blender.py', 'test_fake_hyper.py'].map((f) => path.join('skills', 'editable-motion-graphic', 'scripts', f)),
     path.join('skills', 'append_wiki', 'wiki.test.mjs'), path.join('scripts', 'test-fixtures', 'omc-wiki-cases.mjs'),
     path.join('scripts', 'test-fixtures', 'omc-wiki-5.8.4', 'golden.json'), path.join('scripts', 'test-fixtures', 'omc-wiki-5.29.1', 'golden.json'), path.join('scripts', 'gen-omc-wiki-golden.mjs'),
@@ -1995,6 +2010,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       ...(s === 'video-gen' ? [] : others.filter((o) => !head.includes(`\`${o}\``)).map((o) => `${s} description: ${o}`))];
   }).concat(films.filter((s) => !new RegExp(`^\\| [^|\`]+ \\| \`${s}\` \\| [^|]+ \\|$`, 'm').test(readme)).map((s) => `README table: ${s}`));
   ok(filmMissed.length === 0, `video-handoff: the five video skills name each other, and the README table has them all (missing: [${filmMissed.join(', ')}])`);
+  // cinetic-studio takes only what says launch film, ad or cinetic. It hands every other video over, one way: the five do
+  // not name it, so that a request without those words never starts an install.
+  const [, cinHead, ...cinBody] = fs.readFileSync(path.join(root, 'skills', 'cinetic-studio', 'SKILL.md'), 'utf8').split(/^---$/m);
+  ok(films.every((s) => cinHead.includes(`\`${s}\``) && cinBody.join('---').includes(`\`${s}\``))
+     && /출시 영상, 제품 광고, cinetic 이라고 말한 때만 씀\./.test(cinHead) && /^\| [^|`]+ \| `cinetic-studio` \| [^|]+ \|$/m.test(readme),
+     'video-handoff-cinetic: cinetic-studio names the five video skills it hands over to, and the README table has it');
   // A plain request for a short video started motion-graphic-make, which needs HyperFrames installed and rendered nothing.
   // The first sentences of the two descriptions now part them, and motion-graphic-make checks the request before any install.
   const [vgText, mgText] = ['video-gen', 'motion-graphic-make'].map((s) => fs.readFileSync(path.join(root, 'skills', s, 'SKILL.md'), 'utf8'));
@@ -2199,6 +2220,13 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/rfp-author/SKILL.md', /`Skill\("banker:lfm"\)`, Codex `\$banker-lfm`[^\n]*도구 목록에 없다는 까닭으로 없다고 적지 않는다/],
     ['skills/single-mockup/SKILL.md', /^\| 서브에이전트 \|[^\n]*단계 검토자를 포함해[^\n]*`fork_turns="none"`\(기본값이 `all`/m],
     ['skills/single-mockup/references/gates.md', /^- 단계 검토자도 저자 대화를 넘기지 않고 띄움\.[^\n]*`fork_turns="none"`/m],
+    // 271mx: both checkers of a Codex session got the author's whole talk, and one ran `report` and wrote the final answer instead of a verdict
+    ['skills/editable-motion-graphic/SKILL.md', /^\| 확인하는 에이전트 \|[^\n]*`fork_turns="none"`\(기본값이 `all`[^]*아래 두 줄만 넘긴다\. 이 대화를 함께 넘기면[^]*계획: <전할 말, 물건, 화면, 색, 길이, 시각표>/m, /`spawn_agent` 를 역할 없이/],
+    ['skills/3d-intro-build/SKILL.md', /^## Step 6 - [^]*`fork_turns="none"`\(기본값이 `all`[^]*맡기는 글에 없는 것을 모른다[^]*절대 경로[^]*미리보기 주소[^]*- 계획: 이야기 순서[^]*넘겨받은 값[^]*^```bash\nnode references\/verify-intro\.mjs/m],
+    // 271mx: the foot of a stand went through the panel it held, and nobody said so
+    ['skills/editable-motion-graphic/references/check.md', /^1\. 첫 그림과 끝 그림[^\n]*받침과 세운 판\)를 하나씩 본다\. 서로 파고들거나/m],
+    // 271ra: a navy bar was called orange as the brief had said, and a count-up nobody could see was reported. 271m: a frame only cut out was called seen
+    ['skills/motion-graphic-make/SKILL.md', /^6\. \*\*독립 검증\*\*[^\n]*`fork_turns="none"`\(기본값이 `all`[^]*그 구간의 가운데를 뽑는다[^]*구현되지 않았다고 보고에 적는다[^]*결과처럼 적지 않는다[^]*넘겨받은 값이라고 적는다[^]*보이는 것\([^\n]*먼저 적고, 그 뒤에 계획과 견준다[^]*^## 완료 보고$[^]*이 세션에서 실제로 연 것만이다/m],
     ['skills/setup-playwright/SKILL.md', /platform:el8[^\n]*공식 지원 밖[^]*^브라우저 자리: [^\n]*PLAYWRIGHT_BROWSERS_PATH=[^\n]*\n지원: /m],
     ...['skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /`spawn_agent` 에 `model` 을 주지 않고 노력만 준다[^\n]*`turn_context`[^\n]*`모름`/]),
     ['skills/editable-motion-graphic/SKILL.md', /서로 파고들거나 뜬 물건[^\n]*아래 모서리까지 보이는지 본다/],

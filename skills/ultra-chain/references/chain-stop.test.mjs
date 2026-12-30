@@ -132,6 +132,30 @@ test("a run that ended: its last answer is the finished text, asked for twice at
   assert.equal(stopAt(stoppedRun(), own, { BANKER_NO_CHAIN_CONTINUE: "1" }), null);
 });
 
+// The run of 2026-12-30 on Windows (271w): the text was made, then the folder was removed, and the answer that said so was sent back.
+test("a folder of gate records removed after the text was made: the answer that says so is taken, and the text is put right", () => {
+  const begun = () => {
+    const c = chain(), gates = join(tmp, `ralph-qa-gates.g${++seq}`);
+    mkdirSync(gates);
+    writeFileSync(join(c.dir, "05-baseline.md"), `${gates}\n`);
+    pass(c, ["preflight", "stopped", { reason: "까닭" }]);
+    return { c, gates, text: finalOf(c), left: `- 게이트 기록 폴더: 남아 있음(${gates})` };
+  };
+  const now = "- 게이트 기록 폴더: 남아 있지 않음";
+  const right = begun();
+  assert.ok(right.text.includes(right.left));
+  assert.match(stopAt(right.c, { last_assistant_message: right.text.replace(right.left, `- 게이트 기록 폴더: 정리함(${right.gates})`) }).reason, /최종 보고와 다름/, "it is still there");
+  const gone = begun();
+  rmSync(gone.gates, { recursive: true });
+  assert.equal(stopAt(gone.c, { last_assistant_message: gone.text.replace(gone.left, `- 게이트 기록 폴더: 정리함(${gone.gates})`) }), null);
+  assert.equal(readFileSync(join(gone.c.dir, "final.md"), "utf8").trim(), gone.text.replace(gone.left, now));
+  const old = begun();
+  rmSync(old.gates, { recursive: true });
+  const { reason } = stopAt(old.c, { last_assistant_message: old.text });
+  assert.ok(reason.includes(`\n- ${now}\n`) && !reason.includes("남아 있음("), reason);
+  assert.equal(stopAt(old.c, { last_assistant_message: old.text.replace(old.left, now) }), null);
+});
+
 // The run of 2026-12-30: the whole text, with a hash and a seat's lens typed as others.
 test("a last answer with another value in it is shown the line and asked for once; spaces, marks and a full stop are no difference", () => {
   const c = stoppedRun(), text = finalOf(c);

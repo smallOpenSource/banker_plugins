@@ -3,6 +3,7 @@
 // 그림은 { width, height, data } (ImageData 와 같은 꼴), 자리는 재는 그림의 화소
 export const CELL = 8;       // 한 칸의 변(재는 그림의 화소)
 export const NEAR = 24;      // 이만큼까지는 같은 색
+export const FAINT = 2;      // 이만큼까지는 눈으로도 같은 색
 export const CELL_MIN = 4;   // 한 칸이 바뀌었다고 볼 화소 수
 
 export function colorGap(a, i, b, j) {
@@ -19,6 +20,11 @@ export function changedCells(a, b, limit = NEAR) {
   const px = changedPixels(a, b, limit);
   for (let p = 0; p < px.length; p++) if (px[p]) n[Math.floor(Math.floor(p / a.width) / CELL) * cols + Math.floor((p % a.width) / CELL)]++;
   return { cols, rows, on: Array.from(n, (v) => (v >= CELL_MIN ? '1' : '0')).join('') };
+}
+/** 저절로 바뀌는 칸(quiet) 밖에서 조금이라도 달라진 화소 수. changedCells 의 문턱에 못 미치는 옅거나 작은 움직임을 찾음 */
+export function faintPixels(a, b, quiet) {
+  const cols = Math.ceil(a.width / CELL);
+  return changedPixels(a, b, FAINT).reduce((n, v, p) => n + (v && quiet[Math.floor(Math.floor(p / a.width) / CELL) * cols + Math.floor((p % a.width) / CELL)] !== '1' ? 1 : 0), 0);
 }
 export function countOn(on) { return on.split('1').length - 1; }
 /** 바탕(모서리의 색)이 아닌 것이 있는 칸 수. 넓은 바탕에 작은 게임이나 단추 하나만 있을 때 바뀐 정도를 재는 분모 */
@@ -121,7 +127,7 @@ export function weightAt(img, box, ring) {
   }
   return w ? { x: x / w, y: y / w } : null;
 }
-/** 조작 때만 바뀐 자리(only)에 걸친 물건이 옮겨 간 거리 { dx, dy }. 짝을 찾지 못하면 null */
+/** 조작 때만 바뀐 자리(only)에 걸친 물건이 옮겨 간 거리와 떠난 자리 { dx, dy, from: { x0, y0, x1, y1 } }. 짝을 찾지 못하면 null */
 export function movedBy(before, after, only) {
   const cols = Math.ceil(before.width / CELL), all = pieces(before, after);
   const inside = (p) => {
@@ -140,7 +146,7 @@ export function movedBy(before, after, only) {
   if (!best) return null;
   const { g, c } = best, box = { x0: Math.min(g.box.x0, c.box.x0), y0: Math.min(g.box.y0, c.box.y0), x1: Math.max(g.box.x1, c.box.x1), y1: Math.max(g.box.y1, c.box.y1) };
   const from = weightAt(before, box, g.ring), to = weightAt(after, box, c.ring);
-  return from && to ? { dx: to.x - from.x, dy: to.y - from.y } : null;
+  return from && to ? { dx: to.x - from.x, dy: to.y - from.y, from: g.box } : null;
 }
 
 /** 배경이 아닌 것이 있는 상자. 거의 비었거나 화면을 다 채우면 화면 전체 */

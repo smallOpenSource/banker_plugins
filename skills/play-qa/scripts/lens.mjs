@@ -1,7 +1,7 @@
 // lens.mjs - 재는 탭 안에서 도는 함수들. 찍은 그림을 풀어 measure.mjs 로 재고, 볼 그림을 붙여 만듦
 // player.mjs 가 measure.mjs 와 이 파일의 함수 글을 함께 넣음. 화면 글꼴이 없는 PC 가 있어 그림 안의 글은 영문과 숫자만 씀
 /* global document, fetch, createImageBitmap, OffscreenCanvas, window, FileReader */
-/* global changedCells, countOn, drawnCells, either, without, movedBy, playBox, isBlank, readings, happenings, placesOf, followsTouch, busyNear, isThing */
+/* global changedCells, countOn, drawnCells, either, without, movedBy, playBox, isBlank, faintPixels, readings, happenings, placesOf, followsTouch, busyNear, isThing */
 
 export const SIDE = 640;       // 조작 하나를 잴 때 그림의 긴 변
 export const WATCH_SIDE = 420; // 이어 찍은 그림을 잴 때의 긴 변
@@ -38,7 +38,7 @@ export function firstLook(key) {
   const img = pixels(key, SIDE);
   return { blank: isBlank(img), drawn: drawnCells(img), play: sizeUp(playBox(img), scaleOf(key, SIDE)) };
 }
-/** 조작 한 번(또는 그대로 둔 한 번)의 그림들. quiet 는 저절로 바뀌는 칸 */
+/** 조작 한 번(또는 그대로 둔 한 번)의 그림들. quiet 는 저절로 바뀌는 칸. faint 는 바뀐 칸이 없을 때 문턱에 못 미치게 달라진 화소 수 */
 export function lookAtRun(keys, endAt, quiet) {
   const frames = keys.map((k) => pixels(k, SIDE)), first = changedCells(frames[0], frames[0]);
   let active = first.on, most = 0, peak = Math.min(1, frames.length - 1); // 옮겨 간 줄은 첫 장뿐일 수 있음
@@ -50,7 +50,8 @@ export function lookAtRun(keys, endAt, quiet) {
   const last = changedCells(frames[0], frames[frames.length - 1]).on, scale = scaleOf(keys[0], SIDE);
   const only = quiet ? without(active, quiet) : active, whole = countOn(only) > only.length * 0.5;
   const moved = quiet && !whole && countOn(only) ? movedBy(frames[0], frames[endAt], only) : null;
-  return { cols: first.cols, rows: first.rows, scale, active, last, peak, moved: moved && { dx: Math.round(moved.dx / scale), dy: Math.round(moved.dy / scale) } };
+  const faint = quiet && !countOn(only) ? Math.max(0, ...frames.slice(1).map((f) => faintPixels(frames[0], f, quiet))) : 0, on = (v) => Math.round(v / scale);
+  return { cols: first.cols, rows: first.rows, scale, active, last, peak, faint, moved: moved && { dx: on(moved.dx), dy: on(moved.dy), from: { x0: on(moved.from.x0), y0: on(moved.from.y0), x1: on(moved.from.x1 + 1), y1: on(moved.from.y1 + 1) } } };
 }
 /** 닿은 때에 바뀌어 남은, 점수 자리가 아닌 곳. 주운 물건과 움직이는 것이 있던 자리는 뺌. 많아야 둘. [{ x, y, w, h, held, frame }] 자리는 화면 화소, held 는 바뀌기 전의 장, frame 은 처음 바뀐 장 */
 export function otherPlaces(keys, frames, events, scale) {

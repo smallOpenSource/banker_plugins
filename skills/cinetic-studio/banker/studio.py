@@ -1,0 +1,1271 @@
+"""cinetic-studio 의 실행기. 파이썬 표준 라이브러리만 쓴다.
+
+원본 scripts/review.py 는 흠이 나온 때와 돌지 못한 때의 종료 코드가 같고, 옵션을 빼면 검사도 빠진다.
+이 실행기가 옵션을 정해 늘 새 폴더에 돌리고, 승인과 확인 판정을 지금 영상에 묶어 보고 글을 낸다.
+
+명령: doctor, font, approve, check, report. 쓰는 법은 SKILL.md 와 --help.
+종료 코드: 0 됨, 1 흠이나 남은 일, 2 인자나 자료가 틀림, 3 도구 없음.
+옛 python3(3.6)에서도 읽혀야 판이 낮다고 알릴 수 있다.
+"""
+
+import argparse
+import glob
+import hashlib
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SKILL = HERE.parent
+REVIEW = SKILL / "scripts" / "review.py"
+MIN_PYTHON = (3, 11)
+MIN_UTIL = (57, 28)  # FFmpeg 5.1 의 libavutil. 배포판이 바꾼 판 글보다 믿을 만하다
+WINDOWS = sys.platform == "win32"
+STATE = "state.json"
+FONT = "NotoSansKR-Regular.otf"
+FONT_SHA = "69975a0ac8472717870aefeab0a4d52739308d90856b9955313b2ad5e0148d68"
+FONT_LICENSE = "OFL-noto-sans-kr.md"
+# Codex 의 npm 설치는 스킬 폴더 이름 앞에 banker- 를 붙인다
+FONT_SKILLS = ("video-gen", "banker-video-gen")
+UNPACK = (
+    "const z=require('zlib'),f=require('fs');"
+    "f.writeFileSync(process.argv[2],z.brotliDecompressSync(f.readFileSync(process.argv[1])),{flag:'wx'})"
+)
+# 불러올 이름, 꾸러미 이름, 없으면 막히는 일
+PACKAGES = (
+    ("numpy", "numpy", "렌더와 소리 합치기"),
+    ("scipy", "scipy", "글자 모양 바꾸기"),
+    ("skia", "skia-python", "글자와 도형 그리기"),
+    ("uharfbuzz", "uharfbuzz", "글자 짜기"),
+    ("cv2", "opencv-python-headless", "효과"),
+)
+PINS = {
+    "skia-python": "144.1",
+    "uharfbuzz": "0.57.0",
+    "opencv-python-headless": "5.1.0.95",
+    "playwright": "1.64.1",
+}
+GATES = {"story": "이야기와 문구", "pictures": "장면 그림", "music": "음악"}
+PRODUCTS = {
+    "real": "실제 제품",
+    "fictional": "지어낸 제품. 영상 속 이름, 화면, 수치는 사실이 아님",
+    "none": "제품 없음",
+}
+SCREENS = {
+    "captured": "실제 화면을 찍은 것",
+    "rebuilt": "실제 화면을 보고 다시 그린 것",
+    "mixed": "찍은 것과 다시 그린 것이 섞임",
+    "invented": "지어낸 화면",
+    "none": "제품 화면 없음",
+}
+SOLID_SECONDS = 0.5  # 이보다 긴 단색 구간은 까닭을 적어야 넘어간다
+STILL_SECONDS = 2.0  # 이보다 오래 멈춘 구간도 같다
+MOSTLY = 0.9  # 이만큼이 단색이거나 멈춰 있으면 까닭이 있어도 흠이다
+ROUNDS = 4  # 흠이나 REJECT 가 이만큼 이어지면 고쳐 보기를 멈춘다
+ASKS = 2  # 같은 검사에서 승인 기록이나 판정을 다시 받게 하는 횟수
+# 실행기가 값과 함께 따로 적는 원본의 오류
+OWN = (
+    "Unexpected picture dimensions.",
+    "Wrong number of frames for the requested running time.",
+    "Unexpected frame rate.",
+)
+NOTHING = re.compile(
+    r"^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n/?a|not applicable|null|nothing|false|[-–—]*)$",
+    re.I,
+)
+DIGIT_ROWS = (
+    "75557",
+    "26227",
+    "71747",
+    "71717",
+    "55711",
+    "74717",
+    "74757",
+    "71111",
+    "75757",
+    "75717",
+)  # 0부터 9까지. 다섯 줄, 줄마다 3비트
+
+
+class Stop(Exception):
+    """정해진 종료 코드로 끝낸다. todo 는 다음에 할 일 하나."""
+
+    def __init__(self, code, text, todo=""):
+        Exception.__init__(self, text)
+        self.code, self.todo = code, todo
+
+
+# ---------------------------------------------------------------- 하위 프로세스와 파일
+
+
+def _kill(p):
+    """자식이 띄운 ffmpeg 까지 끈다."""
+    if WINDOWS:
+        killer = os.path.join(
+            os.environ.get("SystemRoot", "C:\\Windows"), "System32", "taskkill.exe"
+        )
+        null = subprocess.DEVNULL
+        subprocess.call(
+            [killer, "/PID", str(p.pid), "/T", "/F"],
+            stdin=null,
+            stdout=null,
+            stderr=null,
+        )
+    else:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    p.kill()
+    p.wait()
+
+
+def run(cmd, limit, log=None, cwd=None):
+    """(종료 코드, 출력). 시간이 다 되면 종료 코드는 None.
+
+    출력은 파일로 받는다. 파이프로 받으면 끄고도 남은 손자 프로세스가 쥐고 있어 읽기가 끝나지 않을 수 있다.
+    """
+    out = open(str(log), "x+b") if log else tempfile.TemporaryFile()
+    more = {"creationflags": 0x08000000} if WINDOWS else {"start_new_session": True}
+    with out:
+        p = subprocess.Popen(
+            [str(c) for c in cmd],
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            cwd=str(cwd) if cwd else None,
+            **more,
+        )
+        try:
+            code = p.wait(limit)
+        except subprocess.TimeoutExpired:
+            _kill(p)
+            code = None
+        except BaseException:
+            _kill(p)
+            raise
+        out.seek(0)
+        return code, out.read().decode("utf-8", "replace")
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with open(str(path), "rb") as f:
+        for part in iter(lambda: f.read(1 << 20), b""):
+            h.update(part)
+    return h.hexdigest()
+
+
+def quote(word):
+    """붙여 넣을 수 있는 꼴. Git Bash 가 역슬래시를 지우므로 경로는 앞에서 / 로 바꿔 둔다."""
+    word = str(word)
+    if re.match(r"^[\w./:=+@-]+$", word):
+        return word
+    return '"%s"' % word if WINDOWS else shlex.quote(word)
+
+
+def line_for(*args):
+    head = [
+        Path(sys.executable).as_posix(),
+        "-B",
+        "-X",
+        "utf8",
+        (HERE / "studio.py").as_posix(),
+    ]
+    return " ".join(quote(a) for a in head + list(args))
+
+
+def own_folder(parent, name):
+    """parent 안의 폴더. 없으면 만든다. 다른 곳을 가리키는 링크면 쓰지 않는다."""
+    path = parent / name
+    if not os.path.lexists(str(path)):
+        path.mkdir()
+    real, want = (
+        os.path.realpath(str(path)),
+        os.path.join(os.path.realpath(str(parent)), name),
+    )
+    if not path.is_dir() or os.path.normcase(real) != os.path.normcase(want):
+        raise Stop(2, "폴더가 아니거나 다른 곳을 가리키는 링크라 쓰지 않음: %s" % path)
+    return path
+
+
+def film_folder(text):
+    try:
+        folder = Path(text).resolve()
+    except OSError as e:
+        raise Stop(2, "영상 폴더를 읽지 못함: %s" % e) from e
+    if not folder.is_dir():
+        raise Stop(2, "영상 폴더가 없음. 먼저 만들 것: %s" % folder)
+    if folder == SKILL or SKILL in folder.parents:
+        raise Stop(2, "스킬 폴더 안에는 쓰지 않음. 작업 폴더 안에 영상 폴더를 만들 것")
+    return folder
+
+
+def local_file(text, base=None):
+    path = Path(text)
+    path = (base / path) if base and not path.is_absolute() else path
+    try:
+        path = path.resolve()
+        found = path.is_file()
+    except OSError:
+        found = False
+    if not found:
+        raise Stop(2, "있는 로컬 파일이 아님: %s" % text)
+    return path
+
+
+def read_json(path, what):
+    try:
+        with open(str(path), encoding="utf-8-sig") as f:
+            return json.load(f)
+    except (OSError, ValueError) as e:
+        raise Stop(2, "읽지 못함(%s): %s (%s)" % (what, path, e)) from e
+
+
+def load(folder):
+    path = folder / "studio" / STATE
+    saved = read_json(path, "실행기의 기록") if path.is_file() else {}
+    if not isinstance(saved, dict):
+        raise Stop(2, "실행기의 기록이 깨짐: %s" % path)
+    saved.setdefault("gates", {})
+    return saved
+
+
+def save(folder, state):
+    home = own_folder(folder, "studio")
+    fd, temp = tempfile.mkstemp(prefix="state-", suffix=".tmp", dir=str(home))
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=1)
+    for left in range(20, -1, -1):
+        try:
+            return os.replace(temp, str(home / STATE))
+        except PermissionError:  # Windows 의 백신이나 색인이 잠깐 잡고 있을 때
+            if not left:
+                raise
+            time.sleep(0.1)
+
+
+def named(folder, path):
+    """영상 폴더 안이면 그 안의 이름, 아니면 절대 경로."""
+    try:
+        return path.relative_to(folder).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+# ---------------------------------------------------------------- doctor
+
+
+def ffmpeg_help():
+    if WINDOWS:
+        return "ffmpeg.org/download.html 의 Windows 절이 잇는 빌드의 zip 을 풀고, ffmpeg.exe 와 ffprobe.exe 가 든 폴더를 PATH 맨 앞에 둠"
+    if sys.platform == "darwin":
+        return "Apple Silicon Mac 은 brew install ffmpeg. Intel Mac 은 ffmpeg.org/download.html 의 macOS 절이 잇는 정적 빌드(ffmpeg 와 ffprobe 둘)를 PATH 맨 앞에 둠"
+    return "ffmpeg.org/download.html 의 Linux 절이 잇는 정적 빌드(ffmpeg 와 ffprobe 둘)를 풀고 그 폴더를 PATH 맨 앞에 둠. Rocky 8 과 RHEL 8 의 RPM Fusion 은 4.4 라 안 됨"
+
+
+def program(name):
+    """PATH 의 실행 파일. Windows 에서는 .exe 만. 원본 스크립트가 이름만으로 부르기 때문이다."""
+    path = shutil.which(name)
+    return None if path and WINDOWS and not path.lower().endswith(".exe") else path
+
+
+def media_tool(name):
+    """(되는지, 보일 글)."""
+    path = program(name)
+    if not path:
+        return False, "%s: PATH 에 없음" % name
+    try:
+        _, text = run([path, "-hide_banner", "-version"], 60)
+        coders = (
+            run([path, "-hide_banner", "-encoders"], 60)[1]
+            if name == "ffmpeg"
+            else "libx264"
+        )
+    except OSError as e:
+        return False, "%s: 실행하지 못함(%s)" % (name, e)
+    said = re.search(r"%s version (\S+)" % name, text)
+    util = re.search(r"libavutil\s+(\d+)\.\s*(\d+)\.", text)
+    label = "%s %s (%s)" % (name, said.group(1) if said else "판 모름", path)
+    if not util:
+        return False, "%s: 판을 읽지 못함" % label
+    if tuple(int(n) for n in util.groups()) < MIN_UTIL:
+        return False, "%s: 5.1 이상이어야 함" % label
+    if not re.search(r"\blibx264\b", coders):
+        return False, "%s: libx264 가 들어 있지 않음" % label
+    return True, label
+
+
+def package(module, name):
+    code = "import %s; from importlib.metadata import version; print(version(%r))" % (
+        module,
+        name,
+    )
+    # 도는 곳을 이 폴더로 둬서 사용자 폴더의 같은 이름 파일을 불러오지 않는다
+    done, text = run([sys.executable, "-B", "-X", "utf8", "-c", code], 120, cwd=HERE)
+    last = (text.strip().splitlines() or ["답 없음"])[-1]
+    return done == 0, last
+
+
+def library_hint(text):
+    if re.search(r"lib(GL|EGL|fontconfig)\b", text):
+        return "Rocky, RHEL 은 sudo dnf install -y mesa-libGL mesa-libEGL fontconfig. Debian, Ubuntu 는 sudo apt-get install -y libgl1 libegl1 libfontconfig1"
+    if "DLL load failed" in text:
+        return "Microsoft Visual C++ 재배포 묶음(x64)이 있어야 함"
+    return ""
+
+
+def pip_lines(names, folder):
+    new = sys.version_info[:2] >= (3, 12)
+    pins = dict(
+        PINS, numpy="2.6.0" if new else "2.4.6", scipy="1.18.1" if new else "1.17.1"
+    )
+    python, lines = Path(sys.executable).as_posix(), []
+    if sys.prefix == sys.base_prefix:
+        home = "%s/.venv" % (folder.as_posix() if folder else "<영상 폴더>")
+        lines.append("%s -m venv %s" % (quote(python), quote(home)))
+        python = home + ("/Scripts/python.exe" if WINDOWS else "/bin/python")
+    want = " ".join("%s==%s" % (n, pins[n]) for n in names)
+    return lines + ["%s -m pip install --only-binary :all: %s" % (quote(python), want)]
+
+
+def browser():
+    """캔버스 뽑기에 쓸 브라우저. Windows 의 Chrome 은 새 프로필마다 빈 암호로 로그온해 봐 계정이 잠길 수 있어 뺀다."""
+    home = Path.home()
+    default = {
+        "win32": Path(os.environ.get("LOCALAPPDATA", str(home))) / "ms-playwright",
+        "darwin": home / "Library" / "Caches" / "ms-playwright",
+    }.get(sys.platform, home / ".cache" / "ms-playwright")
+    root = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(default)
+    found = sorted(glob.glob(os.path.join(glob.escape(root), "chromium*")))
+    if found:
+        return "Playwright 의 Chromium (%s)" % found[-1]
+    if WINDOWS:
+        return ""
+    chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    path = shutil.which("google-chrome") or (chrome if os.path.exists(chrome) else "")
+    return "%s. --channel chrome 으로 씀" % path if path else ""
+
+
+def doctor_packages():
+    """(보일 줄, 빠진 꾸러미, 도움말)."""
+    rows, lost, hints = [], [], []
+    for module, name, blocks in PACKAGES:
+        good, said = package(module, name)
+        rows.append(
+            (
+                good,
+                "%s %s" % (name, said)
+                if good
+                else "%s: %s. 막는 일: %s" % (name, said, blocks),
+            )
+        )
+        if not good:
+            hint = library_hint(said)
+            hints.append(hint) if hint else lost.append(name)
+    return rows, lost, sorted(set(hints))
+
+
+def doctor(a):
+    folder = film_folder(a.dir) if a.dir else None
+    now = "%d.%d.%d" % sys.version_info[:3]
+    fit = sys.version_info[:2] >= MIN_PYTHON
+    rows = [
+        (
+            fit,
+            "파이썬 %s (%s)%s"
+            % (now, sys.executable, "" if fit else ": 3.11 이상이어야 함"),
+        )
+    ]
+    lost, hints = (
+        [],
+        [
+            "python3.11 이상을 설치함(setup-python 스킬). Rocky 8 의 python3 은 3.6 이라 python3.11 로 부름"
+        ],
+    )
+    if fit:
+        more, lost, hints = doctor_packages()
+        rows += more
+    tools = [media_tool(n) for n in ("ffmpeg", "ffprobe")]
+    rows += tools
+    if not all(good for good, _ in tools):
+        hints.append(ffmpeg_help())
+    for good, text in rows:
+        print("%s %s" % ("됨  " if good else "안 됨", text))
+    canvas = fit and package("playwright", "playwright")
+    seen = browser()
+    print(
+        "골라 씀: 캔버스 뽑기에만 쓰는 playwright %s, 브라우저 %s"
+        % (canvas[1] if canvas and canvas[0] else "없음", seen or "없음")
+    )
+    if fit and not canvas[0]:
+        print(
+            "캔버스 뽑기를 할 때만, 사용자에게 물은 뒤 설치할 것(브라우저의 판도 짝이 맞아야 함):"
+        )
+        print("\n".join("- %s" % h for h in pip_lines(["playwright"], folder)))
+    print(
+        "골라 씀: 한글 글꼴 풀기(font)에만 쓰는 node %s" % (program("node") or "없음")
+    )
+    if all(good for good, _ in rows):
+        print("모두 됨")
+        return 0
+    if lost:
+        hints = pip_lines(lost, folder) + hints
+    print("설치하기 전에 사용자에게 물을 것:")
+    print("\n".join("- %s" % h for h in hints))
+    if lost:
+        print(
+            "- 인터넷이 없으면 같은 OS 와 파이썬의 PC 에서 받은 휠 폴더를 pip 줄 끝에 --no-index --find-links <폴더> 로 줌"
+        )
+    print("이것 없이도 되는 일: assets 의 HTML 8개, sound.py suggest, review.py --plan")
+    return 3
+
+
+def need_media():
+    bad = [
+        text
+        for good, text in (media_tool(n) for n in ("ffmpeg", "ffprobe"))
+        if not good
+    ]
+    if bad:
+        raise Stop(3, ". ".join(bad), "사용자에게 묻고 설치함. " + ffmpeg_help())
+
+
+# ---------------------------------------------------------------- font
+
+
+def font_source():
+    skills = SKILL.parent
+    for name in FONT_SKILLS:
+        path = skills / name / "vendor" / "fonts"
+        if (path / (FONT + ".br")).is_file():
+            return path
+    raise Stop(
+        2,
+        "video-gen 스킬의 글꼴을 찾지 못함. 찾은 폴더: %s, 이름: %s. banker 를 다시 설치"
+        % (skills, ", ".join(FONT_SKILLS)),
+    )
+
+
+def put_new(path, data):
+    """새 파일로만 쓴다. 있는 파일이나 링크는 건드리지 않는다."""
+    try:
+        with open(str(path), "xb") as f:
+            f.write(data)
+    except FileExistsError:
+        raise Stop(2, "이미 있는 파일이라 덮지 않음: %s" % path) from None
+
+
+def font(a):
+    fonts = own_folder(film_folder(a.dir), "fonts")
+    target = fonts / FONT
+    if os.path.lexists(str(target)):
+        if target.is_file() and digest(target) == FONT_SHA:
+            print("이미 있음: %s" % target)
+            return 0
+        raise Stop(2, "같은 이름의 다른 파일이 있어 덮지 않음: %s" % target)
+    source, node = font_source(), program("node")
+    if not node:
+        raise Stop(
+            3,
+            "글꼴을 풀 node 가 PATH 에 없음",
+            "node 를 설치하거나, 사용자가 가진 굵기 400~500 의 정적 한글 TTF 나 OTF 를 %s 에 둠"
+            % fonts,
+        )
+    with tempfile.TemporaryDirectory(dir=str(fonts)) as temp:
+        out = Path(temp) / FONT
+        code, text = run([node, "-e", UNPACK, source / (FONT + ".br"), out], 120)
+        if code != 0 or not out.is_file() or digest(out) != FONT_SHA:
+            raise Stop(
+                2,
+                "글꼴을 풀지 못했거나 원본과 다름. banker 를 다시 설치. %s"
+                % text.strip()[-300:],
+            )
+        put_new(target, out.read_bytes())
+    if not os.path.lexists(str(fonts / FONT_LICENSE)):
+        put_new(fonts / FONT_LICENSE, (source / FONT_LICENSE).read_bytes())
+    print("글꼴: %s (Noto Sans KR, 굵기 400, SIL OFL 1.1)" % target)
+    return 0
+
+
+# ---------------------------------------------------------------- approve
+
+
+def lines_of(edit):
+    """화면 문구만 차례로. 장 번호만 고친 편집표는 다시 묻지 않는다."""
+    rows = read_json(edit, "편집표")
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise Stop(2, "편집표는 묶음의 JSON 목록이어야 함: %s" % edit)
+    return [str(r["line"]).strip() for r in rows if "line" in r]
+
+
+def question_key(row):
+    return "q%d-%s" % (row[0], hashlib.sha256(row[1].encode("utf-8")).hexdigest()[:6])
+
+
+def story(a, folder):
+    """편집표를 원본의 검사에 한 번 넣어 보고, 승인할 값을 모은다."""
+    if not re.match(r"^[1-9]\d*x[1-9]\d*$", a.size or "") or not a.fps or not a.seconds:
+        raise Stop(
+            2,
+            "story 에는 --size 1920x1080 --fps 60 --seconds 24 꼴의 셋이 모두 있어야 함",
+        )
+    if not (0 < a.fps < 1000 and 0 < a.seconds < 36000):
+        raise Stop(2, "--fps 와 --seconds 는 양수여야 함")
+    if not a.product or not a.screens:
+        raise Stop(
+            2,
+            "story 에는 --product(%s)와 --screens(%s)가 있어야 함"
+            % (", ".join(PRODUCTS), ", ".join(SCREENS)),
+        )
+    edit = local_file(a.edit, folder)
+    lines = lines_of(edit)
+    code, text = run(
+        [
+            sys.executable,
+            "-B",
+            "-X",
+            "utf8",
+            REVIEW,
+            "--plan",
+            edit,
+            "--fps",
+            "%g" % a.fps,
+            "--seconds",
+            "%g" % a.seconds,
+        ],
+        120,
+    )
+    if code != 0:
+        raise Stop(2, "편집표를 읽지 못함: %s" % text.strip()[-400:])
+    asks = [(question_key(q), q[1]) for q in json.loads(text)["questions"]]
+    if asks:
+        print(
+            "편집표를 본 질문. %s 에 열쇠마다 답 한 줄을 적어 둘 것(편집표가 바뀌면 열쇠도 바뀜):"
+            % (folder / "answers.json")
+        )
+        print("\n".join("- %s: %s" % row for row in asks))
+    keep = {
+        "size": a.size,
+        "fps": a.fps,
+        "seconds": a.seconds,
+        "product": a.product,
+        "screens": a.screens,
+    }
+    return dict(keep, edit=named(folder, edit), lines=lines), [edit]
+
+
+def approve(a):
+    folder = film_folder(a.dir)
+    word = (a.answer or a.unasked or "").strip()
+    if NOTHING.match(word):
+        raise Stop(
+            2, "--answer 에는 사용자가 한 답을, --unasked 에는 묻지 못한 까닭을 적음"
+        )
+    record, files = story(a, folder) if a.gate == "story" else ({}, [])
+    files += [f for f in (local_file(x, folder) for x in a.shown) if f not in files]
+    if a.silent and a.gate != "music":
+        raise Stop(2, "--silent 는 music 에만 씀")
+    if not files and not a.silent:
+        raise Stop(
+            2,
+            "사용자에게 보인 파일을 --shown 으로 줌%s"
+            % (". 소리 없이 가면 --silent" if a.gate == "music" else ""),
+        )
+    record.update(
+        files=[{"path": named(folder, f), "sha256": digest(f)} for f in files],
+        silent=bool(a.silent),
+        asked=bool(a.answer),
+        words=word,
+    )
+    state = load(folder)
+    state["gates"][a.gate] = record
+    save(folder, state)
+    print(
+        "%s: %s. 파일 %d개의 sha256 을 남김"
+        % (GATES[a.gate], "승인받음" if a.answer else "승인받지 않음", len(files))
+    )
+    return 0
+
+
+def gate_problem(folder, gate, record):
+    """이 관문을 지금 것의 승인으로 볼 수 없는 까닭. 볼 수 있으면 빈 글."""
+    if not record:
+        return "기록 없음"
+    if gate == "story":
+        edit = folder / record["edit"]
+        return (
+            ""
+            if edit.is_file() and lines_of(edit) == record["lines"]
+            else "승인한 뒤 화면 문구가 바뀜"
+        )
+    for row in record["files"]:
+        path = folder / row["path"]
+        if not path.is_file() or digest(path) != row["sha256"]:
+            return "승인한 뒤 바뀜(%s)" % row["path"]
+    return ""
+
+
+def approve_line(folder, gate):
+    more = {
+        "story": [
+            "--size",
+            "<가로x세로>",
+            "--fps",
+            "<장 수>",
+            "--seconds",
+            "<초>",
+            "--product",
+            "<%s>" % "|".join(PRODUCTS),
+            "--screens",
+            "<%s>" % "|".join(SCREENS),
+        ],
+        "pictures": ["--shown", "<보인 그림>"],
+        "music": ["--shown", "<음원>"],
+    }[gate]
+    return (
+        "%s 관문: 사용자에게 보이고 받은 답을 남김(물을 수 없으면 --answer 대신 --unasked 와 까닭): %s"
+        % (
+            GATES[gate],
+            line_for(
+                "approve",
+                "--dir",
+                folder.as_posix(),
+                "--gate",
+                gate,
+                *(more + ["--answer", "<사용자의 답>"]),
+            ),
+        )
+    )
+
+
+# ---------------------------------------------------------------- check
+
+
+def new_check(folder):
+    home = own_folder(folder, "studio")
+    for n in range(1, 10000):
+        path = home / ("check-%03d" % n)
+        try:
+            path.mkdir()
+            return path
+        except FileExistsError:
+            continue
+    raise Stop(2, "검사 폴더가 너무 많음: %s" % home)
+
+
+def spans(rows, fps, seconds, kind, what):
+    """정한 초보다 긴 구간마다 (열쇠, 물을 글)."""
+    long = [(a, b) for a, b in rows if (b - a + 1) / fps > seconds]
+    return [
+        (
+            "%s%d-%d" % (kind, a, b),
+            "%.1f초부터 %.1f초까지 %s" % (a / fps, (b + 1) / fps, what),
+        )
+        for a, b in sorted(long)
+    ]
+
+
+def size_flaws(got, plan):
+    size, frames = (
+        "%dx%d" % tuple(got["dimensions"]),
+        round(plan["seconds"] * plan["fps"]),
+    )
+    flaws = []
+    if size != plan["size"]:
+        flaws.append("크기가 %s. 승인한 크기는 %s" % (size, plan["size"]))
+    if abs(got["fps"] - plan["fps"]) > 0.001:
+        flaws.append("초당 %g장. 승인한 것은 %g장" % (got["fps"], plan["fps"]))
+    if got["frames"] != frames:
+        flaws.append(
+            "모두 %d장(%.2f초). 승인한 길이는 %d장(%g초)"
+            % (got["frames"], got["seconds"], frames, plan["seconds"])
+        )
+    return flaws
+
+
+def judge(got, plan, silent):
+    """(흠, 까닭을 적어야 넘어갈 것). 원본의 종료 0 이 막지 않는 검은 화면과 멈춘 화면도 본다."""
+    flaws = size_flaws(got, plan) + [
+        "review.py: %s" % e for e in got["errors"] if e not in OWN
+    ]
+    look, n, fps = got["inspect"], got["frames"], got["fps"]
+    for name, what in (
+        ("near_solid_runs", "검은 화면이나 단색 화면"),
+        ("low_motion_runs", "멈춘 화면"),
+    ):
+        if sum(b - a + 1 for a, b in look[name]) >= MOSTLY * n:
+            flaws.append("영상의 거의 모두가 %s" % what)
+    if silent and got.get("audio"):
+        flaws.append("소리 없이 가기로 했는데 소리 트랙이 있음")
+    asks = spans(
+        look["near_solid_runs"],
+        fps,
+        SOLID_SECONDS,
+        "solid",
+        "검은 화면이나 단색 화면. 일부러 둔 것인가",
+    )
+    asks += spans(
+        look["low_motion_runs"],
+        fps,
+        STILL_SECONDS,
+        "still",
+        "거의 멈춘 화면. 일부러 둔 것인가",
+    )
+    asks += [
+        (question_key(q), "%d번 장: %s" % (q[0], q[1]))
+        for q in got.get("edit", {}).get("questions", [])
+    ]
+    return flaws, asks
+
+
+def answers(folder):
+    path = folder / "answers.json"
+    if not path.is_file():
+        return {}
+    rows = read_json(path, "답")
+    if not isinstance(rows, dict):
+        raise Stop(2, "답은 열쇠와 글의 JSON 이어야 함: %s" % path)
+    return {
+        k: v.strip()
+        for k, v in rows.items()
+        if isinstance(v, str) and not NOTHING.match(v.strip())
+    }
+
+
+def review_command(folder, movie, plan, out, silent):
+    cmd = [sys.executable, "-B", "-X", "utf8", REVIEW, movie, "--out", out]
+    cmd += [
+        "--web",
+        "--strict-cadence",
+        "--auto",
+        "--html",
+        "--launch",
+        "--max-peak=-1",
+    ]
+    cmd += [
+        "--fps",
+        "%.12g" % plan["fps"],
+        "--seconds",
+        "%.12g" % plan["seconds"],
+        "--size",
+        plan["size"],
+    ]
+    return cmd + ["--edit", folder / plan["edit"]] + (["--silent"] if silent else [])
+
+
+def run_review(folder, movie, plan, silent, limit):
+    """새 폴더에 원본 검사를 돌린다. 새 report.json 이 있으면 검사한 것, 없으면 돌지 못한 것이다."""
+    home = new_check(folder)
+    before = digest(movie)
+    log = home / "review.log"
+    code, text = run(
+        review_command(folder, movie, plan, home / "review", silent), limit, log=log
+    )
+    if code is None:
+        raise Stop(
+            1,
+            "검사가 %d초 안에 끝나지 않음" % limit,
+            "더 긴 시간을 줘 다시 검사함: %s" % check_line(folder, movie, limit * 2),
+        )
+    done = home / "review" / "report.json"
+    if not done.is_file():
+        last = (text.strip().splitlines() or ["출력 없음"])[-1]
+        raise Stop(
+            2,
+            "검사하지 못함(흠이 나온 것이 아님). 영상이나 편집표를 읽지 못했을 수 있음: %s. 전체 출력은 %s"
+            % (last, log),
+        )
+    if digest(movie) != before:
+        raise Stop(
+            1,
+            "검사하는 동안 영상이 바뀜",
+            "렌더가 끝난 뒤 다시 검사함: %s" % check_line(folder, movie),
+        )
+    return home, before, read_json(done, "검사 결과")
+
+
+def check_line(folder, movie, limit=0):
+    args = ["check", "--dir", folder.as_posix(), Path(movie).as_posix()]
+    return line_for(*(args + (["--limit", str(limit)] if limit else [])))
+
+
+def png(path, width, height, body):
+    def chunk(tag, data):
+        return (
+            struct.pack("!I", len(data))
+            + tag
+            + data
+            + struct.pack("!I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        )
+
+    head = struct.pack("!IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    data = (
+        chunk(b"IHDR", head)
+        + chunk(b"IDAT", zlib.compress(body, 2))
+        + chunk(b"IEND", b"")
+    )
+    put_new(path, b"\x89PNG\r\n\x1a\n" + data)
+
+
+def band(width, code):
+    """모음 그림 위에 붙일 번호 띠. 여는 사람만 읽는다."""
+    s = max(4, min(width // 40, 16))
+    rows = [b"\0" + b"\xff" * (3 * width)] * s
+    for y in range(5):
+        cells = "0" + "0".join(
+            "{:03b}".format(int(DIGIT_ROWS[int(d)][y])) for d in code
+        )
+        ink = b"".join((b"\0" if c == "1" else b"\xff") * (3 * s) for c in cells)[
+            : 3 * width
+        ]
+        rows += [b"\0" + ink + b"\xff" * (3 * width - len(ink))] * s
+    return b"".join(rows + rows[:s]), 7 * s
+
+
+def stamp(source, target, code):
+    """review.py 가 쓴 그림(8비트 RGB, 거름 없음)의 위에 번호를 붙인 새 그림."""
+    raw, at, packed = source.read_bytes(), 8, b""
+    width, height = struct.unpack("!II", raw[16:24])
+    while at < len(raw):
+        size = struct.unpack("!I", raw[at : at + 4])[0]
+        if raw[at + 4 : at + 8] == b"IDAT":
+            packed += raw[at + 8 : at + 8 + size]
+        at += 12 + size
+    body = zlib.decompress(packed)
+    if len(body) != (3 * width + 1) * height:
+        raise Stop(2, "모음 그림의 꼴이 다름: %s" % source)
+    top, tall = band(width, code)
+    png(target, width, height + tall, top + body)
+
+
+def looks(home, got, number):
+    """확인하는 에이전트가 열 그림과, 그 번호를 본 사람만 아는 값의 해시."""
+    names = [
+        s["file"]
+        for s in got["sheets"]
+        if re.match(r"^(overview|edit-|words-|join-)", s["file"])
+    ]
+    made = []
+    for i, name in enumerate(names, 1):
+        code = "%04d" % secrets.randbelow(10000)
+        path = home / ("look-%02d-%s" % (i, name))
+        stamp(home / "review" / name, path, code)
+        made.append({"path": path.name, "seen": seen(number, i, code)})
+    return made
+
+
+def seen(number, i, code):
+    return hashlib.sha256(("%s %d %s" % (number, i, code)).encode()).hexdigest()
+
+
+def write_verify(folder, home, plan, number, pictures):
+    form = (HERE / "verify.md").read_text(encoding="utf-8")
+    fill = {
+        "<영상 폴더>": folder.as_posix(),
+        "<편집표>": (folder / plan["edit"]).as_posix(),
+        "<검사 결과>": (home / "review" / "report.json").as_posix(),
+        "<검사 번호>": number,
+        "<그림 목록>": "\n".join(
+            "%d. %s" % (i, (home / p["path"]).as_posix())
+            for i, p in enumerate(pictures, 1)
+        ),
+        "<번호 자리>": " ".join(["<네 자리>"] * len(pictures)),
+    }
+    for key, value in fill.items():
+        form = form.replace(key, value)
+    put_new(home / "verify.md", form.encode("utf-8"))
+
+
+def facts(got, movie):
+    audio, blank = got.get("audio") or {}, "재지 못함"
+    loud, peak = audio.get("integrated_lufs"), audio.get("true_peak_dbtp")
+    return {
+        "bytes": movie.stat().st_size,
+        "size": "%dx%d" % tuple(got["dimensions"]),
+        "fps": got["fps"],
+        "seconds": got["seconds"],
+        "audio": audio
+        and "통합 %s LUFS, 최고 %s dBTP"
+        % (blank if loud is None else loud, blank if peak is None else peak),
+        "color": got.get("headers", {}).get("coverage", ""),
+    }
+
+
+def shown_todo(folder, movie, state, open_asks, flaws):
+    """검사 뒤에 할 일 하나."""
+    again = check_line(folder, movie)
+    if state["failed"] >= ROUNDS:
+        return "흠이 %d번 이어짐. 더 고치지 말고 미완료로 보고함: %s" % (
+            state["failed"],
+            line_for("report", "--dir", folder.as_posix(), Path(movie).as_posix()),
+        )
+    if flaws:
+        return "흠을 고쳐 새 이름으로 렌더하고, 그 영상으로 다시 검사함: %s" % again
+    if open_asks:
+        return (
+            "그 자리를 열어 보고, 일부러 둔 것이면 %s 파일에 열쇠마다 까닭 한 줄을 적음. 아니면 영상을 고침. 그 뒤 다시 검사함: %s"
+            % (folder / "answers.json", again)
+        )
+    return verdict_todo(folder, state)
+
+
+def check(a):
+    folder = film_folder(a.dir)
+    movie = local_file(a.movie, folder if not os.path.exists(a.movie) else None)
+    state = load(folder)
+    plan = state["gates"].get("story")
+    wrong = gate_problem(folder, "story", plan)
+    if wrong:
+        raise Stop(1, "%s: %s" % (GATES["story"], wrong), approve_line(folder, "story"))
+    need_media()
+    silent = bool((state["gates"].get("music") or {}).get("silent"))
+    home, sha, got = run_review(folder, movie, plan, silent, a.limit)
+    number = hashlib.sha256(("%s %s" % (sha, home.name)).encode()).hexdigest()[:8]
+    flaws, asks = judge(got, plan, silent)
+    told = answers(folder)
+    open_asks = [row for row in asks if row[0] not in told]
+    pictures = looks(home, got, number)
+    write_verify(folder, home, plan, number, pictures)
+    state["failed"] = state.get("failed", 0) + 1 if flaws or open_asks else 0
+    state["check"] = {
+        "home": home.name,
+        "movie": movie.as_posix(),
+        "sha256": sha,
+        "number": number,
+        "facts": facts(got, movie),
+        "edit": digest(folder / plan["edit"]),
+        "looks": pictures,
+        "flaws": flaws,
+        "open": ["%s: %s" % row for row in open_asks],
+        "told": [
+            "%s 까닭: %s" % (text, told[key]) for key, text in asks if key in told
+        ],
+    }
+    state["asked"] = {}
+    save(folder, state)
+    print("검사 %s. 결과 폴더: %s" % (number, home))
+    print(
+        "\n".join(
+            ["흠: %s" % f for f in flaws]
+            + ["까닭이 없음: %s: %s" % row for row in open_asks]
+        )
+        or "흠 없음"
+    )
+    print("지금 할 일: %s" % shown_todo(folder, movie, state, open_asks, flaws))
+    return 1 if flaws or open_asks else 0
+
+
+# ---------------------------------------------------------------- report
+
+
+def verdict_todo(folder, state):
+    now = state["check"]
+    return (
+        "확인하는 에이전트를 새로 띄워 %s 파일을 읽고 판정하게 함. 받은 마지막 줄을 고치지 않고 줌: %s"
+        % (
+            (folder / "studio" / now["home"] / "verify.md").as_posix(),
+            line_for(
+                "report",
+                "--dir",
+                folder.as_posix(),
+                now["movie"],
+                "--verdict",
+                "<받은 마지막 줄>",
+            ),
+        )
+    )
+
+
+def verdict_gap(verdict, now):
+    """승인으로 볼 수 없는 까닭. 맞는 번호는 말하지 않는다. 말하면 그것을 판정에 채워 넣는다."""
+    if not verdict:
+        return "확인하는 에이전트의 판정을 받지 않음"
+    said = set(re.findall(r"\b(?:APPROVE|REJECT)\b", verdict))
+    if len(said) != 1:
+        return "판정이 APPROVE 나 REJECT 하나로 나오지 않음"
+    if now["number"] not in verdict:
+        return "판정에 이 검사의 번호가 없음. 앞의 영상을 본 판정일 수 있음"
+    if said == {"REJECT"}:
+        return "REJECT"
+    codes = re.search(r"확인 번호 *:? *((?:\d{4}[ ,]*)+)", verdict)
+    codes = re.findall(r"\d{4}", codes.group(1)) if codes else []
+    want = [p["seen"] for p in now["looks"]]
+    if [seen(now["number"], i, c) for i, c in enumerate(codes, 1)] != want:
+        return "그림에 적힌 확인 번호가 없거나 다름. 그림을 열지 않은 판정일 수 있음"
+    lost = re.search(r"못 본 항목 *: *(.+)$", verdict)
+    if not lost or not NOTHING.match(lost.group(1).strip(" .`*")):
+        return "못 본 항목이 남음(%s)" % (
+            lost.group(1).strip() if lost else "칸이 없음"
+        )
+    return ""
+
+
+def once_more(folder, state, kind):
+    """이 검사에서 같은 까닭으로 돌려보낼 수 있는지. 끝이 있어야 같은 자리를 맴돌지 않는다."""
+    times = state["asked"].get(kind, 0)
+    state["asked"][kind] = times + 1
+    save(folder, state)
+    return times < ASKS
+
+
+def rejected(folder, state, verdict):
+    """같은 판정을 두 번 세지 않는다."""
+    if state["asked"].get("reject") != verdict:
+        state["asked"]["reject"] = verdict
+        state["rejects"] = state.get("rejects", 0) + 1
+        save(folder, state)
+    if state["rejects"] < ROUNDS:
+        raise Stop(
+            1,
+            "확인 판정이 REJECT",
+            "판정이 짚은 흠을 고쳐 새 이름으로 렌더하고 다시 검사함: %s"
+            % check_line(folder, "<새 영상>"),
+        )
+    return "확인 판정이 REJECT. %d번 고쳐도 승인받지 못함" % state["rejects"]
+
+
+def gate_states(folder, state):
+    """(관문, 상태). 상태는 빈 글(승인받음), 'unasked', 그 밖은 까닭."""
+    rows = []
+    for gate in GATES:
+        record = state["gates"].get(gate)
+        wrong = gate_problem(folder, gate, record)
+        rows.append((gate, wrong or ("" if record["asked"] else "unasked")))
+    return rows
+
+
+def unfinished(folder, state, movie, verdict):
+    """완료라 할 수 없는 까닭. 아직 할 일이 있으면 Stop."""
+    now = state["check"]
+    if now["flaws"] or now["open"]:
+        if state["failed"] < ROUNDS:
+            raise Stop(
+                1,
+                "검사에서 나온 것이 남음",
+                shown_todo(folder, movie, state, now["open"], now["flaws"]),
+            )
+        return "검사에서 나온 흠이 남음"
+    for gate, wrong in gate_states(folder, state):
+        if wrong not in ("", "unasked"):
+            if once_more(folder, state, gate):
+                raise Stop(
+                    1, "%s: %s" % (GATES[gate], wrong), approve_line(folder, gate)
+                )
+            return "승인이 없음(%s: %s)" % (GATES[gate], wrong)
+    gap = verdict_gap(verdict, now)
+    if gap == "REJECT":
+        return rejected(folder, state, verdict)
+    if gap and once_more(folder, state, "verdict"):
+        raise Stop(1, gap, "빠진 것을 채워 넣지 말 것. " + verdict_todo(folder, state))
+    return gap
+
+
+def gate_lines(folder, state):
+    rows = []
+    for gate, wrong in gate_states(folder, state):
+        record = state["gates"].get(gate) or {}
+        said = {"": "승인받음", "unasked": "승인받지 않음"}.get(
+            wrong, "승인 없음(%s)" % wrong
+        )
+        rows.append(
+            "- %s: %s%s"
+            % (
+                GATES[gate],
+                said,
+                ". %s: %s"
+                % ("사용자의 답" if record.get("asked") else "까닭", record["words"])
+                if record
+                else "",
+            )
+        )
+    return rows
+
+
+def origin_lines(state):
+    plan, music = state["gates"].get("story"), state["gates"].get("music")
+    rows = (
+        [
+            "- 제품: %s" % PRODUCTS[plan["product"]],
+            "- 제품 화면: %s" % SCREENS[plan["screens"]],
+        ]
+        if plan
+        else []
+    )
+    if not music:
+        return rows
+    names = "없음" if music["silent"] else ", ".join(f["path"] for f in music["files"])
+    rights = (
+        ""
+        if music["silent"]
+        else ". 이용 조건과 표기할 것은 확인하지 않음. 음원의 출처에서 직접 확인할 것"
+    )
+    return rows + ["- 음원: %s%s" % (names, rights)]
+
+
+def film_lines(folder, state, verdict):
+    now = state["check"]
+    got = now["facts"]
+    rows = [
+        "- 영상: %s" % now["movie"],
+        "- 길이 %.2f초, 크기 %s, 초당 %g장, 용량 %.1fMB"
+        % (got["seconds"], got["size"], got["fps"], got["bytes"] / 1e6),
+        "- 소리: %s"
+        % (got["audio"] + ". 소리는 크기만 쟀고 듣지 않음" if got["audio"] else "없음"),
+    ]
+    rows += ["- 남은 흠: %s" % t for t in now["flaws"] + now["open"]]
+    rows += ["- 까닭을 적고 넘긴 것: %s" % t for t in now["told"]]
+    blind = "보통 속도로 이어 보지 않고 뽑은 장만 봄. 직접 끝까지 보고 들어 볼 것"
+    if got["color"]:
+        blind += ". 파일 머리의 색 표시는 일부만 읽힘"
+    rows.append("- 못 본 것: %s" % blind)
+    rows.append("- 확인 판정: %s" % (verdict or "받지 않음"))
+    rows.append(
+        "- 검사 폴더: %s. 작업용이므로 영상과 함께 넘기지 않음"
+        % (folder / "studio" / now["home"]).as_posix()
+    )
+    return rows
+
+
+def send(head, rows):
+    print(
+        "\n".join(["[보낼 글]", "cinetic-studio %s" % head] + rows + ["[보낼 글 끝]"])
+    )
+
+
+def stopped(folder, state):
+    """정식 렌더 앞에서 멈춘 때의 글."""
+    if not state["gates"]:
+        raise Stop(
+            2, "남긴 관문이 없어 보고할 것이 없음", approve_line(folder, "story")
+        )
+    left = [GATES[g] for g, wrong in gate_states(folder, state) if wrong]
+    files = sorted({f["path"] for r in state["gates"].values() for f in r["files"]})
+    rows = (
+        gate_lines(folder, state)
+        + origin_lines(state)
+        + ["- 볼 것: %s" % (folder / f).as_posix() for f in files]
+    )
+    send(
+        "멈춤: 정식 렌더 전. 승인받지 않은 관문: %s" % (", ".join(left) or "없음"),
+        rows + ["- 완성한 영상은 없음"],
+    )
+    return 0
+
+
+def report(a):
+    folder, verdict = film_folder(a.dir), a.verdict.strip()
+    state = load(folder)
+    if not a.movie:
+        return stopped(folder, state)
+    movie = local_file(a.movie, folder if not os.path.exists(a.movie) else None)
+    now, plan = state.get("check"), state["gates"].get("story")
+    if not now or now["sha256"] != digest(movie):
+        raise Stop(
+            1,
+            "이 영상을 검사한 기록이 없음",
+            "먼저 검사함: %s" % check_line(folder, movie),
+        )
+    if not (folder / plan["edit"]).is_file() or now["edit"] != digest(
+        folder / plan["edit"]
+    ):
+        raise Stop(
+            1, "검사한 뒤 편집표가 바뀜", "다시 검사함: %s" % check_line(folder, movie)
+        )
+    why = unfinished(folder, state, movie, verdict)
+    free = [GATES[g] for g, wrong in gate_states(folder, state) if wrong]
+    head = "미완료: %s" % why if why else "완료"
+    if free:
+        head += ". 승인받지 않은 관문: %s" % ", ".join(free)
+    send(
+        head,
+        film_lines(folder, state, verdict)
+        + gate_lines(folder, state)
+        + origin_lines(state),
+    )
+    return 1 if why else 0
+
+
+# ---------------------------------------------------------------- 명령줄
+
+
+def parser():
+    top = argparse.ArgumentParser(description="cinetic-studio 의 실행기")
+    subs = top.add_subparsers(dest="command")
+    subs.required = True
+    p = subs.add_parser("doctor", help="파이썬, 꾸러미, ffmpeg, 브라우저를 봄")
+    p.add_argument("--dir", help="영상 폴더. 설치 줄에 넣음")
+    p = subs.add_parser("font", help="한글 글꼴을 영상 폴더의 fonts 에 풂")
+    p.add_argument("--dir", required=True)
+    p = subs.add_parser("approve", help="관문에서 보인 파일과 사용자의 답을 남김")
+    p.add_argument("--dir", required=True)
+    p.add_argument("--gate", required=True, choices=list(GATES))
+    p.add_argument("--shown", nargs="+", default=[], help="사용자에게 보인 파일")
+    who = p.add_mutually_exclusive_group(required=True)
+    who.add_argument("--answer", help="사용자가 한 답")
+    who.add_argument("--unasked", help="묻지 않은 까닭. 보고 첫 줄에 드러남")
+    p.add_argument("--size", help="story: 가로x세로")
+    p.add_argument("--fps", type=float, help="story: 초당 장 수")
+    p.add_argument("--seconds", type=float, help="story: 길이(초)")
+    p.add_argument("--edit", default="edit.json", help="story: 편집표")
+    p.add_argument("--product", choices=list(PRODUCTS))
+    p.add_argument("--screens", choices=list(SCREENS))
+    p.add_argument("--silent", action="store_true", help="music: 소리 없이 감")
+    p = subs.add_parser("check", help="완성 영상을 새 폴더에서 검사")
+    p.add_argument("--dir", required=True)
+    p.add_argument("movie")
+    p.add_argument("--limit", type=int, default=1800, help="검사의 시간 제한(초)")
+    p = subs.add_parser(
+        "report", help="마지막 답에 옮길 글. 영상을 빼면 정식 렌더 전에 멈춘 보고"
+    )
+    p.add_argument("--dir", required=True)
+    p.add_argument("movie", nargs="?")
+    p.add_argument("--verdict", default="", help="확인하는 에이전트의 마지막 줄")
+    return top
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    a = parser().parse_args(argv)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    try:
+        if a.command != "doctor" and sys.version_info[:2] < MIN_PYTHON:
+            raise Stop(
+                3,
+                "파이썬 3.11 이상이어야 함. 지금은 %d.%d" % sys.version_info[:2],
+                "빠진 것을 봄: %s" % line_for("doctor"),
+            )
+        if a.command == "check" and a.limit < 1:
+            raise Stop(2, "--limit 는 1 이상")
+        return {
+            "doctor": doctor,
+            "font": font,
+            "approve": approve,
+            "check": check,
+            "report": report,
+        }[a.command](a)
+    except Stop as e:
+        print("오류: %s" % e if e.code > 1 else "아직: %s" % e)
+        if e.todo:
+            print("지금 할 일: %s" % e.todo)
+        return e.code
+    except OSError as e:
+        print("오류: 파일을 읽거나 쓰지 못함: %s" % e)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

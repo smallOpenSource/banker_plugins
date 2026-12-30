@@ -5,8 +5,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashJson, readJson, readRun, updateRun, writeJson } from './lib/run-state.mjs';
-import { change, item, pf, proposalRun } from './checkpoint-fixtures.mjs';
+import { change, item, pf, present, proposalRun } from './checkpoint-fixtures.mjs';
 import { countedVoices } from './lib/counted-voices.mjs';
+import { otherChange } from './lib/other-change.mjs';
+import { loadRun } from './lib/schema.mjs';
 
 const opinionsOf = (dir) => readJson(join(dir, 'opinions.json'));
 const open = (f) => { f['opinions.json'].frozenSha256 = ''; f['opinions.json'].opinions[1].text = '조회할 곳을 못 찾겠음'; };
@@ -326,6 +328,43 @@ test('items check refuses a problem and a reason that count opinions, and the pr
   assert.match(r.err, /의견이나 사람의 수를 근거로 쓴 글: S01-1 problem "회원[^\n]*화면에서 본 것[^\n]*\n실패: [^\n]*: D02 why /);
   const late = proposalRun(t, (f) => { f['decisions-2.json'].decisions[1].why = COUNTED; });
   assert.match((await pf(late, 'checkpoint', 'open', '2')).err, /D02 why [^\n]*고친 뒤 items check, wording extract 부터/);
+});
+const APART = '확인 단추 앞에 "빨강" 을 붙임';
+test('a recommended option that tells of another change than its item goes back with the fields to mend, not for ever, and is then told to the user', async (t) => {
+  const dir = proposalRun(t, (f) => { f['decisions-2.json'].decisions[2].options.find((o) => o.id === f['decisions-2.json'].decisions[2].pick).text = APART; }), say = (text) => change(dir, 'decisions-2.json', (f) => { const d = f.decisions[2]; d.options.find((o) => o.id === d.pick).text = text; });
+  const first = await pf(dir, 'items', 'check');
+  assert.equal(first.code, 1, first.out);
+  assert.match(first.err, /D03 의 권고 안 [A-Z] 이 S01-3 의 고침과 다른 변경을 말함[^\n]*"빨강"[^\n]*"메모 저장"[^\n]*text[^\n]*why, confidenceWhy/);
+  assert.equal((await pf(dir, 'items', 'check')).code, 1, 'the same words are not another try');
+  assert.match((await pf(dir, 'checkpoint', 'open', '2')).err, /D03 의 권고 안[^\n]*고친 뒤 items check, wording extract 부터/);
+  for (const word of ['파랑', '노랑']) { say(APART.replace('빨강', word)); assert.equal((await pf(dir, 'items', 'check')).code, 1, word); }
+  say(APART.replace('빨강', '초록'));
+  assert.equal((await pf(dir, 'items', 'check')).code, 0, 'the fourth form goes on');
+  present(dir);
+  const shown = await pf(dir, 'checkpoint', 'open', '2');
+  assert.equal(shown.code, 0, shown.err);
+  assert.match(shown.out, /\n권고 안의 글이 항목의 고침과 다름 1건\n {2}D03 안 [A-Z]\(S01-3\): 안의 글에만 있는 말 "초록"\. 항목이 바꾸는 문구 "메모 저장"\n/);
+});
+test('the same words go back a set number of times, also with a record of an older version, and the user is told what is left', async (t) => {
+  const dir = proposalRun(t, (f) => { const d = f['decisions-2.json'].decisions[2]; d.options.find((o) => o.id === d.pick).text = APART; }), [x] = otherChange(loadRun(dir)), codes = [];
+  writeJson(join(dir, 'agents/asked-again.json'), { D03: ['another form', x.form] }); // kept each form once
+  for (let i = 0; i < 7; i++) codes.push((await pf(dir, 'items', 'check')).code);
+  assert.deepEqual(codes, [1, 1, 1, 1, 1, 0, 0]);
+  present(dir);
+  const shown = await pf(dir, 'checkpoint', 'open', '2');
+  assert.equal(shown.code, 0, shown.err);
+  assert.match(shown.out, /\n권고 안의 글이 항목의 고침과 다름 1건\n {2}D03 안 [A-Z]\(S01-3\): 안의 글에만 있는 말 "빨강"/);
+});
+test('an option that says the same as its item in other words, or keeps the page, is left alone', () => {
+  const found = (text, { fix = ['시작 칸 이름을 "시작 시각" 으로 바꿈'], after = '시작 시각', keep = false, page = '확인 안 함' } = {}) => otherChange(new Map(Object.entries({
+    'items.json': { items: [{ id: 'S01-1', decisionId: 'D01', title: '시작 칸', problem: ['값 "18" 의 뜻을 모름'], fix, wording: after ? [{ before: '시작', after }] : [] }] },
+    'decisions-2.json': { decisions: [{ id: 'D01', pick: 'A', options: [{ id: 'A', text, keep }, { id: 'B', text: '"다른 안"' }], targets: [{ item: 'S01-1' }] }] }, 'elements.json': { items: [{ text: page, attrs: { checked: true, title: '닫기' } }] },
+  }).map(([k, value]) => [k, { value }]))).flatMap((x) => x.words);
+  assert.deepEqual(found('시작 값에 "시"를 붙여 보임'), ['시'], 'a letter inside another word is not that word');
+  assert.deepEqual(found('시작 값에 "시"를 붙여 보임', { keep: true }), []);
+  assert.deepEqual(found('시작 값에 "시"를 붙여 보임', { fix: ['"18시" 로 보임'], after: '' }), []);
+  assert.deepEqual(found('시작 값에 "시"를 붙여 보임', { fix: ['값 뒤에 시를 붙임'], after: '' }), []);
+  for (const text of ['칸 이름을 바꿈', "'시작 시각'으로 바꿈", '"시작 시각 (18시부터)" 로 바꿈', '"확인 안 함" 옆의 칸 이름을 바꿈', '"닫기" 옆의 이름을 바꿈', '"18" 앞의 이름을 바꿈']) assert.deepEqual(found(text), [], text);
 });
 test('only what counts opinions or speakers is refused; what the page makes somebody do several times is not', () => {
   const found = (text, onPage = '') => countedVoices(new Map(Object.entries({ 'items.json': { items: [{ id: 'S01-1', title: '제목', problem: [text], fix: [] }] }, 'decisions-2.json': { decisions: [] }, 'elements.json': { items: [{ text: onPage }] } }).map(([k, value]) => [k, { value }]))).length;

@@ -68,6 +68,7 @@ const CASES = {
   "skills/arch-diagram/render-pptx.mjs": {},
   "skills/build-testbox/scripts/browser-cell.mjs": {},
   "skills/build-testbox/scripts/testbox.mjs": {},
+  "skills/cli-guide/references/cg.mjs": {},
   "skills/codebase-video/references/cbv.mjs": {},
   "skills/deep-research/scripts/research-report.mjs": {},
   "skills/editable-motion-graphic/scripts/cdp.mjs": {},

@@ -199,7 +199,7 @@ export function madeLines(runDir) {
     ...(discarded.length ? [`다시 만든 의견 ${discarded.length}건`, ...discarded.map((d) => `  ${d.id} 첫 의견을 버린 까닭: ${d.reason}`)] : []),
     ...itemLines(opinions, read('items.json')),
     ...changedLines(runDir),
-    `합성 인물의 이름: ${NAMES[writers?.names] ?? '누가 찾았는지 기록에 없음'}. 요약: ${summed === personas.length ? `${summed}명 모두 하위 에이전트가 쓴 글` : `${personas.length}명 가운데 ${personas.length - summed}명의 글이 하위 에이전트가 쓴 파일에 없음. 세션이 만든 글임`}`,
+    `합성 인물의 이름: ${NAMES[writers?.names] ?? '누가 찾았는지 기록에 없음'}. 요약: ${summed === personas.length ? `${summed}명 모두 하위 에이전트가 쓴 글` : `${personas.length}명 가운데 ${personas.length - summed}명의 글은 누가 썼는지 확인하지 못함(agents/ 의 파일에 같은 글이 없음)`}`,
     ...recheckLine(runDir),
     ...slideLines(runDir),
     ...(left.length ? [`시안의 그림 검토에서 나왔으나 고치지 않은 점 ${left.length}건`, ...left.map((x) => `  ${x}`)] : []),

@@ -571,3 +571,24 @@ test("the marks of an answer: beside a number, in bold, a list of several; a lin
   assert.deepEqual(of("[밖] 없음.\nVERDICT: ITERATE"), [0, false]);
   assert.deepEqual(of("표지 [밖] 은 붙이지 않았다"), [0, false]);
 });
+
+test("a seat's model is the one its record names; one that no record names is marked as the session's word, once", (t) => {
+  const given = (c, seats, round = 1) => {
+    const file = join(c.dir, ".event.json");
+    writeFileSync(file, JSON.stringify({ stage: "build", status: "note", round, verdict: { by: "critic", result: "APPROVE", seats } }));
+    const r = c.node("event", c.dir, "--file", file);
+    assert.equal(r.status, 0, r.stderr);
+    return c.events().at(-1).verdict.seats.map((s) => s.model);
+  };
+  const seat = (n, more) => ({ id: `critic#${n}`, verdict: "APPROVE", ...more });
+  const claude = chain(t, "claude");
+  [1, 2, 3].forEach((n) => claude.claude(`aaaa000${n}`, `critic#${n}`, [YES]));
+  assert.deepEqual(given(claude, [seat(1, { model: "opus" }), seat(2), seat(3, { model: "inherit" })]), Array(3).fill("claude-haiku-5-5"));
+  const codex = chain(t, "codex");
+  codex.codexSeats([YES, YES, YES]);
+  assert.deepEqual(given(codex, [seat(1, { model: "opus" }), seat(2), seat(3)]), Array(3).fill("gpt-6.1-sol"));
+  const none = chain(t, null);
+  const files = [1, 2, 3].map((n) => { const f = join(none.dir, `답 ${n}.md`); writeFileSync(f, `${YES} ${n}`); return f; });
+  assert.deepEqual(given(none, [seat(1, { model: "opus", agent: files[0] }), seat(2, { model: "opus(세션이 적은 값)", agent: files[1] }), seat(3, { agent: files[2] })]),
+    ["opus(세션이 적은 값)", "opus(세션이 적은 값)", undefined]);
+});

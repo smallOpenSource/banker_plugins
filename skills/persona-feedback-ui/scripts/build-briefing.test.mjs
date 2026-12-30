@@ -379,7 +379,7 @@ test('a slide that says something else than its pictures stops the wording and t
   assert.deepEqual(rows()[1].slide, { now: '', head: '저장 단추에 대상을 적음', body: '나머지는 그대로 둠', result: '일부 고침', changed: ['S01-3 글자 "저장" 대신 "메모 저장"'] });
   assert.deepEqual(readJson(join(dir, 'agents/briefing-look-S02.json')).pictures[0].slide.changed, [], 'no item of this slide or its screen replaced a value');
   const brief = readFileSync(join(dir, 'agents/brief-slides-S01.md'), 'utf8');
-  for (const part of ['`fits`: 장의 글과 결과 표시를', '### S01 2번째 장\n', join(dir, rows()[1].cur.file), '- 의견: "저장 단추가 무엇을 저장하는지 모르겠어요"\n- 장의 글: head "저장 단추에 대상을 적음", body "나머지는 그대로 둠"\n- 결과 표시: 일부 고침\n- 바뀐 값: S01-3 글자 "저장" 대신 "메모 저장"\n']) assert.ok(brief.includes(part), part);
+  for (const part of ['`fits`: 장의 글과 결과 표시를', '`head` 가 `의견이 가리킨 요소` 와', '### S01 2번째 장\n', join(dir, rows()[1].cur.file), '- 의견: "저장 단추가 무엇을 저장하는지 모르겠어요"\n- 의견이 가리킨 요소: 저장 단추(`#save`)\n- 장의 글: head "저장 단추에 대상을 적음", body "나머지는 그대로 둠"\n- 결과 표시: 일부 고침\n- 바뀐 값: S01-3 글자 "저장" 대신 "메모 저장"\n']) assert.ok(brief.includes(part), part);
   await refused(dir, /검토하지 않은 장: S01 1, 2, 3, 4, 5, 6번째, S02 1번째/);
 
   lookAtSlides(dir, { fits: (p) => (p.id === 'S01 2번째 장' ? '' : '맞음') });

@@ -2,6 +2,10 @@
 
 > Claude Code와 Codex CLI를 위한 QA·감사·문서·아키텍처·위키·미디어 스킬 모음.
 
+[![플러그인 소개: 화면으로 보기](https://img.shields.io/badge/%ED%94%8C%EB%9F%AC%EA%B7%B8%EC%9D%B8%20%EC%86%8C%EA%B0%9C-%ED%99%94%EB%A9%B4%EC%9C%BC%EB%A1%9C%20%EB%B3%B4%EA%B8%B0-F6C945?style=for-the-badge&labelColor=241B04)](https://banker-intro.banker-plugins.workers.dev/)
+
+스킬과 커맨드마다 입력하는 말과 결과 화면을 보여 주는 [소개 페이지](https://banker-intro.banker-plugins.workers.dev/)입니다(영어, 한국어).
+
 [![npm](https://img.shields.io/npm/v/@kaydash9999/banker-plugins)](https://www.npmjs.com/package/@kaydash9999/banker-plugins)
 [![License: MIT AND GPL-3.0-or-later](https://img.shields.io/badge/license-MIT%20AND%20GPL--3.0--or--later-blue.svg)](#라이선스--서드파티)
 [![npm downloads](https://img.shields.io/npm/dm/@kaydash9999/banker-plugins)](https://www.npmjs.com/package/@kaydash9999/banker-plugins) [![GitHub stars](https://img.shields.io/github/stars/smallOpenSource/banker_plugins)](https://github.com/smallOpenSource/banker_plugins)
@@ -9,14 +13,14 @@
 [빠른 시작](#빠른-시작) · [워크플로 예시](#워크플로-사용-예시) · [구성](#구성) · [설치 상세](#설치-상세-npm--codex) · [설정 변경 지점](#설정-변경-지점-claude-code--codex) · [요구사항](#요구사항) · [업데이트 / 제거](#업데이트--제거) · [업데이트 확인](#업데이트-확인-및-사용량-카운팅) · [오프라인](#오프라인에서-쓰기) · [라이선스 / 서드파티](#라이선스--서드파티)
 
 □ banker는 다음을 포함하는 Claude Code 및 Codex CLI 플러그인입니다.
-- QA·보안 감사·문서·아키텍처·위키·미디어 작업과 의존성·개발환경(OS별) 설치를 아우르는 **스킬 85개 + 커맨드 2개**(총 87개 구성요소. Codex 는 Claude Code 전용 `ultraqa` 를 뺀 스킬 84개와 Codex 전용 스킬 4개)
+- QA·보안 감사·문서·아키텍처·위키·미디어 작업과 의존성·개발환경(OS별) 설치를 아우르는 **스킬 87개 + 커맨드 2개**(총 89개 구성요소. Codex 는 Claude Code 전용 `ultraqa` 를 뺀 스킬 86개와 Codex 전용 스킬 4개)
 - Claude Code 즉시 명령 `/graceful-pause`, `/progress`
 
-□ 설치하면 스킬과 커맨드가 `/banker:<이름>` 네임스페이스로 노출됩니다.
+□ 설치하면 스킬과 커맨드를 `/banker:<이름>` 으로 부를 수 있습니다.
 
 □ 이 저장소 자체가 Claude Code 마켓플레이스(`.claude-plugin/marketplace.json`)이자,\
 플러그인(`.claude-plugin/plugin.json`, name `banker`)이며,\
-스킬과 커맨드는 Codex CLI에도 모두 구성됩니다.\
+스킬과 커맨드는 Codex CLI 용으로도 빠짐없이 갖춰져 있습니다.\
 도구 의존성이 있는 스킬은 실행할 때 그 도구가 필요합니다.
 
 > npm 패키지(`@kaydash9999/banker-plugins`)와 GitHub 저장소(`smallOpenSource/banker_plugins`)는 같은 메인테이너가 관리
@@ -32,6 +36,7 @@ Claude Code 세션 안에서 입력합니다.
 /plugin install banker@banker-plugins
 ```
 
+둘째 줄을 입력하면 설치 범위를 고르는 화면이 열립니다. `Install for you (user scope)` 에서 Enter 를 누르면 모든 프로젝트에서 쓸 수 있습니다.\
 설치 후 `Plugin is now active.` 면 바로 쓸 수 있고, `Run /reload-plugins to activate.` 가 뜨면 `/reload-plugins` 를 실행합니다.\
 터미널 셸을 선호하면 `claude plugin marketplace add smallOpenSource/banker_plugins` 후 `claude plugin install banker@banker-plugins` 로도 됩니다(다음 실행 또는 `/reload-plugins` 후 적용).
 
@@ -83,7 +88,7 @@ Claude Code는 `/banker:<이름>`, Codex는 `$banker-<이름>`(플러그인 설�
 | `cleansing-memory` | 프로젝트가 장기화될 때 | 메모리 최적화 |
 | `ready-compact` | 컨텍스트를 compact 하거나 새 세션을 대비할 때 | 이어갈 프롬프트만 출력(`/copy` 한 번이면 복사), `--hand-off` = 새 세션에서 이어가기 |
 | `/graceful-pause` | 작업 도중 방향을 바꾸거나 끼어들고 싶을 때 | 작업 중에 입력해도 바로 전달. 실행 중인 도구 호출이 끝나면 그 단계까지만 마무리하고 멈춘 뒤 지시를 기다림 (Claude Code) |
-| `/progress` | 지금 작업이 어디까지 왔는지 보고 싶을 때 | 진행 상황 패널을 켜고 끔. 세션이 쓰거나 읽은 계획 파일 전체가 위에 접고 펴는 목록으로, 할 일 목록(없으면 요청)과 그 도구 호출이 아래에 보임. 화살표나 제목을 누르면 펼쳐짐 (Claude Code) |
+| `/progress` | 지금 작업이 어디까지 왔는지 보고 싶을 때 | 진행 상황 패널을 켜고 끔. 세션이 쓰거나 읽은 계획 파일 전체가 맨 위에 접었다 펼 수 있는 목록으로, 할 일 목록(없으면 요청)과 그 도구 호출이 아래에 보임. 화살표나 제목을 누르면 펼쳐짐 (Claude Code) |
 | `tone-compact` | 답변을 짧은 한글 개조식으로 받고 싶을 때 | 문체 규칙을 켜 두면 끌 때까지 모든 세션에 적용 |
 | `anti-drm` | 망분리 PC 의 DRM 이 `.txt`, `.csv` 같은 파일을 암호화해 에이전트가 읽지 못할 때 | 금지 확장자 대신 `.md`, `.html`, `.tsv` 로 만들게 하는 규칙을 켜 두면 끌 때까지 모든 세션에 적용 |
 | `never-public` | 원격 제어, 세션 올리기, 피드백, 텔레메트리 같은 부가 통신을 끄고 싶을 때 | Claude Code 의 원격 제어, 세션 올리기, 피드백, 텔레메트리, 오류 보고, claude.ai 플러그인과 스킬 동기화, banker 의 업데이트 확인과 사용량 체크인, Codex 의 분석, 피드백, 지표 내보내기, 업데이트 확인을 한 번에 끔. 모델 호출, 자동 업데이트, 사용자가 부르는 스킬의 통신은 남음(`on` 이 늘 알림). `off` 는 켜기 전 값으로 되돌림 |
@@ -102,11 +107,11 @@ Claude Code는 `/banker:<이름>`, Codex는 `$banker-<이름>`(플러그인 설�
 | `/banker:front-qa` | 스펙(note) 기반 프론트엔드 구현 + parity QA |
 | `/banker:setup` | 구성요소·의존성 설치 오케스트레이터 (multi-select) |
 | `/graceful-pause` | 작업 중에도 바로 실행되는 정지 요청. 지금 단계만 끝내고 멈춘 뒤 보고하고 지시를 기다림 (Claude Code 2.1.289 이상, mod. Codex 는 작업 중에 `$banker-graceful-pause` 를 보내면 실행 중인 도구 호출이 끝난 뒤 멈춤) |
-| `$banker-teamwork` (Codex 전용 스킬) | 같은 기기의 Codex CLI 세션끼리 피어 협업을 켜고 끔(`on` 기본, `off`, `status`). 켜면 열린 세션과 새 세션이 모두 팀으로 동작하고, 역할은 각 세션에 말로 주며, 요청과 결과는 Codex 내장 `codex queue` 로 오감. 보낼 대상은 역할, `/rename` 으로 정한 세션 이름, 짧은ID 로 지정. 플러그인 길은 `$banker:teamwork` |
+| `$banker-teamwork` (Codex 전용 스킬) | 같은 기기의 Codex CLI 세션끼리 피어 협업을 켜고 끔(`on` 기본, `off`, `status`). 켜면 열린 세션과 새 세션이 모두 팀으로 동작하고, 역할은 각 세션에 말로 주며, 요청과 결과는 Codex 내장 `codex queue` 로 오감. 보낼 대상은 역할, `/rename` 으로 정한 세션 이름, 짧은 ID 로 지정. 플러그인 길은 `$banker:teamwork` |
 | `$banker-ralph` (Codex 전용 스킬) | 작업이 실제로 끝날 때까지 구현, 게이트 실행, 슬롭 점검, 새 맥락 검토를 반복. 실행기가 돌린 게이트 기록, 검토자 APPROVE, 슬롭 점검이 모두 지금 작업 트리와 맞을 때만 `RALPH COMPLETE`. Claude Code 의 ralph 처럼 실행이 끝나기 전에는 banker Stop 훅이 턴을 이어 감(OMX 와 Codex goal 설정 불필요). OMX 0.21 에서 없어진 `$ralph` 를 대신함. `all-in-one`, `ultra-init`, `ultra-chain`, `visual-ralph`, `front-qa` 가 Codex 에서 이것을 부름. 플러그인 길은 `$banker:ralph` |
 | `/progress` | 진행 상황 패널을 켜고 끔(`show` 기본 토글, `on`, `off`). 맨 위는 이 세션이 쓰거나 읽은 마지막 계획 파일(`.omc/plans/*.md`, `docs/superpowers/plans/*.md`, `~/.claude/plans/*.md`, ralph `prd.json`, ultragoal `goals.json`) 전체. Notion 토글 목록처럼 제목이 그 아래 내용을, 목록 항목이 하위 항목을, 표와 코드 블록이 행과 줄을 품고, 처음에는 큰 제목만 접힌 채 보임. 체크박스는 완료와 대기, 제목은 그 아래 체크 수(`2/5`). 그 아래 단계는 할 일 목록(Claude 의 작업 목록이나 `mcp__banker__todo`), 없으면 이 세션의 요청이고, 하위 목록은 그 단계가 진행 중일 때 한 도구 호출 한 단계까지. 작업 중에도 바로 실행됨(2.1.289 이상에서 확인) (mod. Codex 는 `$banker-progress` 스킬이 지금 세션의 계획 트리, `update_plan` 단계, 최근 도구 호출을 텍스트로 보이고, tmux 안이면 `--pane` 으로 오른쪽 칸에 갱신) |
 
-Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate, TodoWrite)를 주지 않거나(2.1.296), 이름만 알려 모델이 따로 찾아야 쓸 수 있게 합니다(2.1.358). 그래서 `/progress` 를 켜면 모델에게 할 일 도구 `mcp__banker__todo` 를 바로 보이게 줍니다(다음 요청부터). 모델이 여러 단계 작업을 시작할 때 할 일 목록을 보내면 그 목록이 단계가 됩니다. 한 단계로 끝나는 일에는 쓰지 않으므로 그때는 요청이 단계입니다. 켤 때 이 세션이 이미 내장 도구로 목록을 쓰고 있으면 이 도구를 더하지 않습니다. 두 목록이 다 있으면 모델이 나중에 만든 쪽이 단계입니다. 도구는 `/progress off` 뒤에도 세션이 끝날 때까지 남고, 그동안 부르면 패널이 꺼져 있다고 답합니다.
+Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate, TodoWrite)를 주지 않거나(2.1.296), 이름만 알려 모델이 따로 찾아야 쓸 수 있게 합니다(2.1.358). 그래서 `/progress` 를 켜면 모델에게 할 일 도구 `mcp__banker__todo` 를 바로 쓰게 줍니다(다음 요청부터). 모델이 여러 단계 작업을 시작할 때 할 일 목록을 보내면 그 목록이 단계가 됩니다. 한 단계로 끝나는 일에는 쓰지 않으므로 그때는 요청이 단계입니다. 켤 때 이 세션이 이미 내장 도구로 목록을 쓰고 있으면 이 도구를 더하지 않습니다. 두 목록이 다 있으면 모델이 나중에 만든 쪽이 단계입니다. 도구는 `/progress off` 뒤에도 세션이 끝날 때까지 남고, 그동안 부르면 패널이 꺼져 있다고 답합니다.
 
 `/graceful-pause` 와 `/progress` 는 Claude Code 의 mod(Claude Mods, 얼리 액세스 이름 function hooks, `hooks/register.mjs`)로 등록되는 명령이라 구성요소 수에 넣지 않습니다. `commands/progress.md` 도 넣지 않습니다. 이 파일은 mod 가 없는 Claude Code 에서 `/progress` 를 받아 "mod 를 지원하지않는 claude code 버전입니다" 만 보여 주는 대체 명령이고, mod 가 있으면 mod 가 대신 처리합니다.
 
@@ -117,7 +122,7 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | `audit-security` | 보안 취약점(CVE·SAST·시크릿) 진단 (read-only) |
 | `audit-mock` | 하드코딩·mock/stub·열거형 정적 검출 (read-only) |
 | `audit-web-page` | 라이브 웹 페이지 점검 (playwright·WebGL 캔버스) |
-| `play-qa` | 웹 기반 동작 컨텐츠를 실제 브라우저에서 직접 플레이하는 QA |
+| `play-qa` | 웹 기반 동작 콘텐츠를 실제 브라우저에서 직접 플레이하는 QA |
 | `ultra-ui-qa` | UI를 기준(디자인 PDF/스펙)과 1:1 대조 QA |
 | `visual-ralph` | 레퍼런스(생성/정적/URL) 기준 프론트 UI를 Visual Verdict(≥90)로 측정 빌드 |
 | `persona-feedback-ui` | 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토. 확인은 패널 구성과 개선 항목 두 번이고, 승인 전에 시안 그림을 보여 줌. 승인한 항목만 소스에 구현해 보고서 2개, 개선본, 전후 대조 화면, 브리핑, 모두를 묶은 `reviews.html` 을 만듦. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않음 |
@@ -132,6 +137,7 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | `wide-pptx` | 발표용 16:9 슬라이드를 한 JSON 덱에서 PPTX 와 단일 HTML 덱으로 같은 배치로 만듦. 슬라이드 종류 9개(표지, 글머리, 2단, 차트, 표, 그림, 인용, 구역, 끝)와 발표자 노트. 번들한 PptxGenJS 4.0.1 을 써 설치와 내려받기 없이 동작하고, 글꼴은 한글 Noto Sans KR, 그 밖 Noto Sans |
 | `single-mockup` | 기존 서비스를 오프라인에서 동작하는 단일 HTML 로 만듦. 원래 앱 JS 를 그대로 돌리고 녹화(HAR)한 API 응답을 파일 안에 넣어 서버 없이 `file://` 로 열림. 받는 팀은 파일 안의 디자인 블록만 고침. 원본 폴더판과 화면, 콘솔 오류를 견주고 페이지 이동을 시험하는 브라우저 검사 포함. 빌드는 Node 만으로 되고, 브라우저 검사에는 playwright 와 Chromium 이 필요 |
 | `wbs-gen` | WBS 를 간트 차트 XLSX(셀 채움 막대, 인쇄 설정)와 같은 격자의 단일 HTML 표로 만듦. 기간이 2일 이내면 모든 시간을 시간 열(11:00, 12:00)로 그림. 영업일과 주차를 계산하고 공휴일은 온라인이면 Google 공개 캘린더에서 읽어 사용자가 확인, 닿지 못하면 사용자가 `월/일, 월/일` 로 입력. XLSX 는 순수 Node 로 직접 써 설치가 필요 없음 |
+| `cli-guide` | 명령어를 따라 하는 절차(배포, 설치, 이관, 복구)를 오프라인 단일 HTML 과 md 로 만듦. 순서도를 누르면 그 단계로 가고, 명령마다 복사 단추가 있고, 입력란의 값을 고치면 관계된 명령이 모두 바뀜. 문서의 명령을 실제로 돌려 확인하고(git 은 시험용 저장소로만 감) 브라우저로 눌러 봄 |
 | `make-notion-guide` | API 호출 가이드를 노션 양식 문서로 작성 |
 | `pdf-vision-extract` | 비주얼 PDF를 고해상도 PNG로 변환(비전 입력) |
 | `nothing-design` | Nothing 스타일 UI 디자인 적용 |
@@ -155,9 +161,9 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 |---|---|
 | `all-in-one` | 계획→구현→검증 end-to-end 오케스트레이터. 마지막 QA 는 두 런타임 모두 `ralph-qa` |
 | `ultra-init` | 아이디어→빌드→테스트 원샷 자동 실행. 마지막 QA 는 두 런타임 모두 `ralph-qa` |
-| `ready-compact` | 이어가기 상태 저장 + resume 프롬프트만 출력(`--hand-off` = 새 세션용 자급식 노트·프롬프트) |
+| `ready-compact` | 이어가기 상태 저장 + resume 프롬프트만 출력(`--hand-off` = 새 세션에서 이것만 읽고 이어 갈 노트·프롬프트) |
 | `compact-copy` | 설명·코드펜스가 섞인 resume 프롬프트 출력에서 본문만 추출(지금의 ready-compact 는 처음부터 프롬프트만 출력) |
-| `refresh-git-ignore` | `.gitignore` 비파괴·반복가능 갱신 |
+| `refresh-git-ignore` | `.gitignore` 비파괴·반복 가능 갱신 |
 | `omc-reference` | OMC/OMX 에이전트·툴·스킬 레퍼런스(양 런타임 병기) |
 | `curation` | 의사결정을 선택지·권고·확신수준으로 큐레이션(--perf=품질 우선, --deep=확신 0.80 이하는 추가 조사·검토 후 제시) |
 | `ralph-qa` | 세션 모델로 띄운 독립 검토 에이전트 3개 이상이 합의할 때까지 검증 반복. `--codex`·`--gemini`·`--opencode` 를 주면 그 CLI 에서 가장 뛰어난 모델이 좌석으로 합류 |
@@ -191,15 +197,16 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | 스킬 | 설명 |
 |---|---|
 | `video-gen` | 영상을 만들어 달라는 부탁을 맡아(소개, 안내, 짧은 영상 포함) MP4 를 만듦. 만들 수 있는 영상 목록을 보이고 고르게 한 뒤, 빠진 내용은 인터뷰로 받음. 내장 종류 9개(제목, 키네틱 타이포, 글머리, 차트, 카운터, 이름 자막, 인용, 사진, 크레디트)와 장면 전환 4개, `wide-pptx` 덱 변환, 정지 화면 확인. 번들한 WASM 엔진(Skia CanvasKit, H.264 MP4 인코더)과 Noto 글꼴로 Chrome, ffmpeg, 설치, 내려받기 없이 모든 OS 에서 같게 렌더. 다른 종류는 `motion-graphic-make`, `codebase-video`, `editable-motion-graphic`, `video-build-guide`, `3d-intro-build`, `motion-sites` 로 넘김 |
-| `presentation-graphic-gen` | 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML 두 벌(검토용, 발표용)과, 고르면 PPTX 두 벌(단계마다 자동 재생 영상, 섹션마다 슬라이드 하나에 단계마다 클릭 하나인 PowerPoint 고유 애니메이션의 편집 가능한 도형). 애니메이션은 브라우저 내장 Web Animations API, 번들한 Noto 글꼴과 글꼴 서브셋(HarfBuzz WASM), H.264 MP4 인코더(WASM), PptxGenJS 로 설치와 내려받기 없이 오프라인에서 동작(Node 22 이상과 Chromium 계열 브라우저 필요). 대본의 수치와 인용을 지어내지 않고, 정적 16:9 슬라이드는 `wide-pptx`, MP4 영상만은 `video-gen`, 10초 안팎의 모션 그래픽은 `motion-graphic-make` 로 넘김 |
+| `presentation-graphic-gen` | 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML 두 벌(검토용, 발표용)과, 고르면 PPTX 두 벌(단계마다 자동 재생 영상, 섹션마다 슬라이드 하나에 단계마다 클릭 하나인 PowerPoint 고유 애니메이션을 단 편집 가능한 도형). 애니메이션은 브라우저 내장 Web Animations API, 번들한 Noto 글꼴과 글꼴 서브셋(HarfBuzz WASM), H.264 MP4 인코더(WASM), PptxGenJS 로 설치와 내려받기 없이 오프라인에서 동작(Node 22 이상과 Chromium 계열 브라우저 필요). 대본의 수치와 인용을 지어내지 않고, 정적 16:9 슬라이드는 `wide-pptx`, MP4 영상만은 `video-gen`, 10초 안팎의 모션 그래픽은 `motion-graphic-make` 로 넘김 |
 | `motion-graphic-make` | 모션 그래픽이나 hyperframes 라고 말한 부탁에 씀. 10초 내외 내레이션 없는 무료 모션 그래픽 제작 (hyperframes 위임). 계획 승인, 스냅숏과 렌더 검토 페이지, 독립 검증, 사이트 배치는 선택 |
 | `codebase-video` | 주제를 받아 3차원 모형 장면을 Blender 파이썬 코드로 짓고 렌더해 MP4 와 대표 그림을 만듦. 이름은 코드로 만드는 영상이라는 뜻이고 저장소를 설명하는 스킬이 아님. 유료 API, 내려받기, GPU 없이 내 PC 의 CPU 로 그림. 장면표와 시안과 렌더 시간을 먼저 보여 주고 확인받은 뒤 본 렌더. 겹친 면, 파고듦, 튐, 화면 밖을 수치로 검사하고, 멈춘 렌더는 빠진 장만 이어 그림 |
 | `editable-motion-graphic` | 웹 페이지에 얹는 투명한 입체 모션 그래픽을 Blender, HTML, 파이썬 소스로 만듦. 글자, 색, 시각, 물건을 고치면 바뀐 층과 장만 다시 렌더. 결과는 투명 WebM, 첫 그림, 끝 그림, 의존성 없는 재생 코드. 유료 API 와 생성 모델은 쓰지 않음. 시안과 예상 시간을 보여 주고 확인받은 뒤 정식 렌더 |
 | `video-build-guide` | Muse, Google Flow 같은 바깥 AI 영상 서비스에 사용자가 넣을 글과 그림을 만들고, 받은 조각을 재고 편집해 MP4 하나로 합침. 서비스를 대신 부르거나 로그인하지 않고, 서비스가 넣은 AI 표시를 지우지 않음. 글을 복사하고 받은 파일을 올리는 작업 페이지를 내 PC 에 띄움. 자르기, 덮기, 글자, 해설, 음악은 ffmpeg 로 처리 |
+| `cinetic-studio` | 음악과 효과음의 박자에 글자와 그림의 움직임을 맞춘 16~38초 출시 영상, 제품 광고를 파이썬 코드로 만듦. 이야기와 문구, 장면 그림, 음악을 차례로 승인받고, 완성 파일의 크기, 길이, 소리 크기, 검은 화면, 멈춘 화면을 잰 뒤 독립 확인을 받음. 결과는 MP4 와 고칠 수 있는 소스. 음원은 들어 있지 않고 목록만 보이며, 이용 조건은 사용자가 출처에서 확인함. 출시 영상, 제품 광고, cinetic 이라고 말한 때만 씀 |
 | `motion-sites` | MotionSites 의 `motionsites-web-builder` 스킬을 짧은 이름으로 부름. 첫 실행 때 원본 플러그인을 MotionSites 마켓플레이스에서 설치하고 Playwright 와 Chromium 을 갖춘 뒤 프롬프트를 그대로 넘김. 만든 페이지는 데스크톱과 모바일에서 슬라이드 상태마다 찍어 명암비, 가려진 글, 넘침, 콘솔 오류, 사용자가 말하지 않은 값을 검사함. 원본은 banker 에 복사하지 않음(예시와 미디어 재배포 금지), 첫 실행에 네트워크 필요 |
 | `3d-intro-build` | 스크롤-스크럽 3D 인트로 사이트 제작 (Azure gpt-image 스틸 + WAN 키 풀 영상, 소진 시 Sora-2 폴백, 유료). 단계별 검토 페이지, 엄격한 CSP 에서 도는 페이지, 실제 브라우저 독립 검증. 영상 모드는 chain, dive 나가기 없음(기본), dive 나가기 있음 가운데 고름. 장면 단위 이동(장면 시작점에 멈춤, Home, End, 장면 점은 바로 이동)은 기본 켬이고 끌 수 있음, 기존 사이트 통합은 선택. 결과 페이지는 데스크톱의 Chrome, Edge, Safari(같은 엔진인 WebKit 으로 잼), Firefox 를 지원하고 휴대폰 재생은 지원하지 않음 |
 
-영상 스킬 다섯은 아래처럼 나눠 맡고, 맞지 않는 요청은 서로에게 넘깁니다.
+영상 스킬 여섯은 아래처럼 나눠 맡습니다. 맞지 않는 요청은 서로에게 넘깁니다. 단 다른 다섯은 `cinetic-studio` 로 넘기지 않으므로, 음악에 맞춘 출시 영상은 이 스킬을 직접 부릅니다.
 
 | 원하는 것 | 스킬 | 미리 있어야 하는 것 |
 |---|---|---|
@@ -208,10 +215,11 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | 물건이나 사람이 나오는 3차원 장면의 MP4 | `codebase-video` | Blender, ffmpeg |
 | 웹 페이지에 얹는 투명한 입체 그래픽. 나중에 고칠 것 | `editable-motion-graphic` | Blender, Python, ffmpeg |
 | 바깥 AI 영상 서비스에 넣을 글과, 받은 조각 합치기 | `video-build-guide` | 서비스 계정, ffmpeg |
+| 음악과 효과음에 맞춘 출시 영상, 제품 광고. 나중에 고칠 것 | `cinetic-studio` | Python 3.11 이상과 꾸러미 5개, ffmpeg 5.1 이상 |
 
 ### 스킬: 개발환경 setup (OS별 · 런타임별)
 
-USER_RESOURCES 가이드의 공통 요소를 OS별·런타임별(Claude Code/Codex)로 구성하는 얇은 실행 유닛.\
+USER_RESOURCES 가이드의 공통 요소를 OS와 런타임(Claude Code, Codex)마다 갖추는 얇은 실행 유닛.\
 `/banker:setup` 오케스트레이터가 의존 순서(런타임 먼저)로 조합한다. `tune-tmux` 는 목록에 없으니 따로 부른다.
 
 | 스킬 | 설명 |
@@ -261,16 +269,16 @@ banker uninstall        # 제거
 - `--scope project` 로 프로젝트 로컬(`./.codex`)에 설치하고, `--dry-run` 으로 미리 볼 수 있습니다.
 - non-root 전용입니다(전역 sudo 설치 시 root 소유 파일을 방지). postinstall이 없으므로 `banker setup` 을 직접 실행합니다.
 - npm 전역 설치는 `banker` 와 함께 터미널 명령 `compress-string`, `decompress-string` 을 PATH 에 둡니다. `transfer-string` 스킬과 같은 일(긴 글을 한 줄 문자열로 압축, 원래 글로 복원)을 하고, `banker setup` 없이 바로 씁니다.
-- Codex에는 스킬 84개와 Codex 전용 스킬 4개(`graceful-pause`, `progress`, `ralph`, `teamwork`)가 `~/.codex/skills/banker-<name>/` 에, 커맨드 2개가 `~/.codex/prompts/banker-<name>.md` 에 설치됩니다(`codex/manifest.json`). \
+- Codex에는 스킬 86개와 Codex 전용 스킬 4개(`graceful-pause`, `progress`, `ralph`, `teamwork`)가 `~/.codex/skills/banker-<name>/` 에, 커맨드 2개가 `~/.codex/prompts/banker-<name>.md` 에 설치됩니다(`codex/manifest.json`). \
   `CODEX_HOME` 을 설정했으면 `~/.codex` 대신 그 폴더에 설치합니다(Codex 가 읽는 곳). \
   `lineage`, `progress`, 사용량 카운팅은 Codex 의 대화 기록(rollout)을 읽습니다. Codex 는 이 형식을 공개 약속으로 내놓지 않아 업데이트로 바뀔 수 있습니다. \
   Codex 를 업데이트한 뒤에는 `banker doctor` 로 형식을 점검합니다. 읽지 못하면 lineage 는 빈 페이지 대신 오류로 멈추고, progress 는 경고 줄을 보이며, 카운팅은 다음 세션 시작 때 경고를 한 번 보입니다. \
   Codex 0.144 이상에는 사용자 프롬프트가 없으므로 커맨드 2개는 스킬로도 설치되어 `$banker-front-qa`, `$banker-setup` 으로 부릅니다. \
   디렉터리명과 일치하도록 프론트매터 `name:` 이 `banker-<name>` 으로 재작성되어 Codex가 `banker-<name>` 으로 인식합니다.
 - Codex 플러그인 설치(`codex plugin add banker@banker-plugins`)는 저장소를 `~/.codex/plugins/cache/banker-plugins/banker/<판>/` 에 두고 `.codex-plugin/plugin.json` 을 읽습니다. \
-  스킬 84개, Codex 전용 스킬 4개, 커맨드 2개(스킬로)가 `$banker:<name>` 으로 보이고, 업데이트 알림, 사용량 카운팅, banker `ralph` 계속 훅은 `codex/hooks.json` 에서 옵니다. \
+  스킬 86개, Codex 전용 스킬 4개, 커맨드 2개(스킬로)가 `$banker:<name>` 으로 보이고, 업데이트 알림, 사용량 카운팅, banker `ralph` 계속 훅은 `codex/hooks.json` 에 들어 있습니다. \
   훅은 Codex CLI 에서만 지원합니다. Codex 앱과 IDE 확장에서의 훅은 지원하지 않습니다. 그 환경이 훅을 불러도 node 를 찾지 못하면 아무것도 돌리지 않고 이유를 알린 뒤 끝납니다. \
-  훅의 시간 제한은 10초입니다. Codex 는 플러그인 훅을 돌릴 때마다 플러그인 폴더 전체의 해시를 먼저 구하고 그 시간도 제한에 넣으므로, Stop 일(ralph 계속, 사용량 카운팅)은 훅 하나로 합쳤습니다. \
+  훅의 시간 제한은 10초입니다. Codex 는 플러그인 훅을 돌릴 때마다 플러그인 폴더 전체의 해시를 먼저 구하고 그 시간도 제한에 넣으므로, Stop 쪽 기능(ralph 계속, 사용량 카운팅)은 훅 하나로 합쳤습니다. \
   Codex 는 세션을 시작할 때 마켓플레이스를 스스로 올려 새 판을 설치합니다. 훅 명령 앞에는 훅이 실행하는 파일의 해시가 붙어 있어, 훅 코드가 바뀐 판에서는 `/hooks` 가 다시 신뢰를 묻고 신뢰하기 전에는 훅이 돌지 않습니다. 훅 코드가 그대로인 판은 신뢰도 그대로입니다. 스킬 파일은 신뢰 확인 없이 새 판으로 바뀝니다. \
   obsidizer 훅은 npm 설치와 같이 `obsidizer --enable` 할 때만 사용자 범위에 설치됩니다(셸 호출마다 node 를 띄우므로). \
   훅은 Codex 샌드박스 밖에서 돌므로, PATH 의 node 가 임시 폴더나 작업 폴더 안에 있으면(샌드박스가 바꿀 수 있는 곳) 아무것도 돌리지 않고 그 이유를 세션 시작 알림으로 보입니다. 작업 폴더가 홈 폴더 자체이면 홈 아래의 node(nvm 등)는 그대로 씁니다. 훅 스크립트, 플러그인 폴더, node 가 `config.toml` 의 `[sandbox_workspace_write] writable_roots` 아래(그 항목 맨 위 `.codex` 제외)면 훅은 다른 일을 하지 않고 그 이유를 한 줄로 알립니다. 이 검사는 훅 파일 안에서 하므로, 샌드박스가 이미 그 파일을 고친 뒤에는 막지 못합니다. writable_roots 에 Codex 홈이나 node 가 든 폴더를 넣지 마십시오. \
@@ -291,76 +299,25 @@ banker uninstall        # 제거
 
   Codex 에서는 npm 길이 `$banker-setup-omx`, 플러그인 길이 `$banker:setup-omx` 처럼 부릅니다. `omc-patch`, `payload-mon` 은 Codex 에서도 이름이 같습니다. 둘 다 Claude Code 의 OMC 를 다룹니다. `ultraqa` 는 Claude Code 전용이라 Codex 에는 없습니다(Codex 는 OMX `$ultraqa`). \
   npm 길은 갱신할 때 옛 폴더(`banker-setup-omc`, 0.35.0 까지의 `banker-setup-omx-hud` 등)를 지우고 새 이름으로 설치한 뒤 `이름 바뀜:` 줄로 알립니다. 플러그인 길은 새 판으로 바뀔 때 옛 이름이 사라집니다. \
-  `config.toml` 의 `[[skills.config]]` 로 옛 이름을 꺼 두었다면 그 설정은 새 이름에 닿지 않습니다. 새 이름으로 다시 적습니다. \
+  `config.toml` 의 `[[skills.config]]` 로 옛 이름을 꺼 두었다면 그 설정은 새 이름에는 적용되지 않습니다. 새 이름으로 다시 적습니다. \
   플러그인 길의 스킬 목록(`.codex-plugin/plugin.json` 의 `skills`)은 스킬마다 경로를 적습니다. 이 형식은 Codex 0.160.1 이상에서 확인했습니다(0.160.1 Windows, 0.165.0 Linux). 0.144.5 같은 낮은 판은 재지 않았고, banker 스킬이 거의 다 안 보일 수 있습니다. \
   플러그인 길이고 Codex 가 0.160.1 보다 낮으면 `banker doctor` 와 세션 시작 알림이 한 줄로 알립니다. 세션 시작 알림은 `/hooks` 에서 훅을 신뢰한 뒤에만 나옵니다.
-- OMC/Claude 에 결합됐던 오케스트레이터·설치·유틸 표면(all-in-one·ultra-chain·ultra-init·front-qa·setup·setup-omc·setup-hud·setup-stitch·omc-reference·compact-copy)은 본문이 **런타임 인식**이라 Codex에서도 동작합니다.
+- OMC/Claude 에 묶였던 오케스트레이터·설치·유틸 스킬(all-in-one·ultra-chain·ultra-init·front-qa·setup·setup-omc·setup-hud·setup-stitch·omc-reference·compact-copy)은 본문이 **런타임을 알아보기 때문에** Codex에서도 동작합니다.
 - `payload-mon` 은 Codex에서 실행해도 같은 머신의 Claude Code HUD 래퍼만 켜고 끕니다. \
-  32MB 요청 한도는 Claude Code 의 것이라 Codex 자신의 요청 크기는 재지 않습니다.
+  32MB 요청 한도는 Claude Code 기준이라 Codex 자신의 요청 크기는 재지 않습니다.
 - `omc-patch` 도 Codex에서 실행하면 같은 머신의 Claude Code OMC 플러그인 캐시(`~/.claude/plugins/`)만 다룹니다. Codex 의 OMX 는 건드리지 않습니다.
 - Codex에선 OMC 대신 **oh-my-codex(OMX)** 의 동명 스킬(ralplan·hud 등)과 `codex mcp`·내장 `/copy` 를 사용합니다(Codex는 `omx setup` 전제). \
   `ralph` 만 예외입니다. OMX 0.21 이 `$ralph` 를 없앴으므로 banker 스킬은 Codex 에서 banker 의 Codex 전용 `ralph`(`$banker-ralph`, 플러그인 길 `$banker:ralph`)를 부릅니다.
-- `all-in-one`·`ultra-init` 의 마지막 QA 게이트는 두 런타임 모두 banker `ralph-qa` 입니다. 독립 검토자 3명 이상이 실행기가 돌린 `--qa` 목표의 게이트 기록으로 판정합니다.
+- `all-in-one`·`ultra-init` 의 마지막 QA 게이트는 두 런타임 모두 banker `ralph-qa` 입니다. 독립 검토자 3명 이상이 실행기가 `--qa` 목표로 돌린 게이트 기록으로 판정합니다.
 - 설치기는 `~/.codex/AGENTS.md` 를 건드리지 않습니다(omx가 재생성하므로 `~/.codex/skills/` 자동 검색에 의존). \
   예외는 사용자가 켠 `tone-compact` 와 `anti-drm` 입니다. 각각 그 파일 끝에 `USER:OMX:POLICY` 로 감싼 블록 1개를 넣고, `off` 로 뺍니다. \
   `omx setup --merge-agents` 와 기본 `omx setup` 은 이 블록을 남깁니다. `--force` 나 team 모드를 끈 `omx setup` 처럼 AGENTS.md 를 새로 만들면 사라지므로, 그 뒤 `on` 을 다시 실행합니다.
 
 ## 설정 변경 지점 (Claude Code · Codex)
 
-이 플러그인이 두 런타임의 설정·설치 상태를 건드리는 지점을 한눈에 정리했습니다.\
-아래 파일 패치는 모두 기존 키를 병합·래핑·백업만 하며 덮어쓰지 않습니다.
-
-**설치·제거 — `banker` CLI (결정론적)**
-
-| 런타임 | 대상 | 동작 |
-|---|---|---|
-| Claude Code | 플러그인 레지스트리 | `claude plugin marketplace add` + 설치 → `/banker:*` (`settings.json` 직접수정 없음) |
-| Codex CLI | `~/.codex/skills/banker-*/`, `~/.codex/prompts/banker-*.md` | banker 가 설치한 `banker-*` 정리 후 복사(멱등). `AGENTS.md`·`config.toml` 미변경 |
-| Codex CLI | `~/.codex/hooks.json`, `~/.codex/hooks-custom/banker/` | 업데이트 알림(`SessionStart`), 사용량 카운팅(`Stop`), banker `ralph` 계속(`Stop`, 실행을 시작한 세션이 그 실행을 끝내기 전에는 턴을 이어 감, `BANKER_NO_RALPH_CONTINUE` 로 끔) 훅. 이 훅은 `ultra-chain` 이 끝난 턴의 마지막 답을 그 실행의 `final.md` 와 견주어 다르면 다시 보내게도 함(`BANKER_NO_CHAIN_CONTINUE` 로 끔). 사본은 작업 폴더 밖에 두고, 이벤트마다 맨 뒤에 묶음 1개를 더하며, 쓰기 전 `hooks.json.banker.bak` 백업. `banker hooks status`, `banker hooks enable <이름>`, `banker hooks disable <이름>` 으로 확인하고 켜고 끔. Codex 를 다시 열 때 Hooks need review 창이나 `/hooks` 에서 신뢰해야 돎. Codex 홈(`CODEX_HOME`)이 지금 폴더나 그 저장소 안이면 샌드박스가 고칠 수 있어 훅을 설치하지 않음 |
-
-**플러그인 자체 훅 — `hooks/hooks.json` (설치 시 Claude Code에서 자동 발화)**
-
-사용자 `settings.json` 을 고치는 게 아니라 플러그인이 자기 훅을 선언한 것입니다.
-
-| 이벤트 | 훅 | 역할 |
-|---|---|---|
-| PostToolUse | `obsidize-hook` · `telemetry-count-skill` | 위키 정규화 · 스킬 사용 카운트 |
-| UserPromptExpansion | `telemetry-count` | `/banker:*` 직접호출 카운트 |
-| UserPromptExpansion | `progress-fallback` | mod 를 지원하지 않는 Claude Code 에서 `/banker:progress` 를 막고 한 줄 안내 |
-| SessionStart | `update-notify` | 업데이트 알림 |
-| SessionStart | `retired-notify` | banker 가 지우기로 한 다른 플러그인(`humanize-korean@im-not-ai`)이 있으면 지우는 명령을 한 번 알림 |
-| SessionStart | `gptaku-pypatch` | 설치된 gptaku-core 판의 `hooks/py.sh` 가 Python 3.6 을 고르면 3.8 이상을 고르게 고치고 검증(3.5초 안, `BANKER_NO_GPTAKU_PATCH=1` 로 끔, 되돌리기 `banker gptaku-patch --revert`) |
-| Stop | `chain-stop` | `ultra-chain` 을 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 이 세션의 실행이 진행 중인데 턴이 끝나려 하면 막고 다음 할 일을 냄. 사용자의 답을 기다리거나 백그라운드 작업이 돌면 막지 않음. `BANKER_NO_CHAIN_CONTINUE=1` 로 끔 |
-| Stop | `run-stop` | `persona-feedback-ui` 를 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 확인 1에 답한 뒤 확인 2까지, 그 뒤 마감까지 턴이 끝나려 하면 막고 다음 단계를 냄. 확인의 답을 기다리거나, 멈춤을 적었거나, 백그라운드 작업이 돌면 막지 않음. 확인을 묻는 답과 마지막 보고에 프로그램이 낸 글이 그대로 없으면 한 번 막고 그 글을 돌려줌. `BANKER_NO_PERSONA_CONTINUE=1` 로 끔 |
-| Stop | `reply-check` | `lfm`, `deep-research`, `rfp-author`, `video-build-guide`, `ultra-interview`, `visual-ralph`, `play-qa`, `single-mockup` 과 설치 스킬 8개(`docs-setup`, `motion-graphic-setup`, `setup-java`, `setup-node`, `setup-python`, `setup-sandbox`, `setup-tmux`, `vertical-pptx-setup`)를 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 이번 턴에 스크립트가 낸 보낼 글이 마지막 답에 없으면 막고 그 글을 돌려줌. 다시 쓴 답에도 빠졌으면 설치 스킬, `rfp-author`, `video-build-guide`, `single-mockup` 은 한 번 더 막음. 글 없이 끝내려는 턴도 막음: `ultra-interview` 는 질문 글, `lfm` 은 검사를 지난 결과 글, `deep-research` 는 검증을 거친 보고서, `play-qa` 는 돌린 게임의 보고 글이 나오지 않은 때(한 턴에 세 번까지), 설치 스킬은 확인 스크립트를 돌리지 않은 때(한 번). `lfm` 이나 `deep-research` 만 부른 턴과, `ultra-chain` 이나 `all-in-one` 없이 `visual-ralph` 나 `rfp-author` 를 부른 턴은 스크립트가 낸 글 말고 다른 글이 더 있어도 한 번 막음. `rfp-author`, `video-build-guide`, `single-mockup` 은 스크립트가 내지 않은 글을 보낼 글처럼 만들어 보내도 한 번 막고 다시 돌리게 함 |
-| Stop | `stage-check` | `ultra-init`, `all-in-one` 을 부른 세션에서만 돎(그 스킬의 앞머리에 선언). `ralplan`, 기준선, `ralph`, `ralph-qa` 중 남은 단계가 있는데 턴이 끝나려 하면 막고 다음 할 일 하나를 냄. `ralph-qa` 의 보고가 나온 뒤에는 마지막 답을 보고, 첫 줄이 정해진 말이 아니거나 보고 블록 밖의 시험 수가 블록과 어긋나면 고칠 곳을 알림. 한 턴에 같은 단계로 세 번, 모두 열 번까지. 사용자의 답이나 승인을 기다리거나, 정당한 까닭으로 멈췄거나, 백그라운드 작업이 돌면 막지 않음. `BANKER_NO_STAGE_CONTINUE=1` 로 끔 |
-
-**setup 스킬이 사용자 설정 파일을 패치 (해당 스킬 실행 시)**
-
-| 스킬 | Claude Code (`~/.claude/settings.json` 등) | Codex CLI (`~/.codex/config.toml` 등) |
-|---|---|---|
-| `setup-sandbox` | `sandbox` 객체 | `sandbox_mode` · `[sandbox_workspace_write]` |
-| `setup-mcp` | `claude mcp add` (context7·seq-thinking·filesystem·git·fetch) | `[mcp_servers.*]` |
-| `setup-lsp` | LSP MCP 등록 | `[mcp_servers.lsp_bridge]` |
-| `setup-stitch` | `claude mcp add stitch` | `codex mcp add stitch` |
-| `setup-hud` | `statusLine`(바뀔 때 `settings.json` 백업) + `hud/omc-hud-custom.mjs`, `hud/omc-hud.mjs`, `.omc/hud-config.json`(바뀐 파일은 `.backup.<시각>` 백업) + payload-mon 켜기. 옛 판이 넣은 갱신 안내 블록은 `off` 로 원복 | 대상이 Codex 면 `~/.codex/config.toml` 의 `[tui] status_line` 이 없을 때만 OMX 프리셋으로 넣고 `# banker:status-line` 표시(`config.toml.banker-hud.bak` 백업). OMX 나 사용자가 둔 줄은 그대로, `off` 는 banker 줄만 뺌. Claude Code 쪽을 고르면 왼쪽과 같음 |
-| `setup-pwsh` | `env.CLAUDE_CODE_GIT_BASH_PATH` (병합) | — (네이티브 셸, 배선 불필요) |
-| `setup-harness-factory` | 기본은 미변경. 사용자가 Agent Teams 를 원할 때만 `env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` = `"1"` (병합) | — |
-| `smart-compact` | `statusLine.command` 래핑 + `UserPromptSubmit` 맨 뒤에 훅 묶음 1개 + `banker-smart-compact/`(래퍼와 훅의 사본, 임계값, 세션 상태). 처음 `on` 직전의 `settings.json` 은 `.smart-compact-prev.json` 에 백업, 멱등. `off` 는 이 훅과 래핑만 되돌리고 둘 다 지움(그 뒤 사용자가 바꾼 설정은 그대로) | `hooks.json` 의 `UserPromptSubmit` 맨 뒤에 훅 묶음 1개 + `smart-compact.json`(임계값), `smart-compact-state.json`(세션 상태). 훅 사본 `hooks-custom/banker-smart-compact-gate.mjs`. `hooks.json` 을 바꿀 때마다 직전 내용을 `hooks.json.smart-compact.bak` 에 백업, 멱등. `off` 는 이 훅과 사본, 설정만 지움. 새 훅은 `/hooks` 에서 신뢰해야 돎 |
-| `payload-mon` | `hud/omc-hud-custom.mjs` 에 표시 블록 1개 삽입(`.payload-mon.bak` 백업·멱등·`node --check` 검증) + 래퍼 옆 `hud/payload-mon/` 에 모듈 사본 (`off` 로 원복) | — (Codex에서 실행해도 Claude Code HUD 만 다룸) |
-| `tone-compact` | `rules/banker-tone-compact.md` 생성 (`off` 로 삭제) | `AGENTS.md`(내용이 있는 `AGENTS.override.md` 우선) 끝에 `USER:OMX:POLICY` 로 감싼 블록 1개(`.tone-compact.bak` 백업·멱등, `off` 로 원복) |
-| `anti-drm` | `rules/banker-anti-drm.md` 생성 (`off` 로 삭제) + 설정 `~/.config/banker/anti-drm.json`(두 런타임 공용, `off` 뒤에도 남음, anti-drm 이 쓰지 않은 파일이 있었으면 `.bak`) | `AGENTS.md`(내용이 있는 `AGENTS.override.md` 우선) 끝에 `USER:OMX:POLICY` 로 감싼 블록 1개(`.anti-drm.bak` 백업·멱등, `off` 로 원복) |
-| `never-public` | `settings.json` 값 13개(원격 제어, 세션 올리기, 커밋과 PR 표기, 피드백 설문과 초안, 아티팩트, claude.ai 플러그인과 스킬 동기화, `env` 의 `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`. `env` 의 다른 키는 그대로) + banker 설정 `config.json` 의 `telemetry`, `updateCheck`, `promptedStarV1`. 켜기 전 값은 `<파일>.never-public.json`, 처음 `on` 의 원래 바이트는 `<파일>.never-public.bak`, `off` 로 원복하고 둘 다 지움(원래 없던 키는 지움, `on` 뒤에 사용자가 바꾼 키는 그대로) | `config.toml` 의 `check_for_update_on_startup`, `[analytics] enabled`, `[feedback] enabled`, `[otel]` 의 `exporter`, `trace_exporter`, `metrics_exporter` 줄만 고침(주석과 다른 키 보존, `config.toml.never-public.bak` 백업, `off` 로 원복). Codex 에서 실행해도 Claude Code 와 banker 설정을 함께 바꿈 |
-| `in-korean` | `hooks.SessionStart`, `hooks.UserPromptSubmit`, `hooks.PreToolUse`, `hooks.Stop` 맨 뒤에 `# banker:in-korean` 표지 훅 묶음 1개씩 + 검사 사본 `banker-in-korean-check.mjs` + `language` 가 없으면 `"korean"`(`.in-korean.bak` 백업, 기록 `.in-korean.json`, `off` 로 그 훅, 사본, 넣은 `language` 만 뺌) | `hooks.json` 의 같은 네 이벤트 맨 뒤에 훅 묶음 1개씩(`command` 와 `commandWindows`)과 검사 사본 `banker-in-korean-check.mjs`(`hooks.json.in-korean.bak` 백업, `off` 로 뺌). 새 훅은 `/hooks` 에서 신뢰해야 돎 |
-| `omc-patch` | 활성 OMC 버전의 `scripts/*.mjs` 와 `hooks/hooks.json` 수정(`.omcbak` 백업, `PostToolUse` 훅은 ralph 를 시작하는 `post-tool-verifier` 하나만 Skill 호출에 남기고 제거) + OMC 마켓플레이스 `origin` 을 `omc-pinned://` 로 고정(기록 `~/.claude/omc-local-patches/PINNED`, `revert` 로 원복). 헬퍼 자리 결함은 활성 폴더만 되돌린 뒤 다시 패치. project-memory 확인은 임시 폴더에서만 하고 끝나면 지움. 동의를 받은 패치만: DRM progress(`dist/hooks/ralph/progress.js`, `bridge/cli.cjs`, `skills/ralph/SKILL.md`, `.omcbak`), HUD payload 추정 끄기(상태표시줄이 불러오는 판의 `dist/hud/index.js`, `.omcbak`, 마켓플레이스 git 사본이면 고치지 않음), ctx 경고 훅 끄기(`scripts/context-guard-stop.mjs`, `scripts/post-tool-verifier.mjs`, 그 판에 있으면 `scripts/lib/pre-tool-enforcer-preflight.mjs`, `.omcbak-ctx`). 셋 다 `--revert` 로 되돌리고, 뒤의 둘은 적용한 판을 `~/.claude/omc-local-patches/<이름>.json` 에 기록 | — (Codex에서 실행해도 Claude Code 의 OMC 캐시만 다룸) |
-| `remains` | 설정 파일 미변경. `~/.config/banker/test-boxes.json` 은 읽기만 함(사용자가 만들거나, 사용자가 준 정보로 확인받고 만듦). 처음 접속하는 박스의 호스트 키가 `~/.ssh/known_hosts` 에 더해짐. 테스트박스에는 임시 폴더를 만들고 끝나면 지움(시간 초과나 중단 때는 시작한 프로세스를 먼저 끝냄, 못 지우면 결과에 표시) | 동일 |
-| `tune-tmux` | tmux, psmux 설정 파일(`~/.tmux.conf` 등)에 `# banker:tune-tmux:start` 표지 블록 1개(바이트가 바뀔 때만 첫 원본을 `<파일>.tune-tmux.bak` 에 백업·멱등, `off` 로 블록만 뺌). `--reload` 는 떠 있는 서버에 반영 | 동일. 설정 파일이 작업 폴더 밖이라 `on`, `off`, `--reload` 는 승인 요청 |
-| `motion-graphic-setup` | 설정 파일 미패치 (Node/ffmpeg/git 확보 + `npx hyperframes` 설치만). hyperframes 스킬셋은 `~/.claude/skills` 와 `~/.agents/skills` 에 설치. 시스템에 ffmpeg 를 설치할 수 없으면 현재 프로젝트의 `node_modules` 에 `ffmpeg-static` 과 `@ffprobe-installer/ffprobe` 를 받음(`--no-save` 라 `package.json` 은 그대로) | 동일 (`config.toml` 미변경) |
-| `3d-intro-setup` | `settings.json` 미패치 — 크레덴셜을 untracked env 파일에 기록(`.env.3d-intro.local` 또는 `~/.config/banker/3d-intro/env`) | 동일 (`config.toml` 미변경) |
-| `setup-persona-feedback` | `settings.json` 미패치. `~/.config/banker/persona-feedback/source.json`(`XDG_CONFIG_HOME` 이 있으면 그 폴더)에 기본 국가판, 커밋, 원천을 저장하고, `import` 한 묶음은 옆의 `bundles/` 에 둠. `persona-feedback-ui` 도 처음 쓰는 국가를 여기에 더함 | 동일 (`config.toml` 미변경). 작업 폴더 밖 쓰기라 승인 요청, 거부되면 `persona-feedback-ui` 는 실행 폴더에 저장 |
-| `setup-bypass-permissions` | `permissions.defaultMode` = `bypassPermissions` (켜기 전 내용은 `settings.json.bypass-permissions.bak`, 되돌리기 기록은 `settings.json.bypass-permissions.json`, `off` 로 원복. 관리 정책, 설정 파일의 금지 키, root 계정이면 거부) | 대상 `codex` 면 `~/.codex/config.toml` 최상위의 `approval_policy` = `"never"`, `sandbox_mode` = `"danger-full-access"` (켜기 전 원본 `config.toml.bypass-permissions.bak`, 되돌리기 기록 `config.toml.bypass-permissions.json`, `off` 로 원복. 조직 정책이 막으면 거부). 대상 `claude` 면 Codex 에서 실행해도 Claude Code 설정을 바꿈 |
-
-`obsidizer` 는 `settings.json` 대신 `<위키디렉터리>/.obsidizer` 플래그 파일로만 켜고 끕니다. Codex 는 `omx_wiki/.obsidizer` 플래그에 더해 `~/.codex/hooks.json` 에 훅 묶음 1개를 더합니다.
+이 플러그인이 두 런타임의 설정과 설치 상태를 건드리는 지점은 [SETTINGS.md](SETTINGS.md) 에 표로 정리했습니다.\
+설치와 제거를 하는 `banker` CLI, 설치하면 도는 훅, 부를 때만 설정을 바꾸는 스킬로 나눠 대상 파일과 동작을 적었습니다.\
+설정 파일은 기존 키를 병합, 래핑, 백업만 하고 덮어쓰지 않습니다.
 
 ## 요구사항
 
@@ -383,7 +340,9 @@ banker uninstall        # 제거
   - `motion-graphic-setup`, `motion-graphic-make`: Node 22 이상과 `ffmpeg`, `ffprobe`, hyperframes 가 화면을 찍을 Chromium, 스킬셋을 받을 `git`.
   - `codebase-video`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Node 16.7 이상, Blender 4.5 이상 6.0 미만(4.5, 5.2, 5.3 으로 시험. Intel Mac 은 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함), libx264 가 든 ffmpeg 4.4 이상. 스킬이 내려받거나 설치하지 않고, 없으면 `references/install.md` 의 설치 안내를 보여 주고 멈춥니다. 인터넷이 없는 PC 에는 압축 파일을 옮겨 풉니다. 렌더는 CPU 로 하며 몇 분에서 몇십 분 걸립니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
   - `editable-motion-graphic`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Blender 4.5 이상 6.0 미만(4.5, 5.2, 5.3 으로 시험. Intel Mac 은 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함), `libvpx-vp9` 가 든 ffmpeg 4.4 이상, Python 3.11 부터 3.15 와 Pillow, numpy. HTML 화면을 쓰면 HyperFrames 0.8.216, Node(22.21 이상, 24.5 이상, 26.13 이상. Windows 의 24 는 24.13.1 이상), chrome-headless-shell, ffprobe 도 필요합니다. 완성한 영상의 재생을 확인하는 서버도 Node 로 돕니다. 스킬이 말없이 내려받지 않고, `doctor` 가 빠진 도구와 그것이 막는 일을 알립니다. 만든 영상은 데스크톱의 Chromium 계열과 Firefox 에서 투명하게 재생되고, 투명 영상을 풀지 못하는 브라우저에서는 그림 둘로 바뀝니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
-  - `video-build-guide`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Node 16.7 이상(macOS 는 22.23 이상). 재기, 편집, 합치기에는 ffmpeg 가 필요합니다(Linux 4.4 이상, Windows 와 macOS 6.1 이상). 없으면 종료 코드 3 과 설치 안내로 끝나고, 글과 작업 페이지는 ffmpeg 없이도 됩니다. 그림, 영상, 음악을 만들 서비스의 계정과 비용은 사용자의 것입니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
+  - `video-build-guide`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Node 16.7 이상(macOS 는 22.23 이상). 재기, 편집, 합치기에는 ffmpeg 가 필요합니다(Linux 4.4 이상, Windows 와 macOS 6.1 이상). 없으면 종료 코드 3 과 설치 안내로 끝나고, 글과 작업 페이지는 ffmpeg 없이도 됩니다. 그림, 영상, 음악을 만들 서비스의 계정과 비용은 사용자 몫입니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
+  - `cli-guide`: Node 18 이상(npm 의존 없음). 명령을 돌려 보는 `run` 에는 그 명령의 셸과 git 2.6 이상이 필요합니다. 화면 확인(`verify`)에는 Node 용 playwright 패키지와 Chromium 이 필요하고, 없으면 종료 코드 3 과 손으로 보는 방법으로 끝납니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel)에서 했습니다.
+  - `cinetic-studio`: Python 3.11 이상과 numpy, scipy, skia-python, uharfbuzz, opencv-python-headless(영상 폴더의 가상 환경에 둠), libx264 가 든 FFmpeg 5.1 이상과 ffprobe. Rocky 8 과 RHEL 8 의 RPM Fusion 은 4.4 라 정적 빌드를 씁니다. 한글 글꼴을 풀 때 Node, 캔버스 뽑기를 할 때만 Python Playwright 와 Chromium(Windows 는 Playwright 의 것만). `doctor` 가 빠진 것과 설치 줄을 알리고, 묻지 않고 설치하지 않습니다. 꾸러미는 Rocky Linux 8, Windows 10, Intel Mac(macOS 26)에서 미리 만든 파일로만 설치되는 것을 확인했습니다.
   - `build-testbox`: Node 18 이상. 브라우저 칸의 Playwright(전역 설치. 저장소 의존성 아님. 1.64 는 Node 20 이상)와 컨테이너 칸의 docker 또는 podman 은 선택이며, 없으면 그 칸은 `unverified` 와 사유로 끝납니다. macOS 칸은 지원하지 않습니다(`--os macos` 는 안내를 내고 끝남).
   - `init-dir`: 만든 틀(서비스 시작, 정지 스크립트와 시험 실행기)은 대상 프로젝트에 Node 18 이상이 필요합니다.
   - `/graceful-pause`: Claude Code 2.1.289 이상(mod). 그보다 오래된 Claude Code 는 명령을 등록하지 않고 한 줄로 알립니다. Codex 는 스킬 `$banker-graceful-pause` 입니다(0.144.5 에서 확인).
@@ -465,14 +424,14 @@ codex plugin remove banker@banker-plugins         # 제거
 
 ## 업데이트 확인 및 사용량 카운팅
 
-banker는 기본값(default-on)으로 두 가지를 합니다.\
+banker는 기본으로 두 가지를 켜 둡니다.\
 새 버전이 나오면 세션 시작 시 알려주는 **업데이트 알림**과, 유지보수자가 사용량을 파악하는 **익명 사용량 카운팅**입니다.\
 이 때문에 `SessionStart`(알림 확인)·`PostToolUse`(모델이 자동 호출한 스킬 집계)·`UserPromptExpansion`(사용자가 직접 입력한 `/banker:*` 집계) 훅이 항상 등록되어 있고, 트리거될 때마다 짧게 node 프로세스를 하나씩 띄웁니다(수십 ms 수준).
 
 업데이트 알림은 **개인화**됩니다.\
-새 버전에서 바뀐 스킬 중 당신이 실제로 써 본 스킬이 있으면 그 이름을 알림에 넣어 보여줍니다("자주 쓰는 스킬이 이번 업데이트에서 바뀌었습니다: ...").\
+새 버전에서 바뀐 스킬 중 실제로 써 본 스킬이 있으면 그 이름을 알림에 넣어 보여줍니다("자주 쓰는 스킬이 이번 업데이트에서 바뀌었습니다: ...").\
 이를 위해 써 본 스킬 이름만 로컬 파일(`used-skills.json`)에 모으며, 이 목록은 전송하지 않습니다(바뀐 스킬 목록만 공개 GitHub raw 에서 무페이로드 GET 으로 조회).\
-개인화는 아래 두 opt-out 중 어느 쪽으로도 함께 꺼집니다.
+개인화는 아래 두 가지 끄기 방법 중 어느 쪽을 써도 함께 꺼집니다.
 
 끄기:
 
@@ -482,7 +441,7 @@ export BANKER_NO_TELEMETRY=1      # 사용량 카운팅만 끄기
 ```
 
 카운팅은 `banker telemetry off` 로도 끌 수 있습니다. `never-public` 스킬의 `on` 은 업데이트 확인과 카운팅을 함께 끕니다(설정 `telemetry`, `updateCheck` 를 `false` 로).\
-플러그인은 기본 카운팅 엔드포인트(`banker.banker-plugins.workers.dev`)를 내장하므로 count-default-on 이라 설치 즉시 활성이며, `BANKER_TELEMETRY_ENDPOINT` 환경변수로 자가호스팅/override 할 수 있습니다.\
+플러그인은 기본 카운팅 엔드포인트(`banker.banker-plugins.workers.dev`)를 내장하므로 카운팅이 기본으로 켜져 있어 설치 즉시 활성이며, `BANKER_TELEMETRY_ENDPOINT` 환경변수로 자가호스팅/override 할 수 있습니다.\
 Codex CLI 에서는 `banker setup --codex` 가 같은 일을 Codex 훅 `SessionStart`(알림 확인)와 `Stop`(턴이 끝날 때 이번 턴에 쓴 banker 스킬 집계)으로 설치합니다. 도구 호출마다 돌지 않고 턴마다 한 번 돕니다. \
 Codex 를 다시 열 때 Hooks need review 창이나 `/hooks` 에서 신뢰해야 돌고, 훅은 Codex 샌드박스 밖에서 돌므로 샌드박스가 네트워크를 막아도 동작합니다. 끄는 방법은 같습니다.
 
@@ -520,16 +479,17 @@ banker setup
   - `npx` 로 부르는 도구(`motion-graphic-make` 의 hyperframes 등): 전역 설치가 없으면 패키지를 받으려 해, 네트워크가 없으면 약 70초 뒤 실패합니다. 오프라인에서는 전역 설치한 실행 파일을 부릅니다.
   - `editable-motion-graphic`: 만드는 일은 네트워크를 쓰지 않습니다. 네트워크가 없는 PC 에는 Blender, ffmpeg, Pillow 와 numpy 의 wheel, HTML 화면을 쓰면 HyperFrames 폴더와 chrome-headless-shell 까지 미리 옮겨 둡니다(`references/install.md` 의 "파일을 옮겨 설치").
   - `video-build-guide`: 도구는 네트워크를 쓰지 않습니다. 그림, 영상, 음악 만들기는 사용자가 바깥 서비스 화면에서 합니다. 서비스의 규격을 다시 확인할 주소를 열 수 없으면 규격 기준일의 값이고 다시 확인하지 못했다고 알립니다.
+  - `cinetic-studio`: 만드는 일은 네트워크를 쓰지 않습니다. 음원은 들어 있지 않아, 네트워크가 없으면 사용자가 가진 파일을 쓰거나 소리 없이 만듭니다. 네트워크가 없는 PC 에는 꾸러미의 wheel 과 FFmpeg 를 미리 옮겨 둡니다(`doctor` 가 옮긴 폴더에서 설치하는 법을 알림).
   - 유료 API 를 부르는 `3d-intro-build`(요청마다 시간 제한), `ralph-qa` 의 외부 좌석(codex, gemini, opencode, 좌석마다 600초)
   - `build-testbox`: `run` 은 내려받지 않고, 없는 이미지, 브라우저, 엔진의 칸은 `unverified` 와 setup 할 항목으로 끝납니다. `setup` 은 `--yes` 확인 뒤에만 받고, 원천에 닿지 못하면 받지 않고 "네트워크 필요" 로 끝납니다.
   - `wbs-gen` 의 공휴일 조회(Google 공개 캘린더): 닿지 못하면 기다리지 않고 종료 코드 3 으로 끝나고, 스킬이 사용자에게 공휴일을 `월/일, 월/일` 로 받습니다. 공휴일 표를 지어내지 않습니다.
   - `persona-feedback-ui` 의 국가판 확인과 패널 조회(`huggingface.co`, 거기서 옮겨 가는 파일 서버, `datasets-server.huggingface.co`): 처음 준비할 때 닿지 못하면 등록한 묶음이나 동봉 한국판(3,000명, 드문 직업은 모자랄 수 있음)으로 넘어가 네트워크 없이 끝까지 갑니다. 쓸 묶음이 없는 국가는 종료 코드 3 으로 끝나고 묶음을 옮기는 방법을 알립니다. 전체 데이터를 쓰던 중에 끊기면 종료 코드 3 으로 끝나고, 패널 본문은 받은 사람까지 저장합니다. `datasets-server.huggingface.co` 에만 닿지 못하면 본문을 파일에서 읽고, 한 번에 100 MB 까지 받아 같은 명령을 다시 실행하면 이어받습니다. 사내 미러는 데이터셋 정보, 파일 목록, 파일의 세 주소에 답해야 합니다(`skills/setup-persona-feedback/references/sources.md`). 패널을 확정한 뒤의 도우미 명령은 네트워크를 쓰지 않습니다.
   - `vertical-pptx`, `pdf-vision-extract` 가 빠진 도구를 설치하라고 안내할 때, `nothing-design` 의 글꼴(Google Fonts. 받지 못하면 대체 글꼴로 보임)
-- 네트워크를 쓰지 않는 스킬(예: `lineage`, `setup-hud`, `tone-compact`, `anti-drm`, `payload-mon`, `init-dir`, `git-init`, `tune-tmux`, `wide-pptx`, `video-gen`, `presentation-graphic-gen`, `transfer-string`, `never-public`, `in-korean`, `single-mockup`, `codebase-video`)은 네트워크 없이 그대로 씁니다.
+- 네트워크를 쓰지 않는 스킬(예: `lineage`, `setup-hud`, `tone-compact`, `anti-drm`, `payload-mon`, `init-dir`, `git-init`, `tune-tmux`, `wide-pptx`, `video-gen`, `presentation-graphic-gen`, `transfer-string`, `never-public`, `in-korean`, `single-mockup`, `codebase-video`, `cli-guide`)은 네트워크 없이 그대로 씁니다.
 
 ## 라이선스 / 서드파티
 
-banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://github.com/smallOpenSource).\
+banker 자체는 **MIT** ([LICENSE](LICENSE)). 소유자: [smallOpenSource](https://github.com/smallOpenSource).\
 단 Blender 의 파이썬 기능을 부르는 아래 파일만 **GPL-3.0-or-later** 입니다. 그래서 `package.json` 의 표기는 `MIT AND GPL-3.0-or-later` 입니다.
 
 **GPL-3.0-or-later 인 파일 (banker 가 쓴 코드)**
@@ -543,7 +503,7 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
 **번들된 코드와 데이터 (이 패키지가 재배포)**
 - `skills/humanizer`: [blader/humanizer](https://github.com/blader/humanizer) 기반, **MIT License**(© 2025 Siqi Chen).\
   원본 라이선스 고지는 `skills/humanizer/LICENSE` 에 포함.\
-  패턴 목록은 Wikipedia [*Signs of AI writing*](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)(WikiProject AI Cleanup, **CC BY-SA**)에 기반합니다.
+  패턴 목록은 Wikipedia [*Signs of AI writing*](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)(WikiProject AI Cleanup, **CC BY-SA**)을 바탕으로 합니다.
 - `skills/3d-intro-build/references`: [oso95/scroll-world](https://github.com/oso95/scroll-world) 의 스크럽 엔진(`scrub-engine.js`·`index-template.html`)을 그대로 벤더링, **MIT License**(© 2026 cyw).\
   원본 라이선스 고지는 `skills/3d-intro-build/references/LICENSE` 와 `NOTICE.md` 에 포함.
 - `skills/setup-hud/assets`: 상태표시줄 래퍼와 설치 스크립트는 [smallOpenSource/omc_hud](https://github.com/smallOpenSource/omc_hud) d3cedd5 를 고친 것, **MIT License**(© 2026 smallOpenSource).\
@@ -574,8 +534,10 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
   `src/snappy.js` 에는 snappyjs(Zhipeng Jia, **MIT License**)에서 온 코드가 있고 고지는 그 파일 머리에 있습니다. 실행할 때마다 sha256 을 대조합니다.
 - `skills/setup-persona-feedback/assets/bundles/Korea.json.gz`: [Nemotron-Personas-Korea](https://huggingface.co/datasets/nvidia/Nemotron-Personas-Korea/tree/ada0f5b53a38bb5a30cce09358adde883c1ab63a)(NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))에서 고른 합성 인물 3,000명과 열 10개.\
   값은 고치지 않았습니다. 상위 출처와 만든 방법은 `skills/setup-persona-feedback/assets/README.md` 에 있습니다.
+- `skills/cinetic-studio`: [Leonxlnx/cinetic](https://github.com/Leonxlnx/cinetic) 커밋 07e41b2 의 Cinetic Studio 3.1(파이썬 도구, HTML 도구, 안내 글)을 벤더링, **MIT License**(© 2026 Leonxlnx, `LICENSE-cinetic.md`).\
+  `lettering.py` 한 줄, `canvas_movie.py` 의 Windows 거절 줄, 안내 글의 앞머리만 고쳤고, 고친 것과 까닭은 `NOTICE.md`, 파일별 sha256 은 `banker/vendor-sha256.json` 에 있습니다. 음원은 목록만 있고 파일은 없습니다.
 
-코드로 포함(재배포)하는 서드파티는 `humanizer`, `scroll-world`(`3d-intro-build`), `omc_hud`(`setup-hud`), PptxGenJS(`wide-pptx`), CanvasKit 과 h264-mp4-encoder 와 aimotion 도우미(`video-gen`), harfbuzz-subset.wasm 과 h264-mp4-encoder 와 PptxGenJS(`presentation-graphic-gen`), hyparquet(`setup-persona-feedback`)이고, 데이터로 포함하는 것은 `awesome-design-md`(`theme-selection`)와 Nemotron-Personas-Korea 의 3,000명(`setup-persona-feedback`)과 Noto 글꼴(`video-gen`, `presentation-graphic-gen`, `theme-selection`, `single-mockup`, `editable-motion-graphic`)입니다.\
+코드로 포함(재배포)하는 서드파티는 `humanizer`, Cinetic Studio(`cinetic-studio`), `scroll-world`(`3d-intro-build`), `omc_hud`(`setup-hud`), PptxGenJS(`wide-pptx`), CanvasKit 과 h264-mp4-encoder 와 aimotion 도우미(`video-gen`), harfbuzz-subset.wasm 과 h264-mp4-encoder 와 PptxGenJS(`presentation-graphic-gen`), hyparquet(`setup-persona-feedback`)이고, 데이터로 포함하는 것은 `awesome-design-md`(`theme-selection`)와 Nemotron-Personas-Korea 의 3,000명(`setup-persona-feedback`)과 Noto 글꼴(`video-gen`, `presentation-graphic-gen`, `theme-selection`, `single-mockup`, `editable-motion-graphic`)입니다.\
 아래는 스킬이 **런타임에 의존하거나 연동**하는 외부 요소로, banker 가 재배포하지 않으며 각 라이선스·상표는 소유자에게 있습니다.
 
 **의존 라이브러리·도구 (사용 시 별도 설치, 라이선스는 각 프로젝트 소유)**
@@ -584,9 +546,9 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
 |---|---|---|---|
 | Python | python-pptx | MIT | `arch-diagram` · `vertical-pptx` |
 | Node | pptxgenjs | MIT | `vertical-pptx` |
-| Node | Playwright | Apache-2.0 | `3d-intro-build`(독립 검증, `verify-intro.mjs`), `single-mockup`(브라우저 검사) |
+| Node | Playwright | Apache-2.0 | `3d-intro-build`(독립 검증, `verify-intro.mjs`), `single-mockup`(브라우저 검사), `cli-guide`(`verify`) |
 | Python | python-docx | MIT | `rfp-author` |
-| Python | Playwright | Apache-2.0 | `audit-web-page`·`ultra-ui-qa` |
+| Python | Playwright | Apache-2.0 | `audit-web-page`·`ultra-ui-qa`·`cinetic-studio`(캔버스 뽑기) |
 | Python | detect-secrets | Apache-2.0 | `lineage`(시크릿 스캔) |
 | 브라우저·렌더링 | Chromium | BSD-3-Clause | `setup-playwright`·브라우저 QA |
 | 브라우저·렌더링 | SwiftShader | Apache-2.0 | `setup-playwright`·브라우저 QA |
@@ -606,10 +568,14 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
 | 개발환경·LSP | bubblewrap | LGPL-2.0 | `setup-sandbox` |
 | 개발환경·LSP | rustup | 각 프로젝트 | `setup-sandbox` |
 | 미디어·영상 | hyperframes (HeyGen) | Apache-2.0 | `motion-graphic-setup`, `motion-graphic-make`, `editable-motion-graphic`(HTML 화면) |
-| 미디어·영상 | ffmpeg | LGPL-2.1+/GPL | `motion-graphic-setup`, `motion-graphic-make`, `3d-intro-setup`, `3d-intro-build`, `codebase-video`, `editable-motion-graphic`, `video-build-guide` |
+| 미디어·영상 | ffmpeg | LGPL-2.1+/GPL | `motion-graphic-setup`, `motion-graphic-make`, `3d-intro-setup`, `3d-intro-build`, `codebase-video`, `editable-motion-graphic`, `video-build-guide`, `cinetic-studio` |
 | 미디어·영상 | Blender | GPL-3.0-or-later | `codebase-video`, `editable-motion-graphic` |
 | Python | Pillow | MIT-CMU | `editable-motion-graphic` |
-| Python | numpy | BSD-3-Clause | `editable-motion-graphic` |
+| Python | numpy | BSD-3-Clause | `editable-motion-graphic`, `cinetic-studio` |
+| Python | scipy | BSD-3-Clause | `cinetic-studio` |
+| Python | skia-python | BSD-3-Clause | `cinetic-studio` |
+| Python | uharfbuzz | Apache-2.0 | `cinetic-studio` |
+| Python | opencv-python-headless | Apache-2.0(wheel 에 든 FFmpeg 는 LGPL-2.1) | `cinetic-studio` |
 | 미디어·영상 | ffmpeg-static, @ffprobe-installer/ffprobe(시스템 ffmpeg 를 설치할 수 없을 때만 받음) | 각 프로젝트 | `motion-graphic-setup` |
 
 **연동·참조 (외부 프레임워크·서비스·브랜드, banker 는 재배포하지 않음)**
