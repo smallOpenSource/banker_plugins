@@ -423,6 +423,7 @@ function askMeaning(dir, rows, again, { cellsOf, before, differs }) {
     '- "다름": 하는 이나 대상이 관행 이름과 다름. 실패했을 때만 하는 일을 늘 하는 일로 적음. 표의 "실패" 가 이 글에 적혀 있지 않음(대응만 있음)',
     `- "버림": 그 그룹이 지금 하는 일이 아니라 ${ABANDONED}를 설명한 말임. 그 이름의 줄은 관행 표와 방법의 칸에서 뺌`,
     '- "다름" 이면 결과 파일의 이름을 글이 말하는 대로 고치거나 그 줄을 뺌. 이름을 고친 줄은 표시가 바뀌어 다시 물음',
+    ...(show.some((r) => r.table === FAILS) ? [`- "${FAILS}" 의 줄을 빼면 그 자리에 "찾지 못함" 을 적지 않고 표의 머리만 둠`] : []),
     ...(wrong.length > show.length ? [`- 나머지 ${wrong.length - show.length}줄은 다음에 보임`] : []),
     `적은 뒤 실행함: ${again}`,
   ].join('\n') };
@@ -832,11 +833,11 @@ function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] })
 // ---------- 밖에서 부르는 것 ----------
 
 // { todo: 답 대신 낼 글, brief: 그 글의 짧은 것. 없으면 todo, why: 그 까닭. 없으면 글의 첫 문장, unmatched: 대조하지 못한 줄, left: 끝내 고치지 못한 것 [{ name, line }], out: 끝내 풀리지 않아 뺄 줄 [{ row, why }] }
-// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글, seek: 그 방법마다 받은 글에서 가린 것, apart: 같은 일로 가렸으나 공통 관행으로 옮기지 않은 것, compared: 견준 짝의 수, loose: 옮기지 않았거나 견주지 못한 짝의 수, unlooked: 짝을 찾은 뒤에 넣은 고유 관행의 이름. 찾아본 적이 없으면 null. cited: 반대 근거에 옮긴 것 [{ urls, quotes }]
-export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, twoIn, title, lacking = [], linked = [], cited = [] }) {
+// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글, seek: 그 방법마다 받은 글에서 가린 것, apart: 같은 일로 가렸으나 공통 관행으로 옮기지 않은 것, compared: 견준 짝의 수, loose: 옮기지 않았거나 견주지 못한 짝의 수, unlooked: 짝을 찾은 뒤에 넣은 고유 관행의 이름. 찾아본 적이 없으면 null. cited: 반대 근거에 옮긴 것 [{ urls, quotes }], noted: 필자를 적은 참고 줄의 주소
+export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, twoIn, title, lacking = [], linked = [], cited = [], noted = [] }) {
   const dir = dirs[0];
   if (!dir) return { ...seekMethods([], [], lacking, [], { again, last }), out: [], unmatched: rows.map((r) => ({ urls: urlsIn(r.url), why: '임시 폴더를 받지 않음' })) };
-  const all = matched(dir, rows), ask = last ? [] : newlyAsked(dir, [...all, ...cited.map((c) => ({ unasked: c.urls.filter((u) => !received(dir, u)) }))]), lost = all.filter((r) => r.lost !== undefined);
+  const all = matched(dir, rows), ask = last ? [] : newlyAsked(dir, [...all, ...[...cited.map((c) => c.urls), noted].map((urls) => ({ unasked: urls.filter((u) => !received(dir, u)) }))]), lost = all.filter((r) => r.lost !== undefined);
   if (ask.length) return { why: '구절을 쪽의 원문과 대조하지 않음', todo: `가져오기 도구는 구절의 앞뒤 문장을 빼고 줄 수 있어, 구절을 쪽의 원문과 대조함\n\n[다음 할 일] 원문을 받음: ${fetch} ${ask.map((u) => `"${u}"`).join(' ')}\n받은 뒤 실행함: ${again}\n샌드박스가 네트워크를 막으면 승인을 한 번 청함. 받지 못한 쪽이 있어도 다시 실행하면 이어 가고, 한계에 "원문과 대조하지 못함" 으로 나옴` };
   const titled = all.filter((r) => r.under?.length), cut = all.filter((r) => r.cut);
   if (lost.length + titled.length + cut.length && !last && sendBack(dirs, 'lost', LOST_MAX) && sendBack(dirs, MEANING)) return { todo: askLost(dir, lost, titled, cut, { fetch, again }) };
