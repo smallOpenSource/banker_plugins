@@ -377,6 +377,24 @@ def doctor_packages():
     return rows, lost, sorted(set(hints))
 
 
+def optional_tools(fit, folder):
+    """없어도 막지 않는 도구를 보인다."""
+    canvas = fit and package("playwright", "playwright")
+    seen = browser()
+    print(
+        "골라 씀: 캔버스 뽑기에만 쓰는 playwright %s, 브라우저 %s"
+        % (canvas[1] if canvas and canvas[0] else "없음", seen or "없음")
+    )
+    if fit and not canvas[0]:
+        print(
+            "캔버스 뽑기를 할 때만, 사용자에게 물은 뒤 설치할 것(브라우저의 판도 짝이 맞아야 함):"
+        )
+        print("\n".join("- %s" % h for h in pip_lines(["playwright"], folder)))
+    print(
+        "골라 씀: 한글 글꼴 풀기(font)에만 쓰는 node %s" % (program("node") or "없음")
+    )
+
+
 def doctor(a):
     folder = film_folder(a.dir) if a.dir else None
     now = "%d.%d.%d" % sys.version_info[:3]
@@ -403,20 +421,7 @@ def doctor(a):
         hints.append(ffmpeg_help())
     for good, text in rows:
         print("%s %s" % ("됨  " if good else "안 됨", text))
-    canvas = fit and package("playwright", "playwright")
-    seen = browser()
-    print(
-        "골라 씀: 캔버스 뽑기에만 쓰는 playwright %s, 브라우저 %s"
-        % (canvas[1] if canvas and canvas[0] else "없음", seen or "없음")
-    )
-    if fit and not canvas[0]:
-        print(
-            "캔버스 뽑기를 할 때만, 사용자에게 물은 뒤 설치할 것(브라우저의 판도 짝이 맞아야 함):"
-        )
-        print("\n".join("- %s" % h for h in pip_lines(["playwright"], folder)))
-    print(
-        "골라 씀: 한글 글꼴 풀기(font)에만 쓰는 node %s" % (program("node") or "없음")
-    )
+    optional_tools(fit, folder)
     if all(good for good, _ in rows):
         print("모두 됨")
         return 0
@@ -1046,7 +1051,7 @@ def gate_states(folder, state):
     return rows
 
 
-def unfinished(folder, state, movie, verdict):
+def unfinished(folder, state, movie, verdict, alone):
     """완료라 할 수 없는 까닭. 아직 할 일이 있으면 Stop."""
     now = state["check"]
     if now["flaws"] or now["open"]:
@@ -1064,6 +1069,10 @@ def unfinished(folder, state, movie, verdict):
                     1, "%s: %s" % (GATES[gate], wrong), approve_line(folder, gate)
                 )
             return "승인이 없음(%s: %s)" % (GATES[gate], wrong)
+    # 이 검사가 이미 받은 REJECT 를 --no-agent 로 덮지 못한다
+    if alone and not state["asked"].get("reject"):
+        return "독립 검토 없음(확인하는 에이전트를 띄울 수 없음: %s)" % alone
+    verdict = state["asked"]["reject"] if alone else verdict
     gap = verdict_gap(verdict, now)
     if gap == "REJECT":
         return rejected(folder, state, verdict)
@@ -1114,7 +1123,14 @@ def origin_lines(state):
     return rows + ["- 음원: %s%s" % (names, rights)]
 
 
-def film_lines(folder, state, verdict):
+def review_line(state, verdict, alone):
+    if not alone:
+        return "- 확인 판정: %s" % (verdict or "받지 않음")
+    had = state["asked"].get("reject")
+    return "- 확인 판정: %s" % (had or "받지 않음. 독립 검토 없음. 까닭: %s" % alone)
+
+
+def film_lines(folder, state, verdict, alone):
     now = state["check"]
     got = now["facts"]
     rows = [
@@ -1130,7 +1146,7 @@ def film_lines(folder, state, verdict):
     if got["color"]:
         blind += ". 파일 머리의 색 표시는 일부만 읽힘"
     rows.append("- 못 본 것: %s" % blind)
-    rows.append("- 확인 판정: %s" % (verdict or "받지 않음"))
+    rows.append(review_line(state, verdict, alone))
     rows.append(
         "- 검사 폴더: %s. 작업용이므로 영상과 함께 넘기지 않음"
         % (folder / "studio" / now["home"]).as_posix()
@@ -1166,6 +1182,11 @@ def stopped(folder, state):
 
 def report(a):
     folder, verdict = film_folder(a.dir), a.verdict.strip()
+    alone = " ".join((a.no_agent or "").split())
+    if a.no_agent is not None and (NOTHING.match(alone) or not a.movie):
+        raise Stop(
+            2, "--no-agent 에는 영상과 함께, 에이전트를 띄울 수 없는 까닭을 적음"
+        )
     state = load(folder)
     if not a.movie:
         return stopped(folder, state)
@@ -1183,14 +1204,14 @@ def report(a):
         raise Stop(
             1, "검사한 뒤 편집표가 바뀜", "다시 검사함: %s" % check_line(folder, movie)
         )
-    why = unfinished(folder, state, movie, verdict)
+    why = unfinished(folder, state, movie, verdict, alone)
     free = [GATES[g] for g, wrong in gate_states(folder, state) if wrong]
     head = "미완료: %s" % why if why else "완료"
     if free:
         head += ". 승인받지 않은 관문: %s" % ", ".join(free)
     send(
         head,
-        film_lines(folder, state, verdict)
+        film_lines(folder, state, verdict, alone)
         + gate_lines(folder, state)
         + origin_lines(state),
     )
@@ -1231,7 +1252,13 @@ def parser():
     )
     p.add_argument("--dir", required=True)
     p.add_argument("movie", nargs="?")
-    p.add_argument("--verdict", default="", help="확인하는 에이전트의 마지막 줄")
+    who = p.add_mutually_exclusive_group()
+    who.add_argument("--verdict", default="", help="확인하는 에이전트의 마지막 줄")
+    who.add_argument(
+        "--no-agent",
+        metavar="까닭",
+        help="에이전트를 띄울 수 없는 까닭. 바로 미완료 글을 내고 까닭을 거기 실음",
+    )
     return top
 
 

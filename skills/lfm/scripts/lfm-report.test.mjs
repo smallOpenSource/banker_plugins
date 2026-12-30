@@ -3486,3 +3486,15 @@ test("참고 줄에 적은 이름을 받은 쪽의 필자와 견주고, 받지 �
   withPages(noted(LINE), ({ check }) => assert.match(check().stdout, /원문을 받음: [^\n]*"https:\/\/martinfowler\.com\/bliki\/ParallelChange\.html"/));
   withPages(noted(LINE), ({ check }) => assert.match(check().stdout, /- 참고 줄: "Martin Fowler" 의 글로 적은 쪽의 필자는 Danilo Sato 임/), { ...PAGES, [PARALLEL]: `Parallel Change\n13 May 2014\nDanilo Sato\n${PAD}\nIn the expand phase you augment the interface.` });
 });
+
+// 2026-12-30 macOS Codex 세션(272mx)의 대목. 줄바꿈을 글자 \n 으로 적자 받은 쪽에 있는 말을 없다고 했다
+test("구절의 대조: 줄바꿈을 글자 \\n 으로 적어도 받은 쪽에 있으면 같고, 앞뒤 문장도 찾음", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lfm-breaks-")), url = "https://nodejs.org/api/fs.html", quote = String.raw`This option is ignored if the recursive\noption is not true.`;
+  const page = `${"filler ".repeat(200)}\n\nIt is the number of retries. This option is ignored if the recursive\noption is not true. Default: 0.`;
+  try {
+    keep(dir, url, page);
+    assert.deepEqual(quotes.citedIn(dir, { urls: [url], quotes: [quote] }), {});
+    assert.equal(quotes.citedIn(dir, { urls: [url], quotes: [quote.replace("ignored", "required")] }).lost !== undefined, true);
+    assert.deepEqual(quotes.around(page, quote), { before: "It is the number of retries.", quote: "This option is ignored if the recursive option is not true.", after: "Default: 0." });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
