@@ -1,6 +1,6 @@
 // report.mjs - 잰 값을 말로 옮기고, 모델이 적은 판정을 잰 값과 그림의 CODE 에 견줘 본 뒤 보고 글을 냄
 import path from 'node:path';
-import { LOOKS, VERDICTS, actName, filled, isReason, list, playsIn, shortName, unreadParts, wayName } from './plan.mjs';
+import { LOOKS, VERDICTS, actName, filled, isReason, keySaid, list, playsIn, shortName, unreadParts, wayName } from './plan.mjs';
 import { DEVICES, kindOf } from './player.mjs';
 import { START_SHARE, controlId, filmLength, freezes, hungIn, idleHangs, judge, lookId, touchesOf, waysOf } from './work.mjs';
 
@@ -35,6 +35,8 @@ function strays(o) {
   return !o.left && o.ways.some((d) => d.j.changed) && lost.every((d) => missed(d, o)) ? lost.map((d) => d.way.name) : [];
 }
 const anyOf = (seen) => (seen.includes(true) ? true : seen.includes(null) ? null : false);
+/** 안내가 그 줄의 키를 말하는지. false 는 안내에 없음, null 은 안내에서 키를 읽지 못함. 키가 아닌 줄은 true */
+const saidOf = (row, plan) => (row.kind === 'score' || !row.do.key ? true : keySaid(row.do.key, row, plan).said);
 const bare = (way) => ({ way, runs: [], shown: { every: 200 }, changes: [], other: [], events: [], frames: 0, sheets: [] });
 const scoreSeen = (d) => (d.noisy || d.scrolled || !d.way.at ? null : d.changes.length > 0);
 // 시작인데 조금만 바뀌었거나 도로 돌아온 것은 기계가 가르지 않음
@@ -62,7 +64,7 @@ export function outcome(row, plan, state) {
   if (!(score ? ready.length : done[0].ready)) return { row, error: failed[0] || '아직 해 보지 않음', retried: Boolean(state.retried && state.retried[ways[0].id]), ways: [], main: bare(ways[0]), sheets: [], tried: ways.map((w) => w.name) };
   const main = score ? mainOf(ready) : ready[0], sheets = mustSee(score, ready, main), extra = score ? main.sheets.filter((s) => !s.must) : [], tried = ready.flatMap((d) => [d.way.name, ...(d.tried || []).map((t) => t.name)]);
   const left = good(state.runs[main.way.id]).map((r) => r.left).find(Boolean) || '';
-  return { row, hung, froze, stuck, left, misplaced: score ? '' : misplaced(ready), ways: ready, main, sheets, extra, code: sheets.map((s) => s.code).join(''), tried, changed: score ? anyOf(ready.map(scoreSeen)) : pressSeen(main) };
+  return { row, said: saidOf(row, plan), hung, froze, stuck, left, misplaced: score ? '' : misplaced(ready), ways: ready, main, sheets, extra, code: sheets.map((s) => s.code).join(''), tried, changed: score ? anyOf(ready.map(scoreSeen)) : pressSeen(main) };
 }
 
 // ---------- 잰 값을 말로 ----------
@@ -362,6 +364,20 @@ function doubtWords(o) {
   return '- **' + lookWords(o) + '. ' + why;
 }
 
+// ---------- 잰 뒤에 지운 줄 ----------
+
+/** 같은 조작의 줄인지 보는 이름. 자리와 시간은 고칠 수 있어 뺌 */
+const sameRow = (r) => [r.device, ...(r.kind === 'score' ? ['score'] : [kindOf(r.do), r.do.key])].join(' ');
+/** 잰 적이 있는데 지금 조작표에 없는 줄. 번호가 같은 줄, 남은 줄의 차례로 하나씩 짝지음 */
+export function droppedRows(plan, state) {
+  const left = [...plan.rows], take = (hit) => { const i = left.findIndex(hit); return i >= 0 && left.splice(i, 1).length > 0; };
+  return list(state.measured).filter((m) => !take((r) => r.n === m.n && sameRow(r) === m.same)).filter((m) => !take((r) => sameRow(r) === m.same));
+}
+/** 잰 줄과 잰 값을 적어 둠. 지운 줄은 그대로 남김 */
+export function noteMeasured(outs, plan, state) {
+  state.measured = droppedRows(plan, state).concat(outs.filter((o) => !o.blocked && !o.error).map((o) => ({ n: o.row.n, same: sameRow(o.row), device: o.row.device, name: wayName(o.row.do, o.row.device), expect: o.row.expect, words: measuredWords(o) })));
+}
+
 // ---------- 보고 글 ----------
 
 const shown = (v) => (written(v) ? cell(v) : '-');
@@ -451,9 +467,13 @@ function bugText(group, i, plan, state) {
     ...eachRow('근거', all, (o) => (filled(proofOf(o)) ? cell(proofOf(o)) : '')), ...(works.length ? ['   - 되는 시작 방법: ' + works.join(', ')] : [])];
 }
 function tableOf(outs) {
-  const rows = outs.map((o) => [o.row.n, nameOf(o.row.device), doneWords(o), o.row.expect, ...cells(o).map(shown), measuredWords(o), o.blocked ? VERDICTS[2] : o.row.verdict]);
+  const rows = outs.map((o) => [o.row.n, nameOf(o.row.device), doneWords(o), o.row.expect, ...cells(o).map(shown), measuredWords(o), o.blocked ? VERDICTS[2] : unpromised(o) ? '확인할 것' : o.row.verdict]);
   return ['| 줄 | 기기 | 한 것 | 기대 | 앞 그림 | 뒤 그림 | 잰 것 | 판정 |', '|---|---|---|---|---|---|---|---|', ...rows.map((r) => '| ' + r.map(cell).join(' | ') + ' |')];
 }
+/** 안내에서 확인하지 못한 키가 답하지 않은 것. 안내의 약속이 없으니 결함으로 세지 않음. 게임을 멈추게 했거나 한 번이라도 바뀐 키는 게임이 듣는 키라 판정대로 셈 */
+const unpromised = (o) => o.row.verdict === '결함' && !o.froze && (o.said === false || o.said === null) && o.ways.length > 0 && o.ways.every((d) => unmoved(d) && !d.tried.some((t) => t.changed));
+const promiseWords = (o) => '- **' + nameOf(o.row.device) + ': ' + by(shortName(o.row.do, o.row.device)) + ' 바뀌지 않음** (줄 ' + o.row.n + '). ' + (o.said === false ? '안내에 없는 키라' : '안내에서 이 키를 확실히 읽지 못해') + ' 결함으로 세지 않음. 화면의 안내가 이 키를 말하는지 직접 확인함. 기대: ' + cell(o.row.expect) + '. 잰 것: ' + cell(measuredWords(o));
+const droppedWords = (m) => '- 잰 뒤에 조작표에서 지운 줄: ' + nameOf(m.device) + ' ' + cell(m.name) + '. 기대: ' + cell(m.expect) + '. 잰 것: ' + cell(m.words);
 function unread(plan) {
   const parts = unreadParts(plan);
   return [...new Set(parts.map((p) => p.n))].map((n) => '- 안내 ' + n + '번에서 어느 조작의 말인지 확실히 읽지 못해 조작표에 요구하지 않은 부분: ' + parts.filter((p) => p.n === n).map((p) => '"' + cell(p.text) + '"').join(', '));
@@ -461,20 +481,20 @@ function unread(plan) {
 function limitsOf(outs, plan, state) {
   const open = outs.filter((o) => o.blocked || o.row.verdict === VERDICTS[2]);
   return open.map((o) => '- ' + o.row.n + '번 줄 확인하지 못함: ' + (o.blocked ? '게임에 들어가지 못함' + (o.why ? '(' + cell(o.why) + ')' : '') : cell(basisOf(o))) + touched(o).filter((t) => o.row.saw && o.row.saw[t.frame]).map((t) => '. ' + t.frame + '번 장: ' + cell(o.row.saw[t.frame])).join('') + (o.main && o.main.way.play && o.main.runs.length ? '. 잰 것: ' + cell(measuredWords(o)) : '') + '. 해 본 방법: ' + ([...new Set(o.tried)].map(cell).join(', ') || '없음'))
-    .concat(unread(plan))
+    .concat(unread(plan), droppedRows(plan, state).map(droppedWords))
     .concat(plan.skip.filter((s) => s && filled(s.why)).map((s) => '- 해 보지 않음: ' + (s.guide === 'score' ? '점수나 목숨' : '안내 "' + cell(plan.guide[s.guide - 1]) + '"') + ' (' + cell(s.why) + ')'),
       '- 브라우저에서 흉내 낸 화면과 입력으로 봤음(' + Object.keys(state.devices).map((d) => nameOf(d) + ' ' + DEVICES[d].width + 'x' + DEVICES[d].height).join(', ') + '). 실제 기기에서는 다를 수 있음',
       '- 사용자 몫: 손맛, 소리, 난이도, 실제 휴대폰에서의 터치 느낌');
 }
 /** 다 맞을 때의 보고 글(줄의 배열) */
 export function reportText(outs, plan, state, dir) {
-  const bugs = gather(outs.filter((x) => x.row.verdict === '결함' && !x.blocked), (o) => bugKey(o, plan.rows));
-  const seen = plan.looks.map((l) => lookOutcome(l, state)), sure = seen.filter((o) => o.sure), doubts = seen.filter((o) => !o.sure), n = bugs.length + sure.length;
+  const bugs = gather(outs.filter((x) => x.row.verdict === '결함' && !x.blocked && !unpromised(x)), (o) => bugKey(o, plan.rows));
+  const seen = plan.looks.map((l) => lookOutcome(l, state)), sure = seen.filter((o) => o.sure), doubts = seen.filter((o) => !o.sure), keys = outs.filter(unpromised), n = bugs.length + sure.length;
   const looks = sure.map((o, i) => bugs.length + i + 1 + '. **' + lookWords(o));
   const unsure = outs.filter((o) => !o.blocked && suspect(o)), alert = unsure.length ? ['먼저 직접 확인할 것(결함 수에 넣지 않음)', ...unsure.flatMap((o) => suspectText(o, state)), ''] : [];
   const left = state.left ? ['보지 않은 기기: ' + state.left.devices.map(nameOf).join(', ') + '. 사용자의 말로 적은 까닭: "' + cell(state.left.because) + '"', ''] : [];
   return ['## play-qa 결과: 실제 결함 ' + n + '건', '', ...alert, ...left, '대상: ' + state.target, '줄마다 게임을 새로 열어 조작 하나만 하고 앞뒤 화면을 견줬습니다. 게임 파일은 고치지 않았습니다.', '', '### 조작표', ...tableOf(outs), '',
-    '실제 결함: ' + n + '건', ...bugs.flatMap((g, i) => bugText(g, i, plan, state)), ...looks, '', ...(doubts.length ? ['### 확인할 것(결함으로 세지 않음)', ...doubts.map(doubtWords), ''] : []),
+    '실제 결함: ' + n + '건', ...bugs.flatMap((g, i) => bugText(g, i, plan, state)), ...looks, '', ...(doubts.length || keys.length ? ['### 확인할 것(결함으로 세지 않음)', ...keys.map(promiseWords), ...doubts.map(doubtWords), ''] : []),
     '### 콘솔', ...(state.errors.length ? state.errors.map((e) => '- ' + cell(e)) : ['오류 없음']), '', '### 한계와 사용자 몫', ...limitsOf(outs, plan, state), '- 그림: ' + dir];
 }
 /** report 가 내는 출력. 할 일은 맨 끝에 둠: 앞에 두었더니 긴 표를 읽는 사이에 잊고, 머리말을 붙이고 칸을 빼고 다시 써서 답한 세션이 있음 */
