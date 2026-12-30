@@ -8,6 +8,7 @@ import { listBlocks } from './blocks.mjs';
 import { Fail, readText, writeWhole } from './common.mjs';
 import { addRun } from './record.mjs';
 import { scriptText } from './script.mjs';
+import { wipes } from './wipe.mjs';
 
 const WIN = process.platform === 'win32';
 
@@ -142,9 +143,13 @@ const FAILED = '화면의 글이 문서에 적은 실패와 같은지 봄. 0 이
 // cmd 가 끝 줄(script.mjs)까지 읽었는지. 표준 입력을 읽는 명령(ssh, sort)이 뒤의 줄을 삼키면 안 돌고도 0 으로 끝남
 const CUT_SHORT = '앞의 명령이 표준 입력을 읽어 뒤의 줄이 안 돌았거나 문서의 exit 로 끝남. 돌린 것으로 적지 않음. 터미널에 붙여 넣어 확인한 뒤 note 로 적음';
 
+const WIPE_NEXT = '지울 자리가 임시 폴더 안이거나 --set 으로 준 시험용 폴더 안의 절대 경로일 때만 돌림. 값을 바꿔 다시 돌리거나, 시험용 자리에서 직접 돌리고 note 로 적음';
+
 export function run(dir, { n, set, repo }) {
   const [b] = listBlocks(dir, { set, only: n }), lab = path.join(dir, 'run');
   if (b.lang === 'text') throw new Fail(2, `${n} 번은 돌리는 명령이 아니라 넣을 내용(text)`, 'blocks --n 번호 --to <파일> 로 씀');
+  const wipe = wipes(b, set);
+  if (wipe) throw new Fail(2, `시험용이 아닌 자리를 지울 수 있는 명령이라 돌리지 않음: ${wipe}`, WIPE_NEXT);
   const env = testEnv(b, lab, writeLab(lab, repo)), file = path.join(lab, `${n}.${b.ext}`);
   const end = path.join(lab, 'end');
   if (fs.existsSync(end)) fs.unlinkSync(end);

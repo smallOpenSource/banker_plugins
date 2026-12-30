@@ -36,9 +36,9 @@ test('종류마다 예는 맞고, 명령을 끊는 글자는 막음', () => {
     for (const c of ['"', '`', '$x', '\n', '%A%', ...(kind === 'text' ? [] : [' ', ';', '|', '&', '>', '(', "'", '*'])]) assert.notEqual(fault({ kind }, `${k.sample}${c}${k.sample}`), '', `${kind} ${c}`);
     assert.notEqual(fault({ kind }, ''), '', kind);
   }
-  const bad = [['name', '-x'], ['name', '..'], ['path', '/a/../b'], ['path', 'a/b'], ['win', 'D:\\a\\..'], ['port', '0'], ['port', '65536'], ['branch', 'a..b'], ['branch', 'HEAD'], ['branch', 'x.lock'], ['repo', 'https://u:p@h/a/b.git'], ['repo', 'https://h:99999/a/b'],
+  const bad = [['name', '-x'], ['name', '..'], ['path', '/a/../b'], ['path', 'a/b'], ['path', '~'], ['path', '~me/a'], ['path', '~/../a'], ['path', 'C:'], ['path', 'C:/a/..'], ['path', 'CD:/a'], ['win', 'D:\\a\\..'], ['port', '0'], ['port', '65536'], ['branch', 'a..b'], ['branch', 'HEAD'], ['branch', 'x.lock'], ['repo', 'https://u:p@h/a/b.git'], ['repo', 'https://h:99999/a/b'],
     ['url', 'https://h/a?t=1'], ['sha256', 'abc'], ['commit', 'abcdef'], ['host', '-h'], ['file', 'x']];
   for (const [kind, v] of bad) assert.notEqual(fault({ kind }, v), '', `${kind} ${v}`);
-  for (const [kind, v] of [['repo', 'git@h.example:a/b.git'], ['repo', 'ssh://git@h:22/a/b'], ['url', 'http://127.0.0.1:8080/'], ['branch', 'feat/한글#1']]) assert.equal(fault({ kind }, v), '', `${kind} ${v}`);
+  for (const [kind, v] of [['repo', 'git@h.example:a/b.git'], ['path', '~/work'], ['path', 'C:/work/한글'], ['path', '/srv/app'], ['repo', 'ssh://git@h:22/a/b'], ['url', 'http://127.0.0.1:8080/'], ['branch', 'feat/한글#1']]) assert.equal(fault({ kind }, v), '', `${kind} ${v}`);
   assert.deepEqual([filter('abcdef0123', 'short'), filter('https://h/a/b.git', 'base'), filter('feat/a#1', 'url'), filter('<값>', 'short')], ['abcdef0', 'b', 'feat/a%231', '<값>']);
 });

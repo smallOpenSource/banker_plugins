@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Fail, has, readText, TAKEN_IDS } from './common.mjs';
 import { nodes, parse } from './parse.mjs';
+import { markFlat } from './tilde.mjs';
 import { markRefs, readInputs } from './values.mjs';
 
 export const COLORS = { blue: '#1257B8', green: '#1B7043', orange: '#B23A0E', purple: '#6A3AA6', teal: '#0B6B78', navy: '#14213A', magenta: '#9C1F5C', brown: '#7A4A00' };
@@ -119,6 +120,7 @@ export function readGuide(dir) {
   doc.icon = fileOf(dir, json.icon, 'icon', '.svg', js);
   doc.font = fontOf(dir, json.font, js);
   colorPlaces(doc, side.places, js);
+  markFlat(doc);
   checkRefs(doc, at, js);
   checkSpaced(doc, lines.slice(0, total).join('\n'), at);
   doc.report = js;

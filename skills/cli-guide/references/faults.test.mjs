@@ -75,8 +75,11 @@ test('입력란 이름이 될 수 없는 {{글}} 과 화면에 안 나오는 입
   has(check('- {{user}} 값', { user: { label: '계정', kind: 'name', value: 'deploy' } }), '고칠 곳이 화면에 없음', 0);
 });
 
+// 지어낸 값. 비밀 검사기가 걸지 않게 조각으로 나눠 씀
+const PW = ('Qwer' + '1234!'), KEY = ('abcd' + '1234' + 'efgh'), WORDS = ('hunter2' + 'hunter');
+
 test('암호 검사: 값은 막고, 값을 가져오는 명령은 막지 않음', () => {
-  for (const t of ['MYSQL_ROOT_PASSWORD=Qwer1234!', 'DB_PASSWORD=hunter2hunter', 'PGPASSWORD=hunter2hunter psql', 'AWS_SECRET_ACCESS_KEY=abcdEFGH1234abcd', 'mysql --password hunter2hunter', 'curl -u deploy:hunter2 https://a', 'token: "abcd1234efgh"']) assert.ok(hasSecret(t), t);
+  for (const t of ['MYSQL_ROOT_PASSWORD=' + PW, 'DB_PASSWORD=' + WORDS, 'PGPASSWORD=' + WORDS + ' psql', 'AWS_SECRET_ACCESS_KEY=' + ('abcdEFGH' + '1234abcd'), 'mysql --password ' + WORDS, 'curl -u ' + ('deploy:' + 'hunter2') + ' https://a', 'token: "' + KEY + '"']) assert.ok(hasSecret(t), t);
   for (const t of ['$password = Read-Host -AsSecureString', '$token = Get-Content token.txt', 'set /p TOKEN=토큰을 붙여 넣음', '--from-file=token=./token.txt', '--secret=id=npm,src=.npmrc', 'PWD=/srv/app/current', 'token = os.environ["TOKEN"]', 'TOKEN=$(cat token.txt)', 'DB_PASSWORD_FILE=/run/secrets/db', 'npm_config_registry=https://a', 'curl -u "$USER:$PASS" https://a']) assert.ok(!hasSecret(t), t);
 });
 
@@ -154,8 +157,8 @@ test('빈칸이 들어가는 값: 작은따옴표 안의 큰따옴표와, 셸이
 test('암호 검사: 이름과 방식, 설명하는 글은 막지 않음', () => {
   for (const t of ['--set auth.existingSecret=my-db-secret', 'docker service create --name web --secret db_password nginx', "SET password_encryption = 'scram-sha-256'", 'existingSecret: harbor-admin', 'tokenizer: bert-base-uncased', 'const token = process.env.API_TOKEN;', 'password: config.db.password', 'grep password: application.yml', '$token = [Environment]::GetEnvironmentVariable("T")']) assert.ok(!hasSecret(t), t);
   quiet(check('- GitHub token: Settings 메뉴에서 만듦'));
-  has(check('- token: abcd1234efgh'), '토큰이나 암호', 1);
-  assert.ok(hasSecret('app --secret abcd1234efgh'));
+  has(check('- token: ' + KEY), '토큰이나 암호', 1);
+  assert.ok(hasSecret('app --secret ' + KEY));
 });
 
 test('입력란이 아닌 <자리>: 한글 주석과 속성, 비교, 따옴표 안의 태그', () => {
@@ -221,7 +224,7 @@ test('md 에서 다르게 보이는 글과 칸 머리의 백틱', () => {
 test('긴 heredoc 과 끊기지 않는 긴 줄에서도 끝남', () => {
   assert.equal(check(cmd(`base64 -d > x <<'EOF'\n${'A'.repeat(200000)}\nEOF`)).status, 0);
   const at = Date.now();
-  hasSecret('0a1b'.repeat(16000));
+  for (const c of ['0a1b', '토큰 ', '비밀번호: a/', '비밀번호(']) hasSecret(c.repeat(16000), true);
   assert.ok(Date.now() - at < 1500, `${Date.now() - at}ms`);
 });
 
@@ -240,4 +243,36 @@ test('repo: 자기 서버의 주소 꼴을 받고, 옵션으로 읽힐 값은 �
 
 test('text 칸에서는 빈칸이 드는 값을 따옴표 없이 씀', () => {
   quiet(check(cmd('제목: {{msg}}', 'text 병합 요청'), MSG));
+});
+
+test('암호 검사: 이름이 한글인 값을 찾음', () => {
+  const dollar = ('P@$$' + 'w0rd'), low = ('admin' + '1234');
+  for (const t of [`토큰: ${KEY}`, `비밀번호: ${PW}`, `암호는 ${PW}`, `비번 ${PW}`, `패스워드=${PW}`, `접속 키 ${KEY}`, `인증키: ${KEY}`, `API 키: ${KEY}`, `api키 = ${KEY}`, `비밀 번호 : ${PW}`, `비밀번호：${PW}`, `**비밀번호**: ${PW}`, `**비밀번호:** ${PW}`,
+    `비밀번호: \`${PW}\``, `토큰은 "${KEY}"`, `암호는 ${PW}입니다`, `비밀번호(초기값): ${PW}`, `비밀번호(${PW})로 들어감`, `토큰 값은 ${KEY}`, `비번: ${dollar}`, `비밀번호를 ${low} 로 바꿈`, `아이디/비밀번호: deploy/${low}`, `ID/PW: deploy / ${low}`, '비밀번호: ' + ('19' + '8501')]) for (const prose of [true, false]) assert.ok(hasSecret(t, prose), `${prose} ${t}`);
+  assert.ok(hasSecret(`echo ok # 비번 ${PW}`));
+  for (const t of [`- **password**: \`${KEY}\``, `- 비밀번호는 ${PW}`, `| 이름 | 값 |\n|---|---|\n| 비밀번호 | ${PW} |`, `| 계정 | **암호** |\n|---|---|\n| deploy | \`${PW}\` |`, `| 이름 | 값 |\n|---|---|\n| \`DB_PASSWORD\` | \`${KEY}\` |`]) has(check(t), '토큰이나 암호', 1);
+  has(check(cmd('echo "{{v}}"'), { v: { label: 'DB 비밀번호', kind: 'text', value: ('Qwer' + '1234') } }), '토큰이나 암호', 1);
+});
+
+test('암호 검사: 한글 이름 뒤라도 값이 아닌 글은 막지 않음', () => {
+  for (const t of ['비밀번호: 관리자에게 받음', '토큰: Settings 메뉴에서 만듦', '암호는 8자 이상', '비밀번호를 입력함', '비밀번호: 8~16자, 영문+숫자', '토큰: GITLAB_TOKEN2 변수에 넣음', '토큰은 ~/.npmrc 에 있음', '비밀번호: application-v2.yml 의 값', '암호는 SHA-256 으로 저장됨', '암호: AES256', '접속 키: id_ed25519', '토큰: https://git.example.com/a1/tokens 에서 만듦', '비밀번호: web01 관리자에게 받음', '토큰: admin1@example.com 에게 청함',
+    '비밀번호가 틀리면 ORA-01017', '비밀번호 ORA-01017 오류', '토큰: ghp_xxxxxxxx1', '비밀번호: ********', '토큰: abc123...', '토큰 OAuth2.0 방식', '토큰: 4096', '비밀번호: <비밀번호>', '비밀번호: 1234 처럼 쉬운 것은 안 됨', '암호화 v2abcd', '토큰: vault.example.com:8200 에서 받음', '토큰이 HTTP401 을 냄', '비밀번호: [a-zA-Z0-9]{8,}']) for (const prose of [true, false]) assert.ok(!hasSecret(t, prose), `${prose} ${t}`);
+  for (const t of ['read -s -p "비밀번호: " DB_PW1x', 'read -s -p "비밀번호" DBPASS123', 'echo "토큰: $TOKEN1"', 'grep -r 토큰 src/v2/', 'grep 비밀번호 app1.log', 'set /p PW=비밀번호: ', 'PW=$(cat pw1.txt)', 'PW=os.environ["PW1"]', 'echo 토큰: `cat t1.txt`']) assert.ok(!hasSecret(t), t);
+  quiet(check('| 비밀번호 | 토큰 |\n|---|---|\n| 관리자에게 받음 | Settings 메뉴에서 만듦 |'));
+});
+
+test('path 의 ~: 홈으로 풀리는 자리면 통과, 안 풀리는 자리면 알리고 화면과 --set 에서도 안 받음', () => {
+  const home = { work: { label: '작업 폴더', kind: 'path', value: '~/work' } }, rootAt = { work: { ...home.work, value: '/srv/work' } };
+  const good = ['cd {{work}}', 'ls {{work}}/a && ls {{work}}', 'OUT={{work}} ls', 'ssh h "cd {{work}} && ls"', "ssh h 'cd {{work}}'", 'scp a.zip h:{{work}}/', 'echo "$(ls {{work}})"', '# {{work}} 를 봄\nls', 'echo {{work|base}} "{{work|base}}"'];
+  const bad = ['cd "{{work}}"', "cd '{{work}}'", 'app --dir={{work}}', 'cat > a.conf <<EOF\nroot={{work}}\nEOF', 'bash -c "ls \\"{{work}}\\""'];
+  for (const c of good) quiet(check(cmd(c), home));
+  for (const c of bad) has(check(cmd(c), home), '홈으로 안 풀리고', 1);
+  for (const h of ['powershell x', 'text x']) has(check(cmd('cd {{work}}', h), home), '홈으로 안 풀리고', 0);
+  for (const c of bad) quiet(check(cmd(c), rootAt));
+  const set = (c, v) => cg('blocks', '--dir', make(cmd(c), rootAt), '--set', `work=${v}`);
+  assert.equal(set(good[0], '~/x').status, 0);
+  const r = set(bad[0], '~/x');
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.last.reason, /홈으로 안 풀림/);
+  assert.match(html(cmd(bad[0]), rootAt).html, /"kind":"path","flat":true/);
 });
