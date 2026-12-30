@@ -52,10 +52,11 @@ function quoteOf(item, at, length) {
 
 // 쪽의 글에서 이름의 기본값을 말한 자리마다 { value, quote, section, item }. item 은 그 이름의 항목인가
 function statements(text, name) {
+  if (!text.includes(name)) return []; // 주장의 이름마다 읽은 쪽을 모두 보므로, 이름이 없는 쪽과 줄은 정규식 앞에서 거른다
   const lines = text.replace(/^[ \t]*>[ \t]?/gm, '').split('\n'), starts = new RegExp(`^[\\s>*+#"\`|-]*${named(name)}["\`*]*\\s*(?:[<{:|(=]|[-\\u2013\\u2014]\\s)`), out = [];
   const inline = [new RegExp(`${named(name)}([^.\\n]{0,60}?)${SAYS.source}`, 'i'), new RegExp(`\\bdefault\\s+(?:value\\s+)?(?:(?:of|for)\\s+)?(?:the\\s+)?[\`*]*${named(name)}()[\`*]*\\s+(?:option\\s+)?(?:of|is|=)\\s+[\`*]*${VALUE}`, 'i')];
   lines.forEach((line, i) => {
-    if (!has(line, name)) return;
+    if (!line.includes(name) || !has(line, name)) return;
     if (starts.test(line)) {
       const item = itemAt(lines, i), m = SAYS.exec(item);
       if (m) out.push({ value: m[1], quote: quoteOf(item, m.index, m[0].length), section: sectionOf(lines, i), item: true });
@@ -67,10 +68,20 @@ function statements(text, name) {
   return out;
 }
 
+const one = (l) => (new Set(l.map((s) => s.value)).size === 1 ? l.find((s) => s.item) ?? l[0] : null);
+const under = (l, claims) => l.filter((s) => s.section && claims.some((c) => has(c, s.section))); // 이 글들이 말한 함수의 절에 있는 것
+
 // 이 쪽이 정한 이름의 기본값 하나. 값이 여럿이면 주장이 말한 함수의 절에 있는 것만 보고, 그래도 여럿이면 null
 export function defaultIn(text, name, claims) {
-  const all = statements(text, name), one = (l) => (new Set(l.map((s) => s.value)).size === 1 ? l.find((s) => s.item) ?? l[0] : null);
-  return one(all) ?? one(all.filter((s) => s.section && claims.some((c) => has(c, s.section))));
+  const all = statements(text, name);
+  return one(all) ?? one(under(all, claims));
+}
+
+// 주장의 출처가 아닌 쪽에서 찾는 기본값. 옵션 없이는 그 일이 일어나지 않는 값(0, false)이고, 이 글들이 말한 함수의 절에 있는 것만이다
+// 다른 라이브러리의 같은 이름과, 문서에 절이 없어 어느 함수의 것인지 모르는 값은 뺀다
+function offIn(text, name, about) {
+  const said = one(under(statements(text, name), about));
+  return said && OFF.test(said.value) ? said : null;
 }
 
 // ---------- 주장이 말했는지 ----------
@@ -97,14 +108,16 @@ function impliedBy(claim, name, value) {
 const saysOff = (claim, value) => OFF.test(value) && !namesIn(claim).length && PLAIN.test(claim) && /않|안 함|\bnot\b|\bnever\b/i.test(claim.replace(PLAIN, ''));
 
 // 주장에 빠진 기본값: [{ name, value, quote, url, id, off }]. pages 는 [{ url, text }]
-// claims 는 [{ id, claim, urls, answer }]. 직접 답에 나온 이름은 읽은 쪽 모두에서, 그 밖의 이름은 그 주장의 출처에서만 찾는다
-export function untold(claims, pages) {
-  const texts = claims.map((c) => c.claim), out = new Map();
+// claims 는 [{ id, claim, urls, answer }], question 은 조사한 질문. 직접 답에 나온 이름은 읽은 쪽 모두에서 찾는다
+// 그 밖의 이름은 그 주장의 출처에서 찾고, 거기 없으면 다른 쪽에서 0 이나 false 인 것만 찾는다(offIn)
+export function untold(claims, pages, question = '') {
+  const texts = claims.map((c) => c.claim), out = new Map(), asked = [question, ...claims.filter((c) => c.answer).map((c) => c.claim)];
   for (const c of [...claims].sort((a, b) => Number(b.answer) - Number(a.answer))) {
-    const cited = pages.filter((p) => c.urls.includes(p.url)), from = c.answer ? [...cited, ...pages.filter((p) => !cited.includes(p))] : cited;
+    const cited = pages.filter((p) => c.urls.includes(p.url)), from = [...cited, ...pages.filter((p) => !cited.includes(p))];
+    const find = (p, name) => (c.answer || cited.includes(p) ? defaultIn(p.text, name, texts) : offIn(p.text, name, [c.claim, ...asked]));
     for (const name of namesIn(c.claim)) {
       if (out.has(name)) continue;
-      const hit = from.map((p) => ({ url: p.url, said: defaultIn(p.text, name, texts) })).find((x) => x.said);
+      const hit = from.map((p) => ({ url: p.url, said: find(p, name) })).find((x) => x.said);
       if (!hit) continue;
       const { value, quote } = hit.said;
       if (texts.some((t) => tells(t, name, value) || impliedBy(t, name, value) || saysOff(t, value))) continue;

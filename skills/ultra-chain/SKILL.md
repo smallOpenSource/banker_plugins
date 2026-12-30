@@ -104,7 +104,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 | 6 합의 검증 | `Skill("banker:ralph-qa")` | `$banker-ralph-qa`(플러그인 길 `$banker:ralph-qa`) |
 | 7 시각 판정 에이전트 | 판정자 `<agents>` 명. `Plan` 유형, `model` 없이 | 판정자 `<agents>` 명. `spawn_agent`, 역할과 `model` 없이 |
 | 질문 | `AskUserQuestion` | `request_user_input`. 없으면 번호 붙인 평문 선택지 |
-| 하위 에이전트 기다리기 | 한 메시지에서 모두 `run_in_background: false` 로 띄움(그 인자가 없으면 뺌). 답이 도구 결과로 와서 턴이 끝나지 않음. 백그라운드로 떴을 때만 끝났다는 알림을 받아 이어 감 | 띄운 턴에서 `wait_agent` 를 `timeout_ms` 3600000 으로 부름. 하나만 소식이 와도, 시간이 다 돼도 돌아오므로 모두 끝날 때까지 다시 부름. 끝나도 세션을 다시 부르지 않으므로 그 전에 턴을 끝내지 않음 |
+| 하위 에이전트 기다리기 | 한 메시지에서 모두 `run_in_background: false` 로 띄움(그 인자가 없으면 뺌). 답이 도구 결과로 와서 턴이 끝나지 않음. 백그라운드로 떴을 때만 끝났다는 알림을 받아 이어 감 | 띄운 턴에서 `wait_agent` 로 기다림. `wait_agent` 는 답(FINAL_ANSWER)을 아직 받지 못한 에이전트가 있을 때만 부름. 모두 받았으면 부르지 않음. `timeout_ms` 는 600000. 하나만 소식이 와도, 시간이 다 돼도 돌아오며, 답이 남은 에이전트가 있을 때만 다시 부름. 끝난 에이전트에 더 시킬 때는 `followup_task`. `send_message` 는 끝난 에이전트를 다시 움직이지 않음. `followup_task` 가 없는 판이면 새로 띄움. 끝나도 세션을 다시 부르지 않으므로 답을 모두 받기 전에 턴을 끝내지 않음 |
 | 오래 도는 명령 | Bash `run_in_background`(끝나면 알림이 옴), 멈출 때 `TaskStop` | `exec_command` 를 `tty: true` 로 띄우고 같은 턴에서 끝날 때까지 `write_stdin` 으로 출력을 받음(끝나도 알림이 오지 않음). 멈출 때 그 세션에 `write_stdin` 으로 Ctrl-C(`\u0003`). `tty` 없이 띄운 작업은 PID 로 멈춤 |
 | 켜진 모드 확인과 끄기 | `state_list_active`, `/oh-my-claudecode:cancel`. 상태 도구의 `session_id` 는 `$CLAUDE_CODE_SESSION_ID` 의 값(실행 번호가 아님) | `omx state list-active --json`, `$cancel` |
 | 이어 하기 메모 | OMC 작업 노트에 덧붙이기(`notepad_write_working`). 우선 노트는 통째로 바뀌므로 쓰지 않음 | `.omx/notepad.md` 에 한 줄 덧붙이기 |
@@ -212,7 +212,7 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
 | `tests` | `{where, os, status, tests, pass, fail, skipped, note, log}`. `status` 는 `pass`, `fail`, `unverified` |
 | `visual` | `{name, mock, actual, score, verdict, intended, note, judges}`. `verdict` 는 `pass`, `revise`, `fail`, `unverified`. `mock`, `actual` 은 `visual/` 아래 PNG 경로 |
 | `visual.judges` | `{id, score, verdict}` 최대 20. 판정자마다 하나. `verdict` 는 점수 규칙을 적용한 뒤의 판정이다. `pass` 인 보기는 판정자가 정확히 `<agents>` 명(`judge#1`..`judge#N`)이고 모두 `pass` 와 90점 이상이며, 보기의 `score` 는 그 최솟값이어야 한다 |
-| `checklist` | `{item, why, ref}`. 사람이 볼 것. `ref` 는 실행 폴더 안 실제 파일의 상대 경로만 쓴다. 절이나 줄 같은 설명은 `why` 에 쓴다 |
+| `checklist` | `{item, why, ref}`. 사람이 볼 것. 아직 차례가 오지 않은 일(뒤의 검토, 목업, 구현, 시험)은 적지 않는다. 그 일을 마친 뒤에도 최종 보고에 하지 않은 일로 남을 수 있다. `ref` 는 실행 폴더 안 실제 파일의 상대 경로만 쓴다. 절이나 줄 같은 설명은 `why` 에 쓴다 |
 
 - 판정 낱말 옮기기
   - ralph-qa 의 `APPROVE(3축)`, `ITERATE(한도 소진)` 같은 종결어는 괄호 앞 낱말만 `result` 에 쓰고, 종결어 전체와 판정 줄은 `verdict.note` 에 쓴다.
@@ -263,7 +263,7 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
 - `lfm` 이 "웹 조사 불가" 로 끝나거나 정한 만큼(분야마다 그룹 6곳) 열고도 결과를 내지 못하면 `01-masters.md` 에 "전문가 작업 방식 조사 못 함: <까닭>" 과 `lfm` 이 연 주소마다의 결과만 적고 진행한다. 연 것만 적는다. `lfm` 을 부르지 않은 것은 까닭이 아니고, 연 주소가 3곳보다 적은 파일도 장부가 돌려보낸다. 두 번 돌려보낸 뒤에도 모자라면 장부가 `done` 을 받고, 그 사실을 최종 보고의 "사람이 볼 것" 에 넣는다. 3단계는 "전문가 작업 방식 없음" 으로 계획한다.
 - 게이트: 살아남은 주장마다 출처가 있고, 폐기된 주장과 한계가 적혀 있다. 주장이 0개면 게이트를 지나지 않은 것이다.
 - deep-research 가 "웹 조사 불가" 로 끝나면 이 단계를 `skipped` 와 그 이유(`웹 조사 불가: <오류>` 줄 그대로)로 기록하고, 저장소 사실만 `01-research.md` 에 남긴 채 2단계로 간다. 사용자에게는 웹 조사를 하지 못했다고 알린다.
-- `--skip=research` 면 이 단계를 `skipped` 로 기록한다. 2단계의 ultra-interview 가 자기 조사를 한다.
+- `--skip=research` 면 이 단계를 `skipped` 로 기록한다. 2단계의 ultra-interview 가 자기 조사를 한다. 거기서 웹을 열지 않았어도 멈추지 않는다. `interview.mjs` 가 그 사실을 적은 글을 내고, 그것으로 2단계를 마친다.
 
 ## 2. 모호성 제거
 
@@ -312,11 +312,11 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      - 6단계 박스 실행기(`<boxes>`): git 이 추적하는 파일만 보낸다(새 파일은 6단계에서 스테이징). `--node-test` 는 그 커밋의 `*.test.mjs` 전부를 `node --test --test-reporter=tap` 으로 돌리고, 그 밖은 `--cmd "<명령>"` 이다. 박스는 의존성을 설치하지 않는다. Windows 박스의 명령은 `.cmd` 안에서 돈다. 결과는 박스마다 접속 여부, 종료 코드, TAP 수, 로그 경로다
      - 더 볼 것이 있으면 이 `SKILL.md` 의 해당 절과 `<boxes>` 파일만 읽게 경로를 준다
 2. ralplan 은 계획을 승인 대기(`pending approval`)로 두고 멈춘다. 이것은 ralplan 의 끝이지 연쇄의 끝이 아니다. 사용자가 이 스킬을 부른 것이 실행까지 가겠다는 명시적 선택이다. 같은 턴에서 합의를 기록하고 3으로 이어 간다.
-   - **`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다.** 고친 계획을 Architect 와 Critic 에게 다시 보인다. 같은 회차에서 둘 다 승인하거나 5회를 다 쓸 때까지 하고, Critic 만 다시 부르지 않는다. ralplan 은 Critic 의 `APPROVE` 와 Architect 의 `BLOCK` 아님이 합의다. 그 전에는 사용자의 결정이 필요한 blocker 일 때만 멈춘다(`--auto` 는 승인, 비밀값, 되돌릴 수 없는 동작이 걸린 것만 멈추고 나머지는 4의 명세 공백처럼 정한다). 고치기만 하고 새 판정이 없는 계획은 합의한 것이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
+   - **`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다.** 고친 계획을 Architect 와 Critic 에게 다시 보인다. 같은 회차에서 둘 다 승인하거나 5회를 다 쓸 때까지 하고, Critic 만 다시 부르지 않는다. ralplan 은 Critic 의 `APPROVE` 와 Architect 의 `BLOCK` 아님이 합의다. 그 전에는 사용자의 결정이 필요한 blocker 일 때만 멈춘다(`--auto` 는 승인, 비밀값, 되돌릴 수 없는 동작이 걸린 것만 멈추고 나머지는 4의 명세 공백처럼 정한다). 고치기만 하고 새 판정이 없는 계획은 합의한 것이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다). 이때도 다른 검토자에게 함께 보인다.
    - 합의는 따로 띄운 Architect 와 Critic 하위 에이전트가 낸 판정이다. 띄우지 않았으면 합의가 없는 것이니 `APPROVE` 로 기록하지 않는다.
    - Codex 의 OMX `ralplan` 은 합의 기록(`ralplan_consensus_gate`)이 완료인지 확인한다. OMX 가 권하는 후속 스킬 대신 이 연쇄를 잇는다.
    - Codex 에서 대체 절차를 썼으면 OMX 의 합의 기록은 없고, 만들지도 않는다. 대신 마지막 회차의 Architect 와 Critic 답이 둘 다 `VERDICT: APPROVE` 이고 막는 지적이 없는지 확인한다.
-   - 합의 결과는 `round` 없이 `note` 하나로 기록한다. `verdict.by` 는 `ralplan`(대체 절차면 `banker-plan`), `verdict.result` 는 합의했으면 `APPROVE`, `verdict.note` 에 합의까지 걸린 회차와 Architect, Critic 의 판정을 적는다. 대체 절차면 `codex-plan.md` 가 정한 보고 한 줄도 적는다. `round` 는 4의 ralph-qa 회차가 쓴다.
+   - 합의 결과는 `round` 없이 `note` 하나로 기록한다. `verdict.by` 는 `ralplan`(대체 절차면 `banker-plan`), `verdict.result` 는 합의했으면 `APPROVE`, `verdict.note` 에 합의까지 걸린 회차와 Architect, Critic 의 판정만 적는다(뒤에 할 ralph-qa 검토는 적지 않음). 대체 절차면 `codex-plan.md` 가 정한 보고 한 줄도 적는다. `round` 는 4의 ralph-qa 회차가 쓴다.
 3. 합의된 계획을 `<run>/03-plan.md` 로 복사한다.
    - Claude Code: 1 에서 지정한 경로, 또는 ralplan 이 보고한 계획 경로다. 둘 다 없으면 이 단계가 시작된 뒤 `.omc/plans/` 에 쓰였고 `pending approval` 표지가 있는 파일을 고른다. 검토 문서(이름이 `-critic.md`, `-architect.md`, `-review.md` 로 끝남)와 `open-questions.md` 는 고르지 않는다. 원본 경로는 `summary` 에 적는다.
    - Codex: 이번에 쓰인 `.omx/plans/prd-*.md` 와 `test-spec-*.md` 를 차례로 붙이고, 원본 경로를 맨 위에 적는다.
@@ -503,9 +503,9 @@ ralph-qa 의 검토자는 시험을 직접 돌리지 않는다. 이 머신의 �
 3. 시각 판정: 구현에 관여하지 않은 새 판정자 `judge#1`..`judge#<agents>` 에게 맡긴다(런타임 대응 표, 5단계 5와 같은 방법). 지시 앞머리에 파일 쓰기 금지를 적는다. Codex 는 PNG 를 `view_image` 로 연다.
    - 비용 완화: 판정자 한 명에게 그 회차의 모든 보기를 한 번에 준다. 회차마다 에이전트는 `<agents>` 개이고, 보기 수만큼 늘지 않는다.
    - 입력: 보기마다 목업 PNG 와 실제 PNG, 그 보기의 수용 기준
-   - 출력: 판정자마다, 보기마다 JSON 한 줄. `{"name", "score": 0~100, "verdict": "pass|revise|fail", "differences": [...]}`
+   - 출력: 판정자마다, 보기마다 JSON 한 줄. `{"name": "<보기 이름>", "score": 0~100, "verdict": "pass|revise|fail", "differences": [...]}`. 지시에 `name` 은 판정자 번호가 아니라 보기 이름이라고 적고, 보기 이름을 그대로 넣어 준다
    - 판정은 점수로 한다. 90점 이상이 통과다. `verdict` 와 점수가 어긋나면 점수를 따른다. 다만 아래의 잘림 때문에 낸 `revise` 는 점수와 관계없이 `revise` 다.
-   - 합치기는 전원 승인이다. 모든 판정자가 90점 이상이면 그 보기는 `pass` 이고, `score` 는 판정자 점수의 최솟값이다. 잘림 `revise` 가 하나라도 있으면 아래 잘림 규칙을 따른다. 응답 꼴이 어긋난 판정자는 `unverified` 이고 그 보기는 통과가 아니다.
+   - 합치기는 전원 승인이다. 모든 판정자가 90점 이상이면 그 보기는 `pass` 이고, `score` 는 판정자 점수의 최솟값이다. 잘림 `revise` 가 하나라도 있으면 아래 잘림 규칙을 따른다. `name` 만 틀리고 점수와 판정이 온전한 답은 어느 보기의 것인지 분명하면(보기가 하나이거나, 이름이 맞는 줄을 빼고 줄과 보기가 하나씩 남음) 다시 시키지 않고 그 보기의 답으로 받는다. 점수나 판정은 지어 채우지 않는다. 그 밖에 응답 꼴이 어긋난 판정자는 `unverified` 이고 그 보기는 통과가 아니다.
    - 판정자마다 `visual` 의 `judges` 에 `{id, score, verdict}` 를 남긴다. `verdict` 는 점수 규칙을 적용한 뒤의 판정이다. 기록 스크립트가 `pass` 인 보기의 판정자 수, id, 점수, 최솟값을 검사한다.
    - 판정자를 띄울 수 없으면 보기마다 `verdict: "unverified"` 와 사유를 적고 `checklist` 에 넣는다. 통과로 적지 않는다.
    - 판정자 지시에 "잘려서 보이지 않는 수용 기준이 있으면 점수와 관계없이 `revise` 로 하고 `differences` 에 무엇이 잘렸는지 적는다" 를 넣는다. 그런 보기는 `--full` 로 한 번 다시 찍어 다시 판정받는다. 이미 `--full` 로 찍었으면 다시 찍지 않고 바로 아래처럼 미검증으로 적는다. 다시 찍어도 잘리면 `visual` 에 `verdict: "unverified"` 로 적고 `checklist` 에 넣는다. 보이지 않는 것을 통과로 적지 않는다. 잘림만으로 낸 `revise` 는 아래 4의 결함 순환에 넣지 않고, 보이는 부분에 결함이 따로 있으면 그 몫은 4로 보낸다.

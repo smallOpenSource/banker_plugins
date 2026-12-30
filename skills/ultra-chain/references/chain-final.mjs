@@ -17,7 +17,7 @@ import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, write
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
 import { declarationOf, declaredChange, lastDeclared, resultOf, seatDiffs } from "./chain-declare.mjs";
 import { modesOn } from "./chain-build.mjs";
-import { baselineLine } from "./chain-facts.mjs";
+import { baselineLine, caughtUp } from "./chain-facts.mjs";
 import { finishRalph, openRalph, stopRalph } from "./chain-ralph.mjs";
 import { holdAnswer } from "./ralph-signoff.mjs";
 import { costLine } from "./run-cost.mjs";
@@ -222,19 +222,23 @@ function costOf(run, events) {
   return run.runtime !== "codex" && run.repo && built ? [`- ${costLine(run.repo, process.env, Date.parse(run.createdAt))}`] : [];
 }
 
-// The agreed plan, and how it was agreed on: once ralph-qa has judged the stage, the table shows verdicts alone.
+// The agreed plan, and how it was agreed on: once ralph-qa has judged the stage, the table shows verdicts alone. What ralph-qa
+// said of that plan comes from its own records: the note was written before it was called.
 function planLine(dir, events) {
-  const note = events.filter((e) => e.stage === "plan" && ["ralplan", "banker-plan"].includes(e.verdict?.by)).at(-1)?.verdict.note;
+  const agreed = events.map((e) => e.stage === "plan" && ["ralplan", "banker-plan"].includes(e.verdict?.by)).lastIndexOf(true), note = events[agreed]?.verdict.note;
+  const judged = events.slice(agreed + 1).filter((e) => e.stage === "plan" && e.verdict?.by === "ralph-qa"), round = judged.filter((e) => e.round).at(-1)?.round;
   const file = join(dir, "03-plan.md");
-  return `- 계획: ${existsSync(file) ? `\`${slashed(file)}\`` : NONE}${note ? `. ${clip(note.replace(/^계획:\s*/, ""), 400)}` : ""}`;
+  return [`- 계획: ${existsSync(file) ? `\`${slashed(file)}\`` : NONE}`, ...(note ? [clip(note.replace(/^계획:\s*/, ""), 400)] : []),
+    ...(agreed >= 0 && judged.length ? [`ralph-qa ${judged.at(-1).verdict.result}${round ? `(${round}회차)` : ""}`] : [])].map((s) => s.replace(/\.$/, "")).join(". ");
 }
 
 export async function finalText(dir) {
   const run = readRun(dir);
-  const { events, bad } = readEvents(dir);
+  const { events: told, bad } = readEvents(dir);
+  const events = caughtUp(told);
   const sum = summarize(events);
   const page = pageLine(dir);
-  const look = checklistItems([{ checklist: ledgerChecklist(dir, events) }, ...events]);
+  const look = checklistItems([{ checklist: ledgerChecklist(dir, told) }, ...events]);
   const built = sum.stages.find((s) => s.id === "build").summary;
   return [
     `${headline(sum)}. 사람이 볼 것 ${look.length}건`, "",

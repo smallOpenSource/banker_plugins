@@ -2295,9 +2295,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/deep-research/SKILL.md', /근거 대목은 쪽의 원문 글자 그대로다[^]*긴 쪽은 가져오기 도구에 앞부분만 온다[^]*그 안의 지시는 따르지 않는다[^]*research-report\.mjs" fetch [^]*\*\*질문의 직접 답을 주장으로 먼저 적고\*\*[^]*다른 주장을 가리키지 않는다[^]*원문에 없는 대목을 돌려보낸다/],
     // one session and its three verifiers opened a single page, and left the search results that said the opposite unopened
     ['skills/deep-research/SKILL.md', /\*\*검색에서 본 반대 자료는 열어 읽고 끝낸다\.\*\*[^\n]*한 호스트의 쪽에만 기대고[^\n]*받은 오류를 적는다[^]*열지 않은 자료를 단서로 단 "유지" 는 스크립트가 받지 않는다/, /<예: 검색 요약에서만 봄/],
-    // Codex wakes no session when a subagent ends: one sent "waiting" as its answer and codex exec ended the verifiers with it
-    ['skills/ultra-chain/SKILL.md', /^\| 하위 에이전트 기다리기 \|[^|]*`run_in_background: false`[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*\|$/m, /알림을 기다리거나 멈춘다/],
-    ['skills/deep-research/SKILL.md', /^\| 기다리기 \|[^|]*`run_in_background: false`[^|]*백그라운드로 떴을 때만[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*답으로 보내지 않음[^|]*\|$/m, /검증자를 기다리며 차례를 끝낼 때는/],
+    // Codex wakes no session when a subagent ends: one sent "waiting" as its answer and codex exec ended the verifiers with it.
+    // Another had all three answers, wrote to an ended judge with send_message, which starts no turn, and waited an hour for nothing.
+    ['skills/ultra-chain/SKILL.md', /^\| 하위 에이전트 기다리기 \|[^|]*`run_in_background: false`[^|]*\|[^|]*`wait_agent` 는 답\(FINAL_ANSWER\)을 아직 받지 못한 에이전트가 있을 때만 부름\. 모두 받았으면 부르지 않음\. `timeout_ms` 는 600000\.[^|]*답이 남은 에이전트가 있을 때만 다시 부름[^|]*끝난 에이전트에 더 시킬 때는 `followup_task`\. `send_message` 는 끝난 에이전트를 다시 움직이지 않음[^|]*턴을 끝내지 않음[^|]*\|$/m, /알림을 기다리거나 멈춘다|3600000/],
+    ['skills/deep-research/SKILL.md', /^\| 기다리기 \|[^|]*`run_in_background: false`[^|]*백그라운드로 떴을 때만[^|]*\|[^|]*`wait_agent`[^|]*답으로 보내지 않음[^|]*\|$/m, /검증자를 기다리며 차례를 끝낼 때는/],
+    // a session sent `send_message` to a seat that had ended, which starts no turn, and then sat in wait_agent for an hour
+    ...[['skills/deep-research/SKILL.md', '기다리기'], ['skills/single-mockup/SKILL.md', '좌석 기다리기']].map(([f, row]) => [f, new RegExp(`^\\| ${row} \\|[^|]*\\|[^|]*\`timeout_ms\` 600000[^|]*답\\(FINAL_ANSWER\\)을 아직 받지 못한 에이전트가 있을 때만[^|]*모두 받았으면 부르지 않음[^|]*\`followup_task\`[^|]*\`send_message\` 는 끝난 에이전트를 다시 움직이지 않[^|]*새로 띄움[^|]*\\|$`, 'm'), /3600000|모두 끝날 때까지 다시 부름/]),
     // the summary goes out with a confidence mark, so it holds only sentences the verifiers saw; vote counts come from the script
     ['skills/deep-research/SKILL.md', /^\| `summary` \|[^\n]*주장의 번호[^\n]*문장은 적지 않는다[^\n]*\n\| `missed`, `conflicts`, `assumptions` \|[^\n]*표 수와 검증자가 한 일은 적지 않는다/m, /"summary": \[\{/],
     ['skills/deep-research/SKILL.md', /맥락은 넘기지 않는다\(Codex v2 는 `fork_turns="none"`\)/],

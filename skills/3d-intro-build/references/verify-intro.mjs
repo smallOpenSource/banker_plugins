@@ -738,6 +738,7 @@ const clipSeconds = (page, k) => page.evaluate((i) => document.querySelectorAll(
  * captures (maxDiff), runs of a near one-colour screen longer than the seam's limit (blank), and whether
  * a poster that showed on arrival differs from the clip once it paints (posterFlicker). Overlays (copy,
  * bars, dots) are hidden while measuring. Each capture waits for the clips to catch up with the scroll.
+ * A run of blank captures is measured again on a freshly opened page before it counts (recheckBlank).
  */
 export async function seamProbe(browser, url, { viewport = VIEWPORTS[0], slowClipsMs = 0, ...o } = {}) {
   const opts = { ...SEAM_DEFAULTS, ...o };
@@ -745,6 +746,7 @@ export async function seamProbe(browser, url, { viewport = VIEWPORTS[0], slowCli
   if (!config) return { viewport: `${viewport.width}x${viewport.height}`, boundaries: [], failures: ['seams: intro.js was not read (no answer within fetchMs, or no config in it)'] };
   const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, deviceScaleFactor: 1 });
   const page = await context.newPage();
+  await page.addInitScript(noteShownFrames);
   if (slowClipsMs) await page.route(/\.mp4(\?|$)/, async (route) => { await new Promise((r) => setTimeout(r, slowClipsMs)); await route.continue(); });
   const loadMisses = [];
   const note = (loaded, at) => { if (!loaded) loadMisses.push(`seams: page load did not finish within ${opts.loadMs} ms ${at} (measured while still loading)`); };
@@ -753,7 +755,7 @@ export async function seamProbe(browser, url, { viewport = VIEWPORTS[0], slowCli
   const boundaries = [];
   for (let k = 1; k < segs.length; k++) {
     if (opts.reload && k > 1) note(await openIntro(page, url, opts.loadMs), `before ${segs[k - 1].label} -> ${segs[k].label}`);
-    boundaries.push(await probeSeam(page, segs, k, opts).catch((e) => {
+    boundaries.push(await probeSeam(page, segs, k, { ...opts, url }).catch((e) => {
       if (!isTimeout(e)) throw e;
       const why = `screen capture timed out after ${opts.captureMs} ms`;   // not measured: never a pass
       return { from: segs[k - 1].label, to: segs[k].label, atVh: segs[k].start, maxDiff: null, blank: [], posterDiff: null, posterWhy: why,
@@ -791,6 +793,49 @@ const sceneStates = (page) => page.evaluate(() => [...document.querySelectorAll(
       video: v ? { readyState: v.readyState, currentTime: Number(v.currentTime.toFixed(3)) } : null };
   }));
 
+// In the page, before its scripts: keeps on each video the media time of the frame last put on screen, from its first seek on.
+function noteShownFrames() {
+  document.addEventListener('seeking', ({ target: v }) => {
+    if (v.swNoted || !v.requestVideoFrameCallback) return;
+    v.swNoted = true;
+    const note = (_, frame) => { v.swShown = frame.mediaTime; v.requestVideoFrameCallback(note); };
+    v.requestVideoFrameCallback(note);
+  }, true);
+}
+
+// Whether a clip in view is behind the scroll: still seeking, no frame yet, or another moment of it on screen.
+const clipBehind = (page) => page.evaluate(() => [...document.querySelectorAll('.sw-scene')].filter((e) => Number(getComputedStyle(e).opacity) > 0.5)
+  .map((e) => e.querySelector('video')).some((v) => v && (v.seeking || v.readyState < 2 || Math.abs((v.swShown ?? v.currentTime) - v.currentTime) > 0.25)));
+
+/**
+ * Measures the blank places (ys) again on a freshly opened page. The first pass comes back from past the seam, where
+ * the clip stands at its one-colour end; a clip whose picture lags behind the scroll keeps that end on screen over
+ * earlier places. What a clip shows at a scroll position does not change, so a place that shows a picture now was not blank. Resolves to one of 'blank', 'shown' or 'behind' (could not be measured) per place.
+ */
+async function recheckBlank(page, ys, o) {
+  const loaded = await openIntro(page, o.url, o.loadMs);
+  const out = [];
+  for (const y of ys) {
+    await scrollToVh(page, y);
+    const settled = await settleClips(page, out.length ? o.settleMs : Math.max(o.settleMs, o.loadMs));   // the clips load again first
+    const blank = isBlank(await capture(page, o.captureMs));
+    out.push(!loaded || await clipBehind(page) ? 'behind' : blank ? 'blank' : settled ? 'shown' : 'behind');
+  }
+  return out;
+}
+
+// The seam's blank runs past its limit, measured twice: { blank, blankOnce (seen the first time only), unmeasured (vh) }.
+async function blankTwice(page, flags, ys, limit, o) {
+  const once = blankRuns(flags, ys, limit);
+  if (!once.length) return { blank: [], blankOnce: [], unmeasured: [] };
+  const at = ys.map((_, i) => i).filter((i) => flags[i]);
+  const again = await recheckBlank(page, at.map((i) => ys[i]), o);
+  const now = (...kinds) => flags.map((_, i) => kinds.includes(again[at.indexOf(i)]));
+  const blank = blankRuns(now('blank'), ys, limit);
+  const open = !blank.length && blankRuns(now('blank', 'behind'), ys, limit).length > 0;
+  return { blank, blankOnce: blank.length ? [] : once, unmeasured: open ? at.filter((_, n) => again[n] === 'behind').map((i) => Math.round(ys[i] * 100) / 100) : [] };
+}
+
 async function probeSeam(page, segs, k, o) {
   const at = segs[k].start;
   const prev = segs[k - 1];
@@ -809,12 +854,13 @@ async function probeSeam(page, segs, k, o) {
     flags.push(isBlank(px));
     last = px;
   }
-  const blank = blankRuns(flags, ys, limit);
+  const { blank, blankOnce, unmeasured } = await blankTwice(page, flags, ys, limit, o);
   const failures = [
+    ...(unmeasured.length ? [`seam ${prev.label} -> ${segs[k].label}: not measured (a one-colour screen, but the clip was behind the scroll at ${unmeasured.join(', ')} vh)`] : []),
     ...blank.map((b) => `seam ${prev.label} -> ${segs[k].label}: a near one-colour screen for ${b.lengthVh} vh (limit ${Math.round(limit * 100) / 100} vh)`),
     ...(arrival.flicker ? [`seam ${prev.label} -> ${segs[k].label}: the poster differs from the clip by ${arrival.diff} (limit ${o.flickerDiff})`] : []),
   ];
-  return { from: prev.label, to: segs[k].label, atVh: at, maxDiff, blank, blankLimitVh: Math.round(limit * 100) / 100, posterDiff: arrival.diff,
+  return { from: prev.label, to: segs[k].label, atVh: at, maxDiff, blank, ...(blankOnce.length ? { blankOnce } : {}), blankLimitVh: Math.round(limit * 100) / 100, posterDiff: arrival.diff,
     ...(arrival.why ? { posterWhy: arrival.why } : {}), arrival: arrival.states, failures };
 }
 

@@ -20,14 +20,14 @@ const slash = (p) => (process.platform === "win32" ? p.replaceAll("\\", "/") : p
 let seq = 0;
 
 /** A chain in a repository of its own, up to `stage`, and the record of its session. */
-function chain(stage, { codex = false, auto = true, tracked = false } = {}) {
+function chain(stage, { codex = false, auto = true, tracked = false, skip = false } = {}) {
   const root = join(tmp, `c${++seq}`), repo = join(root, "repo"), temp = join(root, "t m p");
   for (const d of [repo, temp]) mkdirSync(d, { recursive: true });
   spawnSync("git", ["init", "-q", repo]);
   if (tracked) for (const args of [["add", "."], ["commit", "-q", "--allow-empty", "-m", "first"]]) spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@localhost", ...args]);
   const record = codex ? join(root, "codex", "sessions", "2026", "12", "29", `rollout-2026-12-29T06-08-39-${ME}.jsonl`) : join(root, "claude", "projects", "-p", `${ME}.jsonl`);
   mkdirSync(join(record, ".."), { recursive: true });
-  const timestamp = new Date().toISOString(), args = `${auto ? "--auto " : ""}마감일 더하기`, typed = `$banker-ultra-chain ${args}`;
+  const timestamp = new Date().toISOString(), args = `${auto ? "--auto " : ""}${skip ? "--skip=research " : ""}마감일 더하기`, typed = `$banker-ultra-chain ${args}`;
   const asked = codex ? [{ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: typed }] } }, { type: "event_msg", payload: { type: "item_completed", item: { type: "UserMessage", content: [{ type: "text", text: typed }] } } }]
     : [{ type: "user", message: { role: "user", content: `<command-name>/banker:ultra-chain</command-name>\n<command-args>${args}</command-args>` } }];
   writeFileSync(record, asked.map((r) => `${JSON.stringify({ timestamp, ...r })}\n`).join(""));
@@ -35,9 +35,9 @@ function chain(stage, { codex = false, auto = true, tracked = false } = {}) {
   const node = (file, args, input = "") => spawnSync(process.execPath, [file, ...args], { cwd: repo, encoding: "utf8", env, input });
   const c = { repo, record, env, codex, node, temp };
   c.ledger = (...args) => { const r = node(LEDGER, args); return { code: r.status, err: r.stderr, json: r.status === 0 ? JSON.parse(r.stdout) : null }; };
-  c.dir = c.ledger("init", "--base", codex ? ".omx/ultra-chain" : ".omc/ultra-chain", "--runtime", codex ? "codex" : "claude", "--exclude", ...(auto ? ["--auto"] : [])).json.dir;
+  c.dir = c.ledger("init", "--base", codex ? ".omx/ultra-chain" : ".omc/ultra-chain", "--runtime", codex ? "codex" : "claude", "--exclude", ...(auto ? ["--auto"] : []), ...(skip ? ["--skip=research"] : [])).json.dir;
   const all = ["preflight", "research", "interview", "plan", "mock", "build", "qa", "visual", "trace", "share"];
-  appendFileSync(join(c.dir, "events.jsonl"), all.slice(0, all.indexOf(stage)).map((id) => `${JSON.stringify({ t: new Date().toISOString(), stage: id, status: "done", summary: "x" })}\n`).join(""));
+  appendFileSync(join(c.dir, "events.jsonl"), all.slice(0, all.indexOf(stage)).map((id) => `${JSON.stringify({ t: new Date().toISOString(), stage: id, status: skip && id === "research" ? "skipped" : "done", summary: "x", reason: "--skip=research" })}\n`).join(""));
   const begun = c.ledger("event", c.dir, "--stage", stage, "--status", "started");
   assert.equal(begun.code, 0, begun.err);
   c.begun = begun.json;
@@ -321,6 +321,120 @@ test("a stop with cause is taken as before, after two: the user's word, the web 
   taken(stuck.c, "no safe side");
   const claimed = interviewed({ ...draft, noWeb: "웹 조사 불가: 필요 없음" }).c;
   for (let i = 0; i < 3; i++) assert.equal(claimed.giveUp().code, 2, "a web that nobody tried is not out of reach");
+});
+
+// ── --skip=research, read as the interview's own search too (267wa) ───────────
+
+const WHY = "상위 실행의 --skip=research 로 전문가 작업 방식 조사를 생략함";
+const LOCAL = { items: [1, 2], opened: ["README.md", "bin/todo.mjs"], result: "저장소 사실만 확인" };
+const LAWFUL = [...ITEMS, { n: 3, kind: "I", text: "휴가 기록의 보존 기간 = 근로기준법의 서류 보존 기간이 정하는 값을 따름", basis: "본문 확인 못 함. 근로기준법의 서류 보존 조문에서 확인" }, { n: 4, kind: "I", text: "시각 표기 = ISO 8601", basis: "README 의 보기" }];
+const UNSEEN = "웹 조사를 하지 않음: 사용자가 --skip=research 를 줌";
+const NO_OPTION = "해당 없음: 새 옵션이 없음";
+const SPEC = `# 명세\n\n## 항목과 가정\n- 1. 날짜를 저장함\n\n## 수용 기준\n- AC-1: 날짜가 보임\n\n## 요청 밖에서 정한 것\n- 붙여 쓴 값(--옵션=값): ${NO_OPTION}\n- 되풀이: ${NO_OPTION}\n- 자리: ${NO_OPTION}\n- 모르는 옵션: ${NO_OPTION}\n`;
+/** An interview of a chain whose user gave --skip=research, by the arguments the ledger wrote out, or `args`. */
+function skipped(args, opts) {
+  const c = chain("interview", { skip: true, ...opts });
+  const own = /`Skill\("banker:ultra-interview"\)` 을 부름[^`]* 인자: (.*?) 요청 원문과/.exec(c.begun.now)?.[1] ?? "";
+  if (!c.codex) assert.equal(own, `--auto --nested --chain "${slash(c.dir)}"`, c.begun.now);
+  skill(c, "ultra-interview");
+  const made = c.node(INTERVIEW, ["new", ...(args ?? ["--auto", "--nested", "--chain", c.dir])]), items = made.stdout.trim();
+  assert.equal(made.status, 0, made.stderr);
+  told(c, "Bash", { command: `node "${INTERVIEW}" new` }, made.stdout);
+  const final = (draft, { cwd = c.repo } = {}) => { writeFileSync(items, JSON.stringify(draft)); return spawnSync(process.execPath, [INTERVIEW, "final", items, "--auto", "--nested"], { cwd, encoding: "utf8", env: c.env }).stdout; };
+  return { c, items, made, final };
+}
+/** The interview's end taken by the ledger, and what it puts before a person. */
+function ended(c) {
+  writeFileSync(join(c.dir, "02-spec.md"), SPEC);
+  const done = c.ledger("event", c.dir, "--stage", "interview", "--status", "done", "--summary", "명세를 씀");
+  assert.equal(done.code, 0, done.err);
+  return c.node(FINAL, [c.dir]).stdout.split("## 사람이 볼 것")[1];
+}
+
+test("no web page opened after --skip=research: the text comes, says so and is not short, and the interview ends", () => {
+  for (const noWeb of [undefined, UNSEEN, "조사 안 함(`--no-research`)", "웹 조사 불가: 사용자가 --skip=research 로 조사 단계를 뺌", "웹 조사 생략: 상위 ultra-chain 의 --skip=research"]) {
+    const { c, made, final } = skipped();
+    assert.match(made.stderr, /--skip=research 는 앞 단계만 뺀 말이라 이 조사는 함\. 그래도 웹을 열지 않았으면 멈추지 않고/);
+    const out = final({ noWeb, research: [LOCAL], masters: { failed: WHY }, items: LAWFUL });
+    assert.match(out, /^\[넘길 글\]\n/, `${noWeb}: ${out}`);
+    assert.doesNotMatch(out, /미달|확인하지 못한 것\n/);
+    assert.ok(out.includes(`\n- ${UNSEEN}\n- 출처를 확인하지 못한 가정(법이나 표준이 정할 수 있음): #3, #4\n`), out);
+    assert.match(out, /\| 3 \|[^\n]*\| I \(확인 못 함\) \|[^\n]*\n\| 4 \|[^\n]*\| I \(확인 못 함\) \|/);
+    const look = ended(c);
+    assert.ok(look.includes(`요구사항을 정하며 웹 조사를 하지 않음. 까닭: ${UNSEEN}`), look);
+    assert.match(look, /출처를 확인하지 못한 가정: 휴가 기록의 보존 기간[^\n]*\n\d+\. 출처를 확인하지 못한 가정: 시각 표기 = ISO 8601/);
+  }
+});
+
+test("the arguments left out, --no-research in their place, another folder to stand in, Codex: the run is found all the same", () => {
+  const draft = { research: [LOCAL], items: ITEMS };
+  for (const args of [[], ["--no-research"], ["--auto", "--nested", "--no-research"]]) {
+    const { c, made, final } = skipped(args);
+    assert.doesNotMatch(made.stderr, /--no-research 를 받아/);
+    const out = final(draft, { cwd: c.temp });
+    assert.match(out, /^\[넘길 글\]\n[^]*전문가 작업 방식 조사를 하지 않음: 사용자가 --skip=research 를 줌[^]*- 웹 조사를 하지 않음: /, out);
+    assert.doesNotMatch(out, /미달/);
+  }
+  assert.match(skipped(undefined, { codex: true }).final(draft), /^\[넘길 글\]\n[^]*- 웹 조사를 하지 않음: /);
+});
+
+test("the web opened after --skip=research: taken as any other search, and the note of an earlier end is gone", () => {
+  const url = "https://nodejs.org/api/util.html", { c, final } = skipped();
+  assert.match(final({ research: [LOCAL], items: LAWFUL }), /^\[넘길 글\]/);
+  assert.ok(existsSync(join(c.dir, ".interview.json")));
+  told(c, "Bash", { command: `curl -sS ${url}` }, `<h1>Util</h1><p>${"The util module supports the needs of Node.js internal APIs. ".repeat(20)}</p>`);
+  assert.match(final({ noWeb: UNSEEN, research: [LOCAL], items: ITEMS }), /웹을 연 기록이 있음: https:\/\/nodejs\.org\/api\/util\.html\. 읽은 것을 research 에 적고 noWeb 은 지움/);
+  let out = "";
+  for (let i = 0; i < 6 && !out.startsWith("[넘길 글]"); i++) out = final({ noWeb: UNSEEN, research: [LOCAL, { items: [1], opened: [url], result: "본문을 읽음. parseArgs 가 옵션을 읽음" }], masters: { failed: WHY, opened: [] }, items: ITEMS });
+  assert.match(out, /^\[넘길 글\]\n/);
+  assert.doesNotMatch(out, /미달|웹 조사를 하지 않음/);
+  assert.ok(!existsSync(join(c.dir, ".interview.json")));
+  assert.doesNotMatch(ended(c), /웹 조사를 하지 않음/);
+});
+
+test("--skip=research lets in no source that was not opened, and no other lack", () => {
+  const url = "https://www.iso.org/iso-8601-date-and-time-format.html", quote = "3항 “날짜는 네 자리 해와 두 자리 달과 날로 적는다”";
+  const { final } = skipped();
+  assert.match(final({ noWeb: UNSEEN, research: [LOCAL, { items: [1], opened: [url], result: "날짜 꼴을 읽음" }], items: ITEMS }), /https:\/\/www\.iso\.org\/\S+ 은\(는\) 세션 기록에 연 자취가 없음/);
+  const cited = { research: [{ ...LOCAL, items: [1] }], items: [{ n: 1, kind: "E", text: "날짜의 꼴 = YYYY-MM-DD", url, basis: quote }] };
+  assert.match(skipped().final(cited), /^고칠 것 1건[^\n]*\n- #1 E 인데 연 웹 주소가 없음\./);
+  const claimed = skipped().final({ research: [LOCAL], masters: { failed: WHY, opened: [{ url, result: "본문을 받음" }] }, items: ITEMS });
+  assert.match(claimed, /^\[넘길 글\]/);
+  assert.ok(!claimed.includes("iso.org"), "an address the record does not know");
+  const kept = skipped();
+  let out = "";
+  for (let i = 0; i < 7 && !out.startsWith("[넘길 글]"); i++) out = kept.final({ ...cited, items: [...cited.items, { n: 2, kind: "I", text: `옵션 이름 = --due${i}`, basis: "요청 문장" }] });
+  assert.match(out, /판정: 미달/, "a source that was never opened stays a lack");
+});
+
+test("the way is open in that run alone: no --skip, a --skip that is not the user's, a stage over, an interview by itself", () => {
+  const draft = { research: [LOCAL], masters: { failed: WHY }, items: ITEMS }, shut = /^고칠 것 1건[^\n]*\n- 조사에 연 웹 주소가 하나도 없음/;
+  const plain = chain("interview");
+  assert.doesNotMatch(plain.begun.now, /--chain/);
+  const alone = (c, ...args) => { const items = c.node(INTERVIEW, ["new", "--auto", ...args]).stdout.trim(); writeFileSync(items, JSON.stringify(draft)); return c.node(INTERVIEW, ["final", items, "--auto"]).stdout; };
+  assert.match(alone(plain, "--chain", plain.dir), shut);
+  const change = (edit) => { const s = skipped(); edit(s.c.dir); return s.final(draft); };
+  const run = (dir, more) => { const file = join(dir, "run.json"); writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), ...more })); };
+  const event = (dir, e) => appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify({ t: new Date().toISOString(), ...e })}\n`);
+  assert.match(change((dir) => run(dir, { asked: { loose: [{ flag: "--skip=research", given: "작은 일" }] } })), shut);
+  assert.match(change((dir) => run(dir, { skip: ["visual"] })), shut);
+  assert.match(change((dir) => event(dir, { stage: "research", status: "skipped", unasked: true })), shut);
+  const over = skipped().c;
+  event(over.dir, { stage: "interview", status: "done", summary: "x" });
+  assert.match(alone(over), shut, "asked for by itself once the chain is past it");
+  assert.match(plain.node(INTERVIEW, ["new", "--chain", plain.temp]).stderr, /--chain 은 ultra-chain 의 실행 폴더[^]*\[지금 할 일\][^\n]*interview\.mjs" new\n/);
+});
+
+test("the ways the ledger gives a run with --skip=research carry --chain, and never send back for lfm once the items are written", () => {
+  const { c, items } = skipped();
+  writeFileSync(items, JSON.stringify({ research: [LOCAL], masters: { failed: WHY }, items: ITEMS }));
+  const back = c.giveUp();
+  assert.equal(back.code, 2);
+  assert.ok(back.err.includes(`final "${items}" --auto --nested --chain "${slash(c.dir)}"`), back.err);
+  assert.match(back.err, /웹을 열지 않았어도 그대로 final 을 돌립니다/);
+  assert.doesNotMatch(back.err, /lfm/);
+  const [, args] = /interview\.mjs" (final [^`]+)`/.exec(back.err);
+  assert.match(c.node(INTERVIEW, [...args.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2])).stdout, /^\[넘길 글\]/);
 });
 
 // ── the research, and a stage of which nothing was begun ─────────────────────
@@ -717,5 +831,106 @@ test("Codex: the plan written, then the words of codex-plan.md filled in for eac
   const build = chain("build", { codex: true, tracked: true });
   writeFileSync(join(build.dir, "05-baseline.md"), "x\n");
   skill(build, "ralph");
-  assert.match(build.now(), /ralph 는 이미 불렀으니 다시 부르지 않음\. 이 세션이 시작한 실행이 없음\. 지금 `node "[^"]+gate-evidence\.mjs" init --cwd "[^"]+"` 를 돌리고[^\n]*ralph-state\.mjs" start --dir "<g>"/);
+  assert.match(build.now(), /ralph 는 이미 불렀으니 다시 부르지 않음\. 이 세션이 시작해 열어 둔 실행이 없음\. 지금 `node "[^"]+gate-evidence\.mjs" init --cwd "[^"]+"` 를 돌리고[^\n]*ralph-state\.mjs" start --dir "<g>"/);
+});
+
+test("Codex: a ralph whose folder is gone is told by the session's record: ended, begun again, refused, or not to be seen", () => {
+  const c = chain("build", { codex: true, tracked: true }), ralph = (name, out) => told(c, "", { command: `node '/x/banker-ralph/scripts/ralph-state.mjs' ${name} --dir '/t/g'` }, out);
+  writeFileSync(join(c.dir, "05-baseline.md"), "x\n");
+  skill(c, "ralph");
+  const begins = /ralph-state\.mjs" start --dir "<g>"/;
+  ralph("start", '{ "ok": true, "baseline": "run" }');
+  assert.match(c.now(), begins);
+  ralph("done", '{\n  "ok": false,\n  "status": "active"\n}');
+  assert.match(c.now(), begins, "a refused done ended nothing");
+  ralph("done", '{\n  "command": "done",\n  "ok": true,\n  "status": "complete",\n  "line": "RALPH COMPLETE iter=2"\n}');
+  const text = c.now();
+  assert.match(text, /이 세션의 ralph 는 done 으로 끝났음\. 새로 시작하지 않고 그 검토자의 승인을 기록함: [^\n]*"by":"ralph-reviewer","result":"APPROVE"[^\n]*--stage build --status note --file "/);
+  assert.doesNotMatch(text, begins);
+  ralph("start", '{ "ok": true }');
+  assert.match(c.now(), begins);
+  ralph("done", "Script running with cell ID 7");
+  assert.match(c.now(), /그 결과를 확인하지 못함\. done 이 RALPH COMPLETE 를 냈으면 새로 시작하지 않고 [^\n]*ralph-reviewer[^\n]*\. 내지 않았으면 [^\n]*ralph-state\.mjs" start --dir "<g>"/);
+});
+
+// ── what the record of a consent on the plan may not say ─────────────────────
+
+const put = (c, name, body) => { const file = join(c.dir, name); writeFileSync(file, JSON.stringify(body)); return file; };
+const consent = (c, more = {}, note = "Architect CLEAR, Critic APPROVE") => event(c, "--stage", "plan", "--status", "note", "--file", put(c, ".event.json", { verdict: { by: c.codex ? "banker-plan" : "ralplan", result: "APPROVE", note }, ...more }));
+const WAITING = { checklist: [{ item: "목업과 구현, 수용 시험 미실행", why: "이번 턴에서 아직 도달하지 않음" }] };
+
+for (const codex of [false, true]) {
+  test(`work whose turn has not come is sent back twice, then taken (${codex ? "Codex" : "Claude Code"})`, () => {
+    const c = chain("plan", { codex });
+    const first = consent(c, WAITING, "합의함. ralph-qa 계획 검토는 미실행");
+    assert.equal(first.code, 2);
+    assert.match(first.err, /하지 않은 일로 적었습니다\(시험, 목업, 구현, ralph-qa 의 계획 검토\)/);
+    assert.match(first.err, /그 항목과 문장만 빼고[^\n]*많아야 2번, 지금 1번째/);
+    assert.ok(existsSync(join(c.dir, ".event.json")), "the file is there to be put right");
+    assert.match(consent(c, WAITING).err, /지금 2번째/);
+    assert.equal(consent(c, WAITING).code, 0, "there is an end to it");
+  });
+}
+
+test("what is really left out, a stop and a skipped stage may say so", () => {
+  const c = chain("plan");
+  assert.equal(consent(c, { checklist: [{ item: "OS 시험 미검증: linux", why: "--boxes=none" }, { item: "웹 조사를 하지 않음", why: "--skip=research" }] }).code, 0);
+  const user = chain("plan", { auto: false });
+  assert.equal(event(user, "--stage", "plan", "--status", "stopped", "--file", put(user, ".event.json", { reason: "사용자가 멈추라고 함", ...WAITING })).code, 0);
+  const less = chain("plan"), run = join(less.dir, "run.json");
+  writeFileSync(run, JSON.stringify({ ...JSON.parse(readFileSync(run, "utf8")), skip: ["mock"] }));
+  assert.equal(consent(less, { checklist: [{ item: "목업 미실행" }] }).code, 0);
+});
+
+/** The reviewers of a plan, one after the other: [who, line, start, end] in seconds from now. */
+function reviewed(c, ...seats) {
+  const later = (s) => new Date(Date.now() + s * 1000).toISOString(), write = (file, rows) => writeFileSync(file, rows.map((r) => `${JSON.stringify(r)}\n`).join(""));
+  if (c.codex) told(c, "", { command: "cat /x/ralph-qa/references/codex-plan.md" }, "# x");
+  else told(c, "Skill", { skill: "oh-my-claudecode:ralplan" }, "ok");
+  const dir = c.codex ? join(c.record, "..") : join(c.record.replace(/\.jsonl$/, ""), "subagents");
+  mkdirSync(dir, { recursive: true });
+  seats.forEach(([who, line, from, to], i) => {
+    if (c.codex) {
+      const round = 1 + seats.slice(0, i).filter((s) => s[0] === who).length;
+      write(join(dir, `rollout-s${i}.jsonl`), [{ type: "session_meta", timestamp: later(from), payload: { id: `s${i}`, session_id: ME, parent_thread_id: ME, agent_path: `/root/plan_${who}_r${round}` } },
+        { type: "event_msg", timestamp: later(to), payload: { type: "task_complete", last_agent_message: line } }]);
+      return;
+    }
+    const row = (s, type, text) => ({ timestamp: later(s), type, message: { id: `m${i}`, role: type, content: [{ type: "text", text }] } });
+    writeFileSync(join(dir, `agent-r${i}.meta.json`), JSON.stringify({ agentType: `oh-my-claudecode:${who}`, description: `${who} ${i}` }));
+    write(join(dir, `agent-r${i}.jsonl`), [row(from, "user", "x"), row(to, "assistant", line)]);
+  });
+  return c;
+}
+const [CLEAR, ITERATE, APPROVE] = ["architectStatus: CLEAR", "VERDICT: ITERATE", "VERDICT: APPROVE"];
+const ROUND1 = [["architect", CLEAR, 1, 5], ["critic", ITERATE, 2, 6]];
+
+for (const codex of [false, true]) {
+  test(`a plan mended after ITERATE and shown to the Critic alone is no consent: twice sent back, then taken and told (${codex ? "Codex" : "Claude Code"})`, () => {
+    const c = reviewed(chain("plan", { codex }), ...ROUND1, ["critic", APPROVE, 8, 9]);
+    assert.match(c.now(), /뒤에 고친 계획을 Critic 만 다시 봤음\. 같은 계획을 Architect 에게도 보임/);
+    for (const nth of [1, 2]) {
+      const { code, err } = consent(c);
+      assert.equal(code, 2);
+      assert.match(err, new RegExp(`모두 다시 봐야 합니다\\([^)]*지금 ${nth}번째\\)[^]*"VERDICT: ITERATE" 뒤에 고친 계획을 Critic 만`));
+    }
+    assert.equal(consent(c).code, 0);
+    assert.match(human(c), /고친 계획을 Architect 에게 다시 보이지 않고 합의로 적음\. 까닭: 검토자의 기록에 /);
+    const both = reviewed(chain("plan", { codex }), ...ROUND1, ["architect", CLEAR, 7, 9], ["critic", APPROVE, 8, 10]);
+    assert.match(both.now(), /Critic 이 승인했음/);
+    assert.equal(consent(both).code, 0, "both saw it");
+    assert.doesNotMatch(human(both), /다시 보이지 않고/);
+  });
+}
+
+test("the call for the Architect comes with it; asked after the Critic counts, and one round with no objection is a consent", () => {
+  const c = reviewed(chain("plan"), ...ROUND1, ["critic", APPROVE, 8, 9]), dir = join(c.repo, ".omc", "plans");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `ultra-chain-${c.dir.split(/[\\/]/).at(-1)}.md`), "# 계획\n");
+  const [call] = callsIn(consent(c).err);
+  assert.deepEqual([call.subagent_type, call.description], ["oh-my-claudecode:architect", "Architect 계획 검토 2회차"]);
+  assert.equal(consent(reviewed(chain("plan"), ...ROUND1, ["critic", APPROVE, 8, 9], ["architect", CLEAR, 10, 11])).code, 0);
+  assert.equal(consent(reviewed(chain("plan"), ["architect", CLEAR, 1, 5], ["critic", APPROVE, 2, 6])).code, 0);
+  assert.equal(consent(reviewed(chain("plan"), ["critic", ITERATE, 1, 3], ["architect", CLEAR, 2, 5], ["critic", APPROVE, 8, 9])).code, 2, "an Architect that was at work already saw the plan of before");
+  assert.equal(consent(chain("plan")).code, 0, "no reviewer on record: nothing can be told");
 });

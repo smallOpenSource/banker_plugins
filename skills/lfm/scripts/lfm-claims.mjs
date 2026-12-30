@@ -48,15 +48,18 @@ export function unbacked(cells, texts, quoted = () => []) {
 
 // "컷오버 결정을 명시한 자료는 PlanetScale에만 있음", "일치 기준은 Stripe 한 그룹에서만 찾음" 이 받은 글과 어긋난 결과가 둘 있었다. 견준 것은 표에 옮긴 구절뿐이다.
 // 모델이 적은 까닭을 받지 않고, 견준 만큼만 스크립트가 적는다
-const NO_SHARED = /^- *겹치는 관행 없음/, AS_SEEN = ' (표에 옮긴 구절에서 본 것까지만임)';
+export const UNMOVED = '같은 일로 가렸으나 공통 관행 표로 옮기지 못함';
+const NO_SHARED = new RegExp(`^- *(?:겹치는 관행 없음|${UNMOVED})`), AS_SEEN = ' (표에 옮긴 구절에서 본 것까지만임)';
 
 // "공통 관행" 절의 "겹치는 관행 없음" 줄들을 바꾼 글. views: 모든 관점, rows: 표의 줄 [{ group, views }], shared: 공통 관행이 있는 관점
-export function measuredGaps(part, views, rows, shared) {
+// apart: 같은 일로 가렸으나 표로 옮기지 못한 것 [{ name, views, groups }]. 그 관점은 겹치는 것이 없다고 하지 않는다. 한계에는 "두 그룹이 같은 일을 말한다고 적고" 라 하면서 겹치는 것이 없다고 한 결과가 있었다
+export function measuredGaps(part, views, rows, shared, apart = []) {
   const lines = part.split('\n'), told = lines.filter((l) => NO_SHARED.test(l)), end = part.includes('\r\n') ? '\r' : '';
   if (!told.length) return part;
-  const heads = told.map((l) => l.replace(/^[^:：]*[:：]/, '').split(/[,.(]/)[0]), named = views.filter((v) => heads.some((h) => h.includes(v)) && !shared.includes(v));
+  const heads = told.map((l) => l.replace(/^[^:：]*[:：]/, '').split(/[,.(]/)[0]), held = (v) => apart.filter((p) => p.views.includes(v)), named = views.filter((v) => (heads.some((h) => h.includes(v)) || held(v).length) && !shared.includes(v));
   const count = (v) => { const at = new Map(); for (const r of rows.filter((x) => !v || x.views.includes(v))) at.set(r.group, (at.get(r.group) ?? 0) + 1); return [...at].map(([g, n]) => `${g} ${n}개`).join(', ') || '없음'; };
-  const line = (v) => `- 겹치는 관행 없음: ${v || '모든 관점'}, 표에 옮긴 구절끼리만 견줌(${count(v)}). 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음${end}`;
+  const unmoved = (v) => `- ${UNMOVED}: ${v}, ${[...new Set(held(v).map((p) => `"${p.name}"(${p.groups.join(', ')})`))].join('; ')}${end}`;
+  const line = (v) => (v && held(v).length ? unmoved(v) : `- 겹치는 관행 없음: ${v || '모든 관점'}, 표에 옮긴 구절끼리만 견줌(${count(v)}). 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음${end}`);
   const said = named.length || shared.length ? named.map(line) : [line('')], at = lines.findIndex((l) => NO_SHARED.test(l)), rest = lines.filter((l) => !NO_SHARED.test(l));
   return [...rest.slice(0, at), ...said, ...rest.slice(at)].join('\n');
 }
@@ -68,6 +71,86 @@ export function measuredLimits(part, groups) {
   return part.split('\n').map((line) => {
     const own = line.replace(/\s*대신 읽은 것은 "다른 글" ?이라고 적음\.?/, '');
     return /^\s*- /.test(own) && !/^- (?:검사에서 걸린|확인하지 못해 뺀|모델 지식|그룹 \d)/.test(own) && only.test(own) && !own.includes(AS_SEEN) ? own.replace(/(\r?)$/, (m) => AS_SEEN + m) : own;
+  }).join('\n');
+}
+
+// ---------- 자료가 없다는 말 ----------
+
+// "롤백과 읽기 전환 뒤 이전 저장소 정리에 대한 1차 자료는 찾지 못했다" 고 손으로 적은 결과가 있었다. 연 글의 한 편이 바로 그 내용이고, 같은 한계에 스크립트가 "받은 글이 말한다고 적고 근거 표로 옮기지 않음" 이라 적었다.
+// 못 찾은 방법은 스크립트가 표와 답에 적는다. 그래서 손으로 적은 말은 그 기록과 맞을 때만 남긴다
+const NOT_FOUND = '(?:(?:찾지|발견하지|찾아내지) ?못|못 ?찾|찾을 ?수 ?없|발견되지 ?않)';
+const THING = '(?:자료|근거|관행|방법|방식|구절|대목|절차|단계|설명|내용|기준|언급|문서|규정|수치)';
+const PLACE = '(?:본문|글|쪽|문서|자료|원문|출처|README)(?:들)?';
+const ABSENT = [new RegExp(NOT_FOUND), new RegExp(`${THING}[이가은는도]? ?(?:[^\\s:]+ )?없(?=[음다었어고으는습])`), new RegExp(`${PLACE} ?에(?:서|선)?[는도]? (?:[^.]{0,40} )?없(?=[음다었어고으는습])`, 'i')];
+const OTHER_CHECK = /사례|실패|반대|사후|사고|장애|기록|주소|공통 관행/; // 다른 검사가 보거나, 연 글에 있는지를 말하지 않는 것
+const MEASURED = /옮긴 구절[이은]? ?없|옮기지 ?(?:못|않)|다 가리지 ?못/; // 표를 두고 한 말
+const NOTED_BY = /^\s*- *(?:검사에서 걸린|확인하지 못해 뺀|적용 판정이 없는|뺀 관행|원문과 대조하지)/;
+const ITEMS = /^\s*- *(?:모델 지식|웹 검색|읽지 못한 1차 자료|열지 않은 1차 자료)/; // 제 자리의 말이 따로 있는 줄. 첫 문장은 보지 않고, 나머지는 기록과 어긋날 때만 짚는다
+const LABEL = /["'\u201c]?(?:자료 못 찾음|(?:자료를 )?(?:못 찾은|찾지 못한))["'\u201d]? ?(?:이?라고|으로|은|방법|항목|관행|칸)[^:：]{0,6}[:：]?/g; // 표의 칸을 부르는 말
+const GENERIC = /(?:^| )(?:계획|방법|절차|방식|전략|패턴|기반|기법|류|plan(?:ning)?|strategy|pattern|based)(?= |$)/gi;
+
+const piecesOf = (line) => line.split(/(?<=[.;])\s+/);
+const bareOf = (s) => s.replace(/\*\*|`/g, '').replace(LABEL, ' ').replace(/\([^()]*\)/g, '');
+const isAbsent = (s) => { const own = bareOf(s); return !OTHER_CHECK.test(own) && !MEASURED.test(s) && ABSENT.some((re) => re.test(own)); };
+
+// "찾지 못함" 은 조사를 두고 한 말이고 "본문에 없음" 은 글을 두고 한 말이다. 앞의 말만 한 문장과 표를 두고 한 문장을 뺀 줄
+export const withoutNotFound = (line) => piecesOf(line).filter((s) => !MEASURED.test(s) && !(isAbsent(s) && new RegExp(NOT_FOUND).test(bareOf(s)) && !/없[음다었어고으는습]|확인하지 ?못/.test(bareOf(s)))).join(' ');
+
+// 없다고 한 것의 이름. "롤백에 대한 1차 자료는 이번 조사에서 찾지 못함" 은 "롤백"
+const WHERE = new RegExp(`(?:이번 |이 )?조사에서[는도]? ?|(?:(?:이 |위 )?(?:세|두|네|\\d+) ?(?:그룹|곳)의 ?)?(?:1차 |받은 |연 |읽은 )*(?:세 그룹 )?${PLACE} ?(?:에(?:서|선)?|(?:구절)?로)[는도]? ?`, 'gi');
+const TAIL = new RegExp(`(?:에 ?(?:대한|관한))? *(?:(?:문서화된|직접|그룹|1차|원문) )*(?:(?:자료|근거|구절|설명|언급|대목|내용)[을를은는이가도]?)? *(?:${NOT_FOUND}|없[음다었어고으는습]).*$`);
+export function aboutOf(said) {
+  const own = bareOf(said).replace(/^\s*- */, '').replace(/^.*?(?:(?:이며|하며|이고|하고),|(?:으나|지만|는데),?) (?=.*(?:못|없))/, '').replace(/^(?:단|다만|그래서|또|또한|그리고),? /, '');
+  return own.replace(WHERE, '').replace(TAIL, '').replace(/[\s:：,]+$/, '').replace(/^[^:：/]*[:：] /, '').replace(new RegExp(`(${THING})[이가]$|([^\\s])(?:은|는|을|를|의)$`), '$1$2').trim();
+}
+
+// 방법의 이름과 찾은 말을, 한계의 글에서 찾을 꼴로. 흔한 말("계획", "기반")은 떼고 본다
+function namesOf({ method, words }) {
+  const parts = [method.replace(/[()]/g, ','), ...words].flatMap((w) => w.split(/[과와] |, ?|\/| 및 | and /)).map((p) => p.replace(GENERIC, ' ').trim());
+  return [...new Set(parts.map(fold))].filter((p) => p.length > 1).sort((a, b) => b.length - a.length);
+}
+// 없다고 한 것이 모두 그 방법들의 이름인가. "롤백과 이전 저장소 정리" 에서 뒤의 것이 표에 없으면 모르는 말이다
+const ALL_OF_THEM = /^(?:(?:이|위|세|두|네|나머지|\d+) ?(?:개 ?|가지 ?)?)?방법(?:들)?$/; // "세 방법은 자료를 찾지 못해" 는 표의 못 찾은 방법을 모두 부르는 말이다
+const allNamed = (about, names) => about.split(/[과와] |, ?| 및 |그리고 /).map(fold).filter(Boolean).every((p) => names.some((n) => p.includes(n)));
+
+// 한계에 손으로 적은 "자료 없음" 가운데 남기지 않을 것 [{ said, about, method, urls, open }]. method 가 없으면 어느 방법을 말하는지 몰라 맞는지 알 수 없는 말이다
+// inTable: 근거 표에 관행이 있는 방법을 없다고 한 문장인가. 그러면 { said, about, inTable: true }
+// methods: 자료를 못 찾았다는 방법 [{ method, words, found, open }]. found 는 그 방법을 말한다고 적은 줄, open 은 가리지 못한 줄 [{ group, url }]. 아직 가리기 전이면 둘 다 없다
+export function lackingClaims(body, methods, groups, inTable = () => false) {
+  const named = methods.map((m) => ({ ...m, names: namesOf(m) }));
+  return body.split(/\r?\n/).filter((l) => /^\s*- /.test(l) && !NOTED_BY.test(l)).flatMap((l) => piecesOf(l).slice(ITEMS.test(l) ? 1 : 0).flatMap((said) => {
+    if (inTable(said)) return [{ said, about: aboutOf(said), inTable: true }];
+    if (!isAbsent(said)) return [];
+    const about = aboutOf(said), flat = fold(about), all = ALL_OF_THEM.test(about), mine = named.filter((m) => all || m.names.some((n) => flat.includes(n)));
+    const at = groups.filter((g) => said.includes(g.split(/[\s(]/)[0])), here = (hits = []) => [...new Set(hits.filter((h) => !at.length || at.includes(h.group)).map((h) => h.url))];
+    const wrong = mine.map(({ method, found, open }) => ({ said, about, method, urls: here(found), open: here(open) })).find((m) => m.urls.length || m.open.length);
+    if (wrong) return [wrong];
+    return ITEMS.test(l) || !flat || all || allNamed(about, mine.flatMap((m) => m.names)) ? [] : [{ said, about }];
+  }));
+}
+
+const quoted = (s) => `"${s.replace(/^\s*- */, '').trim()}"`;
+// 돌려보낼 글. 그대로 옮길 문장을 하나 준다
+export function lackingSay({ said, about, method, urls = [], open = [] }) {
+  if (urls.length) return `한계: 받은 글과 어긋나는 말: ${quoted(said)}. 앞에서 "${method}" 을 말하는 줄이 받은 글에 있다고 적었음(${urls.join(' , ')}). 이 문장으로 바꾸거나 뺌: "${method}: 받은 글에 말하는 줄이 있으나 근거 표로 옮기지 못함"`;
+  if (open.length) return `한계: 확인하지 않은 말: ${quoted(said)}. "${method}" 을 말하는지 가리지 못한 줄이 받은 글에 있음(${open.join(' , ')}). 이 문장으로 바꾸거나 뺌: "${method}: 받은 글에 말하는 줄이 있는지 다 가리지 못함"`;
+  return `한계: 연 글에 정말 없는지 확인하지 않은 말: ${quoted(said)}. 그 내용의 구절이 근거 표에 없으면 이 문장으로 바꿈: "${about}: 근거 표에 옮긴 구절이 없음(연 글에 없다는 뜻이 아님)". 있으면 이 문장을 뺌. 자료를 못 찾은 방법은 스크립트가 표와 답에 적으므로 한계에 손으로 적지 않음`;
+}
+
+// 끝내 고치지 않아 스크립트가 뺀 문장을 알리는 한계의 줄들
+export function lackingLeft(claims) {
+  const kinds = [[(c) => c.inTable, '근거 표에 관행이 있음'], [(c) => c.urls?.length, '받은 글에 말하는 줄이 있음'], [(c) => !c.inTable && !c.urls?.length, '연 글에 정말 없는지 확인하지 않은 말임']];
+  return kinds.map(([is, why]) => [claims.filter(is), why]).filter(([list]) => list.length).map(([list, why]) => ({ line: `한계에 자료가 없다고 손으로 적은 문장 ${list.length}개를 뺌: ${why}(${[...new Set(list.map((c) => c.method ?? c.about))].join('; ')})` }));
+}
+
+// 그 문장들을 뺀 글. 남는 말이 없으면 줄도 뺀다
+export function withoutClaims(body, claims) {
+  const gone = new Set(claims.map((c) => c.said));
+  return body.split('\n').flatMap((l) => {
+    const pieces = piecesOf(l.replace(/\r$/, '')), kept = pieces.filter((s) => !gone.has(s));
+    if (kept.length === pieces.length) return [l];
+    const text = kept.join(' ').replace(/^\s*- */, '');
+    return text.trim() ? [`${/^\s*- /.exec(l)?.[0] ?? ''}${text}${l.endsWith('\r') ? '\r' : ''}`] : [];
   }).join('\n');
 }
 
@@ -90,4 +173,101 @@ export function ownerless(rows, items) {
       return bare || !parts.some(owned) ? [{ at, name: first, who, said: (bare ?? text).trim() }] : [];
     });
   });
+}
+
+// ---------- 누구의 글인가 ----------
+
+// 제3자의 안내 사이트와, 개인이 갈라 낸 저장소에 바깥 사람이 올린 PR 을 "GitHub (gh-ost)" 의 근거로 단 결과가 둘 있었다. 앞의 검사는 그룹의 이름이 표에 있는지만 보았다.
+// 도구의 이름은 남의 글에도 있으므로 주소의 주인(호스트, 저장소면 그 주인)과, 받은 쪽에 적힌 게시자와 필자로 가린다. 모델이 적은 선정 근거는 보지 않는다
+const FORGE = /^(?:www\.|api\.|raw\.|gist\.)?(github|gitlab|bitbucket|codeberg)\.(?:com|org)$/, RAW = /^(?:raw|gist)\.githubusercontent\.com$/;
+const FORGE_OWN = /^(?:about|blog|features|enterprise|security|resources|customer-stories|readme|solutions|topics|orgs|marketplace|explore|collections|site)$/; // 저장소의 주인이 아니라 사이트 자신의 자리
+const BY_PATH = /^(?:medium\.com|dev\.to|velog\.io|brunch\.co\.kr|blog\.naver\.com|docs\.rs|npmjs\.com|pypi\.org|crates\.io|hub\.docker\.com|youtube\.com)$/; // 첫 경로가 주인이나 꾸러미인 곳
+const BY_HOST = /\.(?:github\.io|gitlab\.io|medium\.com|substack\.com|wordpress\.com|blogspot\.com|tistory\.com|readthedocs\.io|hashnode\.dev|netlify\.app|vercel\.app|pages\.dev|notion\.site)$/; // 앞 마디가 주인인 곳
+const ANY_GROUP = /^(?:the|and|of|for|by|engineering|engineers?|teams?|blog|labs?|groups?|projects?|foundation|community|documentation|docs|official|authors?|maintainers?|developers?|online|open|source|data|databases?|migrations?|schemas?|services?|platforms?|infrastructure|systems?|tools?|toolkit|software|design|research|security|web|cloud|inc|corp|llc|ltd)$/;
+
+// { key: 견줄 주인, labels: 주인의 이름으로 볼 마디, forge: 저장소를 두는 곳의 이름, repo }. 주소가 아니면 null
+export function ownerOf(address) {
+  let url;
+  try { url = new URL(address.replace(/^https?:\/\/web\.archive\.org\/web\/[^/]+\/(?=https?:)/, '')); } catch { return null; }
+  const host = url.hostname.toLowerCase().replace(/^www\./, ''), parts = url.pathname.split('/').filter(Boolean).map((p) => p.toLowerCase());
+  const forge = RAW.test(host) ? 'github' : FORGE.exec(host)?.[1], at = forge && host.startsWith('api.') && parts[0] === 'repos' ? 1 : 0;
+  if (forge && parts[at] && !FORGE_OWN.test(parts[at])) return { key: `${forge}:${parts[at]}`, labels: [parts[at]], forge, repo: parts[at + 1] ?? '' };
+  if (BY_PATH.test(host)) { const own = parts.find((p) => !/^(?:package|packages|project|crates|r|u|c|channel|user)$/.test(p)) ?? ''; return { key: `${host}/${own}`, labels: [own.replace(/^@/, '')] }; }
+  if (BY_HOST.test(host)) return { key: host, labels: [host.split('.')[0]] };
+  const names = host.split('.'), size = /^(?:com?|or|org|ac|go|ne|net|gov|edu)$/.test(names[names.length - 2] ?? '') && names.length > 2 ? 3 : 2;
+  return { key: names.slice(-size).join('.'), labels: names.slice(0, -1) };
+}
+
+// 그룹의 이름에서 누구인지 가리키는 말. all 은 괄호 안까지, head 는 괄호 밖만
+const tokens = (s) => (s.match(/[\p{L}\p{N}][\p{L}\p{N}.+_-]*/gu) ?? []).filter((w) => !ANY_GROUP.test(w.toLowerCase())).map(fold).filter((w) => w.length > 1);
+function groupNames(group) {
+  const head = group.replace(/\([^()]*\)/g, ' '), whole = [head, ...(group.match(/\(([^()]*)\)/g) ?? [])].map(fold).filter((w) => w.length > 3);
+  const initials = (head.match(/(?<![\p{L}\p{N}])[A-Za-z]/gu) ?? []).join('').toLowerCase();
+  return { all: tokens(group), head: tokens(head), whole, initials: initials.length > 3 ? initials : '' };
+}
+// 주소의 한 마디가 그 이름인가. 짧은 말은 같아야 하고, 긴 말은 앞이나 뒤에 붙어도 된다(gitlab-org, netflixtechblog)
+const namedBy = (label, names) => [...names.all, ...names.whole].some((w) => label === w || (w.length > 3 && (label.startsWith(w) || label.endsWith(w))) || (label.length > 4 && w.startsWith(label))) || (names.initials !== '' && label === names.initials);
+
+// 받은 쪽에 적힌 게시자의 이름들: 제목의 마지막 마디, JSON-LD 의 publisher, 저작권 줄
+function publishersOf({ title = '', text = '' }) {
+  const last = title.split(/\s+[|\u00b7\u2022\u2013\u2014-]\s+/).slice(1).pop() ?? '';
+  return [last, ...[...text.matchAll(/publisher"?\s*:\s*\[?\s*\{[^{}]*?"?name"?\s*:\s*"([^"\n{}]+)/g)].map((m) => m[1]), ...(text.match(/(?:\u00a9|\(c\)|copyright)[^\n]{0,80}/gi) ?? [])].filter(Boolean);
+}
+// 쪽에 필자가 그 그룹 사람이라고 적혀 있는가: "Jane Doe is an engineer at Stripe"
+const PLACE_OF = /^[^\n]{0,120}?(?:\b(?:at|with|for|from)\b|@)\s*(?:the\s+)?([^\n]{2,40})/i;
+const worksFor = (text, author, names) => text.split(author).slice(1).some((after) => tokens(PLACE_OF.exec(after)?.[1] ?? '').slice(0, 1).some((w) => names.head.includes(w)));
+
+// 그 그룹이 낸 글이라고 주소의 이름으로, 또는 받은 쪽의 글로 확인되는가
+const byAddress = (group, owner) => owner.labels.map(fold).some((l) => l && namedBy(l, groupNames(group)));
+function confirmed(group, owner, page) {
+  const names = groupNames(group), by = page.authors ?? [];
+  if (byAddress(group, owner)) return true;
+  if (by.some((a) => fold(group).includes(fold(a)) || worksFor(page.text ?? '', a, names))) return true;
+  if (owner.forge) return Boolean(owner.repo) && names.head.includes(fold(owner.repo)) && !names.all.includes(owner.forge) && !/\bforked from\b/i.test(page.text ?? '');
+  return publishersOf(page).some((p) => tokens(p).some((w) => names.head.includes(w)));
+}
+
+// 고른 그룹이 낸 글로 확인되지 않은 줄 [{ row, url, owner }]. rows: [{ group, urls }], groups: [{ group, url }], pageOf: 주소 -> { title, text, authors }
+// 이름이 든 주소를 하나도 달지 않은 그룹은 "고른 그룹" 표의 주소와 주인이 같으면 받는다(주소에 이름이 없는 단체). 저장소를 두는 곳의 이름을 단 그룹은 그 이름의 주인이어야 한다
+// barred: 앞에서 걸린 주인 [{ key, group: 그 글을 단 그룹, known: 그때의 그룹들 }]. 걸린 글을 새로 세우거나 이름을 바꾼 그룹에 달아 남기지 못하게, 그때 있던 그룹의 것으로 확인될 때만 받는다
+export function foreignRows(rows, groups, pageOf, barred = []) {
+  const sure = (group, url) => { const owner = ownerOf(url); return !owner || confirmed(group, owner, pageOf(url)); };
+  const own = new Map(groups.map(({ group, url }) => {
+    const mine = [...new Set([...rows.filter((r) => r.group === group).flatMap((r) => r.urls), url])].filter((u) => ownerOf(u) && sure(group, u));
+    return [group, { keys: mine.map((u) => ownerOf(u).key), named: mine.some((u) => byAddress(group, ownerOf(u))), authors: mine.flatMap((u) => pageOf(u).authors ?? []), base: ownerOf(url) }];
+  }));
+  const mine = (group, url) => {
+    const owner = ownerOf(url), { keys, named, authors, base } = own.get(group), bars = barred.filter((b) => b.key === owner?.key);
+    if (!owner || (bars.length && !bars[0].known.includes(group))) return !owner;
+    if (keys.includes(owner.key) || (pageOf(url).authors ?? []).some((a) => authors.includes(a))) return true;
+    return !named && !bars.some((b) => b.group === group) && base?.key === owner.key && !groupNames(group).all.includes(owner.forge);
+  };
+  return rows.filter((r) => own.has(r.group)).flatMap((row) => { const url = row.urls.find((u) => !mine(row.group, u)); return url ? [{ row, url, owner: ownerOf(url) }] : []; });
+}
+
+// 돌려보낼 글. 같은 그룹과 주소의 줄은 한 줄로 모은다. name: 줄을 부르는 말을 내는 함수
+export function foreignSay(list, name) {
+  const at = new Map();
+  for (const f of list) { const key = [f.row.group, f.url, f.row.quote === undefined].join('\n'); at.set(key, [...(at.get(key) ?? []), f]); }
+  return [...at.values()].map((same) => {
+    const [{ row, url, owner }] = same, whose = owner.forge ? `${owner.forge} 저장소의 주인 ${owner.labels[0]}` : `${owner.key} 의 글`;
+    if (row.quote === undefined) return `${name(row)}: "${row.group}" 의 주소로 확인되지 않음: ${url} (${whose}). 그 그룹이 낸 저장소나 문서, 블로그의 주소로 바꿈`;
+    return `${same.map((f) => name(f.row)).join(', ')}: "${row.group}" 이 낸 글로 확인되지 않음: ${url} (${whose}). 그 그룹의 이름이나 도구를 다룬 남의 글은 근거가 아님. "${row.group}" 의 저장소, 문서, 블로그에서 같은 대목을 열어 주소와 구절을 함께 바꿈. 그런 대목이 없으면 이 줄을 지움. 그룹의 이름을 바꾸거나 이 글을 낸 곳을 새 그룹으로 세워 남기지 않음`;
+  });
+}
+
+// ---------- 전제 ----------
+
+export const LEAKED = /[.;,]?[ \t]*가정이면 가정이라고 적음\.?/g; // 틀의 안내문이 결과의 전제와 조정 까닭에 그대로 남은 세션이 있었다
+export const leakProblem = (text) => (text.search(LEAKED) < 0 ? '' : '틀의 안내문이 결과에 남음: "가정이면 가정이라고 적음". 전제 줄과 적용 항목에서 그 말을 지우고, 사용자가 말하지 않은 전제마다 끝에 "(가정)" 을 붙임');
+const MARKED = /가정|미정|미상|미지정|미확인|추론|추정|정해지|정해져|정해야|정하지|모름|모르|알 ?수 ?없|언급|말하지|주어지|요청|사용자(?:가|의| 말| 지정)|지시|명시|저장소(?:에서| 맥락)|README|package\.json|확인(?:함|해야)|보류/; // 정해지면 다시 본다는 말은 전제가 아니라 덧붙인 말이다
+// 사용자가 말한 것인지 가정인지 적지 않은 전제들. ";" 과 문장으로만 나눈다. 쉼표로 이은 것은 표시 하나를 함께 쓴다
+export function unmarked(premise) {
+  const own = premise.replace(LEAKED, '');
+  if (/^\s*(?:모두 |전부 )?가정\s*[:：]|(?:모두|전부) 가정/.test(own)) return [];
+  return own.split(/;|(?<=[^\d\s])\.(?=\s|$)/).map((s) => s.trim()).filter((s) => fold(s).length > 1 && !MARKED.test(s));
+}
+export function unmarkedSay(premise) {
+  const bare = unmarked(premise).map((s) => `"${s}"`).join(', ');
+  return bare ? [`적용 대상 전제: 사용자가 말한 것인지 가정인지 적지 않은 것이 있음: ${bare}. 저마다 끝에 하나를 붙임: 요청에 그 말이 있으면 "(요청)", 저장소에서 보았으면 "(저장소에서 확인)", 아니면 "(가정)"`] : [];
 }

@@ -525,6 +525,11 @@ test('after checkpoint 1 a command ends with the next phase and where the next q
   assert.equal(rs.goOn(dir), '', 'a failure is told as it is');
   upTo('previews', 'modify');
   assert.match(rs.goOn(dir), /^다음 단계: 확인 2\.[^\n]*draft open[^\n]*checkpoint open 2\n/);
+  mkdirSync(join(dir, 'checkpoint-2'));
+  for (const [method, opened] of [['not-tried', false], ['path-only', true], ['browser', true]]) {
+    rs.writeJson(join(dir, 'checkpoint-2/manifest.json'), { opened: { method } });
+    assert.equal(rs.goOn(dir).startsWith(`다음 단계: 확인 2. 그 단계의 명령: ${rs.toCheckpointTwo(dir)}\n`), opened, method);
+  }
   rs.openCheckpoint(dir, 2);
   assert.equal(rs.goOn(dir), '', 'checkpoint 2 waits for its answer');
   rs.closeCheckpoint(dir, 2);

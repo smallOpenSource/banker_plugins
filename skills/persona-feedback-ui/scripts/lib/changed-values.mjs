@@ -1,6 +1,7 @@
 // changed-values.mjs: which values of the page as it was the change sets replace, read from their edits.
-//   changedValues(base, entries)   [{ items, name, before, after }] of [{ items: ['S01-1'], edits }]. before and after are
-//                                  lists of what is gone and of what came for it, [] when nothing of that kind came
+//   changedValues(base, entries)   [{ items, name, before, after, made }] of [{ items: ['S01-1'], edits }]. before and after
+//                                  are lists of what is gone and of what came for it, [] when nothing of that kind came.
+//                                  made: code puts the new value together, so that before and after are parts of a text
 //   valueLine(change)              one of them for a reader: 입력값 "3/4" 대신 "12/29"
 //   changedHere(runDir)            those of the approved sets and records, or before an answer to checkpoint 2 those of the
 //                                  recommended options. { items, held, line }, held: only when the user approves it
@@ -11,10 +12,12 @@
 //   textDiff(a, b)                 { cur, aft }: the texts that one list has more often than the other, or null when none
 //   quoted(list)                   the first of them in quotes, long ones cut, and how many there are besides
 //   saysOf(texts, words)           whether `words` name a text that came, or where none came one that is gone
+//   deniesOf(texts, words)         whether `words` say that something stayed or was not done, and nowhere what changed
 // A change set gave a date field another date, which its item had not asked for. The slides said that the date had stayed,
 // and the user was told nothing. Nothing here judges a change: it is put before the one who looks and before the user.
 // Another wrote the state of a seat in the place of its floor, and nobody learned that the floor was gone.
-// The edits are read as text and not run, so a value that new code makes shows as gone.
+// The edits are read as text and not run, so a value that new code makes shows as gone. What code puts together with
+// words is taken from the measured page, where there is one: a report told a reader that a button now said 선택') + '.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chooseSets, documentText, orderRecords } from './change-set.mjs';
@@ -23,28 +26,46 @@ import { filledIn, hashJson } from './run-state.mjs';
 import { DOC_ITEM, groupBy, loadRun } from './schema.mjs';
 
 const AROUND = 400, LONG = 60, MANY = 4;
-/** Where a value stands: a comment, an attribute, the words between two tags, a string of a script, a tag, a number, a word. */
-const TOKEN = /<!--[^]*?-->|(?<attr>[\w:@.-]+)\s*=\s*(?<value>"[^"<]*"|'[^'<]*')|(?<=(?:^|<\/?[a-z])[^<>]*>)(?<text>[^<>]+)(?=<\/?[a-z])|(?<string>"[^"<\n]*"|'[^'<\n]*'|`[^`<]*`)|<\/?[a-z][\w-]*|(?<number>(?<![\w.])\d+(?:\.\d+)?(?![\w.]))|(?<word>[\p{L}_$][\p{L}\p{N}_$-]*)/giu;
+/** Where a value stands: a comment, an attribute, the words between two tags with the code among them, a string of a script, a tag, a number, a word. */
+const TOKEN = /<!--[^]*?-->|(?<attr>[\w:@.-]+)\s*=\s*(?<value>"[^"<]*"|'[^'<]*')|(?<=(?:^|<\/?[a-z])[^<>]*>)(?<text>(?:[^<>]|=>|\s[<>]=?\s)+)(?=<\/?[a-z])|(?<string>"[^"<\n]*"|'[^'<\n]*'|`[^`<]*`)|<\/?[a-z][\w-]*|(?<number>(?<![\w.])\d+(?:\.\d+)?(?![\w.]))|(?<word>[\p{L}_$][\p{L}\p{N}_$-]*)/giu;
 const FLAGS = ['checked', 'selected', 'disabled', 'readonly', 'required', 'hidden', 'multiple'];
 /** How a thing looks or is called in the code. The pictures show the first, and nobody reads the second. */
 const LOOKS = /^(?:class(?:Name)?|style|id|for|size|rows|cols|width|height|d|points|viewbox|fill|stroke[\w-]*|c?[xyr][12]?|r[xy]|transform|data-mx[\w-]*|aria-(?:labelledby|describedby|controls|owns))$/i;
 const NAMES = { value: '입력값', placeholder: '입력란의 안내 글', 'aria-label': '읽어 주는 이름', alt: '그림의 설명', href: '링크 주소', text: '글자', string: '코드의 글', number: '코드의 숫자', flag: '설정' };
 
-/** Code between the words of a markup string: ' + name + ' or ${name}. The words that it may put there are words too. */
-const CODE = /(["'`])\s*\+[^]*?\+\s*\1|\$\{[^{}]*\}/g, WRITTEN = /([=!]=\s*)?(["'`])([^"'`]*)\2/g;
-const codeIn = (text) => [...text.matchAll(CODE)].map(([code]) => code.replace(/^["'`]\s*\+|\+\s*["'`]$/g, ''));
-const wordsIn = (text) => [...text.split(CODE).filter((_, i) => i % 2 === 0), ...codeIn(text).flatMap((code) => [...code.matchAll(WRITTEN)].filter((m) => !m[1]).map((m) => m[3]))];
-
 const bare = (s) => s.replace(/\s+/g, ' ').trim();
-/** The names in the code between words. One that is gone took what it showed with it. They are no words for a reader. */
-const namesIn = (text) => codeIn(text).flatMap((code) => (code.replace(/(["'`])[^"'`]*\1/g, ' ').match(/[A-Za-z_$][\w$]*(?:\.[\w$]+)*/g) ?? []));
+/** Where code begins in a markup string: ' + name + ' or ${name}. */
+const CODE = /["'`]\s*\+|\$\{/, HOLE = /\$\{((?:[^{}]|\{[^{}]*\})*)(?:\}|$)/;
+/** A string of code with what stands before it. The last one may have no end: the markup goes on in it. */
+const WRITTEN = /([=!]=\s*|[\w$]\s*[([]\s*)?(["'`])((?:\\[^]|(?!\2)[^\\])*)(?:\2|$)/g;
+/** 'full' in s.state === 'full', and the names in $("day") and s["name"]. Nobody reads them on the page. */
+const isName = (before = '', value) => /=/.test(before) || (before !== '' && /^[#.]?[a-z][\w-]*$/.test(value));
+const joined = (parts) => ({ words: parts.flatMap((p) => p.words), names: parts.flatMap((p) => p.names) });
+/**
+ * { words, names } of a text of the markup. names are those in the code between the words. One that is gone took what it
+ * showed with it. They are no words for a reader, but the strings of the code are: it may put them there.
+ */
+function partsOf(text) {
+  const code = CODE.exec(text);
+  if (!code) return { words: [text], names: [] };
+  if (code[0] === '${') return joined(text.split(HOLE).map((part, i) => (i % 2 ? codeParts(part) : { words: [part], names: [] })));
+  return joined([{ words: [text.slice(0, code.index)], names: [] }, codeParts(text.slice(code.index + code[0].length))]);
+}
+function codeParts(code) {
+  const names = code.replace(WRITTEN, '$1 ').match(/[A-Za-z_$][\w$]*(?:\.[\w$]+)*/g) ?? [], strings = [...code.matchAll(WRITTEN)].filter((m) => !isName(m[1], m[3]));
+  return joined([{ words: [], names }, ...strings.map((m) => (m[2] === '`' ? partsOf(m[3]) : { words: [m[3].replace(/\\(["'])/g, '$1')], names: [] }))]);
+}
+/** The words of a text or an attribute as values, each with whether code puts it together with something else. */
+const wordsAs = (name, { words, names }) => words.map((w) => [name, bare(w), names.length > 0 || words.length > 1]);
 
 const inside = (literal) => bare(literal.slice(1, -1));
-/** [name, value] of what a part of TOKEN holds. In a script a number may be a value; elsewhere it is in the words. */
+/** What the pattern takes for a string when it begins at the end of one: " + (n > 1 ? ". */
+const BETWEEN = /^\s*[+)\]?:,;][^]*[+([?:,=]\s*$/;
+/** [name, value, made] of what a part of TOKEN holds. In a script a number may be a value; elsewhere it is in the words. */
 const VALUES = {
-  attr: (g) => (LOOKS.test(g.attr) ? [] : [[g.attr.toLowerCase(), inside(g.value)]]),
-  text: (g) => [...wordsIn(g.text).map((w) => ['text', bare(w)]), ...namesIn(g.text).map((n) => ['code', n])],
-  string: (g) => (/^[a-z][\w-]*$/.test(inside(g.string)) ? [] : [['string', inside(g.string)]]), // 'full' is a name in the code
+  attr: (g) => (LOOKS.test(g.attr) ? [] : wordsAs(g.attr.toLowerCase(), partsOf(inside(g.value)))),
+  text: (g) => { const parts = partsOf(g.text); return [...wordsAs('text', parts), ...parts.names.map((n) => ['code', n])]; },
+  string: (g) => (/^[a-z][\w-]*$/.test(inside(g.string)) || BETWEEN.test(inside(g.string)) ? [] : [['string', inside(g.string)]]), // 'full' is a name in the code
   number: (g, script) => (script ? [['number', g.number]] : []),
   word: (g, script) => (!script && FLAGS.includes(g.word) ? [['flag', g.word]] : []),
 };
@@ -87,8 +108,10 @@ export function changedValues(base, entries) {
     }));
     const lost = more(edits.flatMap((e) => e.was.map(([, v]) => v)), edits.flatMap((e) => e.now.map(([, v]) => v))); // the others only moved
     for (const { items, was, now } of edits) for (const name of new Set(was.map(([n]) => n))) {
-      const of = (list) => list.filter(([n]) => n === name).map(([, v]) => v), before = more(of(was), of(now)).filter((v) => lost.includes(v));
-      if (before.length) { const change = { items, name, before, after: more(of(now), of(was)) }; out.set(hashJson(change), change); }
+      const of = (list) => list.filter(([n]) => n === name).map(([, v]) => v), madeIn = (list) => list.filter(([n, , made]) => n === name && made).map(([, v]) => v);
+      const longer = of(was).filter((v) => madeIn(now).includes(v) && !madeIn(was).includes(v)); // the same word, now a part of a text
+      const before = [...new Set([...more(of(was), of(now)).filter((v) => lost.includes(v)), ...longer])];
+      if (before.length) { const change = { items, name, before, after: [...new Set([...longer, ...more(of(now), of(was))])], made: madeIn(now).length > 0 }; out.set(hashJson(change), change); }
     }
   }
   return [...out.values()];
@@ -96,7 +119,7 @@ export function changedValues(base, entries) {
 
 const cutTo = (v) => (v.length > LONG ? `${v.slice(0, LONG)}(뒤 줄임)` : v);
 export const quoted = (list) => [...list.slice(0, MANY).map((v) => `"${cutTo(v)}"`), ...(list.length > MANY ? [`그 밖 ${list.length - MANY}개`] : [])].join(', ');
-export const valueLine = ({ name, before, after }) => `${NAMES[name] ?? name} ${quoted(before)}${after.length ? ` 대신 ${quoted(after)}` : ' 없앰'}`;
+export const valueLine = ({ name, before, after }) => `${NAMES[name] ?? name} ${quoted(before)}${after.length ? ` 대신 ${quoted(after)}${before.some((v) => after.includes(v)) ? '(다른 말과 이어짐)' : ''}` : ' 없앰'}`;
 
 // ---------- what is gone from the screen ----------
 
@@ -111,6 +134,18 @@ export function saysOf({ cur, aft }, words) {
   const plain = (text) => wordsOf(text.normalize('NFC').toLowerCase()), [was, now] = [cur, aft].map((list) => list.flatMap(plain)), come = more(now, was), wanted = come.length ? come : more(was, now);
   const names = (t, w) => (w.length > ENOUGH ? t.startsWith(w.slice(0, ENOUGH)) : t.startsWith(w) && !/^\d/.test(t.slice(w.length)));
   return !wanted.length || plain(words).some((t) => wanted.some((w) => names(t, w)));
+}
+
+/** The parts of a sentence that say something of their own: "2층은 그대로 두고 | 상태를 덧붙임". */
+const CLAUSE = /[.,;\n]\s*|(?<=[가-힣](?:고|며|되|면서|지만|는데)|\s채로?)\s+/u;
+const NOT_DONE = /지(?:는|도)?\s*(?:않(?!으면|은|는)|못)|(?:변경|변화|차이)(?:한 것|된 것)?(?:은|는|이|가|도)?\s*없/, STAYED = /그대로|현재대로|지금(?:대로|처럼)|유지/;
+/** Words for a change of a text. One that only makes it larger or darker is none. */
+const TOLD = /덧붙|붙[이임여어인]|더[하한함해]|추가|바[꾸꿈꿨뀌뀐뀜꿔]|고[치친침쳐쳤]|달라|넣|없[애앤앰]|[뺐뺀뺌]|빼|지[우운움워]|함께|표시(?:[하한함해된됨]|\s*$)|적[어음]|알[려리림]|구분/;
+/** One clause that tells of the change is enough. A slide with the result 고침 said only that the text had stayed. */
+export function deniesOf(texts, words) {
+  const clauses = words.normalize('NFC').split(CLAUSE).filter(Boolean), done = clauses.filter((c) => !NOT_DONE.test(c));
+  if (done.length === clauses.length && !clauses.some((c) => STAYED.test(c))) return false;
+  return !done.some((c) => TOLD.test(c) && !STAYED.test(c)) && !saysOf(texts, done.join(' '));
 }
 
 /** 2층 and 3층 are one word here, and a time or a number none: those change with the data. What the source still writes is only not shown now. */
@@ -163,7 +198,7 @@ function readChanges(runDir, docs) {
 
 export function changedHere(runDir, docs = loadRun(runDir)) {
   const { entries, changes } = readChanges(runDir, docs), held = new Set(entries.filter((e) => e.held).flatMap((e) => e.items));
-  return changes.filter((c) => c.name !== 'code').map((c) => ({ items: c.items, held: c.items.some((id) => held.has(id)), line: valueLine(c) }));
+  return changes.filter((c) => c.name !== 'code').map((c) => ({ items: c.items, held: c.items.some((id) => held.has(id)), line: valueLine(asShown(docs, c)) }));
 }
 
 const AFTER = 'shots/aft/elements.json', placeOf = (e) => `${e.screen}:${e.state}${e.probe ? `#${e.probe}` : ''}`;
@@ -173,6 +208,15 @@ function shownOf(docs, { items }) {
   if (improved) return [improved];
   const own = previews.filter((e) => e.elements && !e.probe && e.kind !== 'alternative' && e.items.some((id) => items.includes(id)));
   return (own.some((e) => e.kind === 'single') ? own.filter((e) => e.kind === 'single') : own).map((e) => docs.get(e.elements.file)?.value).filter(Boolean);
+}
+/** A change that code puts together, with the whole texts of the measured pages in the place of its parts. */
+function asShown(docs, change) {
+  if (!change.made) return change;
+  const read = (e) => bare((change.name === 'text' ? e.text : e.attrs?.[change.name]) ?? ''), texts = (list) => [...new Set(list.filter((e) => e.visible).map(read).filter(Boolean))];
+  const page = shownOf(docs, change).flatMap((p) => p.items), was = texts(docs.get('elements.json')?.value?.items ?? []), now = texts(page);
+  const whole = (parts, list) => { const found = list.filter((t) => parts.some((p) => t.includes(p))); return [...found, ...parts.filter((p) => !found.some((t) => t.includes(p)))]; };
+  const come = texts(page.filter((e) => !e.item || change.items.includes(e.item))).filter((t) => !was.includes(t));
+  return { ...change, before: whole(change.before, was.filter((t) => !now.includes(t))), after: whole(change.after, come) };
 }
 export function droppedHere(runDir, docs = loadRun(runDir)) {
   const { entries, changes } = readChanges(runDir, docs), current = docs.get('elements.json')?.value?.items ?? [], items = docs.get('items.json')?.value?.items ?? [];
