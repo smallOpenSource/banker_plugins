@@ -516,6 +516,15 @@ export function bodilessPages(env, mark) {
   return Array.from(seen).filter(([, has]) => !has).map(([url]) => url);
 }
 
+// 적은 파일 가운데 이 대화에서 읽은 자취가 없는 것. 이름이 명령에 나오거나(own 을 다루는 명령은 뺌) 그 글의 한 줄이라도 기록에 보이면 읽은 것으로 봄. 기록이 없거나 견줄 줄이 없는 파일은 가리지 않음
+export function unreadFiles(env, files, own) {
+  const there = files.filter((f) => isFile(f) && fs.statSync(f).size < 1e6), logs = there.length ? filesOf(env) : [], flat = (s) => s.replace(/\\+[nrt]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+  if (!logs.length) return [];
+  const lines = logs.flatMap(linesOf), sent = lines.filter((l) => /tool_use|call/.test(l)).map(parsed).flatMap(commandsOf).map((c) => c.text).filter((t) => t.indexOf(own) < 0).join('\n');
+  const left = there.filter((f) => sent.indexOf(f.split(/[\\/]/).pop()) < 0), text = left.length ? flat(lines.join('')) : '';
+  return left.filter((f) => { const own = fs.readFileSync(f, 'utf8').split('\n').map(flat).filter((l) => l.length >= 12); return own.length > 0 && !own.some((l) => text.indexOf(l) >= 0); });
+}
+
 // lfm 을 하는 동안 연 쪽만. lfm 의 임시 폴더 이름이 처음 나온 줄부터 그 폴더를 지운 줄(없으면 이름이 마지막으로 나온 줄)까지.
 // 하위 에이전트의 기록은 그 사이 시각의 줄만 봄. 기록을 찾지 못하면 null, lfm 을 하지 않았으면 빈 배열
 export function lfmPages(env) {

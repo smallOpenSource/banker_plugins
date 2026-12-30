@@ -2495,3 +2495,107 @@ test('fetch 는 주소의 한글을 인코딩해 보내고, 찾은 말이 든 �
     assert.match(top, /\n {2}\d+: 제55조\(휴일\) 휴일을 보장한다\.\n {2}\d+: 제30조\(휴일\) 법 제55조제2항 본문의 휴일은 공휴일을 말한다\.\n--- /);
   } finally { server.close(); }
 });
+
+// 2026-12-28 Rocky 8 세션(269r): 연 것은 법령뿐인데, "3곳부터 센다" 는 안내를 받고 까닭을 "3곳 열어 읽지 못함" 으로 고쳐 적어 거짓이 글에 나감
+const LAW_ONLY = LAW_URL('근로기준법', '006000'), NOT_OPENED = '전문가 그룹의 쪽을 열지 않음(이 대화의 기록에서 셈. 항목 조사에 쓴 법령은 세지 않음)';
+const lawOnly = (failed, opened) => ({ ...draft(E(1, { url: LAW_ONLY }), P(2)), research: [{ items: [1], opened: [LAW_ONLY], result: '제60조를 읽음' }], masters: { failed, opened } });
+const SEARCHED_ONCE = [toolRow(1, 'q', 'WebSearch', { query: 'leave request approval workflow' }), resultRow(1, 'q', 'x')], LAW_LOG = SEARCHED_ONCE.concat(visit(2, 'w', LAW_ONLY));
+test('열지 않은 곳을 열었다거나 읽지 못했다는 까닭은 돌려보내고, 그대로면 기록에서 센 사실로 바꿔 적음', () => logged(LAW_LOG, [], () => {
+  for (const lie of ['전문가 그룹 1차 자료를 3곳 열어 읽지 못함', '전문가 그룹의 본문을 읽지 못함', '그룹 세 곳을 열었으나 관행이 없음']) {
+    const file = draftFile(lawOnly(lie + '. 검색 결과는 벤더 블로그뿐임')), first = runIn(ROOT, 'ask', file);
+    assert.equal(first.code, 1, first.out);
+    assert.match(first.out, /masters 의 까닭이 기록과 다름\. 이 대화에서 연 쪽은 법령을 빼고 0곳임[^\n]*failed 를 이 글로 바꿈: "전문가 그룹의 쪽을 열지 않음/, lie);
+    const sent = untilSent(file).out;
+    assert.ok(body(sent).includes('\n- 까닭: ' + NOT_OPENED + '. 검색 결과는 벤더 블로그뿐임\n'), sent);
+    assert.ok(!body(sent).includes(lie), lie);
+    assert.match(sent, /^\[알림\] masters 의 failed 가 기록과 달라[^\n]*글 아래에 더하는 말에도/m);
+  }
+}));
+test('까닭의 수만 고쳐 적어도 지나가지 않고, 확정 글에도 센 사실이 나감', () => logged(LAW_LOG, [], () => {
+  const file = draftFile(lawOnly('본문을 읽지 못함'));
+  assert.equal(runIn(ROOT, 'ask', file).code, 1);
+  const out = pushed(file, lawOnly('전문가 그룹 1차 자료를 3곳 열어 읽지 못함'));
+  assert.ok(body(out).includes(NOT_OPENED), out);
+  assert.doesNotMatch(body(out), /3곳 열어/);
+  const d = lawOnly('전문가 그룹 1차 자료를 3곳 열어 읽지 못함');
+  Object.assign(d.items[1], DONE);
+  Object.assign(d, HEARD(d.items));
+  const end = body(pushed(file, d, 'final'));
+  assert.match(end, /- 항목 조사에 쓴 주소 밖에 연 곳: 없음\n/);
+  assert.doesNotMatch(end, /3곳|못함\. 전문가/);
+}));
+test('모자란 곳을 여는 명령은 하나만 보이고, 그 명령에 든 자리의 수는 더 열 곳의 수와 같음', () => logged(LAW_LOG.concat(lfmRun(PLACES.slice(0, 1))), [], () => {
+  const file = draftFile(lawOnly('그룹을 3곳 채우지 못함', [{ url: PLACES[0], result: '읽음' }])), out = runIn(ROOT, 'ask', file).out;
+  const line = out.split('\n').find((l) => l.startsWith('[다음 할 일]'));
+  assert.match(line, /다른 그룹이 직접 공개한 글을 2곳 더[^\n]*여는 명령은 이것 하나: node "[^"]*interview\.mjs" fetch "[^"]*items\.json" "<주소 1>" "<주소 2>" --find "<찾을 말>"/);
+  assert.equal(line.split(' fetch "').length, 2, line);
+}));
+test('사실대로 적은 까닭은 돌려보내는 말도 바꿔 적는 일도 없음. 기록이 없는 실행도 같음', () => {
+  const read = PLACES.map((url) => ({ url, result: '읽음' })), three = '전문가 그룹의 글을 3곳 열어 읽었으나 관행이 겹치지 않음';
+  logged(LAW_LOG.concat(lfmRun(PLACES)), [], () => assert.ok(passes(lawOnly(three, read)).includes('조사 못 함: ' + three)));
+  logged(LAW_LOG, [], () => {
+    for (const why of ['전문가 그룹의 쪽을 열지 않음', '연 그룹이 3곳이 되지 않음. 전문가 그룹의 글은 열지 않음']) {
+      const out = untilSent(draftFile(lawOnly(why))).out;
+      assert.ok(body(out).includes('까닭: ' + why + '\n'), out);
+      assert.doesNotMatch(out, /기록과 달/);
+    }
+  });
+  assert.doesNotMatch(untilSent(draftFile(lawOnly('그룹 3곳을 열어 읽지 못함'))).out, /기록과 달|기록에서 셈/);
+});
+test('새 세션에서 이어 가도 앞에서 연 전문가의 쪽을 셈', () => {
+  const why = '전문가 그룹의 글을 3곳 열어 읽었으나 관행이 겹치지 않음', file = draftFile(lawOnly(why, PLACES.map((url) => ({ url, result: '읽음' }))));
+  logged(LAW_LOG.concat(lfmRun(PLACES)), [], () => assert.equal(runIn(ROOT, 'ask', file).code, 0));
+  logged(LAW_LOG, [], () => { const out = untilSent(file).out; assert.ok(body(out).includes(why), out); assert.doesNotMatch(out, /기록과 달/); });
+});
+
+test('masters 에 적었으나 연 기록이 없는 주소는 세지 않고 이름을 밝힘. 관행의 출처로 적으면 돌려보냄', () => logged(LAW_LOG.concat(lfmRun(PLACES.slice(0, 2))), [], () => {
+  const file = draftFile(lawOnly('관행을 세우지 못함', PLACES.map((url) => ({ url, result: '읽음' })))), out = runIn(ROOT, 'ask', file).out;
+  assert.match(out, /센 것 2곳[^\n]*masters 에 적은 https:\/\/ko\.wikisource\.org\/[^ ]* 은\(는\) 세션 기록에 연 자취가 없어 세지 않음/);
+  assert.match(body(untilSent(file).out), /\n- 연 곳 2곳: [^\n]*\n(?:- [^\n]*\n)*- 적혀 있으나 연 기록이 없는 곳: https:\/\/ko\.wikisource\.org\//);
+  const row = (url) => ({ ...lawOnly(''), masters: [{ m: 'M-1', practice: '승인자를 한 명으로 둔다(' + url + ')', verdict: '적용', items: [2] }] });
+  refused(row('https://made-up.example/handbook'), /masters 의 M-1: https:\/\/made-up\.example\/handbook 은\(는\) 세션 기록에 연 자취가 없음/);
+  assert.doesNotMatch(ask(row(PLACES[0])).out, /연 자취가 없음/);
+}));
+
+test('조사 결과 칸에 연 것보다 많은 수나 하지 않은 웹 검색을 적으면 돌려보냄', () => {
+  const said = (result) => ({ ...lawOnly(''), masters: MASTERS, research: [{ items: [1], opened: [LAW_ONLY], result }] });
+  logged(visit(2, 'w', LAW_ONLY), [], () => {
+    refused(said('다섯 곳을 열어 읽음. 모두 같은 답임'), /research 의 1번째 줄[^\n]*result 는 5곳을 열었다고 하나 이 대화의 기록에서 연 곳은 1곳임/);
+    refused(said('웹 검색으로 다른 예외가 없음을 확인함'), /result 는 웹 검색을 했다고 하나 이 대화의 기록에 검색이 없음/);
+    for (const result of ['제60조를 읽음. 신청 3곳에서 15일로 같음', '한 곳을 열어 읽음', '웹 검색을 하지 않음. 조문만 읽음']) passes(said(result));
+  });
+  logged(LAW_LOG, [], () => passes(said('웹 검색으로 다른 예외가 없음을 확인함')));
+});
+
+// 지난 기록(212r, 91, 142w): 폴더 목록에서 이름만 본 파일을 "읽음" 으로 적음
+test('읽은 자취가 없는 저장소 파일을 연 것으로 적으면 돌려보내고, 끝까지 남으면 열지 않은 것으로 적음', () => {
+  const cwd = fs.mkdtempSync(path.join(ROOT, 'repo-')), name = 'src/pages/notice.tsx', line = 'export default function NoticePage() { return null; }';
+  const page = () => { const d = oneRow(name, '공지 화면의 꼴을 읽음'); d.research.push({ items: [1], opened: [LAW_ONLY], result: '제60조를 읽음' }); return d; };
+  fs.mkdirSync(path.join(cwd, 'src', 'pages'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, name), line + '\n');
+  const file = draftFile(page()), listed = LAW_LOG.concat(bash('ls src/pages', 'notice.tsx'));
+  logged(listed, [], () => {
+    const first = runIn(cwd, 'ask', file);
+    assert.equal(first.code, 1, first.out);
+    assert.match(first.out, /research 의 1번째 줄: src\/pages\/notice\.tsx 은\(는\) 세션 기록에 읽은 자취가 없음/);
+    let sent = first;
+    for (let i = 0; i < 6 && sent.code; i++) sent = runIn(cwd, 'ask', file);
+    assert.match(body(sent.out), /^\| 2 \| 연 것 없음 \| [^\n]*\(열지 않음: src\/pages\/notice\.tsx\)/m);
+  });
+  for (const rows of [bash('cat ' + name, line), bash('git grep -n Notice', 'a.tsx:1:' + line), [toolRow(5, 'b', 'Read', { file_path: path.join(cwd, name) }), resultRow(5, 'b', line)]]) {
+    logged(LAW_LOG.concat(rows), [], () => { const r = runIn(cwd, 'ask', draftFile(page())); assert.equal(r.code, 0, r.out); });
+  }
+  assert.equal(runIn(cwd, 'ask', draftFile(page())).code, 0, '기록이 없으면 가리지 않음');
+});
+
+// 269r: "1년간 … 행사하지" 로 줄여 1년 미만 근로자의 소멸 시점을 정한 괄호가 빠짐
+const EXPIRE = '⑦ 제1항ㆍ제2항 및 제4항에 따른 휴가는 1년간(계속하여 근로한 기간이 1년 미만인 근로자의 제2항에 따른 유급휴가는 최초 1년의 근로가 끝날 때까지의 기간을 말한다) 행사하지 아니하면 소멸된다. 다만, 사용자의 귀책사유로 사용하지 못한 경우에는 그러하지 아니하다.';
+test('인용에서 줄인 대목에 대상이나 조건이 있으면 견줄 때 알리고, 그대로면 보낼 글에 그 대목을 함께 실음', () => {
+  const cut = (basis) => draftFile({ ...draft(E(1, { url: LAW_ONLY, text: '안 쓴 휴가의 소멸 = 1년', basis })), research: [{ items: [1], opened: [LAW_ONLY], result: '제60조를 읽음' }] });
+  const send = (basis, page = EXPIRE) => { const file = cut(basis); keep(path.dirname(file), LAW_ONLY, page); return [once(ROOT, 'ask', file).out, body(untilSent(file).out)]; };
+  const [told, text] = send('제60조 제7항 “휴가는 1년간 … 행사하지 아니하면 소멸된다”');
+  assert.match(told, /인용에서 줄인 대목에 대상이나 조건이 있음: “\(계속하여 근로한 기간이 1년 미만인 근로자의[^\n]*기간을 말한다\)”/);
+  assert.match(text, /\(줄인 대목: “\(계속하여 근로한 기간이 1년 미만인 근로자의[^\n]*기간을 말한다\)”\)/);
+  const whole = EXPIRE.slice(2, EXPIRE.indexOf(' 다만'));
+  for (const [basis, page] of [['제60조 제7항 “' + whole + '”'], ['제60조 제7항 “휴가는 … 소멸된다”', '⑦ 휴가는 그 해의 끝에 모두 소멸된다.']]) send(basis, page).forEach((out) => assert.doesNotMatch(out, /줄인 대목/, basis));
+});
