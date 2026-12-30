@@ -22,21 +22,25 @@ function gitBash(name) {
   return found;
 }
 
-// 돌려주는 것: { exe, args, input }. cmd 는 붙여 넣은 것과 같게 한 줄씩 읽힘: 배치 파일로 돌리면 %i 가 안 되고, npm 같은 .cmd 뒤의 줄이 빠짐
+// 돌려주는 것: { exe, args, input }. cmd 는 붙여 넣은 것과 같게 한 줄씩 읽힘: 배치 파일로 돌리면 %i 가 안 되고, npm 같은 .cmd 뒤의 줄이 빠짐.
+// chcp 는 표준 입력을 삼키므로 <nul 을 줌. 안 주면 뒤의 명령이 하나도 안 돌고 0 으로 끝남
 function shellFor(lang, file) {
   if (['bat', 'cmd'].includes(lang)) {
     if (!WIN) throw new Fail(3, 'cmd 명령은 Windows 에서만 돌림', 'blocks --n 번호 --to <파일> 로 뽑아 Windows 에서 돌리고 note 로 적음');
-    return { exe: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/q', '/k', 'chcp 65001 >nul'], input: file };
+    return { exe: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/q', '/k', 'chcp 65001 <nul >nul'], input: file };
   }
   if (['powershell', 'ps1', 'pwsh'].includes(lang)) return { exe: WIN && lang !== 'pwsh' ? 'powershell.exe' : 'pwsh', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file] };
   return { exe: WIN && lang !== 'zsh' ? gitBash(lang) : lang, args: [file] };
 }
 
+// 표준 입력으로 읽는 cmd 는 /q 여도 줄마다 프롬프트를 출력 앞에 붙임. 줄바꿈만 찍게 함. Windows 는 변수 이름의 대소문자를 안 가림
+const cmdEnv = (env) => ({ ...Object.fromEntries(Object.entries(env).filter(([k]) => !/^PROMPT$/i.test(k))), PROMPT: '$_' });
+
 // out: 출력을 받을 곳 둘(stdout, stderr)
 function start({ exe, args, input }, env, out) {
   const stdin = input ? fs.openSync(input, 'r') : 'ignore';
   try {
-    return spawnSync(exe, args, { env, windowsHide: true, windowsVerbatimArguments: Boolean(input), stdio: [stdin, ...out] });
+    return spawnSync(exe, args, { env: input ? cmdEnv(env) : env, windowsHide: true, windowsVerbatimArguments: Boolean(input), stdio: [stdin, ...out] });
   } finally { if (input) fs.closeSync(stdin); }
 }
 
@@ -135,14 +139,20 @@ function testEnv(b, lab, { pairs, mark }) {
 
 const FAILED = '화면의 글이 문서에 적은 실패와 같은지 봄. 0 이 아닌 것이 맞는 명령이면 note 로 적음. "transport ... not allowed" 나 "시험용 저장소가 아니라" 가 보이면 그 주소를 --repo 로 줌';
 
+// cmd 가 끝 줄(script.mjs)까지 읽었는지. 표준 입력을 읽는 명령(ssh, sort)이 뒤의 줄을 삼키면 안 돌고도 0 으로 끝남
+const CUT_SHORT = '앞의 명령이 표준 입력을 읽어 뒤의 줄이 안 돌았거나 문서의 exit 로 끝남. 돌린 것으로 적지 않음. 터미널에 붙여 넣어 확인한 뒤 note 로 적음';
+
 export function run(dir, { n, set, repo }) {
   const [b] = listBlocks(dir, { set, only: n }), lab = path.join(dir, 'run');
   if (b.lang === 'text') throw new Fail(2, `${n} 번은 돌리는 명령이 아니라 넣을 내용(text)`, 'blocks --n 번호 --to <파일> 로 씀');
   const env = testEnv(b, lab, writeLab(lab, repo)), file = path.join(lab, `${n}.${b.ext}`);
+  const end = path.join(lab, 'end');
+  if (fs.existsSync(end)) fs.unlinkSync(end);
   writeWhole(file, scriptText(b.lang, b.text, true));
-  const r = start(shellFor(b.lang, file), env, ['inherit', 'inherit']), data = { n: b.n, place: b.place, step: b.step, exit: r.status };
+  const r = start(shellFor(b.lang, file), { ...env, CLI_GUIDE_END: end }, ['inherit', 'inherit']), data = { n: b.n, place: b.place, step: b.step, exit: r.status };
   if (r.error) throw new Fail(3, `셸을 못 띄움: ${r.error.message}`, `${b.shell} 이 있는 PC 에서 돌림`);
   process.stdout.write('\n'); // 줄바꿈 없이 끝난 출력에 JSON 이 붙지 않게
   if (r.status !== 0) return { code: 1, reason: `명령이 ${r.status ?? r.signal} 로 끝남: ${b.place} / ${b.step}`, next: FAILED, ...data };
+  if (b.ext === 'cmd' && !fs.existsSync(end)) return { code: 1, reason: `끝 줄까지 가지 않음: ${b.place} / ${b.step}`, next: CUT_SHORT, ...data };
   return { reason: `돌림: ${b.place} / ${b.step}`, next: '화면의 글이 문서의 정상 줄과 같은지 봄. 종료 코드 0 은 마지막 명령의 것', ...data, record: addRun(dir, b) };
 }

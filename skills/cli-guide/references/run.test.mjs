@@ -176,7 +176,9 @@ test('뽑은 파일의 글: PowerShell 은 BOM, cmd 는 BOM 없이, 둘 다 CRLF
   assert.equal(scriptText('powershell', '글\nb'), '\ufeff글\r\nb\r\n');
   assert.equal(scriptText('bat', '글\nb'), '글\r\nb\r\n');
   assert.equal(scriptText('bash', '글\nb'), '글\nb\n');
-  assert.match(howTo('cmd', 'a b.cmd'), /chcp 65001.* < "a b\.cmd"$/);
+  // chcp 가 뒤의 명령을 삼키지 않고, PowerShell 5.1 이 안 받는 < 가 따옴표 밖에 없음
+  assert.match(howTo('cmd', 'a.cmd'), /chcp 65001 <nul >nul .*<a\.cmd"$/);
+  assert.doesNotMatch(howTo('cmd', 'a.cmd').replace(/"[^"]*"/g, ''), /[<>&]/);
   assert.match(howTo('ps1', 'a.ps1'), /-File "a\.ps1"$/);
 });
 
@@ -201,4 +203,34 @@ test('run: Windows 의 cmd 와 PowerShell. 한글 경로, %i, 실패한 종료 �
   assert.ok(fs.existsSync(at('한글.txt')));
   assert.equal(run(dir, 4).last.exit, 6);
   assert.equal(run(dir, 5).status, 1);
+});
+
+test('run: Windows 의 cmd. 부른 쪽의 프롬프트가 출력에 안 섞이고, 줄을 삼키는 명령 뒤가 안 돌면 돌린 것으로 안 적음', { skip: !WIN && 'Windows 에만 있는 셸' }, () => {
+  const dir = guide([['bat', 'echo one\necho two'], ['bat', 'sort >nul\necho three']]);
+  const ok = run(dir, 1, [], { Prompt: 'zz$G' });
+  assert.equal(ok.status, 0, ok.out + ok.err);
+  assert.match(ok.out, /^one\r?$/m);
+  assert.doesNotMatch(ok.out, /zz>/);
+  const cut = run(dir, 2);
+  assert.equal(cut.status, 1, cut.out + cut.err);
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'runs.json'), 'utf8'))).length, 1);
+});
+
+test('blocks --to 의 how 줄: Windows 의 cmd 와 PowerShell 어느 쪽에 붙여도 돎', { skip: !WIN && 'Windows 에만 있는 셸' }, () => {
+  const dir = guide([['bat', 'mkdir "한글 폴더"\nfor %i in (1 2) do @echo n%i'], ['powershell', "New-Item -ItemType Directory '한글 폴더' | Out-Null\nWrite-Output n1 n2"]]);
+  const from = {
+    cmd: (line, cwd) => spawnSync('cmd.exe', ['/d', '/s', '/c', `"${line}"`], { cwd, encoding: 'utf8', windowsVerbatimArguments: true, stdio: ['ignore', 'pipe', 'pipe'] }),
+    ps: (line, cwd) => spawnSync('powershell.exe', ['-NoProfile', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
+  };
+  for (const [n, name] of [[1, '명령.cmd'], [2, '명령 하나.ps1']]) for (const [shell, paste] of Object.entries(from)) {
+    const cwd = at(`how-${n}-${shell}`), { how } = cg(['blocks', '--dir', dir, '--n', String(n), '--to', path.join(cwd, name)]).last, r = paste(how, cwd);
+    assert.match(r.stdout, /n1\r?\n[^]*n2/, `${shell}: ${how}\n${r.stdout}${r.stderr}`);
+    assert.ok(fs.existsSync(path.join(cwd, '한글 폴더')), `${shell}: ${how}`);
+  }
+});
+
+test('blocks --to: how 줄에 그대로 못 쓰는 cmd 파일 이름은 쓰기 전에 막음', () => {
+  const dir = guide([['bat', 'dir'], 'ls']);
+  for (const name of ['a b.cmd', 'a&b.cmd', '$a.cmd']) { assert.equal(cg(['blocks', '--dir', dir, '--n', '1', '--to', at(name)]).status, 2, name); assert.ok(!fs.existsSync(at(name))); }
+  assert.equal(cg(['blocks', '--dir', dir, '--n', '2', '--to', at('a b.sh')]).status, 0);
 });

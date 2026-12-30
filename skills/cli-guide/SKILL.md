@@ -31,7 +31,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | 샌드박스 | 없음 | `verify` 는 처음부터 `sandbox_permissions: "require_escalated"` 로 승인을 청함(기본 샌드박스는 브라우저와 127.0.0.1 포트를 막음). `run` 이 권한이나 네트워크로 막혀도 같음. 승인할 수 없는 실행이면 확인 전으로 적음 |
 
 - 필요한 것: Node 18 이상. `run` 에는 명령이 쓰는 셸과 git. `verify` 에는 이미 깔린 playwright 와 크로미움. 도구는 아무것도 내려받지 않는다.
-- Windows 의 Git Bash 는 `--set root=/srv/app` 을 `C:/Program Files/Git/srv/app` 으로 바꿔 넘긴다. `/` 로 시작하는 값을 줄 때는 명령 앞에 `MSYS_NO_PATHCONV=1` 을 붙인다.
+- Windows 의 Git Bash 는 `--set root=/srv/app` 을 `C:/Program Files/Git/srv/app` 으로 바꿔 넘긴다. `/` 로 시작하는 값을 줄 때와, `how` 의 `cmd /d` 줄을 Git Bash 에서 돌릴 때는 명령 앞에 `MSYS_NO_PATHCONV=1` 을 붙인다.
 
 물을 수 없는 실행(`claude -p`, `codex exec`, 다른 스킬의 연쇄)에서는 답을 기다리지 않는다.
 

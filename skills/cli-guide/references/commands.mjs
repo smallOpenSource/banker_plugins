@@ -10,7 +10,7 @@ import { init } from './init.mjs';
 import { nodes } from './parse.mjs';
 import { addRun } from './record.mjs';
 import { run } from './run.mjs';
-import { howTo, scriptText } from './script.mjs';
+import { howTo, nameFault, scriptText } from './script.mjs';
 import { verify } from './verify.mjs';
 
 const print = (list) => list.forEach((p) => console.log(`${p.level === 'error' ? '고칠 것' : '볼 것  '} ${p.at}  ${p.text}`));
@@ -44,7 +44,8 @@ const brief = ({ n, line, place, step, shell, where }) => ({ n, line, place, ste
 
 // 있는 파일은 덮지 않음. 앞에 뽑은 명령을 새것으로 알고 다시 돌리는 일이 없게
 function saveBlock(b, to) {
-  const file = path.resolve(to);
+  const file = path.resolve(to), why = nameFault(b.lang, path.basename(file));
+  if (why) throw new Fail(2, `${why}: ${path.basename(file)}`, '다른 이름을 줌');
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, scriptText(b.lang, b.text), { flag: 'wx' });
