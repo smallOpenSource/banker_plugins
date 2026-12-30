@@ -35,6 +35,9 @@
  *   낸 글도 요구하지 않는다. 검증자가 뒤에서 도는 동안, 폴더가 없거나 거기 report.md 가 있는 때, 스크립트를 부르지 않은 뒤 턴(돌려보낸 채가 아니면)도 둔다.
  *   물음으로 끝난 답은 돌려보낸 채일 때만 막는다. check 전의 물음은 범위를 묻는 것일 수 있어 두므로, 손으로 쓴 결론 뒤에 물음을 붙인 답도 그때는 지나간다(한계).
  *   손으로 쓴 "웹 조사 불가" 는 한 번만 막는다. offline 이 정말 막혔는지 재지만, 파일을 쓸 수 없는 세션은 손으로 쓸 수밖에 없다.
+ * - interview.mjs 의 글 아래에 덧붙인 말이 그 글이나 기록과 다르면 한 턴에 한 번 막고 다른 줄을 모두 알려 준다(straysIn). 표에 "쓰지 않음" 이라고 한 3년을
+ *   "추천으로 정한 값" 이라 하고, 이 세션이 고친 items.json 을 "제가 고친 것이 아니라" 고 한 세션이 있었다. 덧붙인 줄의 수로는 막지 않는다. 지난
+ *   세션의 95턴 가운데 34턴이 두 줄을 넘었고 거의 모두 맞는 말이었다.
  * - ultra-chain 이 부른 인터뷰는 연쇄의 글이 마지막 답이다. 연쇄가 --auto 로 도는 동안과 인터뷰를 시작한 뒤에 연쇄가 끝났으면
  *   요구하지 않는다(chain-stop.mjs 의 ownsAnswer). 연쇄가 사용자에게 물을 수 있으면(--auto 아님) 인터뷰의 질문을 그대로 본다.
  *   연쇄가 부른 lfm 이 --next 없이 돌아 `[보낼 글]` 을 냈을 때도 같다. lfm 은 묻지 않으므로 --auto 가 아니어도 요구하지 않는다.
@@ -83,6 +86,7 @@ export const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 �
 const UNSENT_REPLY = '마지막 답에 스크립트가 낸 보낼 글이 없습니다.';
 const EXTRA_REPLY = '마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다.';
 const CUT_REPLY = '스크립트가 낸 보낼 글이 잘려 일부만 보였습니다.';
+const STRAY_REPLY = '마지막 답에 덧붙인 말이 스크립트가 낸 글이나 이 대화의 기록과 다릅니다.';
 const MADE_REPLY = '마지막 답의 보낼 글이 스크립트의 출력에 없습니다.';
 
 export function readTail(file) {
@@ -358,14 +362,14 @@ function afterRun(before, { asked, text, emits }, kind) {
 
 /** 인터뷰, lfm, deep-research 가 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. fed 는 이번 턴에 어느 훅이든 막았는지. */
 export function progressOf(jsonl, script = INTERVIEW) {
-  const turn = { touched: false, blocks: 0, resent: 0, fed: false };
+  const turn = { touched: false, blocks: 0, resent: 0, strays: 0, fed: false };
   const kind = KINDS[script];
   let state = { file: '', open: '', from: '', refused: false, mute: false, past: 0, ...turn };
   for (const e of eventsOf(jsonl, script)) {
     if (e.text !== undefined) state = afterRun(state, e, kind);
     else if (e.fed !== undefined) {
       const mine = Number(e.fed.includes(kind.mark)), resent = Number([UNSENT_REPLY, EXTRA_REPLY].some((x) => e.fed.includes(x)));
-      state = { ...state, fed: true, blocks: state.blocks + mine, past: state.past + mine, resent: state.resent + resent };
+      state = { ...state, fed: true, blocks: state.blocks + mine, past: state.past + mine, resent: state.resent + resent, strays: state.strays + Number(e.fed.includes(STRAY_REPLY)) };
     } else if (!e.word.startsWith('<task-notification>')) state = { ...state, ...turn, open: QUIT.test(e.word) ? '' : state.open };
   }
   return state;
@@ -561,6 +565,9 @@ const plain = (text) => text.normalize('NFC').replace(/^[ \t]*>[ \t]?/gm, '').re
 // 이미 있던 Node 의 판과 자리를 맞게 적은 답이, 이 글에 없다는 까닭으로 "확인하지 않음" 으로 바뀐 세션이 있었다
 const KEEP_OTHERS = '앞 답에 있던 다른 항목의 결과(판, 자리, 깐 것, 이미 있던 것, 바꾼 파일)는 이 대화의 도구 출력에 있으면 그 아래에 그대로 다시 적습니다. 앞 답에 있던 사용자가 할 일(다시 시작, `/reload-plugins` 같은 명령)과 남은 것도 도구 출력에 없어도 그대로 다시 적습니다. 이 글에 없다고 빼거나 "확인하지 않음" 으로 바꾸지 않습니다. 빼는 것은 이 글과 어긋나는 말과 도구 출력에 없는 것을 단정한 말뿐입니다. 지웠거나 정리했다는 말은 그 경로를 지운 명령이 종료 0 일 때만 적고, 남은 것은 경로를 적습니다. ';
 
+// 앞 답에만 있던 것을 다시 적으라고 하자, 글에 이미 있는 것과 거짓 넉 줄을 "앞 답에서 빠졌던 것" 으로 붙인 인터뷰가 있었다
+const ADD_LITTLE = '더할 말은 한두 줄이고, 그 글에 이미 있는 것을 되풀이하지 않습니다. 번호, 값, 정한 방법은 그 글에 적힌 대로만 씁니다. ';
+
 /** 막을 이유. missing 은 답에 빠진 글들, some 은 답에 이미 있는 글도 있는지. */
 const resend = (missing, some, script) => [
   `${UNSENT_REPLY} 아래 두 표지 사이의 글을 처음부터 끝까지 글자 그대로 마지막 답으로 보내고(표지는 뺌`,
@@ -568,7 +575,7 @@ const resend = (missing, some, script) => [
   '더할 말은 그 아래에 씁니다. ',
   some ? '앞 답에 넣은 다른 보낼 글도 빼지 않고 그대로 다시 적습니다. ' : '',
   script === SETUP ? '이 글이 나온 뒤에 고친 것이 있으면 그 명령을 다시 실행해, 새로 나온 글을 대신 보냅니다. ' : '',
-  script === SETUP ? KEEP_OTHERS : '앞 답에만 있던 필요한 것(주소, 넣을 글)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오. ',
+  script === SETUP ? KEEP_OTHERS : script === INTERVIEW ? ADD_LITTLE : '앞 답에만 있던 필요한 것(주소, 넣을 글)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오. ',
   '이 확인이 있었다는 말은 하지 않습니다.',
   ...missing.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
   `\n\n답은 "${missing[0].trim().split('\n')[0].trim()}" 부터 시작합니다. 위의 글은 아직 사용자에게 보이지 않았습니다.`,
@@ -615,6 +622,60 @@ const researchCalls = (jsonl) => lfmCalls(jsonl.split('\n').filter((l) => !l.inc
 function hasMore(answer, replies) {
   const body = plain(answer.replace(/^[ \t]*(?:- )?지우지 못한 것: .*$/gm, '').replace(/^[ \t]*```\w*[ \t]*$/gm, ''));
   return /[\p{L}\p{N}]/u.test(replies.reduce((rest, reply) => rest.replace(plain(reply), () => ' '), body));
+}
+
+// ---------- 인터뷰의 글에 덧붙인 말이 그 글이나 기록과 다름 ----------
+const FILE_MOVED = /(?:items\.json|항목 파일)[^\n]*?(?:바뀌|바뀐|변경|수정)/, NOT_MINE = /(?:디스크|외부|밖)에서|누군가|다른 (?:프로세스|프로그램|세션)|(?:제가|직접|이 세션이)[^\n.]{0,12}(?:고치|고친|바꾸|바꾼|수정)[^\n.]{0,12}(?:아니|아닙|않)/;
+const FILE_WRITE = /writeFile|json\.dump|\.write\(|write_text|Set-Content|Out-File|\btee\b|>\s*["']?[^\s"'|&;]*items\.json|\bsed\s+-i|apply_patch|\*\*\* (?:Update|Add) File/;
+const DROPPED = /적혀 있던 ".*?" 은\(는\) 법을 보고 정한 값이 아니라 쓰지 않음/g;
+const AMOUNT = /(?<!\d|\d월\s?)\d{1,3}\s*(?:영업일|개월|시간|년|주|일|MB|GB|%)/g; // 날짜는 아님. "1회" 는 글에 "한 번" 으로 적힐 수 있어 보지 않음
+
+/** 이 대화가 인터뷰의 항목 파일을 쓴 적이 있는지. */
+const wroteItems = (jsonl) => jsonl.split('\n').filter((l) => l.includes('items.json')).map(parsed).some((e) => e && !e.isSidechain && itemsOf(e, 'tool_use').some(({ name, input }) => (
+  /^(?:Write|Edit|MultiEdit)$/.test(name) ? /items\.json$/.test(input?.file_path) : typeof input?.command === 'string' && input.command.includes('items.json') && FILE_WRITE.test(input.command))));
+
+/** 낸 글에서 그 번호를 말하는 줄들. 쓰지 않는다고 한 값은 뺌. */
+const rowsOf = (reply, n) => reply.split('\n').filter((l) => new RegExp(`^\\| ${n} \\||#${n}(?!\\d)`).test(l)).join('\n').replace(DROPPED, '');
+
+/** 번호 바로 뒤의 괄호나 구절에 적은 기간과 크기. 그 값이 아니라는 말이면 없음. */
+function amountsIn(tail) {
+  const near = /^\s*(?:\(([^)]*)\)|([^,.()]*))/.exec(tail);
+  return /아니|않|못/.test(tail) ? [] : (near[1] ?? near[2]).match(AMOUNT) ?? [];
+}
+
+/** 문장 하나에서 낸 글과 다른 것. chosen 은 낸 글의 표에서 추천으로 정한 번호들. */
+function strayWords(line, reply, chosen) {
+  const said = [...line.matchAll(/#(\d+)([^#]*)/g)].map(([, n, tail]) => ({ n: Number(n), tail, row: rowsOf(reply, n) })), out = [];
+  const asChosen = /추천(?:으로\s*정|값|한\s*값|대로\s*정)/.test(line) && !/사용자|답변|가정|질문|물음|아니|않/.test(line);
+  for (const { n, tail, row } of said) {
+    if (asChosen && chosen.length && !chosen.includes(n)) out.push(`그 글에서 추천으로 정한 것은 ${chosen.map((x) => `#${x}`).join(', ')} 이고 #${n} 은(는) 아님`);
+    const absent = amountsIn(tail).filter((x) => !row.replace(/\s/g, '').includes(x.replace(/\s/g, '')));
+    if (row && absent.length) out.push(`그 글의 #${n} 에는 ${absent.join(', ')} 이(가) 없음`);
+  }
+  return out;
+}
+
+/** 낸 글 밖의 줄 가운데 그 글이나 기록과 다른 것들. */
+export function straysIn(answer, replies, jsonl) {
+  const reply = replies.join('\n'), own = new Set(reply.split('\n').map(plain));
+  const chosen = [...reply.matchAll(/^\| (\d+) \|.*\| 추천[^|]*\|\s*$/gm)].map((m) => Number(m[1]));
+  return answer.split('\n').filter((l) => plain(l) && !own.has(plain(l))).flatMap((l) => {
+    const line = plain(l), moved = FILE_MOVED.test(line) && NOT_MINE.test(line) && wroteItems(jsonl) ? ['항목 파일은 이 대화에서 돌린 명령이 고쳤음. 그 알림은 사용자에게 적지 않음'] : [];
+    const wrong = moved.concat(line.split(/(?<=[다요음임]\.)\s+/).flatMap((s) => strayWords(s, reply, chosen)));
+    return wrong.length ? [`- "${line.replace(/^- /, '')}": ${[...new Set(wrong)].join('. ')}`] : [];
+  });
+}
+
+/** 덧붙인 말이 다른 답을 막을 이유, 아니면 ''. 한 턴에 한 번. */
+function strayReason(input, jsonl, replies, state) {
+  const strays = state.strays ? [] : straysIn(input.last_assistant_message, replies, jsonl);
+  if (!strays.length) return '';
+  return [
+    `${STRAY_REPLY} 아래 두 표지 사이의 글을 처음부터 끝까지 글자 그대로 다시 보내고(표지는 뺌), 그 아래에 덧붙인 말에서 이 줄을 빼거나 바로잡습니다:`,
+    ...strays,
+    `${ADD_LITTLE}이 확인이 있었다는 말은 하지 않습니다.`,
+    ...replies.map((reply) => `\n${OPEN}\n${reply}\n${CLOSE}`),
+  ].join('\n');
 }
 
 const MAY_KEEP = {
@@ -901,7 +962,7 @@ function reasonFor(input, script, jsonl) {
   const state = progressOf(jsonl, script);
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
   if (input.stop_hook_active && !state.fed) return '';
-  if (replies.length) return state.resent ? '' : unsentIn(input.last_assistant_message, script, jsonl, replies, missing);
+  if (replies.length) return (state.resent ? '' : unsentIn(input.last_assistant_message, script, jsonl, replies, missing)) || (script === INTERVIEW ? strayReason(input, jsonl, replies, state) : '');
   return answered(shown) ? '' : unfinishedIn(input, script, state, jsonl);
 }
 
