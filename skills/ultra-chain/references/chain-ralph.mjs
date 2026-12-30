@@ -14,20 +14,45 @@ const SCRIPT = [join(dirname(SKILL), basename(SKILL).replace(/ultra-chain$/, "ra
 const ralphState = SCRIPT ? await import(pathToFileURL(SCRIPT).href).catch(() => null) : null;
 
 /** The open run: { dir, root, state }, or null. A run that was stopped or completed is not open. */
-export function openRalph(meta, env = process.env) {
-  if (meta?.runtime !== "codex" || !meta.repo || !ralphState?.activeRun) return null;
+export const openRalph = (meta, env = process.env) => askState("activeRun", meta, env);
+function askState(name, meta, env) {
+  if (meta?.runtime !== "codex" || !meta.repo || !ralphState?.[name]) return null;
   try {
-    return ralphState.activeRun({ cwd: meta.repo, sessionId: env.CODEX_THREAD_ID }, { env, platform: process.platform });
+    return ralphState[name]({ cwd: meta.repo, sessionId: env.CODEX_THREAD_ID }, { env, platform: process.platform });
   } catch {
     return null;
   }
+}
+
+/**
+ * The ralph of this session that ended with its own `done` since `since` (ms), or null: { at, fingerprint, note, where }. One run was
+ * told right after that `done` that no ralph had been started, and did all of it once more on the same tree. The run's own record
+ * says it; with its folder removed the session's does (`told`: ralphEnd of readHand), and `sure` is false when that shows a `done` and not what came of it.
+ */
+export function endedRalph(meta, since, told, env = process.env) {
+  const run = askState("lastRun", meta, env), { status, startedAt, ended, verdicts = [], iter } = run?.state ?? {};
+  if (status === "complete" && Date.parse(startedAt) >= since) {
+    const last = verdicts.filter((v) => v.verdict === "APPROVE" && v.fingerprint === ended.fingerprint).at(-1);
+    return { sure: true, at: Date.parse(ended.at), fingerprint: ended.fingerprint, note: last && `${last.by}(반복 ${last.iter}): ${last.note}`, where: `(게이트 폴더 ${slashed(run.dir)}, 반복 ${iter})` };
+  }
+  return told && !(Date.parse(startedAt) > told.at) ? { sure: told.ok, at: told.at, where: "" } : null;
+}
+
+/** What to do after it: its reviewer's approval into the ledger. `texts`: { file, note } as the ledger writes them, `begin`: beginRalph. */
+export function recordRalph({ sure, fingerprint, note, where }, { file, note: command, now, begin }) {
+  const event = { verdict: { by: "ralph-reviewer", result: "APPROVE", note: (note ?? "<ralph 검토자의 판정 한 줄>").replace(/[\r\n]+/g, " ").slice(0, 300) } };
+  const record = `그 검토자의 승인을 기록함: 파일 도구로 \`${file}\` 에 ${JSON.stringify(event)} 를 쓴 뒤 ${command} --file "${file}"\` 를 돌림`;
+  if (!sure) return `done 을 부른 기록은 있으나 그 결과를 확인하지 못함. done 이 RALPH COMPLETE 를 냈으면 새로 시작하지 않고 ${record}. 내지 않았으면 ${begin}`;
+  const ended = `이 세션의 ralph 는 done 으로 끝났음${where}`;
+  if (fingerprint && now && now !== fingerprint) return `${ended}. 그 뒤 작업 트리가 바뀜. 커밋이나 git add 만 했으면 새로 시작하지 않고 ${record}. 파일의 내용을 고쳤으면 ${begin}`;
+  return `${ended}. 새로 시작하지 않고 ${record}`;
 }
 
 const command = (open, name, rest = "") => `\`node "${slashed(SCRIPT)}" ${name} --dir "${slashed(open.dir)}"${rest}\``;
 const said = ({ dir, state }) => `이 세션이 시작한 banker ralph 가 아직 active 임(게이트 폴더 ${slashed(dir)}, 반복 ${state.iter}/${state.max})`;
 
 /** The first commands of a ralph that was called and has no open run. Its gate folder is its own: ralph removes it when it ends. */
-export const beginRalph = ({ repo }, plan) => (SCRIPT ? `이 세션이 시작한 실행이 없음. 지금 \`node "${slashed(join(dirname(SCRIPT), "gate-evidence.mjs"))}" init --cwd "${slashed(repo ?? ".")}"\` 를 돌리고, 출력의 dir 을 <g> 로 하여 `
+export const beginRalph = ({ repo }, plan) => (SCRIPT ? `이 세션이 시작해 열어 둔 실행이 없음. 지금 \`node "${slashed(join(dirname(SCRIPT), "gate-evidence.mjs"))}" init --cwd "${slashed(repo ?? ".")}"\` 를 돌리고, 출력의 dir 을 <g> 로 하여 `
   + `\`node "${slashed(SCRIPT)}" start --dir "<g>" --cwd "${slashed(repo ?? ".")}" --task "<한 줄 요약>" --gates <게이트 id 를 쉼표로> --plan "${plan}"\` 을 돌림. 그 출력의 baseline 을 따름` : "그 절차의 1절(시작)을 지금 함");
 
 /** What is left of it, with the commands. */

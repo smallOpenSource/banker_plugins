@@ -50,7 +50,7 @@ import { NOTHING, REPORT_FILE, countOf, hasReport, reportChecklist, takeReport }
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
 import { freeHand, interviewOpen, interviewWays, planLeft, readHand, researchWays, seatCalls, workMark } from "./chain-resume.mjs";
 import { draftText, modesOn, ralphBaselined, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
-import { beginRalph, finishRalph, openRalph } from "./chain-ralph.mjs";
+import { beginRalph, endedRalph, finishRalph, openRalph, recordRalph } from "./chain-ralph.mjs";
 import { baselineStands, buildFacts, notYet, settledWords } from "./chain-facts.mjs";
 import { saidSo, skipsIn, unsaid, userWords } from "./chain-said.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
@@ -1134,11 +1134,24 @@ function draftOf(c) {
   const stands = baselineStands(c.meta, c.events, gates && existsSync(kept) ? evidenceLines(decodeText(readFileSync(kept))) : [], printNow(c));
   return draftText(stands, { files, copy: cleanCopy(c, gates || "<05-baseline.md 첫 줄의 폴더>"), note: ledgerCommand(c.dir, "build", "note") }, sessionOf(c.meta));
 }
+const beginText = (c) => beginRalph(c.meta, inRun(c, "03-plan.md"));
+function ralphOpen(c) {
+  const open = openRalph(c.meta);
+  return open ? finishRalph(open) : beginText(c);
+}
+// The banker ralph (Codex) that has ended in this build and whose approval is not on record yet, or null. A verdict put down after it
+// that is no approval wants the points settled in a new one.
+function ralphOver(c) {
+  const begun = c.mine.find((e) => e.status === "started");
+  const ended = begun && !openRalph(c.meta) ? endedRalph(c.meta, Date.parse(begun.t), c.hand()?.ralphEnd) : null;
+  if (!ended || c.mine.some((e) => e.verdict?.by === "ralph-reviewer" && Date.parse(e.t) > ended.at)) return null;
+  const text = recordRalph(ended, { file: inRun(c, ".event.json"), note: ledgerCommand(c.dir, "build", "note"), now: ended.fingerprint && printNow(c), begin: beginText(c) });
+  return `ralph 는 이미 불렀으니 다시 부르지 않음. ${text}. 출력의 now 가 그다음 일(critic 좌석)을 냄`;
+}
 function buildNow(c, own) {
   const step = ralphNow(c);
   if (step) return step;
-  const open = c.codex && c.hand()?.called("ralph") ? openRalph(c.meta) : null;
-  if (c.hand()?.called("ralph")) return `ralph 는 이미 불렀으니 다시 부르지 않음. ${open ? finishRalph(open) : c.codex ? beginRalph(c.meta, inRun(c, "03-plan.md")) : "그 절차의 남은 일(계획의 이야기, 검토자의 판정)을 이어 함"}.${own.again} 검토자가 승인하면 그 판정을 ralph-reviewer 로 기록함(5단계)`;
+  if (c.hand()?.called("ralph")) return (c.codex && ralphOver(c)) || `ralph 는 이미 불렀으니 다시 부르지 않음. ${c.codex ? ralphOpen(c) : "그 절차의 남은 일(계획의 이야기, 검토자의 판정)을 이어 함"}.${own.again} 검토자가 승인하면 그 판정을 ralph-reviewer 로 기록함(5단계)`;
   return withArgs(c, c.codex ? `${bankerCall(c, "ralph")}${own.again}` : `\`Skill("oh-my-claudecode:ralph")\` 을 부름.${own.again}`, `${c.codex ? "" : "--critic=critic 과 "}5단계의 목록(03-plan.md, 목업, 02-spec.md 의 수용 기준${c.codex ? "" : ", run-cost.mjs 가 낸 비용 한도 줄"}).`)
     + (c.codex ? "" : ". 부른 뒤 코드를 고치기 전에 이 세션의 prd.json 을 계획의 이야기로 씀(5단계 2)");
 }

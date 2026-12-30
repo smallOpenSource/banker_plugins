@@ -102,6 +102,33 @@ test("build: an open ralph comes before the next round of the critics", () => {
   assert.match(now(), /critic 좌석 3개를 새로 띄워/);
 });
 
+test("build: a ralph that has ended is recorded, not begun again; begun anew only for what changed or was turned down after it", () => {
+  const c = chain("build"), kept = c.events().filter((e) => !e.verdict), now = () => JSON.parse(c.ledger("show", c.dir).stdout).now;
+  writeFileSync(join(c.dir, "events.jsonl"), kept.map((e) => `${JSON.stringify(e)}\n`).join(""));
+  const sessions = join(c.root, "codex", "sessions", "2026", "12", "30"), begins = /ralph-state\.mjs" start --dir "<g>"/;
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(join(sessions, `rollout-2026-12-30T13-19-29-${ME}.jsonl`), `${JSON.stringify({ timestamp: NOW(), type: "response_item", payload: { type: "function_call", name: "exec_command", call_id: "r", arguments: JSON.stringify({ cmd: "cat /x/skills/banker-ralph/SKILL.md" }) } })}\n`);
+  assert.match(now(), begins, "none was begun");
+  const ralph = reopened(c);
+  assert.match(now(), /banker ralph 가 아직 active 임/);
+  assert.equal(ralph.finish().code, 0);
+  const text = now();
+  assert.ok(text.includes(`done 으로 끝났음(게이트 폴더 ${slash(ralph.folder)}, 반복 1). 새로 시작하지 않고`), text);
+  assert.doesNotMatch(text, begins);
+  writeFileSync(join(c.repo, "a.txt"), "three\n");
+  assert.match(now(), /그 뒤 작업 트리가 바뀜\. 커밋이나 git add 만 했으면 새로 시작하지 않고 [^\n]*\. 파일의 내용을 고쳤으면 [^\n]*start --dir "<g>"/);
+  writeFileSync(join(c.repo, "a.txt"), "two\n");
+  const [, file, event] = /파일 도구로 `([^`]+)` 에 (\{.*\}) 를 쓴 뒤/.exec(text);
+  assert.deepEqual(JSON.parse(event).verdict, { by: "ralph-reviewer", result: "APPROVE", note: "reviewer-1(반복 1): 고친 문구를 확인함" });
+  c.write({ stage: "build", status: "note", verdict: { by: "ralph-reviewer", result: "ITERATE" } });
+  assert.match(now(), begins, "turned down after it had ended");
+  writeFileSync(join(c.dir, "events.jsonl"), kept.map((e) => `${JSON.stringify(e)}\n`).join(""));
+  writeFileSync(file, event);
+  const line = /`node "([^"]+)" event ([^`]+)`/.exec(text), r = c.node(line[1], ["event", ...[...line[2].matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2])]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(JSON.parse(r.stdout).now, /critic 좌석 3개를 새로 띄워/);
+});
+
 test("the finished text waits for an open ralph: to be finished after the last stage, to be stopped in a stopped chain", () => {
   const c = chain("end"), ralph = reopened(c), r = c.final();
   assert.equal(r.status, 1);
