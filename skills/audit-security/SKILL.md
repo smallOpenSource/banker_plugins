@@ -141,10 +141,10 @@ if ($S) { "판정: semgrep 은 $S ($(& $S --version 2>$null | Select-Object -Fir
 ### SCA (의존성 CVE) — 도구 역할 분담
 | 도구 | 명령(예) | 커버 | 비고 |
 |---|---|---|---|
-| **osv-scanner** | `scan source -r $ROOT --no-call-analysis=go --format json` | 전 서브앱(.gitignore 존중) | **주력** — deps.dev 전이의존성, max recall. Go 호출 분석은 `go` 로 저장소를 컴파일하므로 끔 |
+| **osv-scanner** | `scan source -r $ROOT --no-call-analysis=go --format json` | 전 서브앱(.gitignore 존중) | **주력** — OSV(`api.osv.dev`) 조회, max recall. `pom.xml` 의 전이 의존성은 deps.dev 에서 푼다. Go 호출 분석은 `go` 로 저장소를 컴파일하므로 끔 |
 | **trivy** | `fs --scanners vuln --skip-dirs node_modules,target,.git --disable-telemetry --skip-version-check` | lockfile/manifest | osv와 **교차합의** |
 | **grype** | `dir:$ROOT --exclude …` | (설치패키지/컨테이너용) | ⚠️ **소스 dir scan은 0건 가능** — lockfile 부적합. osv+trivy로 대체 |
-| **npm audit** | `(cd <frontend> && npm audit --json)` | `package-lock.json` | npm registry advisory. 먼저 아래 `.npmrc` 확인 |
+| **npm audit** | `(cd <frontend> && npm audit --json)` | `package-lock.json` | npm registry advisory. 지적은 `vulnerabilities.<이름>.via[].url` 의 GHSA 로 읽음. 먼저 아래 `.npmrc` 확인 |
 | **pip-audit** | `--no-deps --disable-pip -f json -r $ROOT/<requirements>.txt` | PyPI(`-s osv` 면 OSV) | 판이 `==` 로 고정된 파일만 → 나머지 Python은 osv로 커버 |
 
 #### 저장소의 코드와 설정
@@ -169,14 +169,14 @@ git -C "$ROOT" grep --untracked --no-exclude-standard -lF '${' -- '*.npmrc'
 
 #### 결과로 읽는 조건 (네트워크 없음과 0건을 가른다)
 SCA 도구는 advisory DB 나 레지스트리를 네트워크에서 받는다. 네트워크가 없으면 결과 JSON 을 그대로 셀 때 0건이 된다.
-실측(osv-scanner 2.4.0, npm 11, 네트워크 없음):
+실측(osv-scanner 2.4.0, 네트워크 없음):
 - 오프라인 `npm audit --json` 은 rc 1 이고, 본문은 `message` 와 `error` 뿐이다.
 - `osv-scanner scan source` 는 20초 뒤 rc 127 이고, stdout 이 빈다.
 - `--offline-vulnerabilities` 에 로컬 DB 가 없으면 rc 127 과 `{"results": []}` 이다.
 - 로컬 DB 가 비어 있으면 rc 0 과 `{"results": []}` 다. 문제없음과 모양이 같다.
 - 패키지 소스가 없으면 rc 128 이다. 네트워크가 아니라 대상이 없는 것이다.
 
-도구마다 stdout 은 `$OUT/<도구>.json`, stderr 는 `$OUT/<도구>.err` 로 따로 남기고 종료 코드를 적는다. `OUT` 은 1번 규칙의 작업 폴더다(`OUT="${RESEARCH_DIR:-$(mktemp -d)}"; mkdir -p "$OUT"`). 비어 있으면 `/<도구>.json` 에 쓰게 되므로 먼저 정한다. 아래 조건은 이 셋으로 본다. 조건을 모두 채워야 결과로 읽는다.
+도구마다 stdout 은 `$OUT/<도구>.json`, stderr 는 `$OUT/<도구>.err` 로 따로 남기고, 바로 뒤에 종료 코드를 `$OUT/<도구>.rc` 로 남긴다(bash `echo $? > "$OUT/<도구>.rc"`, PowerShell `$LASTEXITCODE | Set-Content "$OUT/<도구>.rc"`). `OUT` 은 1번 규칙의 작업 폴더다(`OUT="${RESEARCH_DIR:-$(mktemp -d)}"; mkdir -p "$OUT"`). 비어 있으면 `/<도구>.json` 에 쓰게 되므로 먼저 정한다. 아래 조건은 이 셋으로 본다. 조건을 모두 채워야 결과로 읽는다.
 
 | 도구 | 결과로 읽는 조건 | 실측 |
 |---|---|---|
@@ -211,13 +211,25 @@ git -C "$ROOT" grep --untracked -n '^' -- <더 읽을 파일>
 ```
 
 ### Secrets — 완전 로컬, egress 0
-- `gitleaks git $ROOT` (full history + tracked) + `gitleaks dir <소스 경로들>` (working tree) — regex + Shannon 엔트로피
+- regex + Shannon 엔트로피. 전체 히스토리와 작업 트리를 따로 돌린다.
+  - `gitleaks git "$ROOT" --redact --report-format json --report-path "$OUT/gitleaks-git.json"`
+  - `gitleaks dir "$ROOT" --redact --report-format json --report-path "$OUT/gitleaks-dir.json"` (경로는 하나만 준다. 둘을 주면 둘 다 무시하고 지금 폴더를 본다. 8.30.1 실측)
+  - ⚠️ `--redact` 를 빼면 결과의 `Secret` 과 `Match` 에 키가 평문으로 남는다(8.30.1 실측). 다시 돌리는 러너에도 넣는다. 넣어도 커밋 글(`Message`)에 든 키는 남는다.
 - `(cd "$OUT" && detect-secrets -C $ROOT scan --no-verify)` (git-tracked, 플러그인 기반) — 교차검증용
   - ⚠️ `--no-verify` 를 빼면 찾은 키를 그 서비스(예: `api.stripe.com`)에 보내 인증해 보고, 실패한 키는 결과에서 지운다(1.5.0 실측). 다시 돌리는 러너에도 넣는다.
   - 이 플래그를 모르는 옛 판은 검사하지 않고 종료 2 로 끝난다. 플래그를 빼고 다시 돌리지 않는다. 리포트 Unknown 에 "미커버: detect-secrets(이 판에 `--no-verify` 없음)" 로 적는다.
 
+### 결과 폴더에 키가 남았는지 확인
+`git log -p` 나 소스를 직접 읽은 출력은 파일로 남기지 않는다. 리포트와 러너까지 다 쓴 뒤 돌린다(값은 찍지 않음. `<스킬 폴더>` 는 이 SKILL.md 가 있는 폴더의 절대 경로. 리포트가 `$OUT` 밖에 있으면 그 파일도 뒤에 준다):
+```
+node "<스킬 폴더>/scripts/key-leftovers.mjs" "$ROOT" "$OUT"
+```
+- `판정` 줄을 리포트와 마지막 답에 그대로 옮긴다. "키를 기록하지 않았다" 류의 말은 따로 쓰지 않는다.
+- `키가 남은 파일` 이 있으면 `--redact` 를 빠뜨린 결과는 다시 돌려 덮고 한 번 더 확인한다. 그래도 남으면 파일 이름과 함께 "키가 평문으로 있으니 공유하지 말 것" 이라고 적는다.
+- `값의 SHA-1 이 있는 파일`, `값을 꺼내지 못한 지적`, `읽지 못한 파일` 줄도 옮긴다. node 가 없으면 "키가 남았는지 재지 못함" 으로 적는다.
+
 ## 교차검증 매트릭스 (consensus logic)
-- 심각도와 따로, 지적마다 **찾은 도구**를 센다. 같은 지적(같은 CVE 와 패키지, 같은 `file:LINE`)을 결과 JSON 에 낸 도구만 세고, 소스를 직접 읽어 확인한 것은 세지 않는다.
+- 심각도와 따로, 지적마다 **찾은 도구**를 센다. 같은 지적(같은 CVE 와 패키지, 같은 `file:LINE`)을 결과 JSON 에 낸 도구만 세고, 소스를 직접 읽어 확인한 것과 그 도구의 JSON 에서 ID 를 읽지 않은 것은 세지 않는다.
 - **2+ 도구 합의** → 고신뢰(`confirmed`).
 - **단일 도구** → 심각도가 HIGH 여도 `needs-review`(예: pip-audit 실패 시 Python은 osv 단독 → needs-review 명시).
 - 집계는 transcript trust 금지 — 결과 `*.json`을 **jq로 직접** 카운트(CVE-ID·패키지·심각도). semgrep `lines`가 "requires login"으로 가려지면 file 직접 read 보강(시크릿 지적은 제외).
@@ -245,6 +257,8 @@ git check-ignore <path>               # exit 0 = gitignored(로컬 전용, repo 
   | 심각도 | 지적(CVE-ID/RuleID) | 위치 | 찾은 도구 | 판정 |
   |---|---|---|---|---|
   | HIGH | <RuleID> | `file:LINE` | semgrep | `needs-review` |
+- 축(SCA, SAST, Secrets)마다 본 범위를 적는다(예: semgrep `src/`, 파일 <N>개). 일부만 봤으면 "전체를 점검" 이라고 쓰지 않는다.
+- 도구의 판은 이 세션에서 `--version` 으로 찍은 값만 적는다.
 
 ## 함정 (학습됨 — 반드시 확인)
 - **pip-audit ephemeral venv 실패**(pip 로 푸는 꼴에서만): 특정 패키지 "from versions: none"(env 한정) → Python SCA는 **osv-scanner가 requirements.txt 직접 파싱**으로 커버. pip-audit 결과 없음 ≠ Python 무취약.

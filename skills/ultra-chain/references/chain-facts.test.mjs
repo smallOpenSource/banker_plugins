@@ -168,3 +168,11 @@ test("entries on ralph: only one that says it was not called is written again, a
   }
   for (const item of ["ralph 비용 한도 없음", "ralph closeout 거부", "ralph-signoff 가 승인을 적지 못함", "ralph-qa 를 부르지 않음", "ralph 검토 루프 미완료: 정리 단계 생략"]) assert.equal(shown(item, approval), item);
 });
+
+test("code written before ralph took its baseline: the note of it and the line of the gates both stand", () => {
+  const note = "ralph 의 기준선은 구현 뒤 트리에서 기록함. 새 실패의 판정은 05-baseline.md 기준";
+  const { text, events } = build({ rows: (r, file) => [...r.edit(10, file), ...r.ralph(15)], summary: `구현함. ${note}` });
+  assert.equal(settledWords(note, events), note);
+  assert.match(text, /기준선: 5단계 게이트\(`05-baseline\.md`\)를 구현 전에 돌림\. tests 통과\. `omc ralph verify` 의 기준선은 이것과 다른 기록임/);
+  assert.doesNotMatch(text, /구현 전 상태가 아님/);
+});

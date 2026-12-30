@@ -1944,7 +1944,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
      && ['trivy', 'grype', 'semgrep'].every((t) => new RegExp(`^\\| ${t} \\| 종료 코드 [^|]*본문이 JSON[^|]*\\| 미실측 \\|$`, 'm').test(asSkill))
      && !/stderr 에 [^|]*(?:없음|없다) \| 미커버 \|/.test(asSkill)
      && /0건으로 세지 않는다\. 리포트 Unknown 에 "미커버\(네트워크 없음 또는 대상 없음\): <도구>, 종료 <코드>, <stderr 첫 줄>" 로 적는다/.test(asSkill)
-     && /stderr 는 `\$OUT\/<도구>\.err` 로 따로 남기고 종료 코드를 적는다/.test(asSkill)
+     && /stderr 는 `\$OUT\/<도구>\.err` 로 따로 남기고, 바로 뒤에 종료 코드를 `\$OUT\/<도구>\.rc` 로 남긴다/.test(asSkill)
      && /DB 의 기준일\(파일 수정 시각\)을 Evidence 에 적는다/.test(asSkill) && /`OUT="\$\{RESEARCH_DIR:-\$\(mktemp -d\)\}"; mkdir -p "\$OUT"`/.test(asSkill)
      && /감사 대상 저장소 밖의 작업 폴더/.test(asSkill) && !/gitignored `\.audit\/`/.test(asSkill),
      'airgap-2: audit-security reads a tool output as a result only when it parses and shows a scan, and writes "미커버" with the exit code and stderr instead of 0');

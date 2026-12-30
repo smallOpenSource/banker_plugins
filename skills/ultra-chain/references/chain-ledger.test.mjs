@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readd
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SKILL_FLAGS, EARLY_ITEM, EXPECTED_ITEM, JUDGE_BY, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, handoffLine, initRun, ledgerChecklist, main, markUnverified, observedOf, orderLine, progressLine, readEvents, readRun, runId, runPath, slashed, summarize } from "./chain-ledger.mjs";
+import { SKILL_FLAGS, EARLY_ITEM, EXPECTED_ITEM, JUDGE_BY, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, handoffLine, initRun, ledgerChecklist, main, markUnverified, nowAgain, observedOf, orderLine, progressLine, readEvents, readRun, runId, runPath, slashed, summarize } from "./chain-ledger.mjs";
 import { REPORT_FILE, seatDiffs, seatsOf } from "./chain-declare.mjs";
 import { makeRunFolder } from "../../ralph-qa/references/run-folder.mjs";
 import { reportLines } from "../../ralph-qa/references/seat-verdicts.mjs";
@@ -1723,12 +1723,19 @@ const runNow = (now) => {
   assert.equal(r.status, 0, `${command}\n${r.stderr}`);
   return JSON.parse(r.stdout);
 };
-const lastKey = (json) => Object.keys(json).at(-1);
+// `now` at the head, and the same thing in short at the end, for an output cut with head or with tail.
+const bothEnds = (json) => {
+  const keys = Object.keys(json), short = json.nowAgain.replace(/ \(줄인 글\. 전문은 맨 앞의 now\)$/, "");
+  assert.deepEqual([keys[0], keys[keys.length - 1]], ["now", "nowAgain"]);
+  assert.ok(short && json.now.includes(short), "a piece of now itself");
+  assert.equal(short.includes("`"), json.now.slice(Math.max(0, json.now.indexOf("할 일 하나: "))).includes("`"), "with its command");
+  assert.equal((short.split("`").length - 1) % 2, 0, "and the command is whole");
+};
 
-test("init is the whole first step: it checks the folder, records the preflight's start and ends with one thing to do", { skip: !hasGit }, () => {
+test("init is the whole first step: it checks the folder, records the preflight's start and begins with one thing to do", { skip: !hasGit }, () => {
   const { cwd, begin } = chainRepo("first");
   const { json, meta } = begin();
-  assert.equal(lastKey(json), "now");
+  bothEnds(json);
   assert.match(json.now, /^지금은 0\/9 사전 점검\. 작은 작업이어도 제품 코드는 build 의 started 를 기록한 뒤에만 고침\. 지금 할 일 하나: 파일 도구로 `[^`]+\/task\.md` 를 씀/);
   assert.deepEqual(readEvents(json.dir).events.map((e) => [e.stage, e.status]), [["preflight", "started"]]);
   assert.deepEqual(meta.tree, { commit: meta.baseCommit, files: {} });
@@ -1844,7 +1851,7 @@ test("the commands `now` gives run as written, and --skip turns a stage's start 
   const steps = [];
   for (let i = 0; i < 3; i++) {
     const json = runNow(now);
-    assert.equal(lastKey(json), "now");
+    bothEnds(json);
     steps.push(`${json.stage} ${json.status}`);
     now = json.now;
   }
@@ -1993,4 +2000,33 @@ test("a branch made during the preflight is the run's branch", { skip: !hasGit }
   gitIn(cwd, ["switch", "-q", "-c", "work"]);
   assert.equal(eventOf(dir, "preflight", "done").code, 0);
   assert.equal(JSON.parse(readFileSync(join(dir, "run.json"), "utf8")).branch, "work");
+});
+
+test("every stage's output has the thing to do at both ends, the last line but one within tail, and stays short", () => {
+  const states = [null, ...STAGE_IDS.slice(0, -1)];
+  for (const runtime of ["claude", "codex"]) for (const before of states) {
+    const dir = before ? runUpTo(before, { runtime }) : initRun({ base: "runs", cwd: fresh("ends"), runtime }).dir;
+    const next = STAGE_IDS[STAGE_IDS.indexOf(before) + 1];
+    const steps = [["show", dir], ["event", dir, "--stage", next, "--status", "started"]];
+    // the longest one: the critic seats, with the words they judge by
+    if (next === "build") steps.push(() => { put(dir, "05-baseline.md"); say(dir, "build", "note", judged("ralph-reviewer")); });
+    for (const args of [...steps, ["show", dir]]) {
+      if (typeof args === "function") { args(); continue; }
+      const r = spawnSync(process.execPath, [LEDGER, ...args], { encoding: "utf8" });
+      assert.equal(r.status, 0, r.stderr);
+      const json = JSON.parse(r.stdout), tail = r.stdout.trimEnd().split("\n").slice(-2);
+      bothEnds(json);
+      assert.equal(tail[0], ` "nowAgain": ${JSON.stringify(json.nowAgain)}`);
+      assert.ok(json.nowAgain.length < 1200, `${next}: ${json.nowAgain.length}`);
+      assert.ok(Buffer.byteLength(r.stdout) < 16000, `${next}: ${Buffer.byteLength(r.stdout)} bytes`);
+    }
+  }
+});
+
+test("nowAgain cuts at the end of a sentence only, never inside a command, a quote or JSON", () => {
+  const long = "가".repeat(500);
+  assert.equal(nowAgain("지금은 5/9 구현. 규칙. 지금 할 일 하나: `a` 를 돌림. 끝"), "지금 할 일 하나: `a` 를 돌림. 끝");
+  assert.equal(nowAgain(`지금 할 일 하나: 앞말. \`node "a. b" ${long}\` 를 돌림. 뒤 ${long}`), `지금 할 일 하나: 앞말. \`node "a. b" ${long}\` 를 돌림. (줄인 글. 전문은 맨 앞의 now)`);
+  assert.equal(nowAgain(`먼저 할 일 하나: \`f\` 에 {"a": "b. c", "d": 1. } 를 씀. ${long}`), '먼저 할 일 하나: `f` 에 {"a": "b. c", "d": 1. } 를 씀. (줄인 글. 전문은 맨 앞의 now)');
+  assert.equal(nowAgain(`짝이 없는 " 따옴표. ${long}`), `짝이 없는 " 따옴표. ${long}`, "in doubt the whole of it");
 });
