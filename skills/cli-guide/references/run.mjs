@@ -145,6 +145,10 @@ const CUT_SHORT = '앞의 명령이 표준 입력을 읽어 뒤의 줄이 안 �
 
 const WIPE_NEXT = '지울 자리가 임시 폴더 안이거나 --set 으로 준 시험용 폴더 안의 절대 경로일 때만 돌림. 값을 바꿔 다시 돌리거나, 시험용 자리에서 직접 돌리고 note 로 적음';
 
+// 올린 다음에 거절을 보려고 손으로 push 하는 일이 있었음
+const PASSED = '화면의 글이 문서의 정상 줄과 같은지 봄. 종료 코드 0 은 마지막 명령의 것';
+const PUSHED = '. 같은 이름의 거절을 보려면 --set 의 작업 폴더만 새 시험용 폴더로 바꿔 1번부터 run 으로 다시 돌림. 손으로 commit, push 하지 않음';
+
 export function run(dir, { n, set, repo }) {
   const [b] = listBlocks(dir, { set, only: n }), lab = path.join(dir, 'run');
   if (b.lang === 'text') throw new Fail(2, `${n} 번은 돌리는 명령이 아니라 넣을 내용(text)`, 'blocks --n 번호 --to <파일> 로 씀');
@@ -159,5 +163,5 @@ export function run(dir, { n, set, repo }) {
   process.stdout.write('\n'); // 줄바꿈 없이 끝난 출력에 JSON 이 붙지 않게
   if (r.status !== 0) return { code: 1, reason: `명령이 ${r.status ?? r.signal} 로 끝남: ${b.place} / ${b.step}`, next: FAILED, ...data };
   if (b.ext === 'cmd' && !fs.existsSync(end)) return { code: 1, reason: `끝 줄까지 가지 않음: ${b.place} / ${b.step}`, next: CUT_SHORT, ...data };
-  return { reason: `돌림: ${b.place} / ${b.step}`, next: '화면의 글이 문서의 정상 줄과 같은지 봄. 종료 코드 0 은 마지막 명령의 것', ...data, record: addRun(dir, b) };
+  return { reason: `돌림: ${b.place} / ${b.step}`, next: PASSED + (/\bgit\b[^\n]*\bpush\b/.test(b.text) ? PUSHED : ''), ...data, record: addRun(dir, b) };
 }
