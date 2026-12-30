@@ -9,7 +9,7 @@
 - **`audit-security` 가 감사 대상 저장소의 코드를 실행할 수 있던 것.** 코드는 읽기만 한다고 했으나, `pip-audit -r` 이 pip 로 의존성을 풀며 꾸러미의 `setup.py` 를 돌렸다. 이제 pip 를 부르지 않는 꼴(`--no-deps --disable-pip`)로만 돌리고, 판이 고정되지 않은 파일은 osv-scanner 결과로 본다. pip 로 푸는 꼴은 사용자가 그 저장소를 믿는다고 말했을 때만 쓴다.
   - 도구를 저장소 밖에서 돌린다. 저장소 안에서는 pip-audit 와 detect-secrets 가 저장소에 든 같은 이름의 Python 모듈을 불러 실행할 수 있었다. osv-scanner 의 Go 호출 분석을 끄고, `mvn` 은 돌리지 않는다.
   - 저장소의 `.npmrc` 가 환경 변수를 쓰면 `npm audit` 를 돌리지 않는다. 사용자의 환경 변수 값이 그 파일이 정한 주소로 나갈 수 있었다.
-- **`audit-security` 의 결과 폴더에 찾은 키가 평문으로 남던 것.** 0.35.0 까지 gitleaks 를 `--redact` 없이 시켜, 결과 JSON 의 `Secret` 과 `Match` 에 키가 그대로 남았다. 이제 가려서 저장한다. 새 스크립트 `key-leftovers.mjs` 가 결과와 리포트에 키가 남았는지 재고, 값 없이 파일 이름만 알린다.
+- **`audit-security` 의 결과 폴더에 찾은 키가 평문으로 남던 것.** 0.35.0 까지 gitleaks 를 `--redact` 없이 시켜, 결과 JSON 의 `Secret` 과 `Match` 에 키가 그대로 남았다. 이제 가려서 저장한다. 새 스크립트 `key-leftovers.mjs` 가 결과와 리포트에 키가 남았는지 재고, 값 없이 파일 이름만 알린다. 리포트를 보기 전에는 판정을 내지 않고, 다시 돌릴 명령을 낸다.
   - 할 일: 0.35.0 이하의 `audit-security` 가 만든 결과 폴더(`RESEARCH_DIR` 로 준 폴더, `.audit/`, `/tmp` 의 작업 폴더)에 gitleaks 결과가 있으면 키가 들어 있을 수 있다. 지우거나 다른 사람이 읽지 못하는 곳으로 옮긴다. 이미 공유했다면 그 키의 교체를 권한다.
   - 남는 것: 커밋 글에 든 키는 `--redact` 로 가려지지 않는다. detect-secrets 결과에는 값의 SHA-1 이 있어 짧은 비밀번호는 되짚을 수 있다. 스크립트가 그 파일 이름을 알린다.
 - `audit-security`: trivy 의 사용 통계와 판 확인, semgrep 의 판 확인을 끈다. 도구마다 바깥으로 나가는 것을 스킬 글에 적었다.

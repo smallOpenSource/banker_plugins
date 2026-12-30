@@ -1247,7 +1247,7 @@ function auditRepo(t) {
   const leak = (Secret, extra) => ({ RuleID: "stripe-access-token", StartLine: 2, EndLine: 2, StartColumn: 15, EndColumn: 48, Match: Secret, Secret, File: "config/pay.js", ...extra });
   const save = (name, v, enc) => writeFileSync(join(out, name), typeof v === "string" ? Buffer.from(v, enc) : JSON.stringify(v));
   const check = (...more) => {
-    const r = spawnSync(process.execPath, [LEFTOVERS, root, out, ...more], { encoding: "utf8" });
+    const r = spawnSync(process.execPath, [LEFTOVERS, root, out, ...(more.length ? more : ["--no-report"])], { encoding: "utf8" });
     for (const v of Object.values(FAKE)) assert.ok(!(r.stdout + r.stderr).includes(v), "값을 찍음");
     return { status: r.status, text: r.stdout, last: r.stdout.trim().split("\n").at(-1) };
   };
@@ -1256,9 +1256,9 @@ function auditRepo(t) {
 
 test("audit-security 의 확인 스크립트가 결과 폴더에 남은 키를 파일 이름으로만 알림", (t) => {
   const { base, commit, leak, save, check } = auditRepo(t);
-  assert.deepEqual([check().status, check().last], [2, "판정: 재지 못함 - 결과 폴더에 시크릿 도구의 JSON 이 없음"]);
+  assert.deepEqual([check().status, check().last], [2, "판정: 재지 못함 - 결과 폴더에 시크릿 도구의 JSON 이 없음. 리포트는 만들지 않음"]);
   save("gitleaks-git.json", [leak("REDACTED", { Commit: commit, Message: "one" })]);
-  assert.deepEqual([check().status, check().last], [0, "판정: 찾은 값 1개가 파일 1개에 없음"]);
+  assert.deepEqual([check().status, check().last], [0, "판정: 도구가 찾은 키 값 1개가 결과 폴더의 파일 1개에 없음. 리포트는 만들지 않음"]);
   // the value comes from the commit, so a copy in any other file is found, also in UTF-16 (PowerShell 5.1 `>`)
   save("semgrep.json", "\ufeff" + JSON.stringify({ note: `"${FAKE.stripe}"` }), "utf16le");
   assert.match(check().text, /^키가 남은 파일: "semgrep\.json"\(찾은 값 1개\)$/m);
@@ -1291,23 +1291,59 @@ test("audit-security 의 확인 스크립트가 detect-secrets 의 값을 SHA-1 
   assert.match(check().text, /^값을 꺼내지 못한 지적: 1건$/m);
 });
 
+// 두 세션이 리포트를 쓰기 전에 돌리고 다시 돌리지 않았다(2026-12-30)
+test("audit-security 의 확인 스크립트가 리포트를 보기 전에는 판정을 내지 않고, 찍은 명령을 그대로 돌리면 끝남", (t) => {
+  const { base, out, commit, leak, save, check } = auditRepo(t);
+  save("gitleaks-git.json", [leak("REDACTED", { Commit: commit, Message: "one" })]);
+  save("README.md", "도구에 든 글이나 앞 감사의 리포트");
+  const early = (...a) => {
+    const r = check(...a);
+    assert.equal(r.status, 3);
+    assert.doesNotMatch(r.text, /^판정:|마지막 답에 아래 줄/m);
+    assert.match(r.text, /^지금까지: 도구가 찾은 키 값 1개가 결과 폴더의 파일 \d개에 없음\n아직 끝나지 않음: 리포트를 보지 않았음/m);
+    return r;
+  };
+  early(join(out, "gitleaks-git.json")); // a file, but no report
+  assert.match(early(join(base, "later.md")).text, /^없는 파일: .*later\.md"$/m);
+  const args = [...early("").last.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.equal(args[0], LEFTOVERS);
+  assert.equal(args[3], join(out, "audit-report.md"));
+  const again = () => { const r = spawnSync(process.execPath, args, { encoding: "utf8" }); return [r.status, r.stdout.trim().split("\n").slice(-2)]; };
+  const copy = "마지막 답에 아래 줄을 그대로 옮김(파일을 더 쓰거나 고치면 다시 돌림)";
+  assert.equal(again()[0], 3);
+  save("audit-report.md", "x");
+  assert.deepEqual(again(), [0, [copy, "판정: 도구가 찾은 키 값 1개가 결과 폴더와 리포트의 파일 3개에 없음"]]);
+  save("audit-report.md", FAKE.stripe);
+  assert.equal(again()[0], 1);
+  save("audit-report.md", "x");
+  // outside the result folder
+  const outside = join(base, "it's a report.md");
+  writeFileSync(outside, "x");
+  assert.deepEqual([check(outside).status, check(outside).last], [0, "판정: 도구가 찾은 키 값 1개가 결과 폴더와 리포트의 파일 4개에 없음"]);
+  // packed: its text is not seen
+  writeFileSync(join(base, "report.docx"), "PK\x03\x04");
+  assert.deepEqual([check(join(base, "report.docx")).status, check(join(base, "report.docx")).last], [2, "판정: 일부만 잼 - 도구가 찾은 키 값 1개가 결과 폴더와 리포트의 파일 3개에 없음"]);
+  // no report is made: done at once
+  assert.deepEqual([check("--no-report").status, check("--no-report").last], [0, "판정: 도구가 찾은 키 값 1개가 결과 폴더의 파일 3개에 없음. 리포트는 만들지 않음"]);
+});
+
 // Codex 의 Linux 샌드박스는 자식이 파이프에 쓴 것을 종료 0 으로 잃을 수 있다(0.179.0 은 node 자식만, git 은 온전)
 test("audit-security 의 확인 스크립트가 git 의 출력을 잃으면, 그 커밋과 같은 작업 파일에서만 값을 꺼냄", { skip: WINDOWS && "sh 로 쓴 가짜 git" }, (t) => {
   const { base, root, out, commit, leak, save } = auditRepo(t), bin = join(base, "bin");
   const real = spawnSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
   mkdirSync(bin);
   writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" cat-file "*) exit 0 ;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
-  const last = () => { const r = spawnSync(process.execPath, [LEFTOVERS, root, out], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }); return [r.status, r.stdout.trim().split("\n").at(-1)]; };
+  const last = () => { const r = spawnSync(process.execPath, [LEFTOVERS, root, out, join(out, "report.md")], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }); return [r.status, r.stdout.trim().split("\n").at(-1)]; };
   save("gitleaks-git.json", [leak("REDACTED", { Commit: commit, Message: "one" })]);
   save("report.md", "x");
   // line 2 of the working file holds another value
-  assert.deepEqual(last(), [2, "판정: 일부만 잼 - 꺼낸 값 0개는 파일 2개에 없음"]);
+  assert.deepEqual(last(), [2, "판정: 일부만 잼 - 도구가 찾은 키 값 0개가 결과 폴더와 리포트의 파일 2개에 없음"]);
   for (const eol of ["\n", "\r\n"]) {
     writeFileSync(join(root, "config/pay.js"), ["// pay", `const key = "${FAKE.stripe}";`, ""].join(eol));
     save("report.md", "x");
-    assert.deepEqual(last(), [0, "판정: 찾은 값 1개가 파일 2개에 없음"]);
+    assert.deepEqual(last(), [0, "판정: 도구가 찾은 키 값 1개가 결과 폴더와 리포트의 파일 2개에 없음"]);
     save("report.md", FAKE.stripe);
-    assert.deepEqual(last(), [1, "판정: 키가 남은 파일 1개"]);
+    assert.deepEqual(last(), [1, "판정: 키가 남은 파일 1개(결과 폴더와 리포트의 파일 2개 가운데)"]);
   }
 });
 
@@ -1316,8 +1352,10 @@ test("audit-security 가 키를 가리고, 남았는지는 스크립트의 판�
   assert.equal(runs.length, 2);
   for (const r of runs) assert.match(r, /^`gitleaks (?:git|dir) "\$ROOT" --redact --report-format json --report-path "\$OUT\/[\w-]+\.json"`$/);
   const check = section(AUDIT, "### 결과 폴더에 키가 남았는지 확인");
-  assert.match(check, /^node "<스킬 폴더>\/scripts\/key-leftovers\.mjs" "\$ROOT" "\$OUT"$/m);
-  assert.match(check, /`판정` 줄을 리포트와 마지막 답에 그대로 옮긴다/);
+  assert.match(check, /^node "<스킬 폴더>\/scripts\/key-leftovers\.mjs" "\$ROOT" "\$OUT" "<리포트 파일>"$/m);
+  assert.match(check, /러너, 리포트 차례로 다 쓴 뒤, 마지막 답 바로 앞에 돌린다/);
+  assert.match(check, /`판정` 까지 모두 마지막 답에 글자 그대로 옮긴다[^\n]*리포트에는 적지 않는다/);
+  assert.ok(readFileSync(LEFTOVERS, "utf8").includes(check.match(/"(마지막 답에[^"]*)"/)[1]), "스킬이 말하는 줄을 스크립트가 찍음");
   assert.match(all, /\`\$OUT\/<도구>\.rc\` 로 남긴다/);
   assert.match(all, /\*\*npm audit\*\* [^\n]*via\[\]\.url/);
   assert.match(section(AUDIT, "## 산출물"), /축\(SCA, SAST, Secrets\)마다 본 범위를 적는다[\s\S]*`--version` 으로 찍은 값만/);

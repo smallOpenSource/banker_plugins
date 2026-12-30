@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /*
  * Did a key the tools found stay in the result folder? Never prints a value.
- *   node key-leftovers.mjs <repository> <result folder> [<report file>...]
+ *   node key-leftovers.mjs <repository> <result folder> <report file>... | --no-report
  * Takes each secret finding from the JSON files in the result folder (gitleaks, detect-secrets, semgrep), reads the
  * value from the repository at that file and line (at that commit when gitleaks read the history), and looks for it in every file
  * of the folder: raw results, stderr, runners, the report. A value lives only in this process and in a git pipe, so it
  * is in no command line, process list or shell history. It also looks for key shapes no tool reports a line for, such
  * as a token in a commit message (gitleaks and trivy copy the message) or in a URL (pip-audit copies the line).
- * Exit 0: none is there. 1: some file has one (named). 2: not measured, or only in part. Zero deps, node >= 16.
+ * The report is named, not guessed: an old report or a tool's README in the folder is no proof that this one was read.
+ * Exit 0: none is there. 1: some file has one (named). 2: not measured, or only in part. 3: the report was not given or
+ * is not there yet, so there is no verdict; it prints the command to run then. Zero deps, node >= 16.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -18,6 +20,7 @@ const SHAPES = [/\b[sr]k_live_[0-9A-Za-z]{16,}/, /\bgh[pousr]_[0-9A-Za-z]{30,}/,
   /\bxox[abeoprs]-[0-9A-Za-z-]{10,}/, /\bsk-[\w-]{24,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /:\/\/[^\s/@"'`<>{}$*\\]{8,}@/];
 // semgrep: only the rules about a key written in the code (CWE-259, 321, 798)
 const inCode = (r) => /CWE-(?:259|321|798)\b/.test(JSON.stringify(r.extra?.metadata?.cwe ?? "")) || /\.secrets?\.|hard-?coded/i.test(r.check_id);
+const REPORT = /\.(?:md|markdown|html?|txt|adoc|rst|docx|pdf)$/i;
 const MIN = 6; // a shorter value is in ordinary text by chance
 
 // PowerShell 5.1 writes `>` as UTF-16
@@ -143,15 +146,20 @@ function collect(root, files) {
   return { values: [...values], sources, hashed, missed };
 }
 
-// Every file under the given folders and files, as text.
-function load(targets) {
-  const files = [], unread = [];
-  for (const t of targets) {
-    const dir = statSync(t).isDirectory();
-    for (const p of dir ? walk(resolve(t)) : [t]) {
-      const name = JSON.stringify(dir ? relative(resolve(t), p) : t);
-      try { files.push({ name, text: decode(readFileSync(p)) }); } catch { unread.push(name); }
-    }
+// Every file of the result folder and the files given after it, as text. A file in both is read once.
+function load(out, given) {
+  const files = [], unread = [], seen = new Set();
+  for (const p of [...walk(resolve(out)), ...given]) {
+    const real = realpathSync(p);
+    if (seen.has(real)) continue;
+    seen.add(real);
+    const name = JSON.stringify(given.includes(p) ? p : relative(resolve(out), p));
+    try {
+      const text = decode(readFileSync(p));
+      // a Word or PDF report is packed: its text is not seen
+      if (given.includes(p) && /^(?:PK\x03\x04|%PDF)/.test(text)) unread.push(name);
+      else files.push({ name, text });
+    } catch { unread.push(name); }
   }
   return { files, unread };
 }
@@ -163,27 +171,49 @@ function leftovers(files, values) {
   }).filter((f) => f.n || f.shape);
 }
 
-// [exit code, the last line]
-function verdict({ values, sources, missed }, left, { files, unread }) {
-  if (left.length) return [1, `키가 남은 파일 ${left.length}개`];
+// [exit code, the result in one line]
+function verdict({ values, sources, missed }, left, { files, unread }, where) {
+  if (left.length) return [1, `키가 남은 파일 ${left.length}개(${where}의 파일 ${files.length}개 가운데)`];
   if (!sources.length) return [2, "재지 못함 - 결과 폴더에 시크릿 도구의 JSON 이 없음"];
-  if (missed || unread.length) return [2, `일부만 잼 - 꺼낸 값 ${values.length}개는 파일 ${files.length}개에 없음`];
-  return [0, `찾은 값 ${values.length}개가 파일 ${files.length}개에 없음`];
+  const none = `도구가 찾은 키 값 ${values.length}개가 ${where}의 파일 ${files.length}개에 없음`;
+  return missed || unread.length ? [2, `일부만 잼 - ${none}`] : [0, none];
 }
 
-function main([root, ...targets]) {
-  if (!targets.length || ![root, ...targets].every((p) => p && existsSync(p))) {
-    console.log("판정: 재지 못함 - 쓰기: node key-leftovers.mjs <저장소> <결과 폴더> [<리포트 파일>...]");
+function details(found, left, unread) {
+  return [
+    ...left.map((f) => `키가 남은 파일: ${f.name}(${f.n ? `찾은 값 ${f.n}개` : "키 모양의 글"})`),
+    ...found.hashed.map((n) => `값의 SHA-1 이 있는 파일: ${n}(짧은 비밀번호는 되짚을 수 있음)`),
+    ...unread.map((n) => `읽지 못한 파일: ${n}`),
+    ...(found.missed ? [`값을 꺼내지 못한 지적: ${found.missed}건`] : []),
+  ];
+}
+
+// The command to run once the report is written. Single quotes: the same in bash and PowerShell, and nothing expands.
+function again(root, out) {
+  const q = (p) => `'${p.replace(/'/g, process.platform === "win32" ? "''" : "'\\''")}'`;
+  return ["아직 끝나지 않음: 리포트를 보지 않았음. 위 결과를 마지막 답에 쓰지 않음",
+    "할 일: 러너와 리포트를 다 쓴 뒤 아래 명령을 돌림(리포트가 다른 자리면 마지막 경로만 바꿈. 리포트를 만들지 않는 요청이면 마지막 경로 대신 --no-report)",
+    ["node", ...[process.argv[1], resolve(root), resolve(out), join(resolve(out), "audit-report.md")].map(q)].join(" ")];
+}
+
+function main(argv) {
+  const [root, out, ...rest] = argv.filter((a) => a !== "--no-report");
+  if (![root, out].every((p) => p && existsSync(p) && statSync(p).isDirectory())) {
+    console.log("재지 못함 - 쓰기: node key-leftovers.mjs <저장소> <결과 폴더> <리포트 파일>... (리포트를 만들지 않으면 --no-report)");
     return 2;
   }
-  const read = load(targets), found = collect(resolve(root), read.files), left = leftovers(read.files, found.values);
+  const given = rest.filter((p) => existsSync(p) && statSync(p).isFile());
+  const report = given.some((p) => REPORT.test(p)), done = given.length === rest.length && (report || argv.includes("--no-report"));
+  const read = load(out, given), found = collect(resolve(root), read.files), left = leftovers(read.files, found.values);
+  const [code, line] = verdict(found, left, read, report ? "결과 폴더와 리포트" : "결과 폴더");
+  const lines = details(found, left, read.unread);
   console.log(`읽은 시크릿 결과: ${found.sources.join(", ") || "없음"}`);
-  for (const f of left) console.log(`키가 남은 파일: ${f.name}(${f.n ? `찾은 값 ${f.n}개` : "키 모양의 글"})`);
-  for (const n of found.hashed) console.log(`값의 SHA-1 이 있는 파일: ${n}(짧은 비밀번호는 되짚을 수 있음)`);
-  for (const n of read.unread) console.log(`읽지 못한 파일: ${n}`);
-  if (found.missed) console.log(`값을 꺼내지 못한 지적: ${found.missed}건`);
-  const [code, line] = verdict(found, left, read);
-  console.log(`판정: ${line}`);
+  if (!done) {
+    const absent = rest.filter((p) => !given.includes(p)).map((p) => `없는 파일: ${JSON.stringify(p)}`);
+    console.log([...lines, ...absent, `지금까지: ${line}`, ...again(root, out)].join("\n"));
+    return 3;
+  }
+  console.log(["", "마지막 답에 아래 줄을 그대로 옮김(파일을 더 쓰거나 고치면 다시 돌림)", ...lines, `판정: ${line}${report ? "" : ". 리포트는 만들지 않음"}`].join("\n"));
   return code;
 }
 
