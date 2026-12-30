@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { branchOnly, isBackedTwice, isToldBy } from './claim-basis.mjs';
 import { brokenAt, countWait, sorryText } from './dead-end.mjs';
 import { matters, untold } from './default-values.mjs';
-import { isNamedOpen, isOpened, leftOut, opensOf, ownReads, remember, seenByVoters, urlsIn } from './left-out.mjs';
+import { isNamedOpen, isOpened, leftOut, opensOf, ownReads, remember, seenByVoters, textsOf, urlsIn } from './left-out.mjs';
 import { BODY, fetched, isSearchPage, neverRead, noteOpened, parsed } from './open-log.mjs';
 import { answerOf, compare, fetchPages, textOf, titleFor } from './page-text.mjs';
 import { matchWhy, noteShape, noteText, noteWrong, notesWrong, pagesWrong, saidIn, sayNote, sayWhy, splitWhy, whyWrong } from './quoted-notes.mjs';
@@ -449,8 +449,9 @@ const judgedPages = (data) => new Set(data.claims.flatMap((c) => c.votes.filter(
 const voterLines = (data, u) => seenByVoters(u, data.claims.flatMap((c) => c.votes)).map((v) => ` 검증자 ${v.by} 의 말(같은 번호의 쪽을 엶. 이 보고서가 확인한 것은 아님): ${sayWhy(v)}`).join('.');
 
 // 열어 보라고 알린 자료가 이 세션이 적은 것에서 빠진 까닭. 어느 자료인지 글에 있을 때만 열지 않았다고 한다
-function whyGone({ shut, fresh, others = 0 }) {
+function whyGone({ shut, fresh, unlike = 0, others = 0 }) {
   if (shut.length) return `열어 보라고 알렸으나, 이 세션이 연 기록 없이 적은 것에서 빠짐(${shut.join(', ')})`;
+  if (!fresh && unlike) return `열어 보라고 알렸으나 이 세션이 적은 것에서 빠짐. 그 뒤 새로 연 쪽 ${unlike}곳의 받은 글에는 이 자료의 이름이나 수가 반 넘게 들어 있지 않아, 이 자료를 열었는지 확인하지 못함`;
   return `열어 보라고 알렸으나 이 세션이 적은 것에서 빠짐. ${fresh ? `${others ? '따로 주소를 적은 자료를 빼면 ' : ''}새로 연 쪽이 ${fresh}곳뿐이라, 이 자료를 열었는지는 가리지 못함` : others ? `그 뒤 새로 연 쪽은 따로 주소를 적은 자료 ${others}곳이고, 이 글에는 자료의 주소가 없어 열었는지 확인하지 못함` : '그 뒤 새로 연 쪽이 없고, 글에 자료의 주소가 없어 앞서 연 것인지는 확인하지 못함'}`;
 }
 
@@ -655,7 +656,7 @@ function askForSources({ ask, wrong }, file, again) {
 
 // ---------- 열지 않은 자료 ----------
 
-const AFTER_OPEN = '읽은 것이 주장이나 물음의 답과 어긋나면 그 쪽을 출처로 한 주장을 research.json 에 더하고, 답이 바뀌면 "answer" 도 고침(그 주장만 표를 다시 받음). 어긋나지 않으면 읽은 것으로 글을 고쳐 적음. 받지 못했으면 그 주소와 받은 오류를 적음. 열지 않고 말만 바꾸거나 지우지 않음.';
+const AFTER_OPEN = '읽은 것이 주장이나 물음의 답과 어긋나면 그 쪽을 출처로 한 주장을 research.json 에 더하고, 답이 바뀌면 "answer" 도 고침(그 주장만 표를 다시 받음). 어긋나지 않으면 읽은 것으로 글을 고쳐 적음. 받지 못했으면 그 주소와 받은 오류를 적음. 열지 않고 말만 바꾸거나 지우지 않음. 주소를 찾지 못했으면 지우지 않고, 찾아본 검색어를 함께 적어 남김.';
 
 // 열지 않았다는 글인가. 적힌 주소가 모두 fetch 로도 받지 못한 것이거나 승인이 거절됐으면 아니다
 function stillUnopened(dir, s) {
@@ -783,7 +784,7 @@ function noteItems(dir, left) {
   const items = left.filter((l) => l.text).map((l) => ({ text: l.text, why: l.why ?? '' })), asked = askedIn(dir);
   if (items.length) noteAsked(dir, { ...asked, items: remember(list(asked.items), items, opensIn(dir)) });
 }
-const goneFrom = (dir, data) => leftOut(list(askedIn(dir).items), { claims: data.claims.map((c) => text(c.claim)), open: [...data.unverified.map((u) => u.text), ...[...list(data.missed), ...list(data.conflicts)].map(noteText)].map(text) }, opensIn(dir), text(data.question));
+const goneFrom = (dir, data) => leftOut(list(askedIn(dir).items), { claims: data.claims.map((c) => text(c.claim)), open: [...data.unverified.map((u) => u.text), ...[...list(data.missed), ...list(data.conflicts)].map(noteText)].map(text) }, opensIn(dir), text(data.question), textsOf(dir));
 
 // 받은 쪽을 두고 적은 "확인하지 못함" 과 "없음" 을 받은 글에 맞춰 다시 보게 한다. 쪽마다 한 번이고, 있는 것을 없다고 한 말이 남으면 한 번 더다. 보낼 것이 없으면 null
 function askToReread(dir, data) {

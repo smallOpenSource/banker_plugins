@@ -11,6 +11,7 @@ import { branchOnly, isBackedTwice, isToldBy } from "./claim-basis.mjs";
 import { brokenAt, countWait } from "./dead-end.mjs";
 import { isOpened, leftOut, placesIn, seenByVoters, urlsIn } from "./left-out.mjs";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
+import { matchWhy, sayWhy, splitWhy, whyWrong } from "./quoted-notes.mjs";
 import { hasRun, saysRan } from "./ran-it.mjs";
 import { isSameClaim } from "./refuted-before.mjs";
 import { enclosing, isCode } from "./source-code.mjs";
@@ -896,7 +897,7 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
     assert.equal(done.status, 0, done.out);
     assert.match(done.out, /- 살아남은 주장의 출처가 한 곳뿐임: nodejs\.org\./);
     assert.doesNotMatch(done.out, /열지 않은 자료가 이 보고서에|새로 연 쪽이 없고/);
-    assert.match(done.out, /Node 24 에서 Windows 실패 시[^\n]*새로 연 쪽이 1곳뿐이라, 이 자료를 열었는지는 가리지 못함/, "보고 셋 가운데 하나만 엶");
+    assert.match(done.out, /Node 24 에서 Windows 실패 시[^\n]*새로 연 쪽 1곳의 받은 글에는 이 자료의 이름이나 수가 반 넘게 들어 있지 않아, 이 자료를 열었는지 확인하지 못함/, "보고 셋 가운데 하나만 엶");
   });
   session((s) => {
     start(s);
@@ -913,11 +914,11 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
 // 2026-12-29 Windows 세션(255w)의 값. 열어 보라고 하자 두 자료를 목록에서 지우고 "missed" 를 비워, 보고서가 "모두 읽음" 이라고 했다
 const BUDGET = "Node 24.21 이후에는 rmSync 가 Windows EPERM 에서 재시도 예산을 지킨다", SPREAD = "Node 버전별 Windows 재시도 동작 차이 전체", PULL = "https://api.github.com/repos/nodejs/node/pulls/64698";
 const MERGED = "nodejs PR 64698 본문에 Windows 의 retryDelay 를 1000 으로 나누는 계산 수정이 있음을 확인. merged_at 2026-08-20 로 병합된 PR 임. 주장과 소스: 같음";
-function dropping(s, between) {
+function dropping(s, between, first = BUDGET) {
   const d = opened(), left = { text: "PR 64698 과 64017 이 실제로 병합돼 현재 릴리스에 들어갔는지", why: "PR 상태 필드를 확인하지 않음" }, go = (env = {}) => { const r = spawnSync(process.execPath, [script, "check", s.file], { encoding: "utf8", env: { ...process.env, ...env } }); return { status: r.status, out: r.stdout + r.stderr }; };
   pages(s.dir);
-  s.put("research.json", { ...d, unverified: [{ text: BUDGET, why: "검색 요약에서만 본 PR 주장. PR 을 열어 확인하지 않음" }, { text: SPREAD, why: "릴리스 노트나 changelog 를 열지 않음. 제3자 PR 과 이슈 기록만 확인" }, left] });
-  assert.match(go().out, /- unverified 1번째: 열지 않은 자료임: "Node 24\.21[^\n]*\n- unverified 2번째: /);
+  s.put("research.json", { ...d, unverified: [{ text: first, why: "검색 요약에서만 본 PR 주장. PR 을 열어 확인하지 않음" }, { text: SPREAD, why: "릴리스 노트나 changelog 를 열지 않음. 제3자 PR 과 이슈 기록만 확인" }, left] });
+  assert.match(go().out, /- unverified 1번째: 열지 않은 자료임: "(?:Node 24\.21|Electron)[^\n]*\n- unverified 2번째: /);
   const env = between(s) ?? {};
   s.put("research.json", { ...d, unverified: [{ ...left, why: "PR 64698 의 상태(병합 여부)는 이 실행에서 확인하지 않음" }] });
   assert.match(go(env).out, ALL_ASKED);
@@ -1932,3 +1933,39 @@ test("돌려 보았다는 말: 기록에 실행이 없으면 돌려보내고, �
   const again = go();
   assert.ok(again.out.includes(REPLAYED) && !again.out.includes("찾지 못함)"), again.out);
 }));
+
+// ---------- 거짓 표시와, 열지 않고 지운 줄 ----------
+
+// 2026-12-30 Rocky 8 세션(270r)의 값. 두 대목이 모두 받은 쪽에 있는데 보고서가 "받은 원문에 없는 대목임" 이라고 했다
+test("검증자의 까닭: 한 주소 앞에 이어 적은 대목들을 나눠 저마다 견줌. 나눌 수 없으면 없다고 하지 않음", () => session((s) => {
+  keep(s.dir, FS, `${FS_TEXT}\n`.repeat(3)); keep(s.dir, NODE_FILE, `${RM_SYNC}\n#ifdef _WIN32\n  error == std::errc::permission_denied ||\n  std::filesystem::remove(file_path, error);\n  if (mode == "a") {\n#endif\n`);
+  const dirs = { dir: s.dir, others: [] }, judge = (tail) => { const { why, quotes } = splitWhy(`다름. 원문: ${tail}`); return { said: sayWhy({ why, quotes: matchWhy(dirs, quotes) }), wrong: whyWrong(dirs, { id: "C-1", quotes }) }; };
+  const BOTH = `"while (maxRetries >= 0) {" 와 "std::filesystem::remove(file_path, error);" ${NODE_FILE}`, AROUND = `"error == std::errc::permission_denied ||" 를 감싼 "#ifdef _WIN32" 블록 ${NODE_FILE} / "EPERM error is encountered, Node.js will retry the operation with a linear" ${FS}`;
+  for (const tail of [BOTH, AROUND, `"if (mode == "a") {" ${NODE_FILE}`]) assert.deepEqual(judge(tail), { said: `다름. 원문 대목: ${tail}`, wrong: [] }, tail);
+  // 나눈 대목 가운데 없는 것만 짚음
+  const half = judge(BOTH.replace("remove(file_path", "remove_tree(file_path"));
+  assert.match(half.said, /\(받은 원문에 없는 대목이 있음: "std::filesystem::remove_tree\(file_path, error\);"\)$/);
+  assert.match(half.wrong.join(), /^C-1: 받은 원문에 없는 대목임: "std::filesystem::remove_tree[^\n]*src\/node_/);
+  assert.match(judge(AROUND.replace("#ifdef _WIN32", "#ifdef __APPLE__")).wrong.join(), /"#ifdef __APPLE__" [^\n]*src\/node_/, "앞 대목은 앞 주소의 것");
+  // 코드 안의 따옴표라 나눌 수 없음
+  const mixed = judge(`"if (mode == "z") {" ${NODE_FILE}`);
+  assert.match(mixed.said, /\(원문과 대조하지 못함\)$/);
+  assert.match(mixed.wrong.join(), /^C-1: 따옴표가 섞여 어디까지가 원문의 대목인지 가릴 수 없음/);
+  assert.match(judge(`"없는 말" ${FS}`).said, /\(받은 원문에 없는 대목임\)$/);
+}));
+
+// 2026-12-30 Rocky 8 세션(270r)의 값. 이 줄을 열지 않고 지웠으나, 다른 PR 을 새로 연 것이 이 자료를 연 것으로 세어져 보고서에 남지 않았다
+const ELECTRON = "Electron 번들 Node 24 에서는 실패마다 100ms 를 잔다는 주장", PR_4800 = "https://github.com/career-ops-hq/career-ops/pull/4800";
+test("열지 않고 지운 줄: 새로 연 쪽의 받은 글에 그 자료의 이름이 없으면 한계에 그대로 실음", () => {
+  const erased = (body) => { let line; session((s) => {
+    line = dropping(s, () => { keep(s.dir, PR_4800, body); noteOpened(s.dir, `[받음] ${PR_4800} (900자`); }, ELECTRON).line;
+  }); return line; };
+  const line = erased("On Windows, rmSync throws EPERM or EBUSY. Node 24 with maxRetries: 10 and retryDelay: 100. ".repeat(20));
+  assert.ok(line.includes(`${ELECTRON} (검색 요약에서만 본 PR 주장. PR 을 열어 확인하지 않음): 열어 보라고 알렸으나 이 세션이 적은 것에서 빠짐. 그 뒤 새로 연 쪽 1곳의 받은 글에는 이 자료의 이름이나 수가 반 넘게 들어 있지 않아, 이 자료를 열었는지 확인하지 못함`), line);
+  const row = (text) => ({ text, why: "", opens: [], at: 0 }), left = (text, body) => leftOut([row(text)], {}, ["a"], "Node.js 의 rmSync 가 Windows 에서 다시 시도하는지", new Map([["a", body]])).length;
+  assert.equal(left(ELECTRON, "Electron's bundled Node 24 sleeps 100 ms per failure"), 0, "그 자료를 연 것");
+  assert.equal(left(ELECTRON, ""), 0, "받은 글이 없으면 모름");
+  assert.equal(left("상반된 보고", "Electron"), 0, "견줄 이름이 없으면 모름");
+  assert.equal(left("Node 24.21 부터 고쳐졌다는 보고", "fixed in v24.21"), 0);
+  assert.equal(left("Node 24.21 부터 고쳐졌다는 보고", "fixed in v22.3"), 1);
+});
