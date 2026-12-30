@@ -6,6 +6,7 @@ import { bare, linksIn, proseFaults } from './prose.mjs';
 import { quoteStates, reachesInner, scan, withoutHere } from './quotes.mjs';
 import { keyOf, readRuns } from './record.mjs';
 import { hasSecret } from './secrets.mjs';
+import { checkSeen } from './seen.mjs';
 import { flatUses, isHome } from './tilde.mjs';
 import { asWritten, expand, isBlank, REF, refAt, shownKeys } from './values.mjs';
 
@@ -177,6 +178,7 @@ export function checkGuide(doc) {
   checkTilde(doc, add);
   checkRange(doc, add);
   checkRuns(doc, add);
+  checkSeen(doc, add);
   const flow = resolveFlow(doc);
   for (const p of doc.problems) p.text = asWritten(doc, p.text);
   const of = (lv) => doc.problems.filter((p) => p.level === lv);
