@@ -86,6 +86,20 @@ CHECK_LEFT = (
 )
 COPY = "마지막 답: 이 줄을 뺀 위의 글 전부를 첫 줄부터 그대로 적음. 표로 바꾸거나 골라 쓰지 않음. 덧붙일 말은 그 아래에 적음"
 LINES = "report-lines.json"  # 마지막 build 의 보고에 옮길 줄과 그 결과의 번호
+APPROVED = "approved.json"  # 마지막으로 모두 보고 승인받은 결과의 번호와 parts
+# 승인된 뒤 화면이나 페이지만 바뀐 결과. 요청 밖의 것을 고쳐 입체 층을 다시 그리지 않게 한다
+KEPT = (
+    "앞의 결과 {number} 는 이미 APPROVE 를 받았다. 물건, 자리, 움직임, 카메라, 그림자는 그때 그대로다. 이번에 바뀐 것: {changed}.\n"
+    "그래서 REJECT 의 까닭은 이번에 바뀐 것이 계획과 다르거나, 무엇이든 깨진 것(빈 화면, 글자 잘림, 재생 안 됨, 대체 그림 안 나옴, 위의 투명도)뿐이다. "
+    "그때 그대로인 부분의 모양, 자리, 맞닿은 자리, 취향은 REJECT 의 까닭이 아니다. 항목은 모두 보되, 그런 것은 그 항목에 \"알릴 것: <본 것>\" 으로 적는다.\n"
+)
+REJECTED = "판정이 REJECT 임"
+KEPT_REJECT = (
+    "지금 할 일: REJECT 의 까닭을 나눔. 이번에 바꾼 것이나 깨진 것(빈 화면, 글자 잘림, 재생 안 됨)이면 그것만 고쳐 다시 build 하고 새로 판정받음. "
+    "앞에서 승인된 그대로인 것(물건, 자리, 움직임)은 고치지 않음. 까닭이 그런 것뿐이면 build 하지 않고, 이 줄을 뺀 위의 글 전부를 마지막 답에 그대로 적고 "
+    "그 까닭을 아래에 적어 사용자가 정하게 함"
+)
+KEPT_COPY = ". 확인 에이전트가 '알릴 것' 으로 적은 것은 고치지 않고 거기에 옮겨 적어 사용자가 정하게 함"
 MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상의 것인지 적는다
 CHECK_FORM = HERE.parent / "references" / "check.md"  # 확인 에이전트에게 줄 글의 틀
 CHECK_DIR = "emg-check-"  # 확인 에이전트가 쓰는 시스템 임시 폴더의 이름 앞
@@ -1394,7 +1408,8 @@ def _build(project, plan, threads, force=False):
     plan, layers = _render_layers(project, plan, threads)
     secs["blender"] = round(time.time() - t0, 1)
     project.fill_plan()
-    output, old = _output_key(project, plan, versions), project.report
+    parts = _parts(project, plan, versions)
+    output, old = _sha(parts), project.report
     tell_notes(project)
     with scratch(project.cache) as tmp:
         _page(project, tmp)
@@ -1406,6 +1421,7 @@ def _build(project, plan, threads, force=False):
         check = _check(c, project, tmp, film["frames"], ffmpeg)
         report = {
             "output": output,
+            "parts": parts,
             "check": check,
             "files": _media(tmp),
             "layers": layers,
@@ -1479,21 +1495,38 @@ def _tell_report(project, report, secs, now=None):
         f"- 알림: {' / '.join(notes) or '없음'}",
     ]
     number = _result_number(project.out)
-    saved = json.dumps({"number": number, "lines": lines}, ensure_ascii=False)
-    _write(project.cache / LINES, saved)
-    _write_number(project, report, number)
+    parts = report["parts"]
+    kept = _kept(project, parts)
+    saved = {"number": number, "lines": lines, "parts": parts, "kept": bool(kept)}
+    _write(project.cache / LINES, json.dumps(saved, ensure_ascii=False))
+    _write_number(project, report, number, kept)
     print("보고에 옮길 줄. 아직 마지막 답이 아님. 판정을 받아 report 로 완성함")
     print(*lines, sep="\n")
     print(f"- 확인 판정: 비어 있음. 결과 {number} 를 본 판정이 필요함")
 
 
-def _write_number(project, report, number):
+def _kept(project, parts):
+    """앞의 승인 뒤로 화면이나 페이지만 바뀌었으면 확인 에이전트에게 줄 판정의 범위. 처음이거나 장면이 바뀌었으면 빈 글."""
+    old = _read_json(project.cache / APPROVED)
+    if old.get("look") != parts["look"]:
+        return ""
+    screens = [n for n, key in parts["screens"].items() if old["screens"][n] != key]
+    changed = (
+        f"화면 {', '.join(screens)}"
+        if screens
+        else "없거나 페이지의 대체 글과 재생 코드"
+    )
+    return KEPT.format(number=old["number"], changed=changed)
+
+
+def _write_number(project, report, number, kept):
     """같은 번호를 report.json 과 확인 에이전트에게 줄 글에 적는다. 손으로 옮기면 다른 값을 번호로 적는다."""
     if report.get("number") != number:
         rest = {k: v for k, v in report.items() if k != "number"}
         text = json.dumps({"number": number, **rest}, ensure_ascii=False, indent=1)
         _write(project.out / "report.json", text)
     form = re.search(r"```text\n(.*?)```", CHECK_FORM.read_text("utf-8"), re.S)[1]
+    form = form.replace("<앞의 승인>\n", kept)
     room = _new_check_dir(project)
     known = {"폴더": project.root, "확인 폴더": room, "S": HERE.parent}
     for word, path in known.items():
@@ -1548,6 +1581,8 @@ def report(folder, verdict):
     if not saved or saved["number"] != _result_number(root / "out"):
         raise Stop(1, "마지막 build 가 낸 결과가 아님. build 를 다시 돌릴 것")
     why, left = _verdict_gap(verdict, saved["number"]), CHECK_LEFT
+    if saved["kept"] and why.startswith(REJECTED):
+        why, left = REJECTED, KEPT_REJECT
     known, odd = _unseen(verdict)
     if odd and not why:
         why = f"못 본 항목에 정해진 이름이 아닌 것이 있음({', '.join(odd)})"
@@ -1564,7 +1599,10 @@ def report(folder, verdict):
     if left:
         print(left)
     if not left.startswith("지금 할 일"):
-        print(COPY)
+        print(COPY + (KEPT_COPY if saved["kept"] else ""))
+    if not why and not known:
+        approved = {"number": saved["number"], **saved["parts"]}
+        _write(root / "cache" / APPROVED, json.dumps(approved, ensure_ascii=False))
     if not why and not lost:
         _drop_check_dir(root)
     return 1 if again else 0
@@ -1614,7 +1652,7 @@ def _verdict_gap(verdict, number):
             return "판정한 결과의 번호가 지금 결과의 번호가 아님. 앞의 결과를 본 판정임"
         return "판정에 결과 번호가 없음. 채워 넣지 말고 새 에이전트에게 판정받을 것"
     if said == {"REJECT"}:
-        return "판정이 REJECT 임. 고쳐서 다시 build 할 것"
+        return f"{REJECTED}. 고쳐서 다시 build 할 것"
     return _not_watched(verdict, number) or ""
 
 
@@ -1710,8 +1748,8 @@ def _swap_page(project, tmp, secs, now):
     return 0
 
 
-def _output_key(project, plan, versions):
-    """영상과 그림에 닿는 것 전부. versions 는 합성에 쓰는 도구의 판. 같으면 합성과 인코딩을 건너뛴다."""
+def _parts(project, plan, versions):
+    """영상과 그림에 닿는 것 전부. 화면마다의 그림(screens)과 그 밖의 것(look). versions 는 합성에 쓰는 도구의 판. 같으면 합성과 인코딩을 건너뛴다."""
     cfg = {k: v for k, v in project.cfg.items() if k != "alt"}
     screens = {
         n: str(project.screen_folder(p).name) for n, p in project.html_screens().items()
@@ -1719,11 +1757,16 @@ def _output_key(project, plan, versions):
     for name, s in cfg["screens"].items():
         if name not in screens:
             screens[name] = _hash(project.root / s["src"])
+    # 화면의 파일 이름은 그림에 닿지 않는다. 내용은 screens 가 견준다
+    cfg["screens"] = {
+        n: {k: v for k, v in s.items() if k != "src"} for n, s in cfg["screens"].items()
+    }
     code = [
         p.read_bytes() for p in sorted(HERE.glob("emg*.py")) if p.name != "emg_blend.py"
     ]
     rects = {k: f["rect"] for k, f in plan["files"].items()}
-    return _sha(cfg, plan["shots"], rects, screens, versions, *code)
+    look = _sha(cfg, plan["shots"], rects, versions, *code)
+    return {"look": look, "screens": screens}
 
 
 def _compose(c, project, plan, tmp, secs, ffmpeg):
