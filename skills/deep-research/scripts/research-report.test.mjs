@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { branchOnly, isBackedTwice } from "./claim-basis.mjs";
 import { brokenAt, countWait } from "./dead-end.mjs";
 import { isOpened, leftOut, placesIn, seenByVoters, urlsIn } from "./left-out.mjs";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
@@ -241,7 +242,7 @@ test("질문의 직접 답: 번호가 있어야 하고, 요약의 첫 줄이며,
   assert.match(finishWrong((d) => { d.summary = ["C-2", "C-1"]; }), /summary 첫 번호는 질문의 직접 답\(C-1\)이어야 함/);
   const first = (fn) => /## 요약\n([^\n]*)/.exec(render(whole(fn)))[1];
   assert.match(first(() => {}), /^- a \| b 에서 다시 시도함/);
-  assert.match(first((d) => { d.answer = ["C-3"]; }), /^- 질문의 직접 답으로 본 주장이 반증됨\(C-3\): 늘 성공함/);
+  assert.match(first((d) => { d.answer = ["C-3"]; }), /^- 질문의 직접 답으로 적은 주장이 그대로는 살아남지 못함\(C-3\)\. [^\n]*글 전체가 거짓이라는 뜻은 아님\.[^\n]*: 늘 성공함/);
   assert.match(first((d) => { d.answer = []; }), /^- 질문의 직접 답을 확인하지 못함\. 까닭은 아래/);
 });
 
@@ -298,7 +299,7 @@ test("요약: 모델은 번호와 차례만 정하고, 문장을 적을 칸이 �
 });
 
 test("표 수와 검증자가 한 일: 글에 옮기면 돌려보내고, 보고서에는 스크립트가 센 것만 나감", () => {
-  const said = (s, key = "conflicts") => finishWrong((d) => { d[key] = [s]; });
+  const said = (s, key = "conflicts") => finishWrong((d) => { d[key] = [s]; for (const c of d.claims) if (c.id === "C-1") c.confidence = "보통"; });
   // 앞의 네 줄은 2026-12-28 세션들이 적은 글. 첫 줄의 실제 표는 유지 1, 반증 1, 확인 못함 1 이었음
   for (const bad of ["C-3(이슈 보고): 검증자 1표 유지, 2표 반증, 1표 확인 못함. 반증 2표로 폐기됨", "Node 20 소스의 재시도 경로는 검증자 두 명이 열어 확인했으나 엇갈림", "C-3은 검증자 1명이 유지, 2명이 반증했다", "주장은 반증 1표로 유지됨", "C-3 은 1:2 로 떨어짐", "C-3: 유지 1, 반증 2"]) {
     for (const key of ["conflicts", "missed", "assumptions"]) assert.match(said(bad, key), new RegExp(`^${key} 1번째: 표 수나 검증자가 한 일을 적음[^\\n]*$`), bad);
@@ -1405,9 +1406,10 @@ test("문서와 소스의 차이: 그 차이를 말한 주장은 높음까지 �
     askOf(s, COPIED);
     s.votes([OTHER, OTHER, SAME]);
     s.put("finish.json", { ...FINISH, summary: [], confidence: {} });
+    assert.match(s.check().out, /질문의 직접 답으로 적은 주장이 모두 떨어짐/);
     const { status, out } = s.check();
     assert.equal(status, 0, out);
-    assert.match(out, /질문의 직접 답으로 본 주장이 반증됨\(C-3\)[^]*## 폐기된 주장\n[^]*\| C-3 \|[^\n]*\| 1:2 \|[^]*\n- C-3 검증자 [^\n]*while 이 비재귀에도 돎/);
+    assert.match(out, /질문의 직접 답으로 적은 주장이 그대로는 살아남지 못함\(C-3\)[^]*## 폐기된 주장\n[^]*\| C-3 \|[^\n]*\| 1:2 \|[^]*\n- C-3 검증자 [^\n]*while 이 비재귀에도 돎/);
   });
 });
 
@@ -1600,13 +1602,13 @@ test("엇갈리는 자료: 글로만 옮긴 것, 받은 글에 없는 대목, �
   keep(s.dir, REPORT, REPORT_TEXT);
   noteOpened(s.dir, `[받음] ${REPORT} (900자`);
   s.put("research.json", { ...d, pages: [...d.pages, { url: REPORT, read: true }] });
-  s.put("finish.json", { ...finish(), conflicts: [note("maxRetries is ignored")] });
+  s.put("finish.json", { ...finish(), confidence: { "C-1": "보통", "C-2": "보통" }, conflicts: [note("maxRetries is ignored")] });
   assert.match(go().out, /마무리에 고칠 것 1개:\n- conflicts 1번째: 받은 원문에 없는 대목임: "maxRetries is ignored" [^\n]*원문: /);
-  s.put("finish.json", { ...finish(), conflicts: [note("ignores retryDelay on Windows for EPERM")] });
+  s.put("finish.json", { ...finish(), confidence: { "C-1": "보통", "C-2": "보통" }, conflicts: [note("ignores retryDelay on Windows for EPERM")] });
   const done = go();
   assert.equal(done.status, 0, done.out);
   assert.ok(done.out.includes(`- 미해결 불확실성: C-1: Windows 에서는 쉬지 않고 다시 시도한다는 보고. 원문 대목: "ignores retryDelay on Windows for EPERM" ${REPORT}\n`), done.out);
-  assert.match(done.out, /\n- a \| b 에서 다시 시도함 \(확신: 높음, C-1\. 엇갈리는 자료 있음, 한계 참조\)\n/);
+  assert.match(done.out, /\n- a \| b 에서 다시 시도함 \(확신: 보통, C-1\. 엇갈리는 자료 있음, 한계 참조\)\n/);
   assert.ok(done.out.includes(`- 이 세션도 연 쪽(검증자 3 도 엶. 주장의 출처는 아님): ${REPORT}\n`) && !done.out.includes("검증에서만 연 쪽"), done.out);
 }));
 test("엇갈리는 자료: 끝내 고치지 않으면 그 줄과 읽었다는 말을 빼고 뺀 것을 알림. 정직한 마무리는 한 번에 지나감", () => {
@@ -1781,4 +1783,80 @@ test("쪽을 읽지 못한 까닭: 받은 글에 있는 이름을 없다고 하�
   assert.match(read("`AssertionError` 언급이 없음"), /pages: 받은 쪽을 두고 적은 글임: [^\n]*"AssertionError: expected 6628/);
   assert.match(read("Node 버전이 적혀 있지 않음"), /24\.11\.0/);
   for (const why of ["`retryDelay` 언급이 없음", "버전을 확인할 수 없음", "로그인 쪽이라 읽지 못함", "오류 없이 받았으나 쓸 대목을 고르지 않음"]) assert.match(read(why), ALL_ASKED, why);
+});
+
+// ---------- 직접 답과 확신 ----------
+
+// 2026-12-28 Windows 세션(269w)의 값. 기본값과 오류 목록을 묶은 직접 답이, 목록 하나가 틀려 통째로 떨어졌다
+const BUNDLED = "maxRetries 의 기본값은 0 이라 주지 않으면 다시 시도하지 않고, 주면 EBUSY 와 EPERM 에만 다시 시도한다", PART = "maxRetries 를 주지 않으면 기본값 0 이라 다시 시도하지 않는다";
+test("직접 답이 모두 떨어졌으면 맞는 부분을 새 주장으로 나눠 다시 묻게 함. 고친 뒤에는 그 답이 요약의 첫 줄", () => session((s) => {
+  askRound(s, { "C-1": BUNDLED, "C-2": BACKOFF }, [refuted12("C-1"), kept3("C-2")]);
+  const { status, out } = s.check();
+  assert.equal(status, 1);
+  assert.match(out, /직접 답으로 적은 주장이 모두 떨어짐[^]*- C-1 1:2 폐기\n[^]*검증자 2 반증: [^]*나눠, 저마다 사실 하나만 말하는 새 주장으로 [^\n]*research\.json 에 더하고 그 번호를 모두 "answer" 에/);
+  assert.doesNotMatch(out, /finish\.json|- C-2 3:0/);
+  askRound(s, { "C-3": PART, "C-1": BUNDLED, "C-2": BACKOFF }, [kept3("C-3")]);
+  s.put("finish.json", finish22(["C-3", "C-2"]));
+  const done = s.check();
+  assert.equal(done.status, 0, done.out);
+  assert.ok(done.out.includes(`\n## 요약\n- ${PART} (확신: 보통, C-3`), done.out);
+  assert.match(done.out, /\n\| C-1 \| [^\n]* \| 1:2 \|/);
+}));
+test("직접 답이 떨어진 채 더 고칠 것이 없으면 이어 감. 요약은 글 전체가 거짓이라고 하지 않음", () => {
+  session((s) => {
+    askRound(s, { "C-1": BUNDLED, "C-2": BACKOFF }, [refuted12("C-1"), kept3("C-2")]);
+    assert.match(s.check().out, /모두 떨어짐/);
+    assert.match(s.check().out, /표를 셈[^]*finish\.json 에 아래 꼴로/);
+    s.put("finish.json", finish22(["C-2"]));
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /\n## 요약\n- 질문의 직접 답으로 적은 주장이 그대로는 살아남지 못함\(C-1\)\. 한 부분만 틀려도 폐기하므로 글 전체가 거짓이라는 뜻은 아님/);
+  });
+  // 회차를 다 썼으면 묻지 않는다
+  session((s) => {
+    for (const n of [1, 2, 3]) { askRound(s, { "C-1": `${BUNDLED}. 판 ${n}`, "C-2": BACKOFF }, n > 1 ? [refuted12("C-1")] : [refuted12("C-1"), kept3("C-2")]); if (n < 3) assert.match(s.check().out, /모두 떨어짐/); }
+    assert.match(s.check().out, /finish\.json 에 아래 꼴로/);
+  });
+  // 확인 못함으로만 떨어진 것은 나눌 말이 없다
+  session((s) => {
+    askRound(s, { "C-1": BUNDLED }, [[`C-1 | 유지 | 봄 | ${FS}`, "C-1 | 확인 못함 | 잘림 | 없음", "C-1 | 확인 못함 | 잘림 | 없음"]]);
+    assert.doesNotMatch(s.check().out, /모두 떨어짐/);
+  });
+});
+
+// 2026-12-28 macOS 세션(269mx)의 값. 2:1 로 살아남은 직접 답을 다른 번호로 바꾸고 요약에서 뺐다
+test("직접 답이었다가 살아남은 주장은 answer 에서 빼도 요약에 넣게 하고, 끝내 넣지 않으면 스크립트가 넣음", () => session((s) => {
+  askRound(s, { "C-1": PART }, [[`C-1 | 유지 | 봄 | ${FS}`, `C-1 | 유지 | 봄 | ${FS}`, `C-1 | 반증 | ${WHY_2} | ${NODE_FILE}`]]);
+  askRound(s, { "C-2": BACKOFF, "C-1": PART }, [kept3("C-2")]);
+  assert.match(s.check().out, /"summary": \[\n\s+"C-2",\n\s+"C-1"\n/);
+  const wrong = { ...finish22(["C-2", "C-1"]), summary: ["C-2"] };
+  let last, n = 0;
+  do { s.put("finish.json", { ...wrong, tries: n += 1 }); last = s.check(); if (last.status) assert.match(last.out, /살아남은 직접 답이 summary 에 없음: C-1\. /); } while (last.status === 1 && n < 9);
+  assert.equal(n, 5, "돌려보내기는 5번까지. 첫 번은 마무리를 청한 것");
+  assert.ok(last.out.includes(`\n- ${BACKOFF} (확신: 보통, C-2`) && last.out.includes(`\n- ${PART} (확신: 보통, C-1`), last.out);
+  assert.match(last.out, /스크립트가 정함: 요약에 실을 주장/);
+}));
+
+test("확신의 상한: 출처 둘의 대목이 주장의 같은 이름을 말하지 않거나, 엇갈리는 자료를 적었으면 보통까지", () => {
+  const top = (claim, quotes, more = {}) => finishWrong((d) => {
+    const c = d.claims[1];
+    c.claim = claim;
+    c.sources = c.sources.map((x, i) => ({ ...x, quote: quotes[i] }));
+    Object.assign(d, more);
+  });
+  const AGAIN = "Windows 의 fs.rmSync 는 EPERM 이면 maxRetries 가 0 이어도 삭제를 한 번 더 부른다", DOC_SAYS = "maxRetries <integer> If an EBUSY or EPERM error is encountered";
+  assert.match(top(AGAIN, [DOC_SAYS, "if (error == std::errc::operation_not_permitted && !cleared_readonly) {"]), /C-1: 확신은 "보통" 까지임\(출처 둘의 대목이 주장의 같은 이름이나 수를 말하지 않아/);
+  assert.equal(top("retryDelay 의 기본값은 100ms 다", ["retryDelay <integer> Default: 100", "Sleep(i * options.retryDelay);"]), "");
+  assert.equal(top("다시 시도한다", ["will retry", "while (n >= 0)"]), "", "견줄 이름이 없으면 낮추지 않음");
+  assert.match(top("다시 시도한다", ["will retry", "while (n >= 0)"], { conflicts: [{ id: "C-1", sources: [{ url: DOC, quote: "will retry" }], note: "다르다는 보고" }] }), /C-1: 확신은 "보통" 까지임\(엇갈리는 자료/);
+  assert.equal(isBackedTwice({ claim: "fs.rmSync 는 다시 시도한다", sources: [{ url: DOC, quote: "a" }, { url: SRC, quote: "b" }] }, "rmSync 가 다시 시도하는지"), true, "물음의 이름만 있으면 견주지 않음");
+});
+test("소스를 main 가지에서만 읽은 주장: 요약과 한계에서 판을 밝힘. 판이 있는 소스와 문서는 아님", () => {
+  const MAIN = "https://raw.githubusercontent.com/nodejs/node/main/src/node_file.cc", said = (...urls) => branchOnly({ sources: urls.map((url) => ({ url })) });
+  for (const url of [MAIN, "https://github.com/nodejs/node/blob/main/lib/fs.js", "https://raw.githubusercontent.com/nodejs/node/refs/heads/main/lib/fs.js"]) assert.equal(said(url, DOC), "main", url);
+  for (const urls of [[DOC], [MAIN.replace("/main/", "/v24.21.0/")], [MAIN, MAIN.replace("/main/", "/v24.21.0/")], ["https://github.com/a/main/blob/v1/lib/x.js"]]) assert.equal(said(...urls), "", urls.join());
+  const out = render(whole((d) => { d.claims[1].sources[1].url = MAIN; d.pages.push({ url: MAIN, primary: true, read: true }); }));
+  assert.match(out, /\n- a \| b 에서 다시 시도함 \(확신: 높음, C-1\. main 가지의 소스 기준\)\n- 기본값은 0 \(확신: 보통, C-2\)\n/);
+  assert.match(out, /\n- 소스를 기본 가지\(main 등\)에서만 읽은 주장: C-1\. 릴리스된 판도 같은지는 확인하지 않음\n/);
+  assert.doesNotMatch(render(whole()), /기본 가지/);
 });

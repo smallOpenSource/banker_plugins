@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { branchOnly, isBackedTwice } from './claim-basis.mjs';
 import { brokenAt, countWait, sorryText } from './dead-end.mjs';
 import { matters, untold } from './default-values.mjs';
 import { isNamedOpen, isOpened, leftOut, opensOf, ownReads, remember, seenByVoters, urlsIn } from './left-out.mjs';
@@ -48,6 +49,7 @@ const TALLIES = [/검증자|\bverifiers?\b/i, /(?<![\d.])(?:[0-3]|한|두|세) ?
 const ASKS = 3; // 열어 보라고 되돌려 보내는 횟수의 끝
 const PREFIX = 'banker-research-'; // new 가 만드는 폴더의 이름
 const DEFAULT_ASKS = 2; // 빠진 기본값을 적으라고 되돌려 보내는 횟수의 끝
+const ANSWER_ASKS = 2; // 떨어진 직접 답을 나눠 다시 적으라고 되돌려 보내는 횟수의 끝
 const REREADS = 2; // 받은 쪽을 두고 적은 글을 다시 보라고 되돌려 보내는 횟수의 끝
 const ROUNDS = 3; // 표를 받는 검증의 횟수의 끝. 그 뒤에 고치거나 더한 주장은 검증하지 않은 것으로 옮긴다. 표 없이 청하기만 한 것까지는 그 두 배
 const FIXES = 5; // 주장 자료, 원문에 없는 대목, 마무리를 고치라고 되돌려 보내는 횟수의 끝. 그 뒤에는 고치지 않은 것을 빼고 이어 간다
@@ -95,6 +97,9 @@ function pageOf(data, url) {
   return same.find(wasRead) ?? same[0];
 }
 
+// 엇갈리는 자료를 적은 주장인가
+const isDisputed = (data, claim) => list(data.conflicts).some((n) => (saidIn(n).match(/\bC-\d+/g) ?? []).includes(text(claim.id)));
+
 // 자료로 줄 수 있는 가장 높은 확신과 그 까닭
 function limitOf(data, claim) {
   const { keep, refute } = votesOf(claim);
@@ -104,7 +109,9 @@ function limitOf(data, claim) {
   if (solo(data)) return ['보통', '독립 검증 아님'];
   if (refute) return ['보통', '반증이나 확인 못함 표가 있음'];
   if (isMixed(claim) && !claim.votes.every((v) => sameSaid(v.why) === '같음')) return ['보통', '주장이 소스와 같다고 세 검증자가 모두 적지는 않음'];
-  return pages.length < 2 ? ['보통', '출처가 하나'] : ['높음', ''];
+  if (isDisputed(data, claim)) return ['보통', '엇갈리는 자료를 "conflicts" 에 적음'];
+  if (pages.length < 2) return ['보통', '출처가 하나'];
+  return isBackedTwice(claim, text(data.question)) ? ['높음', ''] : ['보통', '출처 둘의 대목이 주장의 같은 이름이나 수를 말하지 않아, 핵심을 받치는 출처가 둘인지 알 수 없음'];
 }
 
 // ---------- 검사 ----------
@@ -158,11 +165,14 @@ function pageProblems(page, i) {
   return page.read !== true && (/^(?:true|ok|읽음.*)$/i.test(text(page.read)) || !isReason(text(page.read))) ? [`${at}: "read" 는 읽었으면 true, 아니면 까닭(예: "404", "잘려서 그 대목이 없음")`] : [];
 }
 
+// 요약에 꼭 들 번호. 지금의 직접 답과, 앞서 직접 답이었다가 살아남은 것. 269mx 는 살아남은 직접 답을 다른 번호로 바꿔 요약이 물음에 답하지 않았다
+const answersOf = (data, ids) => [...new Set([...list(data.answer), ...list(data.wasAnswer)])].filter((id) => ids.includes(id));
 function summaryProblems(data, kept) {
   if (!kept.length) return [];
-  const ids = kept.map((c) => text(c.id)), summary = list(data.summary), answer = list(data.answer).filter((id) => ids.includes(id));
+  const ids = kept.map((c) => text(c.id)), summary = list(data.summary), answer = list(data.answer).filter((id) => ids.includes(id)), left = answersOf(data, ids).filter((id) => !summary.includes(id));
   if (!summary.length) return ['"summary" 가 비었음'];
   const first = !answer.length || answer.includes(summary[0]) ? [] : [`summary 첫 번호는 질문의 직접 답(${answer.join(', ')})이어야 함`];
+  if (left.length) first.push(`살아남은 직접 답이 summary 에 없음: ${left.join(', ')}. "answer" 에서 뺐어도 요약에 넣음`);
   return first.concat(summary.flatMap((id, i) => {
     if (typeof id !== 'string') return [`summary ${i + 1}번째: 문장을 적지 않고 주장의 번호만 적음(예: "${ids[0]}"). 글은 스크립트가 주장 그대로 냄. 주장에 없는 말은 요약에 넣지 못함`];
     if (!ids.includes(id)) return [`summary ${i + 1}번째: 살아남은 주장의 번호가 아님: ${short(id)}`];
@@ -387,14 +397,14 @@ const solo = (data) => /^독립 검증 아님/.test(text(data.method));
 const table = (head, rows) => [`| ${head.join(' | ')} |`, `|${'---|'.repeat(head.length)}`, ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`)];
 const orNone = (items, why) => (items.length ? items.join('. ') : why);
 
-// 직접 답이 떨어졌으면 요약의 첫 줄에서 그 사실부터 알린다
+// 직접 답이 떨어졌으면 요약에서 알린다. 살아남은 직접 답이 없으면 첫 줄이고, 있으면 그 뒤다
 function lostAnswer(data) {
   if (!data.claims.length) return [];
   if (!list(data.answer).length) return ['- 질문의 직접 답을 확인하지 못함. 까닭은 아래 "확인하지 못한 것" 에 있음 (확신: 없음)'];
   return data.claims.filter((c) => data.answer.includes(text(c.id)) && !isKept(c)).map((c) => (isOpen(c)
     ? `- 질문의 직접 답을 확인하지 못함(${text(c.id)}): ${text(c.claim)} ${fewVotes(c)} (확신: 없음)` : isUnsure(c)
     ? `- 질문의 직접 답을 확인하지 못함(${text(c.id)}): ${text(c.claim)} 반증된 것은 아니고, 검증자 ${unsureCount(c)}명이 확인하지 못함 (확신: 없음)`
-    : `- 질문의 직접 답으로 본 주장이 반증됨(${text(c.id)}): ${text(c.claim)} (확신: 없음)`));
+    : `- 질문의 직접 답으로 적은 주장이 그대로는 살아남지 못함(${text(c.id)}). 한 부분만 틀려도 폐기하므로 글 전체가 거짓이라는 뜻은 아님. 어느 부분이 틀렸는지는 아래 "폐기된 주장" 에 있음: ${text(c.claim)} (확신: 없음)`));
 }
 
 // 받은 원문과 대조한 결과. check 가 출처마다 unmatched 에 대조하지 못한 까닭을 넣고, 같으면 빈 글을 넣는다
@@ -410,13 +420,13 @@ function matchLine(data) {
 // 살아남았어도 반증 표가 있거나 엇갈리는 자료를 적은 주장. 요약만 읽는 사람이 알 수 있게 한다
 function againstOf(data, claim) {
   if (claim.votes.some((v) => v.verdict === '반증')) return '. 반대 근거 있음, 한계 참조';
-  return list(data.conflicts).some((n) => (saidIn(n).match(/\bC-\d+/g) ?? []).includes(text(claim.id))) ? '. 엇갈리는 자료 있음, 한계 참조' : '';
+  return isDisputed(data, claim) ? '. 엇갈리는 자료 있음, 한계 참조' : '';
 }
 
 // 모델은 어느 주장을 어떤 차례로 쓸지만 정한다. 글은 검증자가 본 주장 그대로다
 function summaryLines(data, kept) {
   if (!kept.length) return ['- 살아남은 주장이 없어 질문에 답하지 못함 (확신: 없음)'];
-  return data.summary.map((id) => kept.find((c) => text(c.id) === id)).map((c) => `- ${text(c.claim)} (확신: ${text(c.confidence)}, ${text(c.id)}${againstOf(data, c)})`);
+  return data.summary.map((id) => kept.find((c) => text(c.id) === id)).map((c) => `- ${text(c.claim)} (확신: ${text(c.confidence)}, ${text(c.id)}${againstOf(data, c)}${branchOnly(c) ? `. ${branchOnly(c)} 가지의 소스 기준` : ''})`);
 }
 
 // 열었으나 읽지 못했다고 이 세션이 적은 쪽
@@ -461,13 +471,13 @@ export function render(data) {
   const voters = new Set(data.claims.flatMap((c) => c.votes.map((v) => v.by))).size, foundFor = (said, url) => { const at = list(data.denied).find((r) => r.said === said && (!url || r.pages[0].url === url)); return at ? `.${foundText(at.found)}` : ''; };
   const used = new Set(data.claims.flatMap((c) => list(c.sources).map((s) => pageOf(data, text(s.url)))));
   const failed = [...failedPages(data).map((p) => `${text(p.title) ? `${text(p.title)} ` : ''}${text(p.url)} (${text(p.read)})${foundFor(text(p.read), text(p.url))}`), ...list(data.unread)];
-  const masters = mastersOf(data);
+  const masters = mastersOf(data), onBranch = kept.filter(branchOnly).map((c) => text(c.id));
   const texts = (v) => list(v).map(sayNote).filter(Boolean), voted = (s, why = '') => { const said = voterLines(data, { text: s, why }); return said && `.${said}`; };
   const gone = list(data.gone).map((g) => `${g.text}${g.why ? ` (${g.why})` : ''}: ${whyGone(g)}${voted(g.text, g.why)}`), unsure = list(data.gone).filter((g) => !g.shut.length).length;
   return [
     `# ${text(data.question)}`,
     ...(solo(data) ? ['', `**${text(data.method)}.** 표는 이 세션이 스스로 매긴 것임`] : []),
-    '', '## 요약', ...lostAnswer(data), ...summaryLines(data, kept),
+    '', '## 요약', ...(answersOf(data, kept.map((c) => text(c.id))).length ? [...summaryLines(data, kept), ...lostAnswer(data)] : [...lostAnswer(data), ...summaryLines(data, kept)]),
     '', '## 살아남은 주장',
     ...(kept.length ? [...table(['번호', '주장', '확신', '유지:반증', '출처 URL'], kept.map((c) => [c.id, c.claim, c.confidence, score(c), urls(c)])), '', '근거 대목(쪽의 원문):', ...quoteLines(kept)] : ['없음. 읽은 대목이 있고 검증에서 유지된 주장이 없음']),
     '', '## 폐기된 주장',
@@ -484,6 +494,7 @@ export function render(data) {
     `- 검증 방법: ${text(data.method)}${data.claims.length && voters < 3 ? `. 답한 검증자는 ${voters}명이고 ${3 - voters}명은 답하지 않음` : ''}`,
     ...matchLine(data),
     ...(soleHost(kept) ? [`- 살아남은 주장의 출처가 한 곳뿐임: ${soleHost(kept)}. 다른 곳의 자료로는 확인하지 못함`] : []),
+    ...(onBranch.length ? [`- 소스를 기본 가지(main 등)에서만 읽은 주장: ${onBranch.join(', ')}. 릴리스된 판도 같은지는 확인하지 않음`] : []),
     ...list(data.defaults).map((m) => `- 쪽에 적혀 있으나 살아남은 주장에는 없는 기본값(검증자의 표를 받지 않음): ${defaultLine(m)}`),
     ...(data.unopened ? [`- 열지 않은 자료가 이 보고서에 ${data.unopened}건 있음. 열어 보라고 알렸으나 열지 않음`] : []),
     ...(unsure ? [`- 열어 보라고 알렸으나 열었는지 확인하지 못한 자료가 ${unsure}건 있음`] : []),
@@ -571,9 +582,9 @@ function absentOf(finish) {
 }
 
 function finishShape(data, votes) {
-  const kept = data.claims.filter(isKept), first = kept.find((c) => list(data.answer).includes(text(c.id))) ?? kept[0];
+  const kept = data.claims.filter(isKept), ids = kept.map((c) => text(c.id)), first = answersOf(data, ids);
   return JSON.stringify({
-    summary: first ? [text(first.id)] : [],
+    summary: first.length ? first : ids.slice(0, 1),
     confidence: Object.fromEntries(kept.map((c) => [text(c.id), `<${limitOf(data, c)[0]} 까지>`])),
     method: '<독립 검증자 3명 | 독립 검증 아님, 띄울 수 없던 까닭>', search: '<됨 | 일부 못 함. 도구가 낸 결과 | 못 함. 도구가 낸 결과>',
     missed: [], conflicts: votes.map((id) => noteShape(id, ['<이 세션이 받아 읽은 주소>'])), assumptions: [], ...(data.absent.length ? { absent: data.absent } : {}),
@@ -599,7 +610,7 @@ function askForFinish(whole, problems, { left, notes, pages }, { file, end, agai
   const judged = judgedPages(whole), known = whole.unverified.filter((u) => voterLines(whole, u)).map((u) => `- "${short(text(u.text))}" (${short(text(u.why))}).${voterLines(whole, u)}`);
   const theirs = [...whole.opened].filter(([url]) => judged.has(url) && !whole.mine.has(url)).map(([url, by]) => `${url} (검증자 ${[...by].join(', ')})`);
   return todo(`표를 셈(유지:반증. ${UNSURE} 은 반증으로 셈. 그것만으로 떨어진 주장은 "확인하지 못한 것" 에 실림):\n${whole.claims.map(tally).join('\n') || '- 검증할 주장이 없음'}${whole.late ? `\n${whole.late}` : ''}${wrong}`,
-    `${open}${fetchLine(file, notes)}${end} 에 아래 꼴로 적은 뒤 실행함: ${again}\n"summary" 에는 살아남은 주장의 번호만 읽을 차례로 적음(직접 답부터, 3~5개). 글은 스크립트가 주장 그대로 냄.\n${known.length ? `확인하지 못했다고 적었으나 검증자가 연 것이 있음. 이 세션이 그 쪽을 fetch 로 열어 확인되면 ${file} 의 "unverified" 에서 빼거나 고쳐 적음(표는 그대로임). 열지 않으면 그대로 둠(검증자의 말은 스크립트가 그 줄 뒤에 붙임):\n${known.join('\n')}\n` : ''}${theirs.length ? `이 세션은 읽지 않았으나 검증자가 열어 판정한 쪽: ${theirs.join(', ')}. 한계에 이 쪽을 아무도 열지 않은 것처럼 적지 않고, "pages" 에 더하지도 않음.\n` : ''}반증의 까닭과 표 수는 스크립트가 실으므로 옮기지 않음. 엇갈리는 자료를 더 알릴 것이 있을 때만, 이 세션이 그 쪽을 fetch 로 받아 읽은 대목을 "conflicts" 에 아래 꼴로 적음: ${JSON.stringify(noteShape('C-1', ['<받아 읽은 주소>']))}\n받은 글에 없는 대목은 받지 않음. 확신 "높음" 은 서로 독립인 출처가 둘 이상일 때만임.\n${finishShape(whole, [...new Set(left.map((l) => l.id).filter(Boolean))])}`);
+    `${open}${fetchLine(file, notes)}${end} 에 아래 꼴로 적은 뒤 실행함: ${again}\n"summary" 에는 살아남은 주장의 번호만 읽을 차례로 적음(직접 답부터, 3~5개). 글은 스크립트가 주장 그대로 냄.\n${known.length ? `확인하지 못했다고 적었으나 검증자가 연 것이 있음. 이 세션이 그 쪽을 fetch 로 열어 확인되면 ${file} 의 "unverified" 에서 빼거나 고쳐 적음(표는 그대로임). 열지 않으면 그대로 둠(검증자의 말은 스크립트가 그 줄 뒤에 붙임):\n${known.join('\n')}\n` : ''}${theirs.length ? `이 세션은 읽지 않았으나 검증자가 열어 판정한 쪽: ${theirs.join(', ')}. 한계에 이 쪽을 아무도 열지 않은 것처럼 적지 않고, "pages" 에 더하지도 않음.\n` : ''}반증의 까닭과 표 수는 스크립트가 실으므로 옮기지 않음. 엇갈리는 자료를 더 알릴 것이 있을 때만, 이 세션이 그 쪽을 fetch 로 받아 읽은 대목을 "conflicts" 에 아래 꼴로 적음: ${JSON.stringify(noteShape('C-1', ['<받아 읽은 주소>']))}\n받은 글에 없는 대목은 받지 않음. 확신 "높음" 은 서로 독립인 출처가 둘 이상일 때만임. "conflicts" 에 적은 주장은 "보통" 까지임.\n${finishShape(whole, [...new Set(left.map((l) => l.id).filter(Boolean))])}`);
 }
 
 // 근거 대목마다 받은 원문과 견준다. 원문을 받으라는 말은 주소마다 한 번만 하고, 그래도 없으면 대조하지 못했다고 적는다
@@ -725,8 +736,8 @@ function fillFinish(data, isBad = () => false) {
     filled.push(`${text(c.id)} 의 확신 "${c.confidence}"`);
   }
   if (summaryProblems(data, kept).length) {
-    const answer = list(data.answer).filter((id) => ids.includes(id));
-    data.summary = answer.length ? answer : ids.slice(0, 1);
+    const said = [...new Set([...answersOf(data, ids), ...list(data.summary).filter((id) => ids.includes(id))])];
+    data.summary = said.length ? said : ids.slice(0, 1);
     filled.push('요약에 실을 주장');
   }
   for (const k of ['missed', 'conflicts', 'assumptions', 'unverified']) {
@@ -880,10 +891,12 @@ function isOver(dir, round, { missing, bad }, finish) {
   return now.done;
 }
 
+const isRoundLeft = (rounds) => rounds.filter((r) => answersIn(r)).length < ROUNDS && rounds.length < ROUNDS * 2;
+
 // 표를 몇 번 받은 뒤에도 바뀌거나 더해진 주장은 더 검증하지 않고 "확인하지 못한 것" 으로 옮긴다. 표를 받기 전에 글만 자꾸 바꾸는 것에도 끝이 있다
 function dropLate(data, file, rounds, before) {
   const lines = data.claims.filter((c) => before.get(text(c.id)).length < 3).map(claimLine), isAsked = rounds.some((r) => r.key === `${ROUND}${printOf(text(data.question), lines)}`);
-  if (!lines.length || isAsked || (rounds.filter((r) => [1, 2, 3].some((n) => fs.existsSync(r.at('vote', n)))).length < ROUNDS && rounds.length < ROUNDS * 2)) return '';
+  if (!lines.length || isAsked || isRoundLeft(rounds)) return '';
   const late = data.claims.filter((c) => !before.get(text(c.id)).length).map((c) => text(c.id));
   setAside(data, file, (c) => (late.includes(text(c.id)) ? '검증을 더 하지 않기로 한 뒤에 바뀌거나 더해진 글이라 검증하지 않음' : ''));
   return `검증을 이미 ${rounds.length}번 청해 더 하지 않음. 앞의 표는 그대로 셈.${late.length ? ` 그 뒤에 바뀌거나 더해진 ${late.join(', ')} 은 표가 없어 "unverified" 로 옮김` : ''}`;
@@ -903,6 +916,25 @@ function gatherVotes(data, finish, { dir, file, again }) {
   return new Map([...before, ...ids.map((id) => [id, got.votes.get(id).length < before.get(id).length ? before.get(id) : got.votes.get(id)])]);
 }
 
+// ---------- 직접 답 ----------
+
+// 직접 답으로 적은 주장의 글을 남기고, 지금 목록에서 직접 답인 적이 있는 글의 번호를 돌려준다. 글을 고친 것은 다른 주장이다
+function noteAnswers(dir, data) {
+  const asked = askedIn(dir), all = [...new Set([...list(asked.answers), ...list(data.claims).filter((c) => list(data.answer).includes(text(c.id))).map((c) => text(c.claim))])];
+  noteAsked(dir, { ...asked, answers: all });
+  return list(data.claims).filter((c) => all.includes(text(c.claim))).map((c) => text(c.id));
+}
+
+// 직접 답이 모두 떨어졌고 표를 더 받을 수 있으면, 맞는 부분을 새 주장으로 나눠 적게 한다
+// 2026-12-28 Windows 세션(269w)은 기본값 0 과 오류 목록을 한 주장에 묶었다. 목록이 틀려 떨어지자, 검증자 셋이 맞다고 한 기본값까지 살아남은 주장에서 사라졌다
+function askForAnswer(whole, dir, { file, again }) {
+  const answers = whole.claims.filter((c) => answersOf(whole, whole.claims.map((k) => text(k.id))).includes(text(c.id)));
+  if (!answers.every(isDropped) || !answers.some(isRefuted)) return 0;
+  if (whole.late || !isRoundLeft(roundsIn(dir)) || !mayAsk(dir, 'answer', ANSWER_ASKS)) return 0;
+  return todo(`질문의 직접 답으로 적은 주장이 모두 떨어짐. 이대로 끝내면 물음의 답이 보고서에 남지 않음:\n${answers.map(tally).join('\n')}`,
+    `검증자가 맞다고 한 부분과 틀렸다고 한 부분을 나눠, 저마다 사실 하나만 말하는 새 주장으로 ${file} 에 더하고 그 번호를 모두 "answer" 에 적음. 옵션을 주지 않은 때의 동작과 기본값, 조건, 오류 목록을 한 주장에 묶지 않음. 틀렸다고 한 부분은 받은 원문을 다시 읽고 고쳐 적음: ${command('fetch', file)} "<주소>" --find "<찾을 말>"\n"sources" 에는 검증자의 말이 아니라 받은 원문의 대목을 적음. 떨어진 주장과 다른 주장은 그대로 둠(앞의 표를 그대로 셈). 새 주장만 표를 받음.\n${file} 를 고친 뒤 실행함: ${again}\n원문에서 확인되는 부분이 없으면 고치지 않고 같은 명령을 실행함.`);
+}
+
 // 주장, 원문, 열지 않은 자료, 검증, 마무리의 차례로 보고 할 일을 하나 낸다
 function walk(data, { dir, file, end, out, again }) {
   const wrong = reviewClaims(data);
@@ -915,11 +947,13 @@ function walk(data, { dir, file, end, out, again }) {
   if (quotes.wrong.length) dropLost(data, file);
   if (askToOpen(dir, data, file, again) || askForDefaults(dir, data, file, again)) return 1;
   putTitles(data, dir);
+  const wasAnswer = noteAnswers(dir, data);
   const finish = finishOf(dir, end);
   const votes = list(data.claims).length ? gatherVotes(data, finish, { dir, file, again }) : new Map();
   noteRounds(dir);
   if (!votes) return 1;
-  return close(merge(data, votes, finish), dir, { file, end, out, again });
+  const whole = { ...merge(data, votes, finish), wasAnswer };
+  return askForAnswer(whole, dir, { file, again }) || close(whole, dir, { file, end, out, again });
 }
 
 // ---------- 웹 조사를 못 할 때 ----------
