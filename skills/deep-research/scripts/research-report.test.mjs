@@ -7,10 +7,11 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { branchOnly, isBackedTwice } from "./claim-basis.mjs";
+import { branchOnly, isBackedTwice, isToldBy } from "./claim-basis.mjs";
 import { brokenAt, countWait } from "./dead-end.mjs";
 import { isOpened, leftOut, placesIn, seenByVoters, urlsIn } from "./left-out.mjs";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
+import { hasRun, saysRan } from "./ran-it.mjs";
 import { isSameClaim } from "./refuted-before.mjs";
 import { enclosing, isCode } from "./source-code.mjs";
 import { parseVotes, render, renderOffline, reviewClaims, reviewFinish, reviewOffline } from "./research-report.mjs";
@@ -1105,6 +1106,7 @@ test("돌려보낸 글의 원문을 근거 대목으로 옮기면 지나가고, 
     assert.match(s.check().out, ALL_ASKED);
     s.votes([1, 2, 3].map(() => votes22(verdict)));
     s.put("finish.json", finish22(told ? ["C-4", "C-3", "C-1"] : ["C-3", "C-1"]));
+    if (!told) assert.match(s.check().out, /직접 답으로 적은 주장이 일부 떨어짐/);
     const { status, out } = s.check();
     assert.equal(status, 0, out);
     assert.equal(/살아남은 주장에는 없는 기본값[^\n]*: maxRetries 의 기본값 0/.test(out), !told, out);
@@ -1456,10 +1458,10 @@ const WHY_2 = "재귀가 false인 파일 삭제도 양수 maxRetries를 지정�
 const NO_DROPS = "\n## 폐기된 주장\n없음. 반증돼 떨어진 주장이 없음\n", ASKED_IT = "Node.js 의 rmSync 가 Windows 에서 잠긴 파일을 다시 시도하는지";
 const kept3 = (id) => [1, 2, 3].map(() => `${id} | 유지 | 봄 | ${FS}`), refuted12 = (id) => [`${id} | 유지 | 문서에 있음 | ${FS}`, `${id} | 반증 | ${WHY_2} | ${NODE_FILE}`, `${id} | 반증 | ${WHY_3} | ${NODE_FILE}`];
 // 주장을 적어 검증을 청하고 표를 넣는다. claims 는 { 번호: 글 }, votes 는 새로 물은 주장마다 검증자 셋의 줄
-function askRound(s, claims, votes, { question = ASKED_IT, quote = "Default: 0." } = {}) {
+function askRound(s, claims, votes, { question = ASKED_IT, quote = "Default: 0.", answer } = {}) {
   const had = readdirSync(s.dir), ids = Object.keys(claims);
   keep(s.dir, FS, FS_TEXT); keep(s.dir, NODE_FILE, RM_SYNC);
-  s.put("research.json", { question, answer: [ids[0]], unverified: [], claims: ids.map((id) => ({ id, claim: claims[id], sources: [{ url: FS, quote }, { url: NODE_FILE, quote: "while (maxRetries >= 0)" }] })), pages: [FS, NODE_FILE].map((url) => ({ url, primary: true, read: true })) });
+  s.put("research.json", { question, answer: answer ?? [ids[0]], unverified: [], claims: ids.map((id) => ({ id, claim: claims[id], sources: [{ url: FS, quote }, { url: NODE_FILE, quote: "while (maxRetries >= 0)" }] })), pages: [FS, NODE_FILE].map((url) => ({ url, primary: true, read: true })) });
   assert.match(s.check().out, ALL_ASKED);
   const at = join(s.dir, readdirSync(s.dir).find((n) => n.startsWith("verify-") && !had.includes(n)));
   for (const n of [1, 2, 3]) if (votes[0][n - 1]) writeFileSync(join(at, `vote-${n}.md`), votes.map((v) => v[n - 1]).join("\n"));
@@ -1860,3 +1862,73 @@ test("소스를 main 가지에서만 읽은 주장: 요약과 한계에서 판�
   assert.match(out, /\n- 소스를 기본 가지\(main 등\)에서만 읽은 주장: C-1\. 릴리스된 판도 같은지는 확인하지 않음\n/);
   assert.doesNotMatch(render(whole()), /기본 가지/);
 });
+
+// 2026-12-30 macOS 세션(270mx)의 값. 옵션을 주지 않은 때의 답은 떨어지고, 준 때의 답만 살아남았다
+const PLAIN_OFF = "Windows에서도 `fs.rmSync()`는 기본 설정으로 잠긴 파일 삭제를 다시 시도하지 않는다. `recursive` 기본값은 `false`이고, `maxRetries` 기본값은 `0`이다.";
+const WITH_N = "`fs.rmSync(path, { recursive: true, maxRetries: N })`는 `EBUSY` 또는 `EPERM` 등 문서에 열거된 오류에서 최대 N회 재시도한다.";
+test("직접 답 가운데 하나만 반증돼도 맞는 부분을 나눠 다시 묻게 함. 같은 글은 한 번만 묻고, 같은 사실이 살아 있으면 묻지 않음", () => {
+  session((s) => {
+    askRound(s, { "C-1": PLAIN_OFF, "C-2": WITH_N }, [refuted12("C-1"), kept3("C-2")], { answer: ["C-1", "C-2"] });
+    const { status, out } = s.check();
+    assert.equal(status, 1);
+    assert.match(out, /직접 답으로 적은 주장이 일부 떨어짐[^]*- C-1 1:2 폐기\n[^]*어느 조건의 말인지 적음\. 살아남은 주장이 이미 말한 부분은 새로 적지 않고/);
+    assert.doesNotMatch(out, /finish\.json|- C-2 3:0/);
+    askRound(s, { "C-3": PART, "C-1": PLAIN_OFF, "C-2": WITH_N }, [kept3("C-3")], { answer: ["C-3", "C-1", "C-2"] });
+    s.put("finish.json", finish22(["C-3", "C-2"]));
+    const done = s.check();
+    assert.equal(done.status, 0, done.out);
+    assert.ok(done.out.includes(`\n## 요약\n- ${PART} (확신: 보통, C-3`), done.out);
+  });
+  // 고칠 것이 없으면 이어 가고, 뒤에 마무리만 고쳐 불러도 다시 묻지 않는다
+  session((s) => {
+    askRound(s, { "C-1": PLAIN_OFF, "C-2": WITH_N }, [refuted12("C-1"), kept3("C-2")], { answer: ["C-1", "C-2"] });
+    assert.match(s.check().out, /일부 떨어짐/);
+    s.put("finish.json", finish22(["C-2"]));
+    assert.equal(s.check().status, 0);
+  });
+  session((s) => {
+    askRound(s, { "C-1": BUNDLED, "C-2": `${BUNDLED.replace("에만", "등에서")}` }, [refuted12("C-1"), kept3("C-2")], { answer: ["C-1", "C-2"] });
+    assert.doesNotMatch(s.check().out, /떨어짐\. 이대로/);
+  });
+  assert.equal(isToldBy({ claim: PLAIN_OFF }, { claim: WITH_N }), false);
+  assert.equal(isToldBy({ claim: "maxRetries 가 0 이면 다시 시도하지 않는다" }, { claim: "maxRetries 가 0 이어도 다시 시도한다" }), false, "반대로 말함");
+});
+test("검증자의 글: 주장이 말하지 않은 동작은 단서로 적게 함. 유지한 검증자의 단서는 한계에 실림", () => {
+  session((s) => {
+    askRound(s, { "C-1": PLAIN_OFF }, [kept3("C-1")]);
+    for (const n of [1, 2, 3]) assert.match(readFileSync(join(s.round(), `ask-${n}.md`), "utf8"), /주장이 말한 조건과 동작만 판정한다\.[^\n]*"유지" 이고[^\n]*"단서: <그 동작>"[^\n]*주장이 말한 조건에서도 그 일이 일어나거나[^\n]*"반증" 이다\.[^\n]*가리지 못했으면 단서로 넘기지 않고 "확인 못함" 이다\.\n/);
+  });
+  const out = render(whole((d) => { d.claims[1].votes[0].why = "문서에 있음. 단서: EPERM 이면 읽기 전용 속성을 지우고 한 번 더 지움. 주장과 소스: 같음"; }));
+  assert.match(out, /\n- 유지한 검증자가 단 단서\(검증자의 말이고[^\n)]*\): C-1\(검증자 1: EPERM 이면 읽기 전용 속성을 지우고 한 번 더 지움\)\n/);
+  assert.doesNotMatch(render(whole()), /단 단서/);
+});
+
+// 2026-12-30 Windows 세션(270w)의 값. 돌려 본 명령이 없는데 검증자의 "재현 수치는 맞지만" 을 "재현됨" 으로 옮겼다
+const REPLAYED = "이슈의 1~30ms 관찰은 재현됨";
+test("돌려 보았다는 말: 누가 했는지 밝힌 것, 하지 않았다는 것, 물음은 걸지 않음", () => {
+  for (const s of [REPLAYED, "Windows 에서 실행해 확인", "Node 24.17.0 에서 돌려 봄", "대기 시간을 실측함", "직접 시험한 결과 1ms", "이슈에 적힌 것을 이 세션이 재현함", "문서와 다름. 재현했고 결과는 같음", "재현됨을 확인함", "reproduced locally"]) assert.notEqual(saysRan(s), "", s);
+  for (const s of ["이슈 보고자가 재현했다", "이슈 보고자가 v26.15.1 에서 재현했고 값은 1ms", "실측하지 못함", "재현하지 않음", "Windows 실기에서 잠긴 파일로 재현하지 않음", "v26.15.1 에서 재현했다고 적음", "재현됐는지 알 수 없음", "이슈 #64016 에서 재현됨", "사용자가 실측한 Node 22", "소스만 읽음. 실행해 확인하지 않음", "재현 스크립트는 이슈 본문에만 있음", "PR 의 실측 자료가 없음", "직접 재현하지는 않음"]) assert.equal(saysRan(s), "", s);
+  const said = (key, item, ran) => finishWrong((d) => { d.ran = ran; d[key] = [item]; for (const c of d.claims) c.confidence = "보통"; });
+  for (const key of ["missed", "conflicts", "assumptions"]) assert.match(said(key, REPLAYED, false), new RegExp(`^${key} 1번째: 실행하지 않은 확인을 한 것처럼 적음\\("재현됨"\\)[^\\n]*$`));
+  assert.match(said("conflicts", { id: "C-1", sources: [{ url: DOC, quote: "will retry" }], note: REPLAYED }, false), /^conflicts 1번째: 실행하지 않은/);
+  assert.equal(said("conflicts", { id: "C-1", sources: [{ url: DOC, quote: "재현됨" }], note: "다르다는 보고" }, false), "", "원문의 대목은 이 세션의 말이 아님");
+  assert.match(said("unverified", { text: "Windows 의 동작", why: "실행해 확인했으나 로그가 짧음" }, false), /^unverified 1번째: 실행하지 않은/);
+  for (const ran of [true, null, undefined]) assert.equal(said("missed", REPLAYED, ran), "", `돌려 본 기록: ${ran}`);
+});
+test("돌려 보았다는 말: 기록에 실행이 없으면 돌려보내고, 끝내 고치지 않으면 기록이 없다고 덧붙임. 돌려 본 기록이 있으면 그대로 실림", () => session((s) => {
+  const { go } = judged(s), log = join(s.dir, "claude", "projects", "p", "s1.jsonl"), env = { CLAUDE_CONFIG_DIR: join(s.dir, "claude"), CLAUDE_CODE_SESSION_ID: "s1" };
+  const ranIt = (id, command) => appendFileSync(log, `\n${[{ type: "tool_use", id, name: "Bash", input: { command } }, { type: "tool_result", tool_use_id: id, content: "1ms" }].map((c) => JSON.stringify({ message: { content: [c] } })).join("\n")}`);
+  ranIt("r1", 'cd "/tmp/banker-research-x/raw" && node -e \'console.log(require("fs").readFileSync("a.md", "utf8"))\'');
+  ranIt("r2", "node -e 'fetch(\"https://docs.example/api\")'");
+  assert.equal(hasRun(env), false, "받은 글을 다룬 명령은 돌려 본 것이 아님");
+  let last, n = 0;
+  do { s.put("finish.json", { ...finish(), missed: [REPLAYED], tries: n += 1 }); last = go(); if (last.status) assert.match(last.out, /- missed 1번째: 실행하지 않은 확인을 한 것처럼 적음\("재현됨"\)/); } while (last.status === 1 && n < 9);
+  assert.equal(last.status, 0, last.out);
+  assert.ok(last.out.includes(`${REPLAYED} (이 세션의 기록에서 돌려 본 명령을 찾지 못함)`), last.out);
+  assert.match(last.out, /스크립트가 정함: "missed" 의 1줄에 돌려 본 기록이 없다고 덧붙임/);
+  ranIt("r3", "node /tmp/lock-test.js");
+  assert.equal(hasRun(env), true);
+  assert.equal(hasRun({}), null, "기록을 읽지 못하면 모름");
+  const again = go();
+  assert.ok(again.out.includes(REPLAYED) && !again.out.includes("찾지 못함)"), again.out);
+}));

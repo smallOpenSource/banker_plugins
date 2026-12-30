@@ -23,3 +23,10 @@ export function branchOnly(claim) {
   const code = list(claim.sources).map((s) => String(s?.url ?? '')).filter(isCode), names = code.map((u) => BRANCH.exec(u)?.[1] ?? '');
   return names.length && names.every(Boolean) ? [...new Set(names)].join(', ') : '';
 }
+
+// 다른 주장이 이 주장의 이름과 값을 모두 말하고 하지 않는다는 말도 같은가. 같은 사실이 이미 살아 있는지 볼 때 쓴다. 다른 낱말로 말한 것은 다르다고 본다
+const wordsIn = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z_$][\w$]*|\d+(?:\.\d+)*/g) ?? []), denies = (s) => /않|안 |없|못/.test(s);
+export function isToldBy(claim, other) {
+  const said = wordsIn(other.claim), words = [...wordsIn(claim.claim)];
+  return words.length > 0 && words.every((w) => said.has(w)) && denies(claim.claim) === denies(other.claim);
+}
