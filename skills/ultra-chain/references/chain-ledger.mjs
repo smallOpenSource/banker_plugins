@@ -780,8 +780,9 @@ const GO_ON = {
   research: [CAN_GO, '웹이 정말 막혔으면 받은 오류를 그대로 적어 --status skipped --reason "웹 조사 불가: <오류>" 로 기록하고 다음 단계로 갑니다'],
   interview: [CAN_GO, '웹이나 도구가 정말 막혔으면 받은 오류를 그대로 항목 파일의 noWeb 에 "웹 조사 불가: <오류>" 로 적고 final 을 돌립니다. 그러면 못 한 조사를 적은 글이 나옵니다'],
 };
-function goOnText(stage, nth, uncalled) {
-  const [why, how] = GO_ON[stage] ?? ["이 단계에 필요한 것을 한 번도 부르지 않아 멈춤을 받지 않고 돌려보냅니다", CAUSE];
+const UNOPENED = "사용자가 --skip=research 를 주었으므로, 웹을 열지 않았어도 그대로 final 을 돌립니다. 웹 조사를 하지 않은 사실을 적은 글이 나오고, 그 까닭만으로는 미달이 아닙니다";
+function goOnText(stage, nth, uncalled, skipped) {
+  const [why, how] = (stage === "interview" && skipped ? [CAN_GO, UNOPENED] : GO_ON[stage]) ?? ["이 단계에 필요한 것을 한 번도 부르지 않아 멈춤을 받지 않고 돌려보냅니다", CAUSE];
   return `${why}(지금 ${nth}번째). ${uncalled.length ? `${uncalledText(uncalled)}. ` : ""}사용자가 정하지 않은 것은 보수적인 쪽으로 정합니다. ${how}`;
 }
 function checkGivenUp(dir, event, meta) {
@@ -796,7 +797,7 @@ function checkGivenUp(dir, event, meta) {
   if (begun && !back.open && onlyLfm(back.missing)) countBack(dir, events);
   sendBack(dir, stage, { at: step.mark, ...at });
   throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${back.missing.join(", ")}). ${step.drafted && /기준선|baseline/i.test(event.reason ?? "") ? NO_BASELINE : NO_REASON(stage)}.\n`
-    + `[지금 할 일] ${step.text}\n${back.open ? goOnText(stage, back.nth, step.uncalled) : `${back.idle ? `${IDLE_NOTE(back.idle)}.` : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째).`} 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
+    + `[지금 할 일] ${step.text}\n${back.open ? goOnText(stage, back.nth, step.uncalled, skipRun(dir, meta)) : `${back.idle ? `${IDLE_NOTE(back.idle)}.` : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째).`} 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
 }
 
 // How a stage goes on when something in it failed, ahead of its own `now`, where the session's record cannot say whether
@@ -806,12 +807,15 @@ const scriptOf = (name, file) => {
   return slashed(join(dirname(skill), basename(skill).replace(/ultra-chain$/, name), "references", file));
 };
 const goOnWith = () => "이미 부른 안쪽 스킬이 있으면 다시 부르지 않고 그것부터 마침. 없으면 ";
+// interview.mjs reads there that the user's --skip=research stands, and then goes on to its end though no web page was opened.
+const skipRun = (dir, meta) => (meta.skip?.includes("research") ? slashed(resolve(dir)) : null);
+const chainFlag = (dir, meta) => (skipRun(dir, meta) ? ` --chain "${skipRun(dir, meta)}"` : "");
 const IN_HAND = {
   build: (_dir, meta) => (sessionOf(meta) ? "" : goOnWith()),
   research: (dir) => `deep-research 가 "웹 조사 불가" 로 끝났으면 저장소 사실만 01-research.md 에 쓰고 ${ledgerCommand(dir, "research", "skipped")} --reason "웹 조사 불가: <오류>"\`. 아니면 `,
-  interview: () => "ultra-interview 를 이미 불렀으면 다시 부르지 않고 이어 함. lfm 이 결과를 내지 못했으면 항목 파일(`new` 가 낸 경로)의 masters 에 "
+  interview: (dir, meta) => "ultra-interview 를 이미 불렀으면 다시 부르지 않고 이어 함. lfm 이 결과를 내지 못했으면 항목 파일(`new` 가 낸 경로)의 masters 에 "
     + '{"failed": "<까닭>", "opened": [{"url": "<lfm 이 연 주소>", "result": "<받은 것>"}]} 를 적고, '
-    + `항목을 마저 써서 \`node "${scriptOf("ultra-interview", "interview.mjs")}" final "<항목 파일>" --auto --nested\` 를 돌림. 나온 글로 02-spec.md 를 씀. 아직 부르지 않았으면 `,
+    + `항목을 마저 써서 \`node "${scriptOf("ultra-interview", "interview.mjs")}" final "<항목 파일>" --auto --nested${chainFlag(dir, meta)}\` 를 돌림. 나온 글로 02-spec.md 를 씀. 아직 부르지 않았으면 `,
 };
 
 // What the chain does next, handed back with every record: the stage to go on with and what it still lacks.
@@ -935,7 +939,7 @@ function lfmLeft(c) {
   const open = researchWays(hand, { lfm: lfmScript(), file, done: showCommand(c.dir) });
   return open ?? (hand?.called("lfm") && c.lacks("01-masters.md") ? `lfm 은 이미 불렀으니 다시 부르지 않음. 그 "[넘길 글]" 을 \`${file}\` 에 그대로 쓰고(조사 못 함도 그대로) ${showCommand(c.dir)} 로 다음 하나를 받음` : null);
 }
-const interviewLeft = (c) => interviewWays(c.hand(), { interview: scriptOf("ultra-interview", "interview.mjs"), lfm: lfmScript(), auto: c.meta.auto === true,
+const interviewLeft = (c) => interviewWays(c.hand(), { interview: scriptOf("ultra-interview", "interview.mjs"), lfm: lfmScript(), auto: c.meta.auto === true, skipped: skipRun(c.dir, c.meta),
   spec: `\`${inRun(c, "02-spec.md")}\` 를 씀`, masters: hasFile(c.dir, "01-masters.md"),
   callLfm: (end) => `${bankerCall(c, "lfm")} 인자: 요청의 분야 --no-questions --next "ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고, 남은 항목의 1차 출처를 연 뒤 실행함: ${end}"` });
 
@@ -1109,7 +1113,7 @@ const NOW = {
     const gap = c.meta.specForm && specBacks(c.events) < SPEC_BACKS ? specGap(specOf(c.dir)) : [];
     if (!c.lacks("02-spec.md")) return gap.length ? specTodo(c.dir, gap) : doneCommand(c);
     if (c.hand()?.called("ultra-interview")) return interviewLeft(c);
-    return withArgs(c, bankerCall(c, "ultra-interview"), `${c.meta.auto ? "--auto " : ""}--nested 요청 원문과 ${slashed(resolve(c.dir))} 의 01-research.md, 01-masters.md 경로(있는 것만).`);
+    return withArgs(c, bankerCall(c, "ultra-interview"), `${c.meta.auto ? "--auto " : ""}--nested${chainFlag(c.dir, c.meta)} 요청 원문과 ${slashed(resolve(c.dir))} 의 01-research.md, 01-masters.md 경로(있는 것만).`);
   },
   plan: (c) => {
     const agreed = lackOf(c, GATES.plan.approvals[0]);
@@ -1223,7 +1227,7 @@ const SEATED = /seat-run\.mjs["']?\s+(?:send|verdicts|report)\b/;
 const verdictAt = (c, names) => Date.parse(c.mine.filter((e) => names.includes(e.verdict?.by)).at(-1)?.t ?? 0) || 0;
 const NEEDS = {
   research: (c) => [skillNeed("deep-research", c.lacks("01-research.md"), /research-report\.mjs/), skillNeed("lfm", c.missing.some((m) => m !== "01-research.md"), /lfm-report\.mjs/)],
-  interview: (c) => [skillNeed("ultra-interview", c.lacks("02-spec.md"), /interview\.mjs/), skillNeed("lfm", c.lacks("02-spec.md") && !hasFile(c.dir, "01-masters.md"), /lfm-report\.mjs/)],
+  interview: (c) => [skillNeed("ultra-interview", c.lacks("02-spec.md"), /interview\.mjs/), skillNeed("lfm", c.lacks("02-spec.md") && !hasFile(c.dir, "01-masters.md") && !skipRun(c.dir, c.meta), /lfm-report\.mjs/)],
   plan: (c) => [skillNeed("ralplan", Boolean(lackOf(c, GATES.plan.approvals[0])), /codex-plan\.md/), agentNeed("계획 검토자(하위 에이전트)", Boolean(lackOf(c, GATES.plan.approvals[0])), "ralplan", c),
     skillNeed("ralph-qa", c.missing.length > 0, /seat-run\.mjs/), agentNeed("ralph-qa 의 좌석(하위 에이전트)", c.missing.length > 0, "ralph-qa", c, SEATED)],
   mock: (c) => [ranNeed("목업 파일", c.lacks("mock/index.html"), /[\\/]mock[\\/]/)],
@@ -1520,8 +1524,23 @@ function outsideChecklist(events) {
   return [{ item: "critic 좌석이 모두 승인하지는 않은 채 검토가 끝남", ref: "02-spec.md", why: `${last.round}회차에 ${against} 이 반대함. 남은 지적은 모두 [밖] 표지임` }, ...items];
 }
 
+// What interview.mjs left in the run folder when no web page was opened (the user's --skip=research), and the assumptions
+// it leaves with no source though a law or a standard may set them.
+function unopenedChecklist(dir) {
+  let left = {};
+  try {
+    left = JSON.parse(readFileSync(join(dir, ".interview.json"), "utf8"));
+  } catch {
+    // the web was opened, or the interview is not done
+  }
+  const { noWeb, unchecked = [] } = left;
+  if (!noWeb) return [];
+  return [{ item: "요구사항을 정하며 웹 조사를 하지 않음", ref: "02-spec.md", why: oneLine(noWeb, 200) },
+    ...unchecked.map(({ text }) => ({ item: `출처를 확인하지 못한 가정: ${oneLine(text, 300)}`, ref: "02-spec.md", why: "법이나 표준이 정할 수 있는 값인데 웹을 열지 않음" }))];
+}
+
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...flagChecklist(dir, events), ...skipChecklist(events), ...openChecklist(events), ...standingChecklist(dir, events), ...readChecklist(dir), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...mockChecklist(dir, events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...flagChecklist(dir, events), ...skipChecklist(events), ...openChecklist(events), ...standingChecklist(dir, events), ...readChecklist(dir), ...lfmChecklist(events), ...unopenedChecklist(dir), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...mockChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 

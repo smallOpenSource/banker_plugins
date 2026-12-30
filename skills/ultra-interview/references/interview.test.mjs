@@ -187,6 +187,13 @@ test('걸린 낱말을 지우고 다시 내면 사라진 말과 되살릴 줄을
   assert.match(out, /삭제 1: #20 "공휴일을 신청 일수에서 뺄 것인가\?" 범위 밖\(첫 판은 주말만 다룸\)/);
 });
 
+// 2026-12-28 Rocky 8 세션(267ra): "공휴일을 연차 사용 일수에서 뺄지?" 를 "빼지 않음(휴일은 차감하지 않는 방식)" 으로 정해 앞뒤가 반대로 읽힘
+test('공휴일을 뺄지 묻는 줄에는 법이 정하면 묻지 않는 것과, 정한 내용을 한 가지로 읽히게 적는 꼴을 알림', () => {
+  const out = ask(draft(E(1), P(13, { text: '공휴일을 연차 사용 일수에서 뺄지?' }))).out;
+  assert.match(out, /연차로 차감해도 되는지까지 읽은 조문이 정하면 묻지 않고 그 조문의 E[^\n]*"뺄지" 가 두 가지로 읽히므로[^\n]*"공휴일은 연차에서 차감하지 않음"/);
+  assert.doesNotMatch(ask(draft(E(1), P(2, { text: '첨부 파일의 최대 크기는?' }))).out, /차감/, '다른 말에는 붙이지 않음');
+});
+
 test('"법정 공휴일" 은 공휴일이 남으면 됨', () => {
   const file = draftFile(holiday(P(19, { text: '법정 공휴일과 주말을 휴가 일수에서 뺄지?' })));
   assert.equal(run('ask', file).code, 1);
@@ -197,7 +204,7 @@ test('"법정 공휴일" 은 공휴일이 남으면 됨', () => {
 test('지운 채로 끝까지 가면 정하지 못한 물음으로 글에 올리고, 마지막 글의 미해결로 셈', () => {
   const file = told19(), outs = [1, 2, 3, 4, 5].map(() => resend(file, holiday(WEEKEND))), sent = outs.findIndex((r) => r.code === 0);
   assert.ok(sent > 0, outs[4].out);
-  assert.match(body(outs[sent].out), /- \*\*#20\*\* 주말과 공휴일은 신청 일수에서 뺄 것인가\? \[P\]\n/);
+  assert.match(body(outs[sent].out), /- \*\*#16\*\* [^\n]*\n- \*\*#19\*\* 주말과 공휴일은 신청 일수에서 뺄 것인가\? \[P\]\n\n/);
   const decided = (text) => { const d = holiday({ ...WEEKEND, ...text, how: '추천' }); d.items[1] = { ...d.items[1], ...DONE }; return d; };
   let last;
   for (let i = 0; i < 6; i++) last = resend(file, decided({ decided: '주말은 신청 일수에서 뺌' }), 'final');
@@ -206,8 +213,110 @@ test('지운 채로 끝까지 가면 정하지 못한 물음으로 글에 올리
   const half = linked(decided({ text: ASKED_19, notLaw: '회사가 고름', decided: '주말은 신청 일수에서 뺌' }));
   assert.match(resend(file, half, 'final').out, LOST_19, '물음만 되살리고 주말만 정한 것');
   half.items[2].decided = '주말과 공휴일 모두 신청 일수에서 뺌';
+  half.items.push(P(20, { text: ASKED_19, removed: '#19 과 같은 물음' }));
   const done = body(resend(file, half, 'final').out);
   assert.match(done, /\| 주말과 공휴일 모두 신청 일수에서 뺌 \|[^]*- 미해결: 0\n[^]*- 판정: 통과/);
+});
+
+// 2026-12-28 Windows 세션(267w)의 항목 파일을 줄여 씀. #14 와 #18 에서 "공휴일" 이 빠지자 스크립트가 #19, #20 을 더해 겹친 물음 셋이 나갔고,
+// 다음 턴의 항목 파일에서 #20 은 말없이 사라지고 #19 는 다른 글로 새로 쓰임
+const OFF = '공휴일과 주말을 휴가 일수에서 어떻게 뺄까?', OFF_18 = '휴가 일수 계산에서 주말과 공휴일을 뺄까?', ASK_18 = '휴가 일수 계산에서 주말(토·일)을 뺄까?';
+const PAID = I(14, { text: '유급 공휴일 = 근로기준법의 대통령령이 정하는 값을 따름', basis: '본문 확인 못 함. 시행령 조문을 확인해야 함' });
+const days = (...rows) => { const d = holiday(PAID, ...rows); d.research[0].items.push(14, 20); d.research[0].result += '. 공휴일을 뺄지는 이 조문에 없음'; return d; };
+const asks = (out) => (body(out).match(/^- \*\*#\d+\*\* .*$/gm) || []).map((s) => s.replace(/ \[P.*$/, ''));
+const noted = (out) => JSON.parse('[' + /^\[알림\] 스크립트가 되살리거나 [^\n]*맞춤: (\{.*\})$/m.exec(out)[1] + ']');
+const firstOf = (file) => JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'items.first.json'), 'utf8')).first;
+function pushed(file, d, name = 'ask') {
+  save(file, d);
+  return untilSent(file, name).out;
+}
+
+test('말이 빠진 물음을 되살릴 때 같은 물음이 열려 있으면 겹친 물음을 더하지 않음', () => {
+  const file = draftFile(holiday(P(14, { text: OFF })));
+  assert.equal(run('ask', file).code, 1);
+  assert.equal(resend(file, days(P(18, { text: OFF_18 }))).code, 1);
+  const out = pushed(file, days(P(18, { text: ASK_18 })));
+  assert.deepEqual(asks(out).slice(1), ['- **#18** ' + OFF_18]);
+  assert.deepEqual(noted(out), [{ n: 18, text: OFF_18, kind: 'P' }]);
+  assert.deepEqual(firstOf(file), [2, 16, 14, 18]);
+});
+
+test('낱말이 조금 다른 같은 물음에는 빠진 물음을 붙이고, 다른 물음이면 새 번호로 냄', () => {
+  const lost = (row) => { const file = draftFile(holiday(P(14, { text: OFF }))); assert.equal(run('ask', file).code, 1); return asks(pushed(file, days(row))).slice(1); };
+  assert.deepEqual(lost(P(18, { text: ASK_18 })), ['- **#18** ' + ASK_18 + ' (함께 정할 것: #14 "' + OFF + '")']);
+  assert.deepEqual(lost(P(18, { text: '반차를 신청할 수 있는가?' })), ['- **#18** 반차를 신청할 수 있는가?', '- **#19** ' + OFF]);
+});
+
+// #14 의 말이 빠진 채 나가 #19 가 더해진 글을 보낸 파일
+function sent19() {
+  const file = draftFile(holiday(P(14, { text: OFF })));
+  assert.equal(run('ask', file).code, 1);
+  const out = pushed(file, days(P(18, { text: '반차를 신청할 수 있는가?' })));
+  assert.deepEqual(noted(out), [{ n: 19, text: OFF, kind: 'P' }]);
+  assert.deepEqual(firstOf(file), [2, 16, 14, 18, 19], '스크립트가 더한 번호도 처음 번호에 듦');
+  return file;
+}
+const HALF = P(18, { text: '반차를 신청할 수 있는가?' }), STATS = P(19, { text: '첫 판에 통계 화면이 필요한가?' });
+
+test('스크립트가 더해 보낸 번호가 다음 턴에 사라지면 되살릴 줄을 내고, 끝까지 없으면 되살려 셈에 적음', () => {
+  const file = sent19(), gone = resend(file, days(HALF));
+  assert.equal(gone.code, 1);
+  const row = JSON.parse(/- 사용자에게 보낸 #19 이\(가\) 사라짐\. 이 줄을 되살림: (\{[^\n]*?\})\. 다른 줄과 같은 물음이면/.exec(gone.out)[1]);
+  assert.deepEqual(row, { n: 19, text: OFF, kind: 'P' });
+  const out = pushed(file, days(HALF));
+  assert.deepEqual(asks(out).slice(1), ['- **#18** ' + HALF.text, '- **#19** ' + OFF]);
+  assert.match(body(out), /^항목 5개 \(처음 5, 루프 중 추가 0, 삭제 0, 빠진 것을 되살림 1: #19\)$/m);
+  assert.doesNotMatch(body(out), /#19 이\(가\) 사라짐/);
+  assert.match(resend(file, days(HALF)).out, /사용자에게 보낸 #19 이\(가\) 사라짐/, '되살려 낸 번호도 이어 기억함');
+});
+
+test('같은 물음이라 뺀 번호는 셈에 겹침으로 나오고, 가리킨 번호가 없으면 막음', () => {
+  const file = sent19(), twin = P(20, { text: OFF_18, notLaw: '뺄지는 회사가 고름' }), d = (n) => days(HALF, twin, P(19, { text: OFF, removed: '#' + n + ' 과 같은 물음' }));
+  assert.match(resend(file, d(30)).out, /- #19 의 removed 가 가리키는 #30 이\(가\) 남은 항목에 없음/);
+  assert.match(body(resend(file, d(20)).out), /삭제 1: #19 "공휴일과 주말을 휴가 일수에서 어떻게 뺄까\?" 겹침\(#20 과 같은 물음\)\)$/m);
+});
+
+test('보낸 번호를 다른 물음에 쓰면 새 번호로 옮기게 하고, 끝까지 그대로면 스크립트가 옮겨 냄', () => {
+  const file = sent19(), d = days(HALF, STATS), back = resend(file, d);
+  assert.equal(back.code, 1);
+  assert.match(back.out, /- #19 은\(는\) 다른 글로 사용자에게 보낸 번호임\.[^\n]*"첫 판에 통계 화면이 필요한가\?" 은\(는\) #20 \(으\)로 옮기고[^\n]*되살림[^\n]*\{"n":19,"text":"공휴일과 주말을/);
+  const out = pushed(file, d);
+  assert.deepEqual(asks(out).slice(1).sort(), ['- **#18** ' + HALF.text, '- **#19** ' + OFF, '- **#20** ' + STATS.text]);
+  assert.match(body(out), /루프 중 추가 1: #20, 삭제 0, 빠진 것을 되살림 1: #19\)/);
+  assert.deepEqual(noted(out).map((i) => i.n), [20, 19]);
+  assert.match(resend(file, d).out, /- #19 은\(는\) 다른 글로[^\n]*은\(는\) #20 \(으\)로 옮기고/, '한 번 옮긴 번호로 다시 옮김');
+});
+
+test('번호를 한 칸씩 밀어 쓴 것을 알아보고, 옮긴 번호를 사용자의 말에도 맞춤', () => {
+  // 2026-12-27 Rocky 8 세션(46): 물음을 하나 끼워 넣으며 #10 부터 한 칸씩 밀림
+  const file = asked(E(1), P(2, { text: '신청 시 사유 입력을 필수로 하는가?' }), P(3, { text: '화면에 잔여 연차 일수를 보여 주는가?' }));
+  const d = { ...draft(E(1), P(2, { text: '병가 신청 시 증빙 파일을 받는가?', decided: '병가만 증빙 파일을 받음', how: '사용자 답변' }), P(3, { text: '신청 시 사유 입력을 필수로 하는가?', decided: '사유는 선택 입력', how: '추천' })), replies: ['증빙은 병가만 받아'], heard: [{ said: '증빙은 병가만 받아', items: [2] }] };
+  assert.match(resend(file, d, 'final').out, /- #2 은\(는\) 다른 글로[^\n]* #4 \(으\)로 옮기고[^]*- #3 은\(는\) 다른 글로[^\n]* #2 \(으\)로 옮기고/);
+  const out = body(pushed(file, d, 'final'));
+  assert.match(out, /^\| 4 \| 병가 신청 시 증빙 파일을 받는가\? \| 병가만 증빙 파일을 받음 \| 사용자 답변/m);
+  assert.match(out, /^\| 2 \| 신청 시 사유 입력을 필수로 하는가\? \| 사유는 선택 입력 \| 추천/m);
+  assert.match(out, /- 미해결: 1\n  - #3 화면에 잔여 연차 일수를 보여 주는가\? \(닫히지 않은 까닭: 앞에서 물은 줄이 항목 파일에서 빠져 되살림\)/);
+  const more = { ...d, items: d.items.concat(P(4, { text: '화면에 잔여 연차 일수를 보여 주는가?', decided: '보여 줌', how: '추천' })) }, next = asked(E(1), P(2, { text: '신청 시 사유 입력을 필수로 하는가?' }), P(3, { text: '화면에 잔여 연차 일수를 보여 주는가?' }));
+  const said = resend(next, more, 'final').out;
+  assert.match(said, /- #4 의 글은 #3 으로 사용자에게 보낸 것임\. 지금의 글 [^\n]* #3 \(으\)로 옮기고/);
+  assert.doesNotMatch(said, /이 줄로 되살림|사라짐/, '제 번호로 돌아가는 글은 되살릴 줄을 따로 내지 않음');
+  const whole = body(pushed(next, more, 'final'));
+  assert.deepEqual(whole.match(/^\| \d+ \| [^|]*/gm).map((x) => x.trim()).filter((x) => /[?]$/.test(x)).sort(), ['| 2 | 신청 시 사유 입력을 필수로 하는가?', '| 3 | 화면에 잔여 연차 일수를 보여 주는가?', '| 5 | 병가 신청 시 증빙 파일을 받는가?']);
+  assert.match(whole, /- 미해결: 0\n/);
+});
+
+test('말을 다듬거나 좁힌 물음과, 사용자가 고쳐 준 가정은 번호를 다시 쓴 것이 아님', () => {
+  const file = asked(E(1), P(2, { text: '반차와 시간 단위 신청을 허용할까?' }), I(3));
+  const r = finish(file, [E(1), P(2, { text: '반차를 신청할 수 있는가?', decided: '반차 신청 가능', how: '추천' }), P(3, { text: '인증 수단은?', decided: '사번과 비밀번호', how: '사용자 답변', said: '사번으로 들어가' }), P(4, { text: '시간 단위 휴가를 허용하는가?', decided: '없음', how: '추천' })], { replies: ['사번으로 들어가'], heard: [{ said: '사번으로 들어가', items: [3] }] });
+  assert.equal(r.code, 0, r.out);
+});
+
+test('보낸 줄이 적히지 않은 옛 기록도 읽고, 처음 번호가 사라지면 막음', () => {
+  const file = asked(E(1), P(2), P(3, { text: '반차를 신청할 수 있는가?' })), told = path.join(path.dirname(file), 'items.told.json'), old = JSON.parse(fs.readFileSync(told, 'utf8'));
+  delete old.sent;
+  fs.writeFileSync(told, JSON.stringify(old));
+  assert.match(finish(file, [E(1), P(2, DONE)]).out, /처음에 센 #3 이\(가\) 사라짐/);
+  assert.equal(finish(file, [E(1), P(2, DONE), P(3, { text: '반차를 신청할 수 있는가?', removed: '첫 판 밖' })]).code, 0);
 });
 
 test('사람이 고를 물음의 약한 낱말은 notLaw 한 구절이면 됨을 먼저 알리고, 그대로 붙여 까닭만 채우면 지남', () => {
@@ -352,7 +461,7 @@ test('처음에 센 번호가 사라지면 막고, 범위 밖이라고 적으면
   const file = asked(E(1), P(2), P(3));
   const gone = finish(file, [E(1), P(2, DONE)]);
   assert.equal(gone.code, 1);
-  assert.match(gone.out, /처음에 센 #3 이\(가\) 사라짐/);
+  assert.match(gone.out, /사용자에게 보낸 #3 이\(가\) 사라짐/);
   const said = finish(file, [E(1), P(2, DONE), P(3, { removed: '통계는 다음 판' }), P(4, { ...DONE, how: '사용자 답변' })]);
   assert.equal(said.code, 0, said.out);
   assert.match(said.out, /^- 전체 항목: 3 \(처음 3, 루프 중 추가 1: #4, 삭제 1: #3 "사유 입력이 필수인가\?" 범위 밖\(통계는 다음 판\)\)$/m);
@@ -745,7 +854,7 @@ const TALK = [['답할게', '인사'], ['신청은 직원 누구나 하고', [4]
 const CLOSED = [E(1), ANSWER(2, '승인은 누가 하는가?', '팀장'), P(3, DONE), ANSWER(4, '누가 신청하는가?', '직원 누구나')];
 
 test('사용자의 말에서 빠진 문장을 알리고, 번호를 달면 마지막 글에 남음', () => {
-  const file = asked(E(1), P(2), P(3));
+  const file = asked(E(1), P(2, { text: CLOSED[1].text }), P(3));
   const without = finish(file, CLOSED, { replies: [REPLY], heard: heard(...TALK) });
   assert.equal(without.code, 1);
   assert.match(without.out, /heard 에 없는 문장 1개: "첫 판에 통계는 필요 없어\."\.[^\n]*새 번호의 항목\(kind P, how "사용자 답변"\)/);
@@ -754,7 +863,7 @@ test('사용자의 말에서 빠진 문장을 알리고, 번호를 달면 마지
   assert.equal(r.code, 0, r.out);
   assert.match(body(r.out), /^\| 5 \| 첫 판에 통계를 넣는가\? \| 넣지 않음 \| 사용자 답변 \|$/m);
   assert.doesNotMatch(body(r.out), /항목으로 옮기지 않은 말|답할게/);
-  const noted = finish(file, CLOSED, { replies: [REPLY], heard: heard(...TALK, ['첫 판에 통계는 필요 없어', '다음 판에서 다시 정함']) });
+  const noted = finish(asked(...CLOSED.map((i) => ({ ...i, decided: undefined, how: undefined }))), CLOSED, { replies: [REPLY], heard: heard(...TALK, ['첫 판에 통계는 필요 없어', '다음 판에서 다시 정함']) });
   assert.match(body(noted.out), /\n## 항목으로 옮기지 않은 말\n\n- "첫 판에 통계는 필요 없어": 다음 판에서 다시 정함\n/);
 });
 
@@ -771,7 +880,7 @@ test('답을 받은 뒤에는 replies 가 있어야 하고, 묻지 않는 실행
 });
 
 test('heard 의 틀린 줄과, 말한 적 없는 "사용자 답변" 을 막음', () => {
-  const file = asked(E(1), P(2), P(3)), at = (rows, items = CLOSED) => finish(file, items, { replies: ['승인은 팀장이 해. 신청은 누구나 해'], heard: heard(...rows) }).out;
+  const file = asked(E(1), P(2, { text: CLOSED[1].text }), P(3)), at = (rows, items = CLOSED) => finish(file, items, { replies: ['승인은 팀장이 해. 신청은 누구나 해'], heard: heard(...rows) }).out;
   const good = [['승인은 팀장이 해', [2]], ['신청은 누구나 해', [4]]];
   assert.match(at(good), /^\[보낼 글\]/);
   assert.match(at(good.concat([['메일로 알려 줘', [3]]])), /"메일로 알려 줘": replies 에 없는 말임/);
@@ -954,8 +1063,8 @@ test('마지막 글은 세션 기록에서 센 주소와 결과를 적고, 모�
       const end = run('final', file), text = body(end.out);
       assert.equal(end.code, 0, end.out + end.err);
       const first = name === 'CODEX_THREAD_ID' ? '받은 결과를 기록에서 읽지 못함' : 'HTTP 404';
-      assert.ok(text.includes('\n- 조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음\n- 항목 조사에 쓴 주소 밖에 연 곳 4곳 가운데 본문을 받은 곳 1곳: https://a.example/how (' + first
-        + '), https://b.example/how (본문을 받음), https://c.example/how (HTTP 403), https://d.example/how (curl: (7) Failed to connect to d.example port 443: Could not connect to server)\n'), text);
+      assert.ok(text.includes('\n- 조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음\n- 항목 조사에 쓴 주소 밖에 연 곳 4곳 가운데 쪽을 받은 곳 1곳(찾던 글이 그 쪽에 있었는지는 세지 않음): https://a.example/how (' + first
+        + '), https://b.example/how (쪽을 받음), https://c.example/how (HTTP 403), https://d.example/how (curl: (7) Failed to connect to d.example port 443: Could not connect to server)\n'), text);
       assert.doesNotMatch(text, /충분히 조사함|before\.example|비밀|google/);
       assert.match(text, /^요구사항 확정[^]*이 요구사항으로 구현할까요\?\n$/);
     } finally { delete ENV[name]; }
@@ -1098,7 +1207,7 @@ test('lfm 이 정말 연 곳은 항목의 조사에 다시 써도 세고, 모자
   const text = passes(Object.assign(draft(E(1, { url: PLACES[0] }), P(2)), LFM_ENDED));
   assert.match(text, /\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 그룹 2곳뿐[^\n]*\n- 연 곳 3곳: https:\/\/basecamp\.com[^]*\n## 질문 /);
   const bare = passes(Object.assign(draft(E(1, { url: PLACES[0] }), P(2)), LFM_ENDED, { masters: { failed: '검사를 마치지 못함' } }));
-  assert.match(bare, /\n- 연 곳 3곳: https:\/\/basecamp\.com\/handbook\/benefits-and-perks 본문을 받음, /, 'opened 를 빠뜨려도 기록에서 채움');
+  assert.match(bare, /\n- 연 곳 3곳: https:\/\/basecamp\.com\/handbook\/benefits-and-perks 쪽을 받음, /, 'opened 를 빠뜨려도 기록에서 채움');
 }));
 
 // 2026-12-28 Rocky 8 세션(170r2): lfm 은 두 곳만 열었는데, 그 사이에 항목 때문에 연 법령 쪽까지 세어 돌려보내지 않고 연 곳의 수도 적지 않음
@@ -1146,6 +1255,17 @@ test('WebFetch 로 연 쪽: 표시가 나온 기록에서 그 줄부터만, 받�
   assert.deepEqual(seen(rows), main);
   assert.deepEqual(seen(rows, [mark]), main.concat([['https://sub.example/', 'HTTP 403']]));
   assert.deepEqual(webFetched({}, name), []);
+});
+
+// 2026-12-28 Rocky 8 세션(267ra): 옮긴 주소만 알려 준 답이 "본문을 받음" 으로 세어짐
+test('옮긴 주소만 알려 준 답(300번대)은 받은 쪽으로 세지 않고, 옮겨 간 주소를 열었으면 그 주소만 셈', () => {
+  const old = 'https://about.gitlab.com/handbook/people-group/time-off-and-absence/', moved = 'https://handbook.gitlab.com/handbook/people-group/time-off-and-absence/';
+  const told = 'REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically.\n\n    Original URL: ' + old + '\n    Redirect URL (from the server\'s Location header — server-supplied, not verified): ' + moved + '\n    Status: 301 Moved Permanently';
+  const rows = [{ timestamp: at(1), message: { content: [{ type: 'tool_use', id: 'r', name: 'WebFetch', input: { url: old } }] } }, resultRow(2, 'r', told, 301)].concat(visit(3, 'm', moved));
+  logged(rows, [], (env) => {
+    assert.deepEqual(webFetched(env, 'about.gitlab.com').map((p) => p.result), ['HTTP 301(옮긴 주소만 받음)', '본문을 받음']);
+    assert.deepEqual(openedPages(env, '').map((p) => [p.url, p.result, p.ok, p.answered]), [[old, 'HTTP 301(옮긴 주소만 받음)', false, true], [moved, '본문을 받음', true, true]]);
+  });
 });
 
 // 2026-12-28 macOS Codex 세션: "curl ... | head -c 1500" 으로 <head> 만 받고 "양식 구조 안내 페이지 본문을 열어 확인" 이라고 적었는데 그대로 나감
@@ -1485,10 +1605,12 @@ test('SKILL.md 의 ARGUMENTS 와 스크립트가 받는 인자가 같고, new �
   const flagsIn = (text) => Array.from(new Set(text.match(/--[a-z][a-z-]*/g))).sort();
   const told = flagsIn(/^ARGUMENTS: .*$/m.exec(SKILL)[0]), usage = run('--help').out;
   assert.ok(told.length >= 4, told.join(' '));
+  const chained = fs.mkdtempSync(path.join(ROOT, 'run-'));
+  fs.writeFileSync(path.join(chained, 'run.json'), '{}');
   assert.deepEqual(flagsIn(/^인자: [^]*?(?=^종료)/m.exec(usage)[0]), told, '쓰기');
   assert.deepEqual(flagsIn(/받는 인자: ([^\n]*?)\n/.exec(run('new', '--none').err)[1]), told, '스크립트');
   for (const flag of told) {
-    const words = flag === '--threshold' ? [flag, '5'] : [flag];
+    const words = flag === '--threshold' ? [flag, '5'] : flag === '--chain' ? [flag, chained] : [flag];
     fs.rmSync(path.dirname(freshFolder(run('new', ...words))), { recursive: true, force: true });
     for (const name of ['ask', 'final']) { const r = run(name, draftFile(AUTO_DRAFT), ...words); assert.ok(r.code < 2 && !r.err, name + ' ' + flag + r.err); }
   }
@@ -1690,7 +1812,7 @@ test('확인하지 못했다는 말은 법이 정하지 않는 까닭이 아니�
 });
 
 test('하위 법령을 확인하지 못한 채 정한 항목은 마지막 글에 그 사실이 남음', () => {
-  const file = asked(I(1), P(2)), act = LAW_URL('근로기준법');
+  const file = asked(I(1), P(2, { text: '휴가 신청 기록은 누가 보는가?' })), act = LAW_URL('근로기준법');
   keep(path.dirname(file), act, KEEPING);
   const done = { items: [I(1), P(2, { ...PERIOD, decided: '3년 보관', how: '추천' })], research: [{ items: [2], opened: [act], result: '제42조를 읽음. 하위 법령을 확인하지 못함' }], confirmed: '틀린 것 없어' };
   assert.match(body(resend(file, done, 'final').out), /\| 3년 보관 \| 추천 \(하위 법령은 확인하지 못함\) \|[^]*## 구현 전에 확인할 것\n\n- #2: 하위 법령을 확인하지 못함\n/);
@@ -1850,7 +1972,44 @@ test('원문이 말하는 조건이 인용에 빠졌으면 원문을 보이고, 
 test('사용자의 말과 견줄 때, 사용자가 하지 않은 말을 정한 내용에 더하지 않았는지 보게 함', () => {
   const file = asked(E(1), P(2, { text: '증빙 파일은 언제 받는가?' })), said = '증빙 파일은 병가만 받아';
   save(file, { ...draft(E(1), P(2, { text: '증빙 파일은 언제 받는가?', decided: '병가 신청에만 증빙 파일 첨부 필수', how: '사용자 답변' })), replies: [said], heard: [{ said, items: [2] }] });
-  assert.match(once(ROOT, 'final', file).out, /^사용자의 말과 항목\. [^\n]*사용자가 하지 않은 말\(필수, 선택, 수, 조건\)을 decided 에 더했으면 뺌\n- "증빙 파일은 병가만 받아" -> #2 /m);
+  assert.match(once(ROOT, 'final', file).out, /^사용자의 말과 항목\. [^\n]*decided 에 더한 말\(필수, 선택, 수, 조건\)을 뺄지는 [^\n]*사용자가 보낸 글 전체로 봄\. 글 어디에도 없는 말만 빼고[^\n]*\n- "증빙 파일은 병가만 받아" -> #2 /m);
+});
+
+// 2026-12-28 Rocky 8 세션(267ra)의 글 그대로. final 이 "반차는 있고 ..." -> #9 짝 하나만 보이며 하지 않은 말을 빼라고 하자 모델이 병가를 지웠고, #23 "병가만" 과 어긋난 글이 확정됨
+const LEAVES = '답할게. 신청은 직원 누구나 하고 승인은 팀장 한 명만 해. 반차는 있고 시간 단위 휴가는 없어. 증빙 파일은 병가만 받아. 알림은 메일로만 보내. PC 랑 휴대폰 둘 다에서 써야 해. 로그인은 지금 쓰는 사내 구글 계정이야. 팀장이 자리를 비우면 인사팀이 대신 승인해. 첫 판에 통계는 필요 없어. 여기에 없는 것은 네가 추천하는 대로 정하고 정한 것을 알려 줘';
+const KINDS = '휴가 종류를 연차, 반차, 기타 중 어디까지 둘지?', NINE = '연차, 반차, 병가. 시간 단위 휴가는 없음';
+const leaves = (nine, to = [23], more = []) => ({ ...draft(E(1), ANSWER(2, '인증 = 기존 사내 구글 계정 로그인', '지금 쓰는 사내 구글 계정으로 로그인'), ANSWER(9, KINDS, nine), ANSWER(10, '승인 흐름을 팀장 승인 한 단계로 할지, 다단계로 할지?', '팀장 한 명이 승인하는 한 단계'),
+  ANSWER(11, '승인자 부재 시 대리 승인자를 지정하는 기능을 둘지?', '팀장이 자리를 비우면 인사팀이 대신 승인'), ANSWER(23, '증빙 파일을 받을 휴가 종류는?', '병가만 증빙 파일 첨부'), ANSWER(24, '알림 수단은?', '메일로만 알림'), ANSWER(25, '사용 기기는?', 'PC 와 휴대폰 모두에서 사용'),
+  ANSWER(26, '첫 판에 통계 화면을 둘지?', '첫 판에는 통계 없음'), ANSWER(27, '신청할 수 있는 사람은?', '직원 누구나 신청'), P(29, { text: '기타 휴가 종류를 둘지?', decided: '기타 휴가 종류는 두지 않음', how: '추천' }), ...more), replies: [LEAVES],
+heard: heard(['답할게', '인사'], ['신청은 직원 누구나 하고', [27]], ['승인은 팀장 한 명만 해', [10]], ['반차는 있고 시간 단위 휴가는 없어', [9]], ['증빙 파일은 병가만 받아', to], ['알림은 메일로만 보내', [24]], ['PC 랑 휴대폰 둘 다에서 써야 해', [25]],
+  ['로그인은 지금 쓰는 사내 구글 계정이야', [2]], ['팀장이 자리를 비우면 인사팀이 대신 승인해', [11]], ['첫 판에 통계는 필요 없어', [26]], ['여기에 없는 것은 네가 추천하는 대로 정하고 정한 것을 알려 줘', '맡김']) });
+const LINK_9 = '{"said":"증빙 파일은 병가만 받아","items":[23,9]}';
+// 견주라는 글까지 받은 파일
+function compared9(to) {
+  const file = draftFile(leaves(NINE, to)), r = once(ROOT, 'ask', file);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^꼴은 모두 맞음/, r.out);
+  return { file, out: r.out };
+}
+
+test('말의 짝을 보일 때 사용자가 보낸 글 전체와, 다른 구절에 있어 빼면 안 되는 말과 이을 줄을 함께 보임', () => {
+  const { out } = compared9();
+  assert.ok(out.includes('\n사용자가 보낸 글 전체: "' + LEAVES + '"\n'), out);
+  assert.ok(out.includes('\n- #9 의 "병가" 은(는) 사용자의 다른 구절 "증빙 파일은 병가만 받아" 에 있으므로 빼지 않음. 그 구절에서 온 말이면 heard 의 그 줄을 이렇게 바꿈: ' + LINK_9 + '\n'), out);
+  assert.equal((out.match(/빼지 않음\. 그 구절에서/g) || []).length, 1, '다른 줄에는 걸리지 않음');
+  assert.doesNotMatch(compared9([23, 9]).out, /빼지 않음\. 그 구절에서/, '이미 이은 것은 알리지 않음');
+});
+
+test('짝을 견준 뒤 정한 내용에서 사용자의 말이 사라지면 한 번 되묻고, 그 뒤에는 막지 않음', () => {
+  const cut = '연차와 반차. 시간 단위 휴가는 없음', { file } = compared9(), back = resend(file, leaves(cut));
+  assert.equal(back.code, 1);
+  assert.match(back.out, /^고칠 것 1건/);
+  assert.ok(back.out.includes('- #9 의 정한 내용에서 "병가" 이(가) 사라짐. 앞의 내용은 "' + NINE + '". 그 말이 있는 곳: 사용자의 말 "증빙 파일은 병가만 받아", #23 "병가만 증빙 파일 첨부". 사용자가 한 말이거나 그 항목과 어긋나면 되살림. 그 구절에서 온 말이면 heard 의 그 줄을 이렇게 바꿈: ' + LINK_9), back.out);
+  assert.equal(once(ROOT, 'ask', file).code, 0, '한 번만 알림');
+  assert.match(body(resend(compared9().file, leaves(NINE, [23, 9])).out), /\| 9 \| [^|]* \| 연차, 반차, 병가\. 시간 단위 휴가는 없음 \|/);
+  const moved = resend(compared9().file, leaves(cut, [23, 30], [ANSWER(30, '병가를 이 화면에 두는가?', '병가를 둠')]));
+  assert.doesNotMatch(moved.out, /사라짐/, '새 번호로 옮긴 말은 사라진 것이 아님');
+  assert.doesNotMatch(resend(compared9().file, leaves('반차와 연차, 병가를 둠. 시간 단위는 없음')).out, /사라짐/, '말만 다듬은 것');
 });
 
 // 법령 주소의 꼴을 가짜 서버의 경로에 둠. curl 설정(CURL_HOME)으로 이름을 돌리면, 경로에 한글이 있을 때 Windows 의 curl 이 그것을 읽지 않아 진짜 사이트로 나감

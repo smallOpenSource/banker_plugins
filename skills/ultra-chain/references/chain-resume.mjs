@@ -234,10 +234,11 @@ function itemsWays(items, end, spec) {
 
 /**
  * The ways on for an ultra-interview already called, the first for the first time. `interview`, `lfm`: the scripts, `auto`,
- * `spec`: how 02-spec.md is written, `masters`: 01-masters.md is there, `callLfm`: how the runtime calls lfm.
+ * `skipped`: the run folder when the user gave --skip=research: an item file written without lfm is then one that goes to its
+ * end as it is, `spec`: how 02-spec.md is written, `masters`: 01-masters.md is there, `callLfm`: how the runtime calls lfm.
  */
-export function interviewWays(hand, { interview, lfm, auto, spec, masters, callLfm }) {
-  const begun = "ultra-interview 는 이미 불렀으니 다시 부르지 않고 이어 함. ", flags = [...(auto ? ["--auto"] : []), "--nested"], { items } = hand;
+export function interviewWays(hand, { interview, lfm, auto, skipped, spec, masters, callLfm }) {
+  const begun = "ultra-interview 는 이미 불렀으니 다시 부르지 않고 이어 함. ", flags = [...(auto ? ["--auto"] : []), "--nested", ...(skipped ? ["--chain", skipped] : [])], { items } = hand;
   if (!items || !existsSync(dirname(items))) return [`${begun}${scriptIn(interview, "new", ...flags)} 를 돌리고 그 출력의 [다음 차례] 를 1부터 함`];
   const end = scriptIn(interview, auto ? "final" : "ask", items, ...flags);
   const told = toldWays(items, { auto, spec, final: scriptIn(interview, "final", items, ...flags) });
@@ -248,7 +249,7 @@ export function interviewWays(hand, { interview, lfm, auto, spec, masters, callL
     return lfmWays(left, hand, lfm, { given: `그 글에 M-n 줄이 있으면 그 줄을, "조사 못 함" 이면 ${FAILED("<그 글의 까닭>")} 를 \`${items}\` 의 masters 에 적음. ${rest}`,
       without: `\`${items}\` 의 masters 에 ${FAILED(unfinished(left))} 를 적음. ${rest}` }).map((way) => begun + way);
   }
-  if (!written && !masters && lfmDue(hand, items)) return dueWays(items, end, { lfm, spec, callLfm }).map((way) => begun + way);
+  if (!written && !masters && !(skipped && existsSync(items)) && lfmDue(hand, items)) return dueWays(items, end, { lfm, spec, callLfm }).map((way) => begun + way);
   return itemsWays(items, end, spec).map((way) => begun + way);
 }
 
