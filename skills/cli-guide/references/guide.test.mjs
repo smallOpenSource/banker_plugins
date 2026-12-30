@@ -182,6 +182,7 @@ test('md: 바꿀 값의 이름, 지금 값, 든 단계, 함께 볼 것이 표로
   const more = inputs({ file: { label: '묶음 이름', kind: 'file', value: 'a-1.zip' }, sha: { label: '해시', kind: 'sha256', value: '<해시>', pair: 'file' }, short: { label: '짧은 이름', kind: 'name', from: 'file|base' } });
   const r = cg('build', '--dir', make(step('```bash x [+sha]\nls {{file}} {{short}}\n```\n\n- 정상: `{{sha}}`'), more));
   assert.equal(r.status, 0, r.out);
+  assert.match(r.last.next, /마지막 보고는 한글로/);
   const md = fs.readFileSync(r.last.md, 'utf8');
   assert.match(md, /^# 문서\n\n이 파일에서는 값이 저절로 바뀌지 않음\. .*직접 모두 고침/);
   for (const row of ['| 폴더 | `/srv/app` | 상태 |  |', '| 묶음 이름 | `a-1.zip` | 다음 |  |', '| 해시 | `<해시>` | 다음 | "묶음 이름" 에 맞춰 바꿈 |', '| 짧은 이름 | `a-1.zip` | 다음 | "묶음 이름" 에서 따라옴 |']) assert.ok(md.includes(row), `${row}\n${md}`);

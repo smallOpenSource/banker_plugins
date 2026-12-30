@@ -111,7 +111,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ### 6. 전달
 
-보고에 적는 것
+마지막 보고는 한글로 쓴다. 도구의 출력이나 검토 결과가 영어여도 같다. 적는 것
 
 - HTML 과 md 의 전체 경로
 - 실제로 실행해 확인한 단계와 못 한 단계

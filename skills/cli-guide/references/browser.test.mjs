@@ -33,6 +33,7 @@ test('verify 는 틀을 네 폭에서 통과하고 그림을 남김', { skip }, 
   const r = cg('verify', '--dir', dir, '--shots', path.join(root, 'shots'));
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(fs.readdirSync(path.join(root, 'shots')).length, 8);
+  assert.match(r.stdout, /마지막 보고는 한글로/);
 });
 
 test('verify 는 원고가 바뀐 뒤 다시 만들지 않은 html 을 알림', { skip }, () => {
