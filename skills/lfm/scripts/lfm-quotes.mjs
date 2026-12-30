@@ -701,7 +701,7 @@ function readAsOther(dirs) {
   return told.flatMap((t) => t.read).filter((r) => [r.id, r.was].some((id) => differs.includes(id) || sheets.some((s) => s.get(id)?.slice(-1)[0] === '다름')));
 }
 
-// lacking: "자료 못 찾음" 이라고 적은 방법 [{ method, words }]. linked: 관행의 이름을 적은 방법 [{ method, cell }]. { todo, left, facts: 방법 -> 칸에 적을 글 }. 돌려보내기는 sendBack 이 끊는다
+// lacking: "자료 못 찾음" 이라고 적은 방법 [{ method, words }]. linked: 관행의 이름을 적은 방법 [{ method, cell }]. { todo, left, facts: 방법 -> 칸에 적을 글, seek: 방법 -> 그 방법을 말한다고 적은 줄(found)과 가리지 못한 줄(open) }. 돌려보내기는 sendBack 이 끊는다
 function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] }) {
   const all = [...lacking, ...mislinked(dirs, rows, linked)], pages = all.length ? bodiesOf(dirs, sources) : [], sheets = dirs.map(readSheet), others = readAsOther(dirs);
   const items = all.map(({ method, words: own, keep = () => true }) => {
@@ -720,7 +720,7 @@ function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] })
   if (todo && !last && sendBack(dirs, 'absent')) return { todo };
   if (!todo && bare.length && !last && sendBack(dirs, 'named', NAMED_MAX)) return { todo: askNamed(dirs[0], bare, again) };
   const at = (hits) => together(hits.map((h) => h.url), []).join(', ');
-  return { todo: '', facts: new Map(items.map((m) => [m.method, factOf(m, pages.length)])), left: items.flatMap((m) => [
+  return { todo: '', facts: new Map(items.map((m) => [m.method, factOf(m, pages.length)])), seek: new Map(items.map((m) => [m.method, { found: m.found, open: [...m.open, ...m.bare] }])), left: items.flatMap((m) => [
     ...(m.open.length ? [{ line: `${m.method}: 찾은 말이 든 줄 ${m.open.length}개가 이 방법을 말하는지 가리지 못함(${at(m.open)})` }] : []),
     ...(m.bare.length ? [{ line: `${m.method}: 이름이 받은 쪽의 제목이나 목록에 있는데 왜 다른 일인지 적지 않음(${m.bare.map((h) => `"${h.quote}" ${h.url}`).join(', ')})` }] : []),
     ...(m.found.length ? [{ line: `${m.method}: 받은 글이 말한다고 적고 근거 표로 옮기지 않음(${at(m.found)})` }] : []),
@@ -730,7 +730,7 @@ function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] })
 // ---------- 밖에서 부르는 것 ----------
 
 // { todo: 답 대신 낼 글, brief: 그 글의 짧은 것. 없으면 todo, why: 그 까닭. 없으면 글의 첫 문장, unmatched: 대조하지 못한 줄, left: 끝내 고치지 못한 것 [{ name, line }], out: 끝내 풀리지 않아 뺄 줄 [{ row, why }] }
-// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글. cited: 반대 근거에 옮긴 것 [{ urls, quotes }]
+// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글, seek: 그 방법마다 받은 글에서 가린 것. cited: 반대 근거에 옮긴 것 [{ urls, quotes }]
 export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, twoIn, title, lacking = [], linked = [], cited = [] }) {
   const dir = dirs[0];
   if (!dir) return { ...seekMethods([], [], lacking, [], { again, last }), out: [], unmatched: rows.map((r) => ({ urls: urlsIn(r.url), why: '임시 폴더를 받지 않음' })) };
@@ -742,7 +742,7 @@ export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, t
   if (seek.todo) return seek;
   const kept = all.filter((r) => r.lost === undefined), { todo, brief, left, out } = meanings(dirs, kept, again, last, paired(dirs, { twoIn, title }).agreed);
   const pairs = todo ? { todo, brief, left: [] } : pairing(dirs, kept.filter((r) => !out.some((o) => o.row === r)), { groups, twoIn, title, again, last });
-  return { todo: pairs.todo, brief: pairs.brief, facts: seek.facts, left: [...seek.left, ...left, ...pairs.left, ...titled.map((r) => ({ line: `${r.first} (${r.group}): 구절 ${r.quote} 은 절 제목이고 본문의 문장이 아님` }))], out: [...lost.map((row) => ({ row, why: '구절이 받은 원문에 없음' })), ...out], unmatched: [...all.filter((r) => r.why && !out.some((o) => o.row === r)), ...cited.map((c) => citedIn(dir, c)).filter((c) => c.why)] };
+  return { todo: pairs.todo, brief: pairs.brief, facts: seek.facts, seek: seek.seek, left: [...seek.left, ...left, ...pairs.left, ...titled.map((r) => ({ line: `${r.first} (${r.group}): 구절 ${r.quote} 은 절 제목이고 본문의 문장이 아님` }))], out: [...lost.map((row) => ({ row, why: '구절이 받은 원문에 없음' })), ...out], unmatched: [...all.filter((r) => r.why && !out.some((o) => o.row === r)), ...cited.map((c) => citedIn(dir, c)).filter((c) => c.why)] };
 }
 
 // 한계 절에서 prefix 로 시작하는 줄을 lines 로 바꾼 글. 절이 없으면 끝에 만든다
