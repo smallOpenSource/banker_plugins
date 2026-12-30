@@ -8,6 +8,7 @@ import { hashJson, readJson, readRun, updateRun, writeJson } from './lib/run-sta
 import { change, item, pf, present, proposalRun } from './checkpoint-fixtures.mjs';
 import { countedVoices } from './lib/counted-voices.mjs';
 import { otherChange } from './lib/other-change.mjs';
+import { loadRun } from './lib/schema.mjs';
 
 const opinionsOf = (dir) => readJson(join(dir, 'opinions.json'));
 const open = (f) => { f['opinions.json'].frozenSha256 = ''; f['opinions.json'].opinions[1].text = '조회할 곳을 못 찾겠음'; };
@@ -343,6 +344,16 @@ test('a recommended option that tells of another change than its item goes back 
   const shown = await pf(dir, 'checkpoint', 'open', '2');
   assert.equal(shown.code, 0, shown.err);
   assert.match(shown.out, /\n권고 안의 글이 항목의 고침과 다름 1건\n {2}D03 안 [A-Z]\(S01-3\): 안의 글에만 있는 말 "초록"\. 항목이 바꾸는 문구 "메모 저장"\n/);
+});
+test('the same words go back a set number of times, also with a record of an older version, and the user is told what is left', async (t) => {
+  const dir = proposalRun(t, (f) => { const d = f['decisions-2.json'].decisions[2]; d.options.find((o) => o.id === d.pick).text = APART; }), [x] = otherChange(loadRun(dir)), codes = [];
+  writeJson(join(dir, 'agents/asked-again.json'), { D03: ['another form', x.form] }); // kept each form once
+  for (let i = 0; i < 7; i++) codes.push((await pf(dir, 'items', 'check')).code);
+  assert.deepEqual(codes, [1, 1, 1, 1, 1, 0, 0]);
+  present(dir);
+  const shown = await pf(dir, 'checkpoint', 'open', '2');
+  assert.equal(shown.code, 0, shown.err);
+  assert.match(shown.out, /\n권고 안의 글이 항목의 고침과 다름 1건\n {2}D03 안 [A-Z]\(S01-3\): 안의 글에만 있는 말 "빨강"/);
 });
 test('an option that says the same as its item in other words, or keeps the page, is left alone', () => {
   const found = (text, { fix = ['시작 칸 이름을 "시작 시각" 으로 바꿈'], after = '시작 시각', keep = false, page = '확인 안 함' } = {}) => otherChange(new Map(Object.entries({

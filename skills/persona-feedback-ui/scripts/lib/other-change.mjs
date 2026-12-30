@@ -29,15 +29,19 @@ export function otherChange(docs) {
 }
 export const otherLine = (x) => `안의 글에만 있는 말 ${quoted(x.words)}${x.after.length ? `. 항목이 바꾸는 문구 ${quoted(x.after)}` : ''}`;
 
-const ASKED = 'agents/asked-again.json', TRIES = 3;
-/** Each decision goes back in TRIES forms at most, which ASKED keeps. What the user saw already is not sent back. */
+const ASKED = 'agents/asked-again.json', TRIES = 3, SAME = 6;
+/**
+ * Each decision goes back in TRIES forms at most, and each form SAME times: a session that finds nothing to mend has to get
+ * on. Three commands look at the same words one after the other, so that is twice through all of them. ASKED keeps the form
+ * of every time. What the user saw already is not sent back.
+ */
 export function otherAsked(runDir, docs) {
   if (readRun(runDir).checkpoints.some((c) => c.n === 2)) return [];
   const file = join(runDir, ASKED), asked = existsSync(file) ? readJson(file) : {}, was = hashJson(asked), out = [];
   for (const x of otherChange(docs)) {
-    const sent = asked[x.id] ?? [], again = sent.at(-1) === x.form;
-    if (!again && sent.length >= TRIES) continue;
-    if (!again) asked[x.id] = [...sent, x.form];
+    const sent = asked[x.id] ?? [], same = sent.filter((f) => f === x.form).length;
+    if (same ? same >= SAME : new Set(sent).size >= TRIES) continue;
+    asked[x.id] = [...sent, x.form];
     out.push(`${x.id} 의 권고 안 ${x.option} 이 ${x.items.join(', ')} 의 고침과 다른 변경을 말함. ${otherLine(x)}. decisions-2.json 의 ${x.id} 에서 안 ${x.option} 의 text 를 항목의 fix, wording 과 같은 변경으로 고치고, 같은 결정의 why, confidenceWhy 도 그 변경의 까닭으로 고침. 안의 글이 맞으면 items.json 의 fix, wording 을 고침`);
   }
   if (hashJson(asked) !== was) writeJson(file, asked);
