@@ -272,7 +272,7 @@ test("검증자를 기다리는 방법: 그 런타임의 말만 내고, 가릴 �
     const check = (env) => spawnSync(process.execPath, [script, "check", file], { encoding: "utf8", env: { ...bare, ...env } }).stdout;
     const codex = { CODEX_THREAD_ID: "01a2" }, claude = { CLAUDECODE: "1" };
     // 2026-12-28 macOS 세션: Codex 가 셋을 띄운 직후 "검증자의 답을 기다리는 중" 을 답으로 보내 검증자까지 끝남
-    assert.match(check(codex), /검증자 3명을 한꺼번에[^]*\n기다리기: 이 턴에서 wait_agent 를 [^\n]*모두 끝날 때까지 다시 부름[^\n]*답으로 보내지 않음[^\n]*\n셋의 답이 모두 온 뒤 실행함/);
+    assert.match(check(codex), /검증자 3명을 한꺼번에[^]*\n기다리기: 이 턴에서 wait_agent 를 timeout_ms 600000 [^\n]*답\(FINAL_ANSWER\)을 아직 받지 못한 에이전트가 있을 때만 [^\n]*모두 받았으면 부르지 않음[^\n]*답으로 보내지 않음[^\n]*\n셋의 답이 모두 온 뒤 실행함/);
     const waiting = check(codex);
     assert.match(waiting, /답 파일이 없는 검증자: 1, 2, 3[^]*\n기다리기: 이 턴에서 wait_agent /);
     assert.doesNotMatch(waiting, /run_in_background|한 줄로 차례를 끝내고/);
@@ -281,7 +281,8 @@ test("검증자를 기다리는 방법: 그 런타임의 말만 내고, 가릴 �
     assert.doesNotMatch(other, /wait_agent/);
     for (const env of [{}, { ...codex, ...claude }]) assert.match(check(env), /\n기다리기\(Claude Code\): [^\n]*\n기다리기\(Codex\): /);
     votes([ANSWERS[0], "모름", ANSWERS[2]]);
-    assert.match(check(codex), /답을 다시 받음[^]*\n기다리기: 이 턴에서 wait_agent /);
+    // 2026-12-30 ultra-chain Codex 세션(268rx): 끝난 에이전트에 send_message 를 보내고 wait_agent 로 1시간을 기다림
+    assert.match(check(codex), /답을 다시 받음[^]*\n기다리기: 이 턴에서 wait_agent [^\n]*끝난 에이전트에 더 시킬 때는 followup_task[^\n]*send_message 는 끝난 에이전트를 다시 움직이지 않[^\n]*followup_task 가 없는 판이면 새로 띄움/);
   });
 });
 
