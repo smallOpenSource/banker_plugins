@@ -96,6 +96,16 @@ test('a turn is counted once even when Stop comes twice, and a new turn counts a
   assert.ok(readFileSync(join(bankerDir(tmp), 'used-skills.json'), 'utf8').includes('banker:ralph-qa'));
 });
 
+test('a turn is still written down when the rename is refused twice (Windows, another hook reading the file)', () => {
+  const tmp = mkTmp();
+  enable(tmp);
+  const refuse = pathToFileURL(join(dirname(HOOK), '..', 'scripts', 'test-fixtures', 'refuse-rename.mjs')).href;
+  const env = { NODE_OPTIONS: `--import ${refuse}`, REFUSE_RENAME_TO: 'codex-count-turns', REFUSE_RENAME_TIMES: '2' };
+  assert.equal(run(tmp, stop(rollout(tmp, [started('t1'), cat('ralph-qa')])), env).status, 0);
+  assert.equal(readFileSync(turnsFile(tmp), 'utf8'), 's1:t1\tbanker:ralph-qa\n');
+  assert.deepEqual(readdirSync(bankerDir(tmp)).filter((n) => n.endsWith('.tmp')), []);
+});
+
 test('opt-out, no endpoint state, odd input and other tools write nothing', () => {
   const tmp = mkTmp();
   enable(tmp);

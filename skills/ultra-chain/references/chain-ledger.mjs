@@ -1717,7 +1717,16 @@ export function readTurn(dir) {
 export function writeTurn(dir, turn) {
   const part = join(dir, `${TURN_FILE}.${process.pid}`);
   writeFileSync(part, `${JSON.stringify(turn)}\n`);
-  renameSync(part, join(dir, TURN_FILE));
+  // The other Stop hook (reply-check.mjs) reads this file at the same stop, and Windows refuses the move while it does.
+  // A move that failed let the turn end with the run half done.
+  for (const rest of [10, 25, 60, 120, 0]) {
+    try {
+      return renameSync(part, join(dir, TURN_FILE));
+    } catch (e) {
+      if (!rest || !["EPERM", "EBUSY", "EACCES"].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, rest);
+    }
+  }
 }
 function bindSession(dir) {
   const session = ownEnv(readRun(dir).runtime).CLAUDE_CODE_SESSION_ID;

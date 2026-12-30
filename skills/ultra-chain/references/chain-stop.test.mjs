@@ -63,6 +63,15 @@ test("a run going on in this session holds the turn, with the ledger's own next 
   assert.match(reason, /1\/5\)$/);
 });
 
+test("the turn is held although the count file is refused twice: on Windows the other Stop hook reads it at that moment", () => {
+  const c = chain();
+  const refuse = new URL("../../../scripts/test-fixtures/refuse-rename.mjs", import.meta.url).href;
+  const env = (times) => ({ NODE_OPTIONS: `--import ${refuse}`, REFUSE_RENAME_TO: ".turn.json", REFUSE_RENAME_TIMES: String(times) });
+  assert.match(stopAt(c, {}, env(2))?.reason ?? "", /1\/5\)$/);
+  assert.match(stopAt(c)?.reason ?? "", /2\/5\)$/, "the refused stop was counted");
+  assert.equal(stopAt(c, {}, env(99)), null, "refused to the end: the turn ends, the hook does not hang");
+});
+
 test("the run is found from a folder below the repository and from the project folder of the session", () => {
   const c = chain();
   assert.equal(stopAt(c, { cwd: c.dir })?.decision, "block", "one session stood in the run folder");

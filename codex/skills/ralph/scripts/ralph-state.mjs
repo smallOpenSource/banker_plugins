@@ -162,20 +162,24 @@ function readState(d) {
   return s;
 }
 
-// Written whole to a new file, then moved over the old one: a stop part way leaves the old record. Windows may refuse
-// the move for a moment while a scanner holds the file: a few short retries.
-function writeState(d, s) {
-  const tmp = join(d, `.${STATE}.${randomBytes(6).toString("hex")}.tmp`);
-  writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+// Windows may refuse the move for a moment while a scanner holds the file: a few short retries.
+function moveOver(tmp, file) {
   for (let i = 0; ; i += 1) {
     try {
-      renameSync(tmp, statePath(d));
+      renameSync(tmp, file);
       return;
     } catch (e) {
       if (i >= 4 || !["EPERM", "EBUSY", "EACCES"].includes(e.code)) throw e;
       sleep(100);
     }
   }
+}
+
+// Written whole to a new file, then moved over the old one: a stop part way leaves the old record.
+function writeState(d, s) {
+  const tmp = join(d, `.${STATE}.${randomBytes(6).toString("hex")}.tmp`);
+  writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+  moveOver(tmp, statePath(d));
 }
 
 // The lock's content names its holder: only the holder removes it, never a lock someone else took after a stale one.
@@ -686,7 +690,7 @@ function stopsWithoutChange(d, s, turnId) {
   const next = { key, count: last.key === key ? (last.count || 0) + 1 : 1, total: (last.total || 0) + 1, turn: turnId || null, at: now };
   const tmp = `${p}.${randomBytes(6).toString("hex")}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(next)}\n`, { mode: 0o600, flag: "wx" });
-  renameSync(tmp, p);
+  moveOver(tmp, p);
   return next;
 }
 
