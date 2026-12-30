@@ -2155,7 +2155,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/editable-motion-graphic/SKILL.md', /같은 답이 나올 것 같아도 미루지 않는다[^]*```text[^]*<폴더>\/cache\/check\.md 를 읽고[^]*```[^]*결과 번호나 확인 번호\(재생, 대체\)가 없거나 다르면 채워 넣지 않고 새 에이전트를 띄운다[^]*`REJECT` 의 까닭이 `check` 의 값과 어긋나면/],
     ['skills/editable-motion-graphic/references/check.md', /report\.json 의 check 를 읽는다[^]*픽셀 형식\(yuv420p\)만으로 판정하지 않는다[^]*바탕색이 비치지 않으면 REJECT 다/],
     // a render approved in chat was left out of decisions.json: --record only took the stage of curate-input.json
-    ['skills/motion-graphic-make/SKILL.md', /^4\. \*\*render\*\*[^]*--record <projectDir> --stage render --file "<렌더 파일>" --verdict approve\n[^]*--approved <projectDir> --stage render --file "<렌더 파일>"\n[^]*^7\. \*\*정리\*\*[^\n]*`--approved` 를 다시 돌려 `APPROVED` 를 본 뒤에/m, /대화로 받은 렌더 판정도 `--record` 로 남긴다/],
+    ['skills/motion-graphic-make/SKILL.md', /^4\. \*\*render\*\*[^]*--record <projectDir> --stage render --file "<렌더 파일>" --verdict approve\n[^]*--approved <projectDir> --stage render --file "<렌더 파일>"\n[^]*^7\. \*\*정리\*\*[^\n]*`\[검토 끝\]` 을 본 뒤에[^]*gate\.mjs" next <projectDir>$/m, /대화로 받은 렌더 판정도 `--record` 로 남긴다/],
     // the reply named a wood grain no picture showed, gave the first frame's estimate (79 s) as the render time (40 s), and said pairs that check had looked at were not looked at
     ['skills/codebase-video/SKILL.md', /`plan\.md` 에 `있음` 으로 적은 것만 말함[^]*^- 마지막 `bake` 가 낸 `\[보고에 그대로 붙임\]` 과 `\[붙일 글 끝\]` 사이를 글자 그대로 붙임[^\n]*렌더에 걸린 시간[^\n]*파고듦을 본 짝/m, /^- 실제 렌더 시간|^- 겹침:/m],
     ['skills/codebase-video/references/review.md', /^2\. `plan\.md` 의 알아볼 특징을 하나씩 그림에서 찾아[^\n]*`time` 이 끝 코드 1 로 멈춤$/m],

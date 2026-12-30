@@ -10,9 +10,15 @@
  *                   scene per moment, and serve the page once every scene's `prompt` is written. The server is a
  *                   process of its own (curate.mjs): no command here waits for the person
  *   node gate.mjs open <projectDir> --file <video>       put a rendered file (a preview of a .mov) on the page
+ *   node gate.mjs open <projectDir> [--file <video>] --no-page "<what the person said>"   the person wants no page or
+ *                   has no browser: names the files to look at instead, and the verdict comes in chat (`open` alone
+ *                   brings the page back)
  *   node gate.mjs approve <projectDir>                   the person approved everything on the page, in chat
  *   node gate.mjs render <projectDir> --output <file>    hyperframes render, only when every still is
  *                   approved as it is now and no .html is newer than the stills; then the file goes on the page
+ *   node gate.mjs next <projectDir>                      the one thing the review still lacks, read from the files and
+ *                   decisions.json whoever made them: [지금 할 일] or [기다림] (exit 1), or [검토 끝] (exit 0). Changes
+ *                   nothing. review-stop.mjs asks the same when a turn of Claude Code ends
  * Exit 0 done, 1 refused or not finished (the message names what is left), else hyperframes' own code.
  *
  * Runtime: Node >=18 builtins only. No shell, cross-platform.
@@ -32,10 +38,16 @@ const SHOTS = '.hyperframes/artifacts/snapshots';
 // frame-00-at-0.3s.png, beat-01-at-1.5s.png. Not the contact sheets, nor ref-/pair- (a reference video's own frames).
 const FRAME = /^(?!ref-|pair-).*?at-(\d+(?:\.\d+)?)s\.png$/;
 const PLAYS = /\.(mp4|webm|gif)$/i;
+const RENDERED = /\.(mp4|webm|gif|mov)$/i;
+
+// A reason that is none, the same list in every script that takes one.
+const NOTHING = /^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
 
 const fail = (text) => { throw new Error(`gate: ${text}`); };
 const again = (cmd, dir, rest = '') => `node "${SELF}" ${cmd} "${dir}"${rest}`;
 const lastTake = (scene) => scene.takes.at(-1);
+const reopen = (dir, { noPage }) => again('open', dir, noPage ? ` --no-page "${noPage}"` : ''); // `open` alone brings the page back
+const pageUp = (dir) => isRunning(path.join(dir, 'curate.server.json'));
 
 // ---- curate-input.json ----------------------------------------------------------
 
@@ -121,9 +133,18 @@ const unwritten = (input) => input.scenes.filter((s) => !String(lastTake(s)?.pro
 
 // ---- the page ------------------------------------------------------------------------
 
+// For a person who wants no page: the files themselves.
+function showFiles(dir, { scenes, noPage }) {
+  console.log(`검토 페이지 없이 판정받습니다(${noPage}). 이 파일의 경로를 사용자에게 알리고 대화로 판정을 청한 뒤 턴을 끝내세요:`);
+  for (const s of scenes) console.log(`- ${s.label}: ${path.join(dir, lastTake(s).file)}`);
+  console.log(`사용자가 "모두 승인" 하면: ${again('approve', dir)}`);
+}
+
 async function showPage(dir, what) {
+  const input = load(dir);
+  if (input.noPage) return showFiles(dir, input);
   const state = path.join(dir, 'curate.server.json');
-  const { url, host } = await isRunning(state) ? readState(state) : await launchPage(dir);
+  const { url, host } = await pageUp(dir) ? readState(state) : await launchPage(dir);
   const warn = hostWarning(host);
   if (warn) console.warn(warn);
   console.log(`CURATE ${url}`);
@@ -140,7 +161,7 @@ async function open(dir) {
   const blank = unwritten(input);
   if (blank.length) {
     fail(`아직 검토 페이지를 올리지 않았습니다. ${path.join(dir, INPUT)} 에서 이 장면의 마지막 테이크마다 prompt 에 구성 지시문(문구, 시각, 강조 요소)을 적으세요: `
-      + `${blank.map((s) => s.label).join(', ')}\n그 다음 같은 턴에서: ${again('open', dir)}`);
+      + `${blank.map((s) => s.label).join(', ')}\n그 다음 같은 턴에서: ${reopen(dir, input)}`);
   }
   return showPage(dir, `${input.stage === 'render' ? '렌더' : `정지 화면 ${input.scenes.length}장`}을 검토 페이지에 올렸습니다.`);
 }
@@ -172,21 +193,47 @@ function editedAt(dir) {
   }, 0);
 }
 
-// Why this project may not be rendered now; returns when it may.
-async function checkApproved(dir) {
+// With curate-input.json cleared away after the work: whether decisions.json approves the stills, and each one still there.
+async function approvedOnRecord(dir, frames) {
+  const entries = readDecisions(dir).snapshots?.scenes ?? [];
+  if (!entries.length || entries.some((e) => e.verdict !== 'approve')) return false;
+  for (const f of frames) {
+    const e = entries.find((x) => x.id === `${f.seconds}s`);
+    if (!e || !(e.sha256 ? e.sha256 === await hashFile(path.join(dir, f.file)) : f.mtimeMs <= Date.parse(e.at))) return false;
+  }
+  return true;
+}
+
+// What the review of the stills lacks: { why, todo }, `asked` when only the person's word is missing; null when nothing.
+async function stillsLeft(dir) {
   const frames = newestFrames(dir);
-  const scenes = stills(load(dir));
-  if (!scenes.length) fail(`검토받은 정지 화면이 없습니다. 렌더하지 않았습니다. 먼저: ${again('snapshot', dir, ' --at <초,초,...>')}`);
-  if ((await unlisted(dir, scenes, frames)).length) fail(`검토 페이지에 올리지 않은 정지 화면이 있습니다. 렌더하지 않았습니다. 먼저: ${again('open', dir)}`);
+  const input = load(dir);
+  const scenes = stills(input);
+  if (!scenes.length && await approvedOnRecord(dir, frames)) return null;
+  if ((await unlisted(dir, scenes, frames)).length || unwritten({ scenes }).length) {
+    return { why: '검토 페이지에 올리지 않은 정지 화면이 있습니다', todo: `먼저: ${reopen(dir, input)}` };
+  }
+  if (!scenes.length) return { why: '검토받은 정지 화면이 없습니다', todo: `먼저: ${again('snapshot', dir, ' --at <초,초,...>')}` };
   if (frames.length && editedAt(dir) > takenAt(frames)) {
     const at = scenes.map(secondsOf).filter(Number.isFinite).join(',') || '<초,초,...>';
-    fail('정지 화면을 찍은 뒤에 컴포지션이 바뀌었습니다. 렌더하지 않았습니다. 같은 시점을 다시 찍으세요(모습이 같은 장면의 승인은 남습니다): '
-      + again('snapshot', dir, ` --at ${at}`));
+    return {
+      why: '정지 화면을 찍은 뒤에 컴포지션이 바뀌었습니다',
+      todo: `같은 시점을 다시 찍으세요(모습이 같은 장면의 승인은 남습니다): ${again('snapshot', dir, ` --at ${at}`)}`,
+    };
   }
   const missing = await notApproved(dir, scenes);
-  if (missing.length) {
-    fail(`승인이 없는 장면: ${missing.join(', ')}. 렌더하지 않았습니다. 페이지의 판정을 기다리거나, 사용자가 대화로 모두 승인했을 때만: ${again('approve', dir)}`);
-  }
+  if (!missing.length) return null;
+  return {
+    asked: true,
+    why: `승인이 없는 장면: ${missing.join(', ')}`,
+    todo: `페이지의 판정을 기다리거나, 사용자가 대화로 모두 승인했을 때만: ${again('approve', dir)}`,
+  };
+}
+
+// Stops with the reason unless every still is approved as it is now.
+async function checkApproved(dir, not) {
+  const left = await stillsLeft(dir);
+  if (left) fail(`${left.why}. ${not}. ${left.todo}`);
 }
 
 // The --output of a render, inside the project: the page shows files of the project only.
@@ -263,15 +310,29 @@ async function snapshot(dir, args) {
 
 async function render(dir, args) {
   const file = outputOf(dir, args);
-  await checkApproved(dir);
+  await checkApproved(dir, '렌더하지 않았습니다');
   run(dir, 'render', args);
   return showRender(dir, file);
 }
 
-function openMain(dir, args) {
-  if (!args.length) return open(dir);
-  if (args.length !== 2 || args[0] !== '--file') fail('open 은 --file <영상> 만 받습니다');
-  return showRender(dir, args[1]);
+// The options of `open`: { file, noPage }.
+function openOptions(args) {
+  const out = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const name = { '--file': 'file', '--no-page': 'noPage' }[args[i]];
+    const value = String(args[i + 1] ?? '').replace(/["`$\\\s]+/g, ' ').trim();
+    if (!name || value.startsWith('--') || NOTHING.test(value)) fail('open 은 --file <영상> 과 --no-page "<사용자가 한 말>" 만 받습니다');
+    out[name] = name === 'file' ? args[i + 1] : value;
+  }
+  return out;
+}
+
+async function openMain(dir, args) {
+  const { file, noPage } = openOptions(args);
+  if (file) await checkApproved(dir, '렌더를 올리지 않았습니다');
+  const input = file ? load(dir) : await listNewest(dir);
+  if (input.noPage !== noPage && (noPage || !file)) save(dir, { ...input, noPage });
+  return file ? showRender(dir, file) : open(dir);
 }
 
 // `approve <dir> --scene 1` must not approve everything.
@@ -280,12 +341,78 @@ function approveMain(dir, args) {
   return approve(dir);
 }
 
-const COMMANDS = { snapshot, open: openMain, approve: approveMain, render };
+// ---- what is left --------------------------------------------------------------------------
+
+function listOf(dir, folder) {
+  try { return fs.readdirSync(path.join(dir, folder)).map((f) => `${folder}/${f}`); } catch { return []; }
+}
+
+// The newest rendered video, through this command or not: hyperframes' own list, renders/, and the one on the page.
+function newestRender(dir) {
+  let own = [];
+  try { own = JSON.parse(fs.readFileSync(path.join(dir, '.hyperframes', 'render-outputs.json'), 'utf8')).paths; } catch { /* an older hyperframes, or no render yet */ }
+  const input = load(dir);
+  const shown = input.stage === 'render' ? input.scenes.map((s) => lastTake(s)?.file) : [];
+  return [...(Array.isArray(own) ? own : []), ...listOf(dir, 'renders'), ...shown].filter((f) => typeof f === 'string' && RENDERED.test(f)).flatMap((f) => {
+    const st = fs.statSync(path.resolve(dir, f), { throwIfNoEntry: false });
+    return st?.isFile() ? [{ file: f, mtimeMs: st.mtimeMs }] : [];
+  }).sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+}
+
+/** When the newest still or render of the project was made, 0 when there is none. */
+export const madeAt = (dir) => Math.max(0, newestRender(dir)?.mtimeMs ?? 0, ...newestFrames(dir).map((f) => f.mtimeMs));
+
+const todo = (text) => ({ state: 'todo', text });
+const wait = (text) => ({ state: 'wait', text });
+
+// The file when decisions.json approves it as it is now, else ''.
+async function approvedRender(dir, file) {
+  try { return (await approvalOf(dir, { stage: 'render', file })).file; } catch { return ''; }
+}
+
+// What the review of the render lacks, once the stills are approved.
+async function renderLeft(dir, render, shown) {
+  if (!render) return wait(`정지 화면의 승인이 모두 있습니다. 사용자가 렌더를 승인했을 때만: ${again('render', dir, ' --output renders/<이름>.mp4')}`);
+  const last = (readDecisions(dir).render?.scenes ?? []).reduce((a, x) => (a && a.at >= x.at ? a : x), null);
+  // Its own approval, or that of a file made after it (the preview of a .mov).
+  const approved = await approvedRender(dir, render.file) || (Date.parse(last?.at) >= render.mtimeMs && await approvedRender(dir, last.chosen));
+  if (!approved) {
+    const waiting = shown && last && last.verdict !== 'approve' && Date.parse(last.at) >= render.mtimeMs;
+    return waiting
+      ? wait(`렌더의 승인이 없습니다${last.note ? `(고칠 점: ${last.note})` : ''}. 판정을 기다리거나, 사용자가 대화로 승인했을 때만: ${again('approve', dir)}`)
+      : todo(`판정받지 않은 렌더가 있습니다: ${render.file}. 먼저: ${again('open', dir, ` --file "${render.file}"`)}`);
+  }
+  if (await pageUp(dir)) return todo(`렌더까지 승인됐는데 검토 서버가 켜져 있습니다. 끄세요: node "${CURATE}" --stop "${dir}"`);
+  return { state: 'done', text: `정지 화면과 렌더(${approved})의 승인이 decisions.json 에 있고 검토 서버가 꺼져 있습니다.` };
+}
+
+/** The one thing the review of this project lacks: { state: todo | wait | done, text }. `wait`: the person has the word, or nothing is made yet. */
+export async function reviewLeft(dir) {
+  const left = await stillsLeft(dir);
+  const render = newestRender(dir);
+  const shown = Boolean(load(dir).noPage) || await pageUp(dir);
+  if (!left) return renderLeft(dir, render, shown);
+  const text = `${left.why}. ${left.todo}`;
+  if (!madeAt(dir)) return wait(text);
+  if (!left.asked) return todo(text);
+  if (!shown) return todo(`${left.why}. 검토 페이지가 꺼져 있습니다. 다시 띄우세요: ${again('open', dir)}`);
+  const early = render && render.mtimeMs > Math.max(0, ...newestFrames(dir).map((f) => f.mtimeMs));
+  return early ? todo(`승인 없이 렌더한 파일이 있습니다(${render.file}). ${text}`) : wait(text);
+}
+
+async function next(dir, args) {
+  if (args.length) fail('next 는 프로젝트 폴더만 받습니다');
+  const { state, text } = await reviewLeft(dir);
+  console.log(`${{ todo: '[지금 할 일]', wait: '[기다림]', done: '[검토 끝]' }[state]} ${text}`);
+  if (state !== 'done') process.exitCode = 1;
+}
+
+const COMMANDS = { snapshot, open: openMain, approve: approveMain, render, next };
 
 async function main() {
   const [name, given, ...args] = process.argv.slice(2);
   if (!Object.hasOwn(COMMANDS, name ?? '') || !given || given.startsWith('-')) {
-    fail('쓰는 법: node gate.mjs snapshot|open|approve|render <projectDir> [hyperframes 옵션]');
+    fail('쓰는 법: node gate.mjs snapshot|open|approve|render|next <projectDir> [hyperframes 옵션]');
   }
   const dir = path.resolve(given);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) fail(`폴더가 없습니다: ${dir}`);
