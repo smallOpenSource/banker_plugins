@@ -84,7 +84,7 @@ function recordText(last, signed, { run, note }) {
 /**
  * The one next step of the build while its ralph waits for a reviewer's approval, read from the PRD and the reviewers'
  * own answers; null when ralph has not been called (or its state is kept elsewhere). `since`: when the build began (ms).
- * `texts`: { run (the folder), signoff, note } as the ledger writes its commands.
+ * `texts`: { run (the folder), signoff, note } as the ledger writes its commands, and `close`: closeStep.
  */
 export function ralphStep(meta, since, texts, env = process.env) {
   const session = sessionOf(meta, env);
@@ -93,7 +93,7 @@ export function ralphStep(meta, since, texts, env = process.env) {
   const [on, stories] = [ralphOn(meta.repo, env), storiesOf(file, since)];
   if (!stories) return on || ralphCalled({ since, env }) ? prdText(file, texts) : null;
   const open = stories.filter((s) => s.passes !== true);
-  return open.length ? storyText(open, file) : reviewStep({ repo: meta.repo, since, env, on, session, signed: stories.every((s) => s.architectVerified === true) }, texts);
+  return open.length ? storyText(open, file) : reviewStep({ repo: meta.repo, since, env, on, session, close: texts.close, signed: stories.every((s) => s.architectVerified === true) }, texts);
 }
 
 const isApproval = (r) => Boolean(r?.line) && approved(r.line);
@@ -110,9 +110,27 @@ function reviewNow({ repo, since, env, on }) {
   return { last: null, why: isApproval(before) && before.at !== last?.at ? `앞의 승인(${before.label})은 ralph 를 부르기 전 것이라 ralph 의 검토로 세지 않음. ` : "" };
 }
 
+/**
+ * What is left once the sign-off has been run: one command at a time, by what the session has called since. One run was told all of
+ * it at once ("the clean-up if it is left, closeout, verify, cancel"), did none of it, and stopped because it had not done it.
+ * Null where the sign-off was not run or the record cannot be read. `files`: what the build changed.
+ */
+export function closeStep(meta, hand, files = [], env = process.env) {
+  const session = sessionOf(meta, env), signed = hand?.lastCall(/ralph-signoff\.mjs/) ?? -1;
+  if (!session || signed < 0) return null;
+  const closed = hand.lastCall(/\bralph\s+closeout\b(?![^\n;&|]*--check)/), checked = hand.lastCall(/\bralph\s+verify\b(?![^\n;&|]*--write-baseline)/);
+  if (closed < signed && hand.lastCall(/ai-slop-cleaner/) < 0) {
+    return `검토자의 승인은 ralph 의 PRD 에 적었음. 아직 하지 않은 슬롭 정리는 멈출 까닭이 아니라 지금 할 일임: \`Skill("oh-my-claudecode:ai-slop-cleaner")\` 를 부름. 인자는 이 구현이 바꾼 파일만(${files.slice(0, 10).join(", ") || "git diff --name-only 의 목록"})`;
+  }
+  if (closed < signed) return `슬롭 정리는 불렀음. 고친 것이 있으면 시험을 다시 돌린 뒤 \`omc ralph closeout --deslop completed --session ${session}\` 를 돌림(정리를 하지 못했으면 completed 대신 skipped). 거부해도 멈추지 않고 그 줄을 checklist 의 "ralph closeout 거부" 로 적음`;
+  if (checked < closed || (hand.wrongAt(checked) && !hand.wrongAt(closed))) return `closeout 은 돌렸음. \`omc ralph verify --session ${session}\` 를 돌림. 이번 변경이 만든 실패가 나오면 고치고 다시 돌림`;
+  return `closeout 과 verify 는 돌렸음. ralph 를 끔: ${clearCall("ralph", session)}`;
+}
+
 // Every story done: the reviewer, then the sign-off and ralph's end, then the record of it.
-function reviewStep({ on, session, signed, ...given }, texts) {
+function reviewStep({ on, session, signed, close, ...given }, texts) {
   const { last, why } = reviewNow({ on, ...given });
+  if (on && signed && close && isApproval(last)) return close; // the clean-up itself changes files after the approval
   if (!last || why) return reviewText(why, texts);
   if (!on) return recordText(last, signed, texts);
   return `검토자(${last.label})가 승인했으니 ${texts.signoff} 를 돌리고, 그 출력의 차례대로 closeout, verify 를 한 뒤 ralph 를 끔: ${clearCall("ralph", session)}`;

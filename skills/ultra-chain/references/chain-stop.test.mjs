@@ -132,6 +132,22 @@ test("a run that ended: its last answer is the finished text, asked for twice at
   assert.equal(stopAt(stoppedRun(), own, { BANKER_NO_CHAIN_CONTINUE: "1" }), null);
 });
 
+// The run of 2026-12-30: the whole text, with a hash and a seat's lens typed as others.
+test("a last answer with another value in it is shown the line and asked for once; spaces, marks and a full stop are no difference", () => {
+  const c = stoppedRun(), text = finalOf(c);
+  const line = text.split("\n").find((l) => l.startsWith("- 실행 폴더: "));
+  const wrong = { last_assistant_message: text.replace(line, `${line}x`).replace("- 검토자 수: 3", "- 검토자 수: 5") };
+  const { reason } = stopAt(c, wrong);
+  assert.match(reason, /최종 보고와 다름[^\n]*final\.md[^\n]*\n- - 검토자 수: 3[^\n]*\n그 파일을[^\n]*끝까지 다시 읽고[^\n]*많아야 1번/, "the line as the file has it; one that only goes on is in the answer");
+  assert.equal(stopAt(c, wrong), null, "once");
+  const same = stoppedRun(), told = finalOf(same);
+  assert.equal(stopAt(same, { last_assistant_message: told.replaceAll("`", "").replaceAll("| --- |", "|---|").replace(/\.$/, "").replaceAll("\n", "\r\n") }), null);
+  const late = stoppedRun(), full = finalOf(late);
+  assert.match(stopAt(late, { last_assistant_message: full.replace("- 검토자 수: 3", "- 검토자 수: 5") }).reason, /최종 보고와 다름/);
+  assert.match(stopAt(late, { last_assistant_message: "고쳤습니다." }).reason, /마지막 답이 아직 아님.*지금 2번째/, "the line alone is no answer");
+  assert.equal(stopAt(late, { last_assistant_message: "고쳤습니다." }), null);
+});
+
 test("five stops with nothing new let the turn end; a new record begins the count again", () => {
   const c = chain();
   for (let i = 1; i <= 5; i++) assert.match(stopAt(c, { stop_hook_active: i > 1 }).reason, new RegExp(`${i}/5\\)$`));
