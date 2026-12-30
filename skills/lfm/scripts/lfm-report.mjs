@@ -23,9 +23,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LOST, SHEET, allWords, askedKind, authorsOf, bodiesIn, citedIn, doersIn, fetchInto, lostNow, namesIn, noteCut, noteLimits, noNewPairs, noteUnmatched, noteUnread, outLines, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, startAsking, takenOut, vanished } from './lfm-quotes.mjs';
+import { LOST, SHEET, allWords, askedKind, authorsOf, barredIn, bodiesIn, citedIn, doersIn, fetchInto, looked, lostNow, namesIn, noteCut, noteForeign, noteLimits, noNewPairs, noteUnmatched, noteUnread, outLines, pageOf, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, sourcesOf, startAsking, takenOut, vanished } from './lfm-quotes.mjs';
 import { fetched } from './open-log.mjs';
-import { UNMOVED, lackingClaims, lackingLeft, lackingSay, measuredGaps, measuredLimits, ownerless, unbacked, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
+import { LEAKED, UNMOVED, foreignRows, foreignSay, lackingClaims, lackingLeft, lackingSay, leakProblem, measuredGaps, measuredLimits, ownerOf, ownerless, unbacked, unmarked, unmarkedSay, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
 import { otherWords } from './lfm-pairs.mjs';
 import { toText } from './page-text.mjs';
 import { NO_RESULTS, addressKey, isUnsaved, lfmCaller, lossOf, lossSay, openedPages, resultOf, searchesIn, seenAddresses, unsavedIn, withoutResults } from './web-log.mjs';
@@ -612,6 +612,7 @@ export function review(text, asked = [], { opened = () => [], searches = () => n
   const problems = [
     !doc.title && '첫 줄이 "# 전문가 작업 방식: <분야>" 가 아님',
     !doc.premise && '"- 적용 대상 전제:" 줄이 없음',
+    leakProblem(text),
     ...doc.twice.map((s) => `절이 둘임(분야가 여럿이어도 표 하나로 합침): ${s}`),
     ...SECTIONS.filter((s) => !doc.sections.has(s)).map((s) => `절이 없음: ${s}`),
     ...SECTIONS.flatMap((s) => tables[s].bad.map((n) => `${s} ${n}번째 줄: 칸 수가 머리와 다름(구절 안의 | 는 \\| 로 씀)`)),
@@ -881,15 +882,29 @@ function examine(file, dir, full) {
   const pages = openedPages(process.env, home && nameIn(home)), opened = [...(home ? fetched(home) : []), ...(pages ?? [])], keys = new Set(opened.map((o) => addressKey(o.url)));
   const closed = (u) => Boolean(book && pages) && !keys.has(addressKey(u)) && !dirs.some((d) => received(d, u)); // 연 것을 가릴 기록이 없으면 막지 않는다
   const log = { words: (method, own) => allWords(dirs, method, own), searches: () => made, hunt, unseen, opened: () => opened, closed, cited: (c) => citedIn(home, c), authors: (u) => authorsOf(dirs, u), got: (cell) => (cell.match(/https?:\/\/[^\s|)>]+/g) ?? ['']).every((u) => dirs.some((d) => received(d, u))) };
-  const found = (t) => takenOut(dirs, evidenceRows(tablesIn(parse(t))));
-  const judge = (t) => review(t, asked, log, found(t)), result = judge(text), rows = evidenceRows(result.tables);
-  const goneFrom = (t) => vanished(dirs, evidenceRows(tablesIn(parse(t))), limitsIn(t));
+  const found = (t) => takenOut(dirs, evidenceRows(tablesIn(parse(t)))).filter((r) => !r.url || !isBarred(dirs, r));
+  const judge = (t) => review(t, asked, log, found(t)), result = judge(text), rows = evidenceRows(result.tables), foreign = foreignIn(dirs, result.tables), ours = rows.filter((r) => sourced(r) && !foreign.some((f) => sameRow(f.row, r)));
+  const goneFrom = (t) => vanished(dirs, evidenceRows(tablesIn(parse(t))), limitsIn(t)).filter((r) => !isBarred(dirs, r));
   const groups = result.tables['고른 그룹'].rows.map((r) => ({ group: plain(r['그룹']), url: r['출처 URL'] ?? '' }));
   const linked = result.tables[METHODS].rows.map((r) => ({ method: plain(r['방법']), cell: plain(r['찾은 관행']) })).filter((m) => !NO_SOURCE.test(m.cell));
   const cited = result.tables[SHARED].rows.filter((r) => !counterDoubt(r['반대 근거'], log)).map((r) => citedBy(r['반대 근거'])).filter(Boolean), fetch = command('fetch', home);
   const unread = (t) => noteUnread(t, [...dirs.flatMap(fetched), ...(pages ?? []).filter((p) => p.ok).map((p) => ({ url: p.url, result: '본문을 받음' }))]);
-  return { file, full, raw, text, home, dirs, again, counts: [made?.length, pages?.length], judge, log, found, unseen, unread, made, hunt, unsearched: made?.length === 0 && !hunt.blocked.length, result, rows, goneFrom, lost: () => lostNow(dirs, rows.filter(sourced), fetch), quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch, again, last, groups, twoIn, title: result.doc.title, lacking: lackingIn(result.tables[METHODS].rows), linked, cited }) };
+  return { file, full, raw, text, home, dirs, again, counts: [made?.length, pages?.length], judge, log, found, unseen, unread, made, hunt, unsearched: made?.length === 0 && !hunt.blocked.length, result, rows, foreign, goneFrom, lost: () => lostNow(dirs, ours, fetch), quotes: (last) => reviewQuotes(dirs, ours, { fetch, again, last, groups, twoIn, title: result.doc.title, lacking: lackingIn(result.tables[METHODS].rows), linked, cited }) };
 }
+
+// 고른 그룹이 낸 글로 확인되지 않은 줄과 "고른 그룹" 표의 주소 [{ row, url, owner }]. all: 아직 받아 보지 않은 쪽도 봄
+const PICKED = '고른 그룹', firstUrl = (cell) => /https?:\/\/[^\s|)>]+/.exec(cell ?? '')?.[0];
+function foreignIn(dirs, tables, all = false) {
+  const picks = tables[PICKED].rows.map((r, at) => ({ table: PICKED, at, group: plain(r['그룹']), url: firstUrl(r['출처 URL']) })).filter((g) => g.url);
+  const rows = [...evidenceRows(tables).filter(sourced).map((r) => ({ ...r, urls: sourcesOf(dirs, r) })), ...picks.map((g) => ({ ...g, urls: [g.url] }))], pages = new Map();
+  const page = (url) => { if (!pages.has(url)) pages.set(url, pageOf(dirs, url, rows.filter((r) => r.quote && r.urls.includes(url)).map((r) => r.quote))); return pages.get(url); };
+  const found = foreignRows(rows, picks, page, barredIn(dirs)).filter((f) => all || looked(dirs, f.url));
+  noteForeign(dirs, found, picks.map((g) => g.group));
+  return found;
+}
+const sameRow = (a, b) => a.table === b.table && a.at === b.at;
+// 남의 글이라 고치거나 빼라고 한 줄인가. 그런 줄이 사라진 것은 되돌리지 않는다
+const isBarred = (dirs, row) => barredIn(dirs).some((b) => b.group === row.group && sourcesOf(dirs, row).some((u) => ownerOf(u)?.key === b.key));
 
 // 두 이름이 같은 관행을 말하는가. 낱말의 앞 두 글자가 짧은 쪽의 반 넘게 겹치면 같다고 본다
 function alike(a, b) {
@@ -964,21 +979,28 @@ const inLimits = (text, change) => text.split(/^(?=## )/m).map((p) => (inSection
 // 한계에 손으로 적은 "자료 없음" 가운데 기록과 맞지 않거나 맞는지 알 수 없는 것. state: 못 찾은 방법 -> 받은 글에서 가린 것. 아직 가리지 않았으면 방법의 이름이 든 말은 두고 본다
 const absentIn = ({ text, result: { tables } }, state = new Map()) => lackingClaims(limitsIn(text), lackingIn(tables[METHODS].rows).map((m) => ({ ...m, ...state.get(m.method) })), tables['고른 그룹'].rows.map((r) => plain(r['그룹'])).filter(letters), (s) => absentProblems([s], tables).length > 0);
 
+// 끝내 고치지 않은 "고른 그룹" 표의 주소와, 가정인지 적지 않은 전제를 알리는 한계의 줄들
+const headLeft = (foreign, vague) => [
+  ...foreign.filter((f) => f.row.table === PICKED).map((f) => ({ line: `고른 그룹 "${f.row.group}" 의 출처 URL 은 그 그룹의 것으로 확인되지 않음(${f.url})` })),
+  ...(vague.length ? [{ line: `적용 대상 전제에 사용자의 말인지 가정인지 적지 않은 것이 있음(${vague.map((s) => `"${s}"`).join(', ')})` }] : []),
+];
+
 // 검사를 끝낸 글과 그 표들. 결과 파일도 그렇게 고친다. 뜻을 가린 관행이 하나도 없으면 null 이고 파일을 그대로 둔다
 function settle(seen, quotes) {
-  const { file, full, raw, dirs, judge, log, found, unseen, unread, made, hunt, unsearched, rows, goneFrom } = seen, lacks = absentIn(seen, quotes.seek), given = lacks.length ? inLimits(seen.text, (part) => withoutClaims(part, lacks)) : seen.text;
+  const { file, full, raw, dirs, judge, log, found, unseen, unread, made, hunt, unsearched, rows, goneFrom } = seen, lacks = absentIn(seen, quotes.seek), clear = seen.text.replace(LEAKED, ''), given = lacks.length ? inLimits(clear, (part) => withoutClaims(part, lacks)) : clear;
   const text = made && (made.length || hunt.blocked.length || hunt.unread.length) ? withoutCounts(saidNotSought(given, made, hunt), hunt) : given;
-  const out = [...rows.filter((r) => !sourced(r)).map((row) => ({ row, why: '출처 URL 이나 원문 구절이 없음' })), ...quotes.out];
+  const foreign = foreignIn(dirs, seen.result.tables, true), alien = foreign.filter((f) => f.row.table !== PICKED), other = quotes.out.filter((o) => !alien.some((f) => sameRow(f.row, o.row)));
+  const out = [...rows.filter((r) => !sourced(r)).map((row) => ({ row, why: '출처 URL 이나 원문 구절이 없음' })), ...alien.map(({ row, url }) => ({ row, why: `그 그룹이 낸 글로 확인되지 않음(${url})` })), ...other];
   const { text: whole, back } = out.length || goneFrom(text).length ? without(text, out, goneFrom) : { text, back: [] };
   const bare = unplanned(tablesIn(parse(whole))).filter((r) => !back.some((b) => b.first === r.first));
   const fact = (r) => (NO_SOURCE.test(plain(r['찾은 관행'])) ? quotes.facts.get(plain(r['방법'])) : undefined);
   const cut = withoutUnseen(noteUnjudged(withoutEmpty(withPremises(editRows(withoutDenied(saidUnchecked(unsearched ? saidUnsearched(whole, hunt) : whole, log)), METHODS, (r) => (fact(r) ? { '찾은 관행': fact(r) } : undefined)))), [...back, ...bare]), unseen);
   if (out.length === rows.length && !back.length) return null;
   if (back.length) noNewPairs(dirs);
-  noteCut(dirs, quotes.out.filter((o) => o.row.lost === undefined).map((o) => o.row));
+  noteCut(dirs, other.filter((o) => o.row.lost === undefined).map((o) => o.row));
   const now = judge(cut);
   const wiped = unseen(whole).length, unsought = now.tables[SHARED].rows.filter((r) => Object.values(NOT_SOUGHT).includes(plain(r['반대 근거']))).length;
-  const left = [...(wiped ? [{ line: `이번 조사에서 본 적 없는 주소 ${wiped}개를 지우고 "${NO_ADDRESS}" 으로 적음` }] : []), ...(unsought ? [{ line: `공통 관행 ${unsought}줄의 반대 근거: "찾지 못함" 이라 적었으나 결과를 본 반대 근거 검색이 없어 "찾지 않음" 으로 고침` }] : []), ...now.doubts.map((name) => ({ name })), ...[...now.problems, ...sameNamedProblems(dirs, evidenceRows(now.tables))].map((p) => ({ line: why(p) })), ...lackingLeft(lacks), ...quotes.left, ...soleIn(now.tables, dirs).map((c) => ({ line: `계획 적용 항목 M-${c.at}: "${c.said}" 는 받쳐 주는 구절을 찾지 못한 말임. 모델 지식(미확인)으로 봄` })), ...ownerlessIn(now.tables, dirs).map((c) => ({ line: `계획 적용 항목 M-${c.at}: 누구의 쓰기를 멈추는지 적지 않음. 읽은 글에서 멈추는 이는 ${c.who} 임` })), ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
+  const left = [...headLeft(foreign, unmarked(now.doc.premise)), ...(wiped ? [{ line: `이번 조사에서 본 적 없는 주소 ${wiped}개를 지우고 "${NO_ADDRESS}" 으로 적음` }] : []), ...(unsought ? [{ line: `공통 관행 ${unsought}줄의 반대 근거: "찾지 못함" 이라 적었으나 결과를 본 반대 근거 검색이 없어 "찾지 않음" 으로 고침` }] : []), ...now.doubts.map((name) => ({ name })), ...[...now.problems, ...sameNamedProblems(dirs, evidenceRows(now.tables))].map((p) => ({ line: why(p) })), ...lackingLeft(lacks), ...quotes.left, ...soleIn(now.tables, dirs).map((c) => ({ line: `계획 적용 항목 M-${c.at}: "${c.said}" 는 받쳐 주는 구절을 찾지 못한 말임. 모델 지식(미확인)으로 봄` })), ...ownerlessIn(now.tables, dirs).map((c) => ({ line: `계획 적용 항목 M-${c.at}: 누구의 쓰기를 멈추는지 적지 않음. 읽은 글에서 멈추는 이는 ${c.who} 임` })), ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
   const filled = asMeasured(unread(withoutUnseen(withLeft(noteUnmatched(fill(cut, now.table), quotes.unmatched), left), unseen)), now.tables, quotes.apart);
   if (filled !== raw) fs.writeFileSync(file, filled);
   return { tables: now.tables, body: full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...now, ...review(filled, undefined, undefined, found(filled)) }) };
@@ -1040,7 +1062,7 @@ function check(file, given, full) {
   const dir = folderFor(file, given), seen = examine(file, dir, full), { home, dirs } = seen;
   if (home && dir !== given) console.error(`이 조사의 임시 폴더를 붙이지 않아 찾아서 씀. 다음부터 이 명령으로 실행함: ${seen.again}`);
   if (!home) {
-    const made = seen.result.problems.length || sameNamedProblems(dirs, seen.rows).length || absentIn(seen).length ? folderFrom(seen) : null;
+    const made = seen.result.problems.length || sameNamedProblems(dirs, seen.rows).length || absentIn(seen).length || foreignIn(dirs, seen.result.tables, true).length ? folderFrom(seen) : null;
     if (!made) return judged(seen, true);
     console.error('이 결과 파일의 임시 폴더가 없어 새로 만듦');
     return check(file, made, full);
@@ -1060,10 +1082,11 @@ function judged(seen, last) {
   if (askOut(file, home, dirs)) return 1;
   if (gone.length && sendBack(dirs, 'gone', GONE_MAX)) return heldBack(home, `뜻을 가린 ${gone.length}줄이 표에서 사라짐`, again, askBack(gone, seen));
   const askForm = (list) => heldBack(home, `고칠 것 ${list.length}개`, again, `고칠 것 ${list.length}개. 고친 뒤 다시 돌림\n${list.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
-  const early = [...result.problems.filter((p) => p !== result.overlap), ...sameNamedProblems(dirs, seen.rows)]; // 겹치지 않는 까닭은 짝을 견준 뒤에 묻는다
+  const early = [...result.problems.filter((p) => p !== result.overlap), ...foreignSay(seen.foreign, (r) => `${r.table} ${r.at + 1}번째 줄`), ...sameNamedProblems(dirs, seen.rows)]; // 겹치지 않는 까닭은 짝을 견준 뒤에 묻는다
   const look = seen.unsearched && home && sendBack(dirs, 'search', SEARCH_MAX) ? [seen.hunt.unread.length ? `한계: 검색은 했으나 결과를 모두 파일로만 받고 읽지 않음. ${readFirst(seen.hunt.unread)}` : '한계: 이 대화의 기록에 웹 검색이 한 번도 없음. 지금 검색 도구로 이 분야를 한 번, 공통 관행마다 그 관행이 실패한 사례를 한 번 찾고 "웹 검색" 줄과 반대 근거 칸을 결과대로 적음. 도구가 오류를 내면 그 오류를 그대로 적음'] : [];
   const lacks = absentIn(seen).filter((c) => !c.inTable).map(lackingSay);
-  if (look.length || (early.length && sendBack(dirs, 'form')) || (lacks.length && sendBack(dirs, 'lacks', LACKS_MAX))) return askForm([...look, ...early, ...lacks, ...seen.lost()]);
+  const marks = unmarkedSay(result.doc.premise);
+  if (look.length || (early.length && sendBack(dirs, 'form')) || (lacks.length && sendBack(dirs, 'lacks', LACKS_MAX)) || (marks.length && sendBack(dirs, 'premise', 1))) return askForm([...look, ...early, ...lacks, ...marks, ...seen.lost()]);
   const quotes = seen.quotes(last);
   if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], again, quotes.todo, quotes.brief);
   if (result.overlap && sendBack(dirs, 'form')) return askForm([result.overlap]);
