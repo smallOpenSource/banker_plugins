@@ -126,6 +126,24 @@ export function randomHex() {
   }
 }
 
+// from 을 to 로 옮긴다. Windows 는 다른 프로세스가 그 파일을 읽거나 백신이 쥔 동안 거절하므로(EPERM, EBUSY, EACCES)
+// 쉬었다 다시 하고, 끝내 안 되거나 다른 오류면 던진다. 쉼을 점점 늘리는 것은 같은 간격으로 읽는 쪽과 박자가 맞아 번번이
+// 부딪치지 않게 하고, 짧은 읽기는 빨리, 오래 쥔 것은 끝까지 기다리기 위해서다. 다 더해 0.215초라 훅의 제한(5초) 안에 든다.
+// POSIX 는 읽는 쪽 때문에 거절하지 않고, 쓸 수 없는 폴더에서는 writeByRename 이 임시 파일부터 만들지 못해 여기 오지 않는다.
+const RENAME_BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const RENAME_RESTS_MS = [10, 25, 60, 120];
+export function renameRetry(from, to) {
+  for (let i = 0; ; i++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (e) {
+      if (i >= RENAME_RESTS_MS.length || !RENAME_BUSY.has(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_RESTS_MS[i]);
+    }
+  }
+}
+
 // target 자리에 data 를 놓는다. 새 임시 파일을 만들어(wx: 그 이름에 무엇이 있으면 만들지 않음) 쓰고 rename 으로
 // 옮겨, 임시 이름이나 target 자리의 링크를 따라 다른 파일을 덮지 않는다. 임시 이름에 난수를 붙이는 것은 Windows 의
 // wx 가 끊어진 링크를 따라가 그 너머에 새 파일을 만들기 때문이다: 이름을 미리 알 수 없어야 링크를 심어 둘 수 없다.
@@ -141,7 +159,7 @@ export function writeByRename(target, data) {
     } finally {
       fs.closeSync(fd);
     }
-    fs.renameSync(tmp, target);
+    renameRetry(tmp, target);
   } catch (e) {
     if (made) try { fs.unlinkSync(tmp); } catch { /* best-effort */ }
     throw e;

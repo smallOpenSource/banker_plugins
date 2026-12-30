@@ -63,6 +63,15 @@ test("a run going on in this session holds the turn, with the ledger's own next 
   assert.match(reason, /1\/5\)$/);
 });
 
+test("the turn is held although the count file is refused twice: on Windows the other Stop hook reads it at that moment", () => {
+  const c = chain();
+  const refuse = new URL("../../../scripts/test-fixtures/refuse-rename.mjs", import.meta.url).href;
+  const env = (times) => ({ NODE_OPTIONS: `--import ${refuse}`, REFUSE_RENAME_TO: ".turn.json", REFUSE_RENAME_TIMES: String(times) });
+  assert.match(stopAt(c, {}, env(2))?.reason ?? "", /1\/5\)$/);
+  assert.match(stopAt(c)?.reason ?? "", /2\/5\)$/, "the refused stop was counted");
+  assert.equal(stopAt(c, {}, env(99)), null, "refused to the end: the turn ends, the hook does not hang");
+});
+
 test("the run is found from a folder below the repository and from the project folder of the session", () => {
   const c = chain();
   assert.equal(stopAt(c, { cwd: c.dir })?.decision, "block", "one session stood in the run folder");
@@ -121,6 +130,22 @@ test("a run that ended: its last answer is the finished text, asked for twice at
   assert.equal(stopAt(old, own), null, "an end of an hour ago");
   assert.equal(stopAt(stoppedRun()), null, "a Claude Code that does not hand over the answer");
   assert.equal(stopAt(stoppedRun(), own, { BANKER_NO_CHAIN_CONTINUE: "1" }), null);
+});
+
+// The run of 2026-12-30: the whole text, with a hash and a seat's lens typed as others.
+test("a last answer with another value in it is shown the line and asked for once; spaces, marks and a full stop are no difference", () => {
+  const c = stoppedRun(), text = finalOf(c);
+  const line = text.split("\n").find((l) => l.startsWith("- 실행 폴더: "));
+  const wrong = { last_assistant_message: text.replace(line, `${line}x`).replace("- 검토자 수: 3", "- 검토자 수: 5") };
+  const { reason } = stopAt(c, wrong);
+  assert.match(reason, /최종 보고와 다름[^\n]*final\.md[^\n]*\n- - 검토자 수: 3[^\n]*\n그 파일을[^\n]*끝까지 다시 읽고[^\n]*많아야 1번/, "the line as the file has it; one that only goes on is in the answer");
+  assert.equal(stopAt(c, wrong), null, "once");
+  const same = stoppedRun(), told = finalOf(same);
+  assert.equal(stopAt(same, { last_assistant_message: told.replaceAll("`", "").replaceAll("| --- |", "|---|").replace(/\.$/, "").replaceAll("\n", "\r\n") }), null);
+  const late = stoppedRun(), full = finalOf(late);
+  assert.match(stopAt(late, { last_assistant_message: full.replace("- 검토자 수: 3", "- 검토자 수: 5") }).reason, /최종 보고와 다름/);
+  assert.match(stopAt(late, { last_assistant_message: "고쳤습니다." }).reason, /마지막 답이 아직 아님.*지금 2번째/, "the line alone is no answer");
+  assert.equal(stopAt(late, { last_assistant_message: "고쳤습니다." }), null);
 });
 
 test("five stops with nothing new let the turn end; a new record begins the count again", () => {

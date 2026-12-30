@@ -255,6 +255,46 @@ test("a round asked for again under its number keeps the dissent of the first ti
   assert.equal(c.record(ALL, { round: 3 }).json?.verdict.result, "APPROVE");
 });
 
+// The Windows run of 2026-12-30 (269w): a point put right, the same three agents asked on for round 2 before round 1 was on record.
+const WRAP = "The coordinator sent a message while you were working:\n";
+function askedOn(c, said, ask = `${WRAP}2회차 판정(변경분만). 시험을 추가했다`, more = {}) {
+  said.forEach((texts, i) => c.claude(`aaaa600${i + 1}`, `critic#${i + 1} 1회차. 읽기 전용`, texts, { began: iso(50 + i), description: `critic seat ${i + 1}`, asks: [undefined, ask], ...more }));
+}
+
+test("seats asked on in their own agents before round 1 is on record: each round takes its own answers, and the dissent stays in its round", (t) => {
+  const c = chain(t, "claude"), as = ["aaaa6001", "aaaa6002", "aaaa6003"];
+  c.lines([START]);
+  askedOn(c, [[YES, YES], [YES, YES], [NO, YES]]);
+  assert.match(c.record(ALL, { round: 2 }).stderr, /critic#3 의 1회차 반대\(aaaa6003\)가 아직 장부에 없다[^]*round 1 /);
+  const one = c.record(ALL);
+  assert.deepEqual([one.json?.verdict.result, verdictsOf(one.json), agentsIn(one)], ["ITERATE", ["APPROVE", "APPROVE", "ITERATE"], as], one.stderr);
+  assert.match(one.json.seatNotes.join("\n"), /이 회차는 기록했으니 같은 에이전트에 이어 물어도 됨/);
+  const two = c.record(ALL, { round: 2 });
+  assert.deepEqual([two.code, two.json?.verdict.result, agentsIn(two)], [0, "APPROVE", as], two.stderr);
+});
+
+test("asked on in a later round: a dissent there is that round's, a turn still at work holds nothing up, and words that name no later round open none", (t) => {
+  const later = chain(t, "claude");
+  later.lines([START]);
+  askedOn(later, [[YES, YES], [YES, NO], [YES, YES]]);
+  assert.match(later.record(ALL).stderr, /critic#2 의 2회차 반대\(aaaa6002\)[^]*round 2 /);
+  assert.equal(later.record(ALL, { round: 2 }).json?.verdict.result, "ITERATE");
+
+  const busy = chain(t, "claude");
+  busy.lines([START]);
+  askedOn(busy, [[NO, "읽는 중"], [YES, "읽는 중"], [YES, "읽는 중"]], undefined, { working: true });
+  assert.equal(busy.record(ALL).json?.verdict.result, "ITERATE");
+  assert.match(busy.record(ALL, { round: 2 }).stderr, /아직 끝나지 않았다/);
+
+  for (const ask of ["critic#1 1회차 판정을 다시 생각해 줘", `${WRAP}판정 줄만 다시 적어 줘`]) {
+    const argued = chain(t, "claude");
+    argued.lines([START]);
+    askedOn(argued, [[NO, YES], [YES, YES], [YES, YES]], ask);
+    assert.equal(argued.record(ALL).json?.verdict.result, "ITERATE", ask);
+    assert.match(argued.record(ALL, { round: 2 }).stderr, /이미 다른 회차나 좌석의 판정/, "argued with inside the round");
+  }
+});
+
 test("Codex: the round stands in the task name, and one without it that came before the next round is the round before", (t) => {
   const c = chain(t, "codex");
   c.lines([START]);

@@ -64,6 +64,13 @@ export function measuredGaps(part, views, rows, shared, apart = []) {
   return [...rest.slice(0, at), ...said, ...rest.slice(at)].join('\n');
 }
 
+// "그룹 고유 관행" 절에 찾아본 만큼을 적은 글. 다른 그룹에 없다고 읽힌 결과가 있었다. 되풀이해도 한 줄이다. loose: 견주지 못했거나 옮기지 않은 짝이 있는지, unlooked: 짝을 찾은 뒤에 넣어 찾아보지 않은 관행
+const UNPAIRED = '- 다른 그룹: 옮긴 구절과 받은 글에서 짝을 찾지 못함. 그 그룹에 없다는 뜻은 아님';
+export function measuredOwn(part, loose, unlooked = []) {
+  const nl = part.includes('\r\n') ? '\r\n' : '\n', own = part.split(nl).filter((l) => !l.startsWith(UNPAIRED)).join(nl).trimEnd();
+  return `${own}${own.endsWith('|') ? nl : ''}${nl}${UNPAIRED}${loose ? '. 한계에 적은 짝은 뺀 말임' : ''}${unlooked.length ? `. 나중에 넣어 찾아보지 않은 것: ${unlooked.join(', ')}` : ''}${nl}${nl}`;
+}
+
 // 한계의 줄이 "X 에서만 찾음", "한 그룹에만 있음" 이라 하면 본 만큼이라는 말을 붙인 글. SKILL.md 의 틀에 있던 시키는 말이 그대로 남은 것도 뺀다
 export function measuredLimits(part, groups) {
   const names = [...new Set(groups.flatMap((g) => [g, g.split(/[\s(]/)[0]]))].filter((g) => g.length > 1).map((g) => g.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -254,6 +261,52 @@ export function foreignSay(list, name) {
     if (row.quote === undefined) return `${name(row)}: "${row.group}" 의 주소로 확인되지 않음: ${url} (${whose}). 그 그룹이 낸 저장소나 문서, 블로그의 주소로 바꿈`;
     return `${same.map((f) => name(f.row)).join(', ')}: "${row.group}" 이 낸 글로 확인되지 않음: ${url} (${whose}). 그 그룹의 이름이나 도구를 다룬 남의 글은 근거가 아님. "${row.group}" 의 저장소, 문서, 블로그에서 같은 대목을 열어 주소와 구절을 함께 바꿈. 그런 대목이 없으면 이 줄을 지움. 그룹의 이름을 바꾸거나 이 글을 낸 곳을 새 그룹으로 세워 남기지 않음`;
   });
+}
+
+// ---------- 잘린 구절과 버린 방식 ----------
+
+// gh-ost 가 버린 방식의 부담을 말한 "With triggers, ... we pay the necessary price of the additional write ..., but also ..." 에서 앞과 뒤를 잘라,
+// 두 곳에 함께 쓰는 것을 gh-ost 의 관행으로 올린 세션이 있었다. 뜻을 가리는 화면이 앞부분을 보였는데도 언제를 "늘", 판정을 "같음" 으로 적었다
+const EDGE = /(?<=[.!?。]["\u201d)]?)\s+|\n\s*\n|\n(?=[ \t]*(?:[-*+|]|\d+[.)]|#+)[ \t])|\s\|\s/g, BULLET = /^\s*(?:[-*+]|\d+[.)]|#+)\s+/;
+const bared = (s) => s.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
+const OPENING = /^(?:(?:and|but|so|then|also),?\s+)?(?:with|without|when|whenever|if|unless|for(?![^,]*\breasons?\b)|until|once|while|after|before|during|under|unlike|instead of|rather than|as long as|assuming)\b(?!\s+(?:example|instance|now|more|that|this)\b)[^,]*/i;
+const OPENING_KO = /^.*?(?:(?<![화측표장전정단평방국후반])면|때(?:는|마다|만|에는|에만)?|경우(?:에|에는|엔|에만)?)(?=[,\s]|$)|^.*?없이(?=,)/;
+const TURNED = /(?:^|[,;])\s*(?:but|however|although|though|unless|except)\b|^[가-힣]*(?:지만|으나)(?=[\s,])/i;
+// 문장을 여는 조건절("With triggers", "큰 테이블이면"). 없으면 빈 글
+export const openingOf = (sentence) => { const s = bared(sentence.replace(BULLET, '')); return (OPENING.exec(s) ?? OPENING_KO.exec(s))?.[0].trim() ?? ''; };
+
+// 글의 [from, to] 를 담은 온전한 문장. { whole, before: 잘린 앞의 조건절, after: 잘린 뒤의 뒤집는 말 }. 잘린 것이 없으면 빈 글
+export function sentenceAt(page, [from, to]) {
+  const end = /^[.!?。]["\u201d)]*(?=\s|$)/.exec(page.slice(to, to + 5))?.[0], tail = end ?? page.slice(to, to + 600).split(EDGE)[0];
+  const head = page.slice(Math.max(0, from - 600), from).split(EDGE).pop().replace(BULLET, ''), said = page.slice(from, to), turn = tail.replace(/\([^()]*\)/g, ' ');
+  return {
+    whole: bared(`${head}${said}${tail}`.replace(BULLET, '')),
+    before: openingOf(head),
+    after: TURNED.test(turn) && !/\bnot (?:only|just|merely)\b/i.test(head + said) ? bared(tail).replace(/^[^\p{L}\p{N},;]+/u, '') : '',
+  };
+}
+
+// 그 그룹이 하지 않는 방식이나 남의 도구를 말하는 문장일 수 있으면 그렇게 볼 글. 없으면 빈 글
+// 도구의 이름을 목록으로 두지 않고, 문장이 "With X" 로 말하는 X 를 같은 쪽이 쓰지 않는다고 하는지(X-less, instead of X) 본다
+const MEANS = /^(?:with|by|using|by using|when using|if you use|when you use)\s+([^,]{2,80}),/i, MEANS_KO = /^([가-힣A-Za-z -]{2,30}?)(?:을|를|로|으로)?\s*(?:쓰|사용하|이용하)(?:면|는 (?:경우|방식))/;
+const SUBJECT = /^((?:[\w-]+\s+){0,3}?[\w-]+)\s+(?:is|are|was|were|can|may|must|will|would|should|has|have|do|does)\b/i;
+const OTHERS = /^(?:[^,]{0,40},\s*)?(?:existing|other|traditional|conventional|alternative|competing|legacy|older)\s+(?:[\w-]+\s+){0,3}?(?:tools?|solutions?|approach(?:es)?|systems?|frameworks?)\b|^(?:기존|다른|종래의?|전통적인)\s[^.]{0,20}?(?:도구|방식|해법|방법)들?[은는이]/i;
+const THEIRS = /\b[Tt]he ([A-Z][\w-]+)(?:'s)? (?:solution|tool|approach|method|algorithm)\b/;
+const PLAIN_WORD = /^(?:th(?:e|is|at|ese|ose)|when|with|using|your|table|data|database|migration|column|schema|change|step|process|tool|version)$/;
+const refusing = (w) => (/[가-힣]/.test(w)
+  ? new RegExp(`${w}(?:을|를|은|는)?\\s*(?:(?:쓰지|사용하지|이용하지)\\s*않|안\\s*쓰|대신|없이|버리|버렸|그만)`)
+  : new RegExp(`\\b${w}s?-?less\\b|\\b(?:without|instead of|rather than|not using|no longer us(?:e|es|ing)|stopped using|mov(?:e|ed|es|ing) away from|avoid(?:s|ed|ing)?|abandon(?:ed|s)?|got rid of|(?:do|does|did)(?: not|n't) (?:use|rely on)) (?:(?:any|the|using|database) )?${w}s?\\b`, 'i'));
+const meansOf = (whole) => (MEANS.exec(whole) ?? MEANS_KO.exec(whole) ?? (OPENING.test(whole) ? null : SUBJECT.exec(whole)))?.[1] ?? '';
+export function doubtIn(page, whole, group) {
+  const theirs = THEIRS.exec(whole)?.[1], own = groupNames(group);
+  if (OTHERS.test(whole) || (theirs && ![...own.all, ...own.whole].some((w) => w.includes(fold(theirs))))) return whole;
+  const said = meansOf(whole), names = [...new Set((said.toLowerCase().match(/[a-z][a-z-]{3,}|[가-힣]{2,}/g) ?? []).map((w) => w.replace(/s$/, '')))].filter((w) => !PLAIN_WORD.test(w) && !own.all.includes(fold(w)));
+  const lines = names.length ? page.split(EDGE).filter((l) => l && l.length < 1000).map((l) => bared(l.replace(BULLET, ''))) : [];
+  for (const no of names.map(refusing).filter((re) => !re.test(whole))) {
+    const hits = lines.filter((l) => no.test(l)), hit = hits.find((l) => /\b(?:we|our)\b|우리/i.test(l)) ?? hits[0];
+    if (hit) return hit.slice(0, 240);
+  }
+  return '';
 }
 
 // ---------- 전제 ----------

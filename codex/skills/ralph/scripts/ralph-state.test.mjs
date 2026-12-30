@@ -5,7 +5,8 @@
 // Run: node --test codex/skills/ralph/scripts/ralph-state.test.mjs
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -529,6 +530,25 @@ test("continueFor: keeps only the starting session going while its run is active
   rs(w, ["stop", "--dir", w.g, "--reason", "user"]);
   assert.equal(ask("t10", other), null);
   assert.equal(continueFor({ cwd: join(w.dir, "nowhere"), sessionId: SESSION, turnId: "x" }, ctxOf(w)), null);
+});
+
+test("continueFor: keeps the turn going although the count file is refused twice (Windows, a scanner holding it)", (t) => {
+  const w = world(t);
+  start(w);
+  const real = fs.renameSync;
+  let left = 2;
+  fs.renameSync = (from, to) => {
+    if (left > 0 && left--) throw Object.assign(new Error("EPERM: rename"), { code: "EPERM" });
+    return real(from, to);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.match(continueFor({ cwd: w.repo, sessionId: SESSION, turnId: "t1" }, ctxOf(w)), /1\/5/);
+  } finally {
+    fs.renameSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.equal(left, 0);
 });
 
 test("continueFor: a continued turn (same turn_id) still counts each stop, a held lock lets the turn end at once, and the rollout name finds the session", (t) => {

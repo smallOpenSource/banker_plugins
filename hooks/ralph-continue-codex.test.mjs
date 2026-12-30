@@ -56,6 +56,37 @@ test('an active run of this session blocks the stop with a reason; another sessi
   }
 });
 
+const LEDGER = fileURLToPath(new URL('../skills/ultra-chain/references/chain-ledger.mjs', import.meta.url));
+const FINAL = fileURLToPath(new URL('../skills/ultra-chain/references/chain-final.mjs', import.meta.url));
+
+// The run of 2026-12-30 on Codex: the whole text as the last answer, with one value typed as another.
+test('an ultra-chain run that ended: a last answer with another value in it is sent back once, by the session of the run alone', (t) => {
+  const w = world(t);
+  delete w.env.CLAUDE_CODE_SESSION_ID;
+  const node = (...args) => { const r = spawnSync(process.execPath, args, { cwd: w.repo, env: w.env, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  const run = () => {
+    const { dir } = JSON.parse(node(LEDGER, 'init', '--base', '.omx/ultra-chain', '--runtime', 'codex', '--exclude'));
+    node(LEDGER, 'event', dir, '--stage', 'preflight', '--status', 'stopped', '--reason', '까닭');
+    return dir;
+  };
+  const dir = run();
+  const stop = (text, more = {}, env = w.env) => { const r = hook(w, { session_id: SESSION, turn_id: 't', cwd: w.repo, hook_event_name: 'Stop', last_assistant_message: text, ...more }, env); assert.equal(r.status, 0); return r.stdout ? JSON.parse(r.stdout).reason : null; };
+  assert.equal(stop('손으로 쓴 글'), null, 'no text was made yet');
+  node(FINAL, dir);
+  const text = readFileSync(join(dir, 'final.md'), 'utf8');
+  const wrong = text.replace('- 검토자 수: 3', '- 검토자 수: 5');
+  assert.notEqual(wrong, text);
+  assert.equal(stop(wrong, { session_id: '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0002' }), null, 'another session');
+  assert.equal(stop(wrong, {}, { ...w.env, BANKER_NO_CHAIN_CONTINUE: '1' }), null);
+  assert.match(stop(wrong, {}, { ...w.env, BANKER_NO_RALPH_CONTINUE: '1' }), /최종 보고와 다름[^\n]*\n- - 검토자 수: 3[^\n]*\n/);
+  assert.equal(stop(wrong), null, 'once');
+  const next = run();
+  node(FINAL, next);
+  assert.match(stop('손으로 쓴 글'), /마지막 답이 아직 아님[^\n]*final\.md[^\n]*지금 1번째/);
+  assert.equal(stop(readFileSync(join(next, 'final.md'), 'utf8')), null);
+  assert.equal(stop('다음 물음의 답'), null, 'given');
+});
+
 // The command the plugin's codex/hooks.json gives Codex for this hook (its one Stop hook, stop-codex.mjs, which asks
 // decide() first), run as Codex runs it:
 // sh with PLUGIN_ROOT on POSIX, PowerShell on Windows, from the session folder. A plugin folder under a temp folder is

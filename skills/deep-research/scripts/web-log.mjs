@@ -454,14 +454,15 @@ const worse = (had, why) => (!had || (isUnsaved(why) && !isUnsaved(had)) ? why |
 // 모르는 결과로 이미 아는 결과를 덮지 않음
 const isNews = (result, page) => Boolean(result) && (result.indexOf(UNSURE) !== 0 || page.result === UNKNOWN);
 // 줄들에서 연 쪽을 셈. parts 는 줄의 배열들
-// asked.lost 는 저장하지 못한 까닭(검색 주소는 쪽이 아니라 결과에 나오지 않으므로 따로 둠), asked.fetched 는 fetch 로 받아 본 적이 있음
+// asked.lost 는 저장하지 못한 까닭(검색 주소는 쪽이 아니라 결과에 나오지 않으므로 따로 둠), asked.fetched 는 fetch 로 받아 본 적이 있음, asked.raws 는 물음표 뒤까지 있는 주소
 function pagesIn(parts, asked = new Map()) {
   const pages = new Map();
-  asked.shells = new Map();
+  Object.assign(asked, { shells: new Map(), raws: new Set() });
   const add = (raw, result, ok = false, answered = false) => {
     const url = clean(String(raw));
     asked.lost = worse(asked.lost, lossOf(result));
     if (!url) return;
+    asked.raws.add(String(raw));
     const page = pages.get(url) || { url, raw: rawOf(String(raw), url), result: UNKNOWN, ok: false, answered: false };
     if (!page.ok && isNews(result, page)) Object.assign(page, { result, ok });
     if (answered) page.answered = true;
@@ -485,6 +486,13 @@ function linesOf(file) {
 export function openedPages(env, mark) {
   const files = filesOf(env);
   return files.length ? pagesIn(linesSince(files, mark)) : null;
+}
+// 연 주소를 물음표 뒤까지 그대로. law.go.kr 은 법의 이름이 거기 있음. 견주기에만 쓰고 싣지 않음. 기록을 찾지 못하면 null
+export function rawAddresses(env) {
+  const files = filesOf(env), asked = new Map();
+  if (!files.length) return null;
+  pagesIn(files.map(linesOf), asked);
+  return Array.from(asked.raws);
 }
 // 하위 에이전트의 것을 뺀, 이 세션이 스스로 연 쪽. 꼴은 openedPages 와 같음. 기록을 찾지 못하면 빈 배열
 export const ownPages = (env, mark) => pagesIn(linesSince(filesOf(env).slice(0, 1), mark));
@@ -514,6 +522,15 @@ export function bodilessPages(env, mark) {
   const add = (raw, has) => { const url = String(raw).replace(/[.,;:]+$/, ''); seen.set(url, has || seen.get(url) === true); };
   linesSince(filesOf(env), mark).forEach((lines) => lines.forEach((line) => bodyRow(line, asked, add)));
   return Array.from(seen).filter(([, has]) => !has).map(([url]) => url);
+}
+
+// 적은 파일 가운데 이 대화에서 읽은 자취가 없는 것. 이름이 명령에 나오거나(own 을 다루는 명령은 뺌) 그 글의 한 줄이라도 기록에 보이면 읽은 것으로 봄. 기록이 없거나 견줄 줄이 없는 파일은 가리지 않음
+export function unreadFiles(env, files, own) {
+  const there = files.filter((f) => isFile(f) && fs.statSync(f).size < 1e6), logs = there.length ? filesOf(env) : [], flat = (s) => s.replace(/\\+[nrt]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+  if (!logs.length) return [];
+  const lines = logs.flatMap(linesOf), sent = lines.filter((l) => /tool_use|call/.test(l)).map(parsed).flatMap(commandsOf).map((c) => c.text).filter((t) => t.indexOf(own) < 0).join('\n');
+  const left = there.filter((f) => sent.indexOf(f.split(/[\\/]/).pop()) < 0), text = left.length ? flat(lines.join('')) : '';
+  return left.filter((f) => { const own = fs.readFileSync(f, 'utf8').split('\n').map(flat).filter((l) => l.length >= 12); return own.length > 0 && !own.some((l) => text.indexOf(l) >= 0); });
 }
 
 // lfm 을 하는 동안 연 쪽만. lfm 의 임시 폴더 이름이 처음 나온 줄부터 그 폴더를 지운 줄(없으면 이름이 마지막으로 나온 줄)까지.

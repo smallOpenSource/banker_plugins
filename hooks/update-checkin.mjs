@@ -20,7 +20,7 @@
  * count-default-on: 이 훅은 hooks.json 에 배선되지 않는다(스탠드얼론 .mjs). update-notify 가
  * countingActive + 엔드포인트 설정 시 fetcher 로 detached spawn 한다(응답 latest 가 알림 캐시를 겸함).
  */
-import { lstatSync, readdirSync, renameSync, unlinkSync } from 'node:fs';
+import { lstatSync, readdirSync, unlinkSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { dirname, join } from 'node:path';
@@ -40,6 +40,7 @@ import {
   netDeadlineMs,
   readRegular,
   writeByRename,
+  renameRetry,
   randomHex,
 } from '../bin/lib/telemetry-config.mjs';
 
@@ -185,10 +186,6 @@ function checkinBody(raw) {
 // 이름공간(컨테이너)의 체크인과 이름이 겹치지 않게 한다.
 const CLAIM_RE = /^usage-log\.sending-\d+-(\d+)(?:-[0-9a-f]+)?$/;
 const CLAIM_MAX_AGE_MS = 3_600_000;
-// 백신이나 동기화 도구가 로그를 잠시 쥐어 이름을 못 바꿀 때(Windows 의 EPERM, EBUSY) 쉬었다 다시 해 볼 횟수와 쉼.
-const RENAME_TRIES = 3;
-const RENAME_REST_MS = 50;
-const SLEEP = new Int32Array(new SharedArrayBuffer(4));
 
 // 보내기 전에 로그 이름을 바꿔 차지한다. rename 은 원자적이라 함께 시작한 체크인 가운데 하나만 그 줄을 읽고,
 // 보내는 동안 더해진 줄은 새 로그로 가 다음 체크인이 보낸다. 링크면 링크 자체가 옮겨진다(대상은 그대로).
@@ -205,17 +202,13 @@ function claimLog() {
   return renameAside(USAGE_LOG_PATH, claim) ? { raw: readRegular(claim), claim } : { raw: '', claim: null };
 }
 
-// 이름을 바꿨으면 true. 잠시 쥔 것(EPERM, EBUSY, EACCES)은 RENAME_TRIES 번까지 쉬었다 다시 하고, 없어졌으면
-// (다른 체크인이 먼저 차지) 곧 false.
+// 이름을 바꿨으면 true. 잠시 쥔 것은 renameRetry 가 쉬었다 다시 하고, 없어졌으면(다른 체크인이 먼저 차지) 곧 false.
 function renameAside(from, to) {
-  for (let tried = 1; ; tried++) {
-    try {
-      renameSync(from, to);
-      return true;
-    } catch (e) {
-      if (tried >= RENAME_TRIES || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) return false;
-      Atomics.wait(SLEEP, 0, 0, RENAME_REST_MS);
-    }
+  try {
+    renameRetry(from, to);
+    return true;
+  } catch {
+    return false;
   }
 }
 
