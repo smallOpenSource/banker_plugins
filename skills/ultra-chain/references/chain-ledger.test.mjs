@@ -748,6 +748,19 @@ function runUpTo(last, opts = {}) {
 }
 const showOf = (dir) => ran("show", dir);
 
+// The run of 2026-12-30 on Rocky 8: the request asked for `--due`, and the spec refused it after the title.
+test("a spec that refuses the option for its place is sent back twice, then taken, and a person is told", () => {
+  const dir = runUpTo("research");
+  say(dir, "interview", "started");
+  writeFileSync(join(dir, "02-spec.md"), SPEC.replace("- 자리: 해당 없음: 새 옵션이 없음", "- 자리: 제목 앞만 받으며 가운데와 뒤는 오류로 거절(AC-1)"));
+  for (const nth of [1, 2]) {
+    assert.match(showOf(dir).now, nth === 1 ? /자리 때문에 받지 않음[^\n]*제목 앞만 받으며/ : /자리 때문에 받지 않음/);
+    assert.throws(() => say(dir, "interview", "done"), new RegExp(`많아야 2번, 지금 ${nth}번째[^]*자리 때문에 받지 않음[^]*모두 받음`));
+  }
+  say(dir, "interview", "done");
+  assert.ok(ledgerChecklist(dir, readEvents(dir).events).some((c) => /틀을 갖추지 못한 채/.test(c.item) && /자리 때문에 받지 않음/.test(c.why)));
+});
+
 // Windows alone broke on a path that was not there (`replaceAll` of null): now every system refuses it.
 test("a run outside a repository, and one from before run.json named it, get every stage's now and handoff", () => {
   assert.throws(() => slashed(undefined), TypeError);
@@ -1376,7 +1389,7 @@ test("--auto: a review with rounds left is not stopped for seats that disagree, 
   const told = stopped(dir, "plan", none);
   assert.equal(told.code, 2);
   assert.match(told.err, /ralph-qa 검토가 2\/5회차라 아직 끝나지 않았습니다\. 검토자끼리 의견이 다르거나/);
-  assert.match(told.err, /\n정하는 규칙: 명세의 수용 기준이 먼저임\.[^\n]*가장 좁은 안[^\n]*02-spec\.md 의 "요청 밖에서 정한 것" 절[^\n]*새 번호의 수용 기준/);
+  assert.match(told.err, /\n정하는 규칙: 명세의 수용 기준이 먼저임\.[^\n]*가장 좁은 안[^\n]*요청한 것을 덜 받는다는 뜻이 아님[^\n]*모두 받음[^\n]*02-spec\.md 의 "요청 밖에서 정한 것" 절[^\n]*새 번호의 수용 기준/);
   const [, script] = /\[지금 할 일\] [^\n]*`node "([^"]+seat-run\.mjs)" verdicts --max 5 --iter <회차> --from "<d>"`[^\n]*1회차 \/x\/ralph-qa\.1, 2회차 \/x\/ralph-qa\.2[^\n]*3회차를 돎\. short\.md 는 `node "[^"]+chain-plan\.mjs"/.exec(told.err);
   assert.ok(existsSync(script), script);
   assert.doesNotMatch(told.err, /--no-report/, "not the way out it took");

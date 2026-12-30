@@ -21,6 +21,9 @@ const BLOCK = (word, round) => [
   "게이트(관측): 반복 1, 지문 ff3c(판정 시점과 같음)", "              tests = pass `node --test | tee x` 종료 0, 1.5s", "              연언항 = 참",
   `판정: ${word}(3축) - 내부 3/3, 외부 0, 미해소 blocker 0`, `반복: ${round}/5`].join("\n");
 
+// The block as the answer gives it: without the line that says no outside model was asked.
+const SHOWN = (word, round) => BLOCK(word, round).split("\n").slice(1).join("\n");
+
 const FULL = [
   { stage: "preflight", status: "done", summary: "점검 끝" },
   { stage: "research", status: "skipped", reason: "사용자가 --skip=research 지정" },
@@ -60,7 +63,7 @@ async function finalOf(dir) {
 }
 const section = (text, name) => text.split(`\n## ${name}\n`)[1].split("\n## ")[0];
 
-test("a finished chain: the ledger's headline first, a row per stage, both declaration blocks word for word", async () => {
+test("a finished chain: the ledger's headline first, a row per stage, both declaration blocks as their reports have them", async () => {
   const agreed = { stage: "plan", status: "note", verdict: { by: "banker-plan", result: "APPROVE", note: "계획: banker 대체 절차(spawn_agent 에 agent_type 없음), 2회차 합의, prd-due.md, test-spec-due.md", blockers: [] } };
   const dir = runWith(FULL, { files: REPORTS });
   const { code, before, sent, tail } = await finalOf(dir);
@@ -75,7 +78,7 @@ test("a finished chain: the ledger's headline first, a row per stage, both decla
   assert.match(sent, /\| 3 합의 계획 \| 완료 \| ralph-qa APPROVE\(2회차\) \|/);
   assert.match(sent, /\| 4 목업 \| 완료 \| 기록 없음 \|/);
   assert.match(sent, /\| 7 시각 검토 \| 완료 \| compare:cli 통과\. 화면 2개, 최저 점수 88 \|/);
-  assert.equal(sent.split(`\n\`\`\`text\n${BLOCK("APPROVE", 2)}\n\`\`\`\n`).length, 3, "stage 3's block and the last block of the highest round");
+  assert.equal(sent.split(`\n\`\`\`text\n${SHOWN("APPROVE", 2)}\n\`\`\`\n`).length, 3, "stage 3's block and the last block of the highest round");
   assert.doesNotMatch(sent, /판정: ITERATE|뒤에 붙인 말/);
   assert.match(sent, /\n- 1회차 ITERATE: 좌석을 다시 짬\n/);
   assert.match(sent, /\n다음 행동을 고르십시오: 여기서 끝냄[^\n]*$/);
@@ -99,7 +102,7 @@ test("a report file written over after it was taken: the kept text goes out, and
   const byHand = text.replace("backbone-si#3(critic)", "backbone-si#3(plan)");
   const { sent } = await finalOf(runWith(events, { files: { "03-ralph-qa.md": byHand, "qa/ralph-qa-r2.md": `${text}뒤에 붙인 말\n` } }));
   const [plan, qa] = section(sent, "검증 선언").split("**OS 시험과 합의 검증**");
-  assert.ok(plan.includes(BLOCK("APPROVE", 2)) && !sent.includes("backbone-si#3(plan)"));
+  assert.ok(plan.includes(SHOWN("APPROVE", 2)) && !sent.includes("backbone-si#3(plan)"));
   assert.match(plan, /\n- `03-ralph-qa\.md` 은 기록 뒤 바뀜\. 위 글은 장부가 기록해 둔 원문임\n/);
   assert.equal(plan.match(/2회차 APPROVE: 모두 승인/g).length, 1, "the same verdict recorded twice is told once");
   assert.match(section(sent, "사람이 볼 것"), /기록 뒤 달라진 ralph-qa 보고 파일\. 까닭: 03-ralph-qa\.md 이 기록 뒤 바뀜/);
@@ -109,6 +112,29 @@ test("a report file written over after it was taken: the kept text goes out, and
   assert.match(old.sent, /\n- 장부의 좌석 기록과 다름: 보고 backbone-si#3\(plan\) APPROVE, 장부 backbone-si#3\(critic\) APPROVE\n/);
   const none = await finalOf(runWith(with_(kept("03-ralph-qa.md", { text: undefined, none: "폴더를 먼저 지움" }), {}), { files: REPORTS }));
   assert.match(none.sent, /\n- ralph-qa 선언 블록: 원문 없음\(폴더를 먼저 지움\)\n/);
+});
+
+// The run of 2026-12-30 on Rocky 8: the model typed this text again, and a hash and a seat's lens came out as others.
+test("what is easy to type wrong is not in the text: no long hash, no seats of earlier rounds, no reason twice", async () => {
+  const [hash, tree] = ["64b070ad6d497cbb9599c37ad5e79576eae03c1b0f5385b6985449a91bd30c42", "37334e560a1ff92455235d817d164bbaa02d6e807cd8377d97161f38bcc1cc4e"];
+  const block = ["프로브(관측): 미실행 (외부 플래그 없음)", "선택(관측): 없음", "좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 0 (사유: no-flag)", "            반복 1 = {backbone#1(plan) ITERATE, backbone-si#3(critic) APPROVE}",
+    "            반복 2 = {backbone#1(plan) APPROVE, backbone-si#3(critic) APPROVE}", "외부 전송(선언): 없음", `게이트(관측): 반복 2, 지문 ${tree}(판정 시점과 같음)`, `              tests = pass \`npm test\` 종료 0, 1.7s, 출력 sha256 ${hash}, verify 같음`,
+    "              연언항 = 참", "시험: 고치기 전 2개, 지금 6개", "게이트(신고): 없음", "시나리오 커버리지(선언): 미상", "정리(관측): 게이트 기록 폴더는 호출자가 지움(/x/ralph-qa-gates.a)", "판정: APPROVE(모델축 미커버) — 내부 3/3, 외부 0", "반복: 2/5"].join("\n");
+  const why = `AC-5: 옵션은 제목 앞이나 뒤에 한 번만 쓰고, 값이 빠지거나 두 번 주면 오류로 거부하며 자료를 바꾸지 않음`;
+  const checklist = [{ item: "되풀이는 거절", why }, { item: "빠진 값은 거절", why }, { item: "짧은 까닭", why: "--auto" }, { item: "또 짧은 까닭", why: "--auto" }];
+  const events = [...FULL.filter((e) => e.stage !== "plan" && !(e.stage === "qa" && e.status === "done") && e.stage !== "share"),
+    { stage: "qa", status: "done", round: 2, declared: { file: "qa/ralph-qa-r2.md", round: 2, result: "APPROVE", text: block }, verdict: { by: "ralph-qa", result: "APPROVE", note: "판정: APPROVE(모델축 미커버) — 내부 3/3, 외부 0. 접속하지 못한 박스가 있음.", blockers: [] } }, { stage: "share", status: "done", checklist }];
+  const dir = runWith(events, { base: join(tmp, hash), files: { "qa/ralph-qa-r2.md": block } });
+  const { sent } = await finalOf(dir);
+  const told = section(sent, "검증 선언");
+  for (const kept of ["반복 2 = {backbone#1(plan) APPROVE, backbone-si#3(critic) APPROVE}", "지문 37334e560a1f(판정 시점과 같음)", "출력 sha256 64b070ad6d49, verify 같음", "시험: 고치기 전 2개, 지금 6개", "시나리오 커버리지(선언): 미상", "판정: APPROVE(모델축 미커버)", "반복: 2/5", "- 2회차 APPROVE: 접속하지 못한 박스가 있음.\n", "전체 값은 실행 폴더의 같은 기록에 있음"]) assert.ok(told.includes(kept), kept);
+  assert.doesNotMatch(told, /반복 1 = |프로브|: 없음|정리\(관측\)/);
+  assert.ok(sent.includes(`- 실행 폴더: ${dir}`), "a hash that is a part of a path stays");
+  assert.doesNotMatch(sent.replaceAll(tmp, "").replaceAll(`/${hash}/`, "").replaceAll(`\\${hash}\\`, ""), /[0-9a-f]{32}/);
+  const look = section(sent, "사람이 볼 것");
+  assert.equal(look.split(why).length, 2, "the reason once");
+  assert.match(look, /빠진 값은 거절\. 까닭: \d+번과 같음\n/);
+  assert.equal(look.match(/까닭: --auto/g).length, 3);
 });
 
 test("tests keep the last result per place, and what was not verified is listed", async () => {
@@ -142,7 +168,7 @@ test("a plan review that stopped: ralph-qa's own block, the whole reason, and wh
   const declared = { file: "03-ralph-qa.md", round: 5, result: "INCONCLUSIVE", text };
   const { sent, tail } = await finalOf(runWith([...FULL.slice(0, 3), { stage: "plan", status: "stopped", round: 5, reason, declared, verdict: { by: "ralph-qa", result: "INCONCLUSIVE", blockers: ["옛 문장이 남음"] } }],
     { run: { reports: true }, files: { "03-ralph-qa.md": text } }));
-  assert.ok(section(sent, "검증 선언").includes(text));
+  assert.ok(section(sent, "검증 선언").includes(SHOWN("INCONCLUSIVE", 5)));
   assert.ok(section(sent, "미검증과 남은 일").includes(`- 합의 계획: 멈춤. 까닭: ${reason}`), "the headline cuts it at 200");
   assert.match(tail, / 멈춘 실행도 같음\. [^\n]*chain-ledger\.mjs" event "[^"]+" --stage plan --status note --file/);
 });

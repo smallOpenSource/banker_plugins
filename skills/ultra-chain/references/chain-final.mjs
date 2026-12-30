@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The last answer of /banker:ultra-chain, as finished text. Makes the process page once more (chain-report.mjs),
 // then builds the final report from the run folder and git: the headline, the stage table, ralph-qa's declaration
-// blocks word for word, tests per machine, what a person has to look at, what is left and what changed. The text
+// blocks (shortBlock), tests per machine, what a person has to look at, what is left and what changed. The model types
+// this text again as its answer, so it holds no long hash (shortHashes) and says nothing twice. The text
 // goes between [보낼 글] and [보낼 글 끝], and to <run>/final.md. A fact the run does not hold is written as
 // "기록 없음"; only a run folder that cannot be read stops it, and an OMC mode (ralph, ralplan) that is still on: its
 // Stop hook turns the answer back. That is said twice with the call that ends it; then this command ends it (ralph-signoff.mjs).
@@ -21,6 +22,8 @@ import { baselineLine, caughtUp } from "./chain-facts.mjs";
 import { finishRalph, openRalph, stopRalph } from "./chain-ralph.mjs";
 import { holdAnswer } from "./ralph-signoff.mjs";
 import { costLine } from "./run-cost.mjs";
+import { readTurn, writeTurn } from "./chain-answer.mjs";
+import { flat } from "./chain-spec.mjs";
 
 const NONE = "기록 없음";
 const OS_NAME = { linux: "Linux", darwin: "macOS", win32: "Windows" };
@@ -107,9 +110,26 @@ function lastQaReport(dir) {
   return `qa/ralph-qa-r${rounds.length ? Math.max(...rounds.map(Number)) : "<k>"}.md`;
 }
 
-// Its verdicts' notes, a verdict recorded twice told once, and no line the block already holds.
-const verdictNotes = (seen, block) => [...new Set(seen.map((e) => [e.verdict, e.round]).filter(([v]) => v.note && !block?.includes(v.note))
-  .map(([v, round]) => `- ${round ? `${round}회차 ` : ""}${v.result}: ${clip(v.note, 500)}`))];
+// Its verdicts' notes, a verdict recorded twice told once, and no sentence the block already holds.
+function verdictNotes(seen, block) {
+  const held = flat(block ?? "");
+  const rest = (note) => flat(note).split(/(?<=\.)\s+/).filter((s) => !held.includes(s.replace(/\.$/, ""))).join(" ");
+  return [...new Set(seen.map((e) => [e.verdict, e.round]).filter(([v]) => v.note && rest(v.note))
+    .map(([v, round]) => `- ${round ? `${round}회차 ` : ""}${v.result}: ${clip(rest(v.note), 500)}`))];
+}
+
+// The block as the answer gives it, the whole of it standing in its file: without the lines that say nothing was used, the
+// seats of the rounds before the last, and the folder of the gate records, which has a line of its own below.
+function shortBlock(block) {
+  const lines = block.split("\n"), last = lines.map((l) => /^\s*반복 \d+ = \{/.test(l)).lastIndexOf(true);
+  return lines.filter((l, i) => !/^(?:프로브\(관측\): 미실행|(?:선택\(관측\)|외부 전송\(선언\)|게이트\(신고\)): 없음\s*$|정리\(관측\): )/.test(l)
+    && !(i < last && /^\s*반복 \d+ = \{/.test(l))).join("\n");
+}
+
+// A long hash by its first 12 characters: typed again whole, one came out as a value that stood nowhere. A part of a path
+// or of a name stays, for it is there to be used.
+const LONG_HASH = /(?<![\w/\\.-])([0-9a-f]{12})[0-9a-f]{20,}(?![\w/\\-]|\.\w)/g;
+const shortHashes = (text) => text.replace(LONG_HASH, "$1");
 
 // How the block stands against the ledger's last verdict of that stage.
 function againstLedger(block, last) {
@@ -128,9 +148,9 @@ function declaration(dir, id, plain, events) {
   const kept = lastDeclared(events, id) ?? { file: plain, text: readOr(join(dir, plain)), plain: true };
   const block = declarationOf(kept.text);
   const changed = kept.plain ? null : declaredChange(dir, kept);
-  const fence = fenceFor(block ?? "");
-  return [`**${label}** (\`${kept.file}\`)`, "",
-    ...(block ? [`${fence}text`, block, fence] : [`- ralph-qa 선언 블록: ${kept.none ? `원문 없음(${clip(kept.none, 300)})` : NONE}`]),
+  const shown = shortBlock(block ?? ""), fence = fenceFor(shown);
+  return [`**${label}** (전문: 실행 폴더의 \`${kept.file}\`)`, "",
+    ...(block ? [`${fence}text`, shown, fence] : [`- ralph-qa 선언 블록: ${kept.none ? `원문 없음(${clip(kept.none, 300)})` : NONE}`]),
     ...(changed ? [`- \`${kept.file}\` 은 기록 뒤 ${changed}. 위 글은 장부가 기록해 둔 원문임`] : []),
     ...againstLedger(block, seen.at(-1)?.verdict), ...verdictNotes(seen, block), ""];
 }
@@ -232,6 +252,12 @@ function planLine(dir, events) {
     ...(agreed >= 0 && judged.length ? [`ralph-qa ${judged.at(-1).verdict.result}${round ? `(${round}회차)` : ""}`] : [])].map((s) => s.replace(/\.$/, "")).join(". ");
 }
 
+// A long reason that stood above is pointed at.
+const lookLines = (look) => look.map((c, i) => {
+  const why = clip(c.why, 500), first = look.findIndex((x) => clip(x.why, 500) === why);
+  return `${i + 1}. ${clip(c.item, 300).replace(/\.$/, "")}. 까닭: ${first < i && why.length > 40 ? `${first + 1}번과 같음` : why || NONE}${c.ref ? ` (\`${c.ref}\`)` : ""}`;
+});
+
 export async function finalText(dir) {
   const run = readRun(dir);
   const { events: told, bad } = readEvents(dir);
@@ -240,19 +266,20 @@ export async function finalText(dir) {
   const page = pageLine(dir);
   const look = checklistItems([{ checklist: ledgerChecklist(dir, told) }, ...events]);
   const built = sum.stages.find((s) => s.id === "build").summary;
-  return [
+  const text = [
     `${headline(sum)}. 사람이 볼 것 ${look.length}건`, "",
     `- 요청: ${taskLine(dir)}`, planLine(dir, events), `- 구현: ${clip(built, 400) || NONE}`, ...baselineLine(events, run.runtime === "codex"), `- 검토자 수: ${agentsText(run)}`, ...costOf(run, events), "",
     "## 단계", "", ...stageTable(sum, events), "",
     "## 검증 선언", "", ...declaration(dir, "plan", "03-ralph-qa.md", events), ...declaration(dir, "qa", lastQaReport(dir), events),
     `- 게이트 기록 폴더: ${gateFolder(dir)}`, "",
     "## 시험", "", ...machineTable(events), "",
-    "## 사람이 볼 것", "", ...(look.length ? look.map((c, i) => `${i + 1}. ${clip(c.item, 300).replace(/\.$/, "")}. 까닭: ${clip(c.why, 500) || NONE}${c.ref ? ` (\`${c.ref}\`)` : ""}`) : ["- 없음"]), "",
+    "## 사람이 볼 것", "", ...(look.length ? lookLines(look) : ["- 없음"]), "",
     "## 미검증과 남은 일", "", ...bullets(leftOver(sum, events, bad), "기록에 남은 것 없음"), "",
     "## 바꾼 것", "", ...changes(run), "",
     "## 보고서와 실행 폴더", "", ...bullets([page, ...(await previewLines(dir)), `실행 폴더: ${dir}`]), "",
     choices(dir, run, sum),
-  ].join("\n");
+  ].join("\n"), short = shortHashes(text);
+  return short === text ? text : short.replace("\n## 시험\n", "- 긴 해시는 앞 12자만 적음. 전체 값은 실행 폴더의 같은 기록에 있음\n\n## 시험\n");
 }
 
 // ── command line ─────────────────────────────────────────────────────────────
@@ -295,6 +322,17 @@ function keep(file, text) {
   }
 }
 
+// The end this text was made for, for Codex's Stop hook (chain-answer.mjs, codexAnswer).
+function ended(dir) {
+  const { events } = readEvents(dir);
+  if (summarize(events).overall === "running") return;
+  try {
+    writeTurn(dir, { ...readTurn(dir), final: events.filter((e) => e.status !== "note").at(-1).t });
+  } catch {
+    // the text itself is out: only the hook goes without
+  }
+}
+
 // The last lines of the output. One run had the text, wrote a shorter answer of its own and said the page was not made.
 function sendIt(dir, text) {
   const lines = text.split("\n");
@@ -318,7 +356,9 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
       return 1;
     }
     const text = await finalText(dir);
-    out.write(`${note}${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n${sendIt(dir, text)}`);
+    const kept = keep(join(dir, "final.md"), text);
+    ended(dir);
+    out.write(`${note}${notYet(dir)}${kept}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n${sendIt(dir, text)}`);
     return 0;
   } catch (e) {
     err.write(`chain-final: ${e.message}\n`);

@@ -11,13 +11,18 @@ const SETTLED = "정한 것";
 const FORM = [DECIDED, SETTLED, "사용자 답변", "사용자 요청", "요청 원문", "조사", "항목", "가정", "전문가", "수용 기준", "모호도", "셈"];
 // The shapes of input the spec has to settle. With "모르는 옵션" left open, one run's critics had it refused, taken back and
 // refused again over eight rounds, a principle of the plan against a criterion.
-const SHAPES = [["붙여 쓴 값", "(--옵션=값)"], ["되풀이", "(같은 옵션이나 값을 두 번)"], ["자리", "(옵션이 앞, 가운데, 뒤)"], ["모르는 옵션", "(이름을 틀렸거나 없는 옵션)", "지금 동작 그대로"]];
+const SHAPES = [["붙여 쓴 값", "(--옵션=값)"], ["되풀이", "(같은 옵션이나 값을 두 번)"], ["자리", "(옵션이 앞, 가운데, 뒤)", "모두 받음"], ["모르는 옵션", "(이름을 틀렸거나 없는 옵션)", "지금 동작 그대로"]];
 const NOT_HERE = "해당 없음";
+// Two runs of 43 took the option only before the title, or only after it, as "the narrowest": the request had asked for the
+// option, said nothing of its place, and the usual way to type it was refused.
+const PLACED = "자리";
+export const ANYWHERE = '요청이 새로 받으라고 한 옵션은 어느 자리에 와도 뜻이 하나면 모두 받음. 자리를 거절하는 것은 그 자리에서 뜻이 둘로 갈릴 때(줄에 "두 뜻: <갈리는 두 뜻>" 을 더함)와 '
+  + '요청이 자리를 정했을 때(줄에 요청: "<자리를 말한 문장 그대로>" 를 더함)만임';
 const SHOWN = 40;
 
 export const SPEC_FORM = "02-spec.md 는 `## ` 절 여섯으로 나눈다: 사용자 답변 원문, 항목과 가정, 전문가 작업 방식, 수용 기준, 요청 밖에서 정한 것, 모호도 셈. "
   + `요청에도 저장소 문서에도 없는데 정한 것은 모두 \`## ${DECIDED}\` 에 한 줄에 하나씩 적는다(장부가 그대로 사람이 볼 것에 넣음). `
-  + `그 절에는 이 네 줄이 꼭 있다: ${SHAPES.map(([name, what, or = "받음"]) => `\`- ${name}${what}: <${or} 또는 오류로 거절>(AC-n)\``).join(", ")}. 새로 받는 옵션이나 인자가 없으면 콜론 뒤에 "${NOT_HERE}: <까닭>" 을 적는다`;
+  + `그 절에는 이 네 줄이 꼭 있다: ${SHAPES.map(([name, what, or = "받음"]) => `\`- ${name}${what}: <${or}${name === PLACED ? "" : " 또는 오류로 거절"}>(AC-n)\``).join(", ")}. ${ANYWHERE}. 새로 받는 옵션이나 인자가 없으면 콜론 뒤에 "${NOT_HERE}: <까닭>" 을 적는다`;
 
 export const flat = (s) => String(s).replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
 const cut = (s, max) => (flat(s).length > max ? `${flat(s).slice(0, max)} (줄임)` : flat(s));
@@ -86,8 +91,32 @@ const idsIn = (line) => line.match(/\bAC-[A-Za-z0-9]+(?:-\d+)?/g) ?? [];
 const valueOf = (entry) => /^[^:\uff1a]*[:\uff1a]\s*(.*)$/.exec(entry)?.[1].replace(/^<.*>$/, "") ?? "";
 const shapeOf = (entry) => SHAPES.find(([name]) => entry.startsWith(name))?.[0];
 
-/** What the spec lacks of the form, as lines for the one who writes it; [] when nothing. */
-export function specGap(text) {
+const WHERE = "(?:앞|뒤|가운데|중간|사이|끝|처음)";
+const REFUSED = /거절|거부|오류|받지 않|못 받|안 받|실패|종료 (?:코드 )?[1-9]/;
+const ONLY = new RegExp(`${WHERE}[^,.;]{0,10}(?<!번|개|하나)만(?=\\s|$)`);
+const AS_TEXT = /(?:제목|이름|글)(?:으로|의 일부| 글자)/;
+// Whether one phrase turns an option away for where it stands: refused there, taken elsewhere only, or left as plain text. A
+// value that is missing, and what was refused before the change, are no such thing.
+function turnsAway(phrase) {
+  if (!new RegExp(WHERE).test(phrase) || /(?:값|날짜|인자)[^,.;]*(?:없|빠|빈|틀|누락)/.test(phrase)) return false;
+  if (REFUSED.test(phrase)) return !/기존|지금|전처럼/.test(phrase);
+  return ONLY.test(phrase) || (AS_TEXT.test(phrase) && !/나머지|남은|뺀|이은/.test(phrase));
+}
+const phrasesOf = (line) => flat(line).split(/[,.;·()]|(?<=[가-힣](?:고|며))\s/);
+const WHY_TWO = /두 뜻:\s*[^\s<][^]{5,}/; // the form copied as it is says nothing
+const askedPlace = (entry, said) => [...entry.matchAll(/요청:\s*["“']([^"”']{4,})["”']/g)].some(([, quote]) => new RegExp(`${WHERE}|순서|before|after|first|last`, "i").test(quote) && flat(said).includes(flat(quote)));
+
+// The lines that refuse the option of the request for its place, without a second meaning there or a word of the request.
+function placeGap(decided, known, said) {
+  return decided.filter((e) => shapeOf(e) === PLACED && !WHY_TWO.test(e) && !askedPlace(e, said)).flatMap((e) => {
+    const lines = [valueOf(e), ...idsIn(e).filter((id) => known.has(id)).map((id) => known.get(id))];
+    const wrong = lines.find((line) => phrasesOf(line).some(turnsAway));
+    return wrong ? [`"${PLACED}" 줄이나 그 수용 기준이 요청한 옵션을 자리 때문에 받지 않음(그 줄과 수용 기준을 함께 고침): ${cut(wrong, 160).replace(/\.$/, "")}`] : [];
+  });
+}
+
+/** What the spec lacks of the form, as lines for the one who writes it; [] when nothing. `said`: the request's own text. */
+export function specGap(text, said = "") {
   const sections = sectionsOf(text);
   if (!sections.some((s) => s.title.startsWith(DECIDED))) return [`\`## ${DECIDED}\` 절이 없음`, ...strayLines(sections)];
   const [decided, known] = [decidedIn(sections), criteriaOf(text)];
@@ -97,7 +126,8 @@ export function specGap(text) {
     const open = values.filter((v) => v && !v.startsWith(NOT_HERE) && !idsIn(v).some((id) => known.has(id)));
     return open.map((v) => `"${name}${what}" 줄이 수용 기준의 번호를 대지 않음: ${cut(v, 120)}`);
   });
-  return [...shapes, ...strayLines(sections)];
+  const answers = sections.filter((s) => /^(?:사용자|요청 ?원문)/.test(s.title)).flatMap((s) => s.lines).join("\n");
+  return [...shapes, ...placeGap(decided, known, `${said}\n${answers}`), ...strayLines(sections)];
 }
 const strayLines = (sections) => strayIn(sections).map(({ title, entries }) => `틀에 없는 절 "${title}": ${entries.slice(0, 5).map((e) => cut(e, 160)).join(" / ")}${entries.length > 5 ? ` 등 ${entries.length}줄` : ""}`);
 

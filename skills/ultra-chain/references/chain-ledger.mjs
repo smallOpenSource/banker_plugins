@@ -56,7 +56,8 @@ import { saidSo, skipsIn, unsaid, userWords } from "./chain-said.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
 import { compareExpected, isOutput } from "./chain-compare.mjs";
 import { framesOf, gapWords, viewsOf, writeFrames } from "./chain-frame.mjs";
-import { DECIDED, SPEC_FORM, specChecklist, specGap, specLines } from "./chain-spec.mjs";
+import { readTurn, writeTurn } from "./chain-answer.mjs";
+import { ANYWHERE, DECIDED, SPEC_FORM, specChecklist, specGap, specLines } from "./chain-spec.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
 // program planted in the folder worked on never runs), or the temp folder when there is no home folder.
@@ -562,11 +563,12 @@ function flagChecklist(dir, events) {
 // and what is missing or stands elsewhere goes before a person.
 const SPEC_BACKS = 2;
 const specOf = (dir) => (hasFile(dir, "02-spec.md") ? readFileSync(join(dir, "02-spec.md"), "utf8").replace(/^\uFEFF/, "").replaceAll("\r\n", "\n") : "");
+const gapOf = (dir) => specGap(specOf(dir), hasFile(dir, "task.md") ? readFileSync(join(dir, "task.md"), "utf8") : "");
 const specBacks = (events) => events.slice(freshFrom("interview", events)).filter((e) => e.specBack).length;
 const specTodo = (dir, gap) => `02-spec.md 를 고친 뒤 ${doneCommand({ dir, id: "interview" })}. 모자란 것: ${gap.join(". ")}. 틀에 없는 절의 줄은 정한 것이면 "${DECIDED}" 절로, 아니면 맞는 절로 옮김. 틀: ${SPEC_FORM}`;
 function checkSpec(dir, event, meta) {
   if (!meta?.specForm || event.stage !== "interview" || event.status !== "done") return;
-  const [gap, nth] = [specGap(specOf(dir)), specBacks(readEvents(dir).events) + 1];
+  const [gap, nth] = [gapOf(dir), specBacks(readEvents(dir).events) + 1];
   if (!gap.length || nth > SPEC_BACKS) return;
   appendLine(dir, { t: new Date().toISOString(), stage: "interview", status: "note", specBack: nth });
   throw new UsageError(`interview 의 done 을 아직 기록하지 않았습니다. 명세가 틀과 다릅니다(이 까닭으로 돌려보내는 것은 많아야 ${SPEC_BACKS}번, 지금 ${nth}번째).\n[지금 할 일] ${specTodo(dir, gap)}`);
@@ -760,13 +762,14 @@ const IDLE_NOTE = (nth) => `앞에서 돌려보낸 뒤 한 일이 없어(하위 
 // Two seats that say the opposite of each other, or of the round before, leave the chain a choice to make, not a stop: one
 // --auto run gave up in round 2 of 5 for that, with the answer both seats would take already in its last words.
 export const DECIDE = "정하는 규칙: 명세의 수용 기준이 먼저임. 명세에 없으면 요청을 어기지 않는 가장 좁은 안(지적이 든 입력까지만 바꾸고 나머지는 지금 동작대로)으로 정함. "
+  + `가장 좁은 안은 요청이 말하지 않은 동작을 바꾸지 않는다는 뜻이지 요청한 것을 덜 받는다는 뜻이 아님. ${ANYWHERE}. `
   + `정한 것은 02-spec.md 의 "${DECIDED}" 절에 까닭과 함께 한 줄로 적고 새 번호의 수용 기준으로 더함(사람이 볼 것에는 장부가 넣음)`;
 // What the critic seats judge by. Told only to look for input that is stored without a word, they found one more shape every
 // round, each fix broke a criterion, and the run ended after eight rounds of five: a principle of the plan stood against a
 // criterion of the spec. So the order is said, and each point carries the mark critic-seats.mjs (pointsOf) reads.
 export const JUDGE_BY = "판정의 기준은 사용자 요청, 02-spec.md 의 수용 기준('" + DECIDED + "' 절 포함), 계획의 원칙 차례임. 뒤의 것으로 앞의 것을 막지 않고, 앞의 것이 정한 모양은 정한 대로 되면 결함이 아님. "
   + "사용자가 요청의 글대로 칠 만한 것 두세 가지를 임시 데이터 폴더나 임시 HOME 에서 실제로 돌려 봄. 이 변경의 옵션이나 인자를 쓰려던 것으로 보이지 않는 입력이 전과 같게 되는 것은 결함이 아님. "
-  + "지적은 하나에 번호 줄 하나로 쓰고, 번호 바로 뒤에 표지 하나를 붙임. [AC-<번호>]: 그 수용 기준을 어김(그 기준을 단언하는 시험이 없는 것 포함). [요청]: 요청의 문장을 어김(요청에 적힌 꼴로 친 입력이 말없이 다른 뜻으로 저장되거나 버려지는 것 포함). "
+  + "지적은 하나에 번호 줄 하나로 쓰고, 번호 바로 뒤에 표지 하나를 붙임. [AC-<번호>]: 그 수용 기준을 어김(그 기준을 단언하는 시험이 없는 것 포함). [요청]: 요청의 문장을 어김(요청에 적힌 꼴로 친 입력이 말없이 다른 뜻으로 저장되거나 버려지는 것, 요청한 옵션을 뜻이 하나인데도 자리 때문에 거절하는 것 포함). "
   + "[동작]: 요청에도 수용 기준에도 없는데 전에 되던 동작이 깨지거나, 자료 유실이나 보안 문제나 크래시가 남. [밖]: 그 밖의 모두(계획의 원칙만 어긴 것, 요청과 수용 기준이 정하지 않은 모양, 더 촘촘한 규칙, 고치면 수용 기준을 어기게 되는 것). "
   + "[밖] 이 아닌 지적이 하나라도 있으면 VERDICT: ITERATE, 없으면 VERDICT: APPROVE. 요청이나 수용 기준을 어긴 것을 [밖] 으로 낮추지 않음.";
 const LOOP = { plan: "ralph-qa", build: "critic", qa: "ralph-qa" };
@@ -1206,7 +1209,7 @@ const NOW = {
     return lfmShort(c.dir) ? `lfm 을 더 부르지 않음. 전문가 조사가 모자란 사실은 장부가 적음. summary 에는 실제로 한 것만 적고 ${doneCommand(c)}` : doneCommand(c);
   },
   interview: (c) => {
-    const gap = c.meta.specForm && specBacks(c.events) < SPEC_BACKS ? specGap(specOf(c.dir)) : [];
+    const gap = c.meta.specForm && specBacks(c.events) < SPEC_BACKS ? gapOf(c.dir) : [];
     if (!c.lacks("02-spec.md")) return gap.length ? specTodo(c.dir, gap) : doneCommand(c);
     if (c.hand()?.called("ultra-interview")) return interviewLeft(c);
     return withArgs(c, bankerCall(c, "ultra-interview"), `${c.meta.auto ? "--auto " : ""}--nested${chainFlag(c.dir, c.meta)} 요청 원문과 ${slashed(resolve(c.dir))} 의 01-research.md, 01-masters.md 경로(있는 것만).`);
@@ -1533,7 +1536,7 @@ function endFacts(dir, event) {
   }
   if (event.stage === "build") return builtFacts(dir);
   if (event.stage === "qa") return readRun(dir).fillsGates && !localNotes(readEvents(dir).events).length ? { noGates: true } : {};
-  if (event.stage === "interview") return { specLines: specLines(specOf(dir)), ...(readRun(dir).specForm && specGap(specOf(dir)).length ? { specGap: specGap(specOf(dir)) } : {}) };
+  if (event.stage === "interview") return { specLines: specLines(specOf(dir)), ...(readRun(dir).specForm && gapOf(dir).length ? { specGap: gapOf(dir) } : {}) };
   if (event.stage === "mock") return Object.fromEntries(APPROVED.map((kind) => [kind.key, Object.fromEntries(kind.hashes(dir))]));
   if (event.stage !== "visual") return {};
   const { events } = readEvents(dir);
@@ -1603,7 +1606,7 @@ function specItems(dir, events) {
   const [meta, begun] = [readRun(dir), events.map((e) => e.stage === "interview" && e.status === "started").lastIndexOf(true)];
   const end = events.slice(begun + 1).find((e) => e.stage === "interview" && e.status === "done" && e.specLines);
   const told = events.flatMap((e) => [...(e.added ?? []), ...(e.criteria ?? [])].map((c) => c.id));
-  const gap = meta.specForm && end ? specGap(text) : [];
+  const gap = meta.specForm && end ? gapOf(dir) : [];
   return [...specChecklist(text, { form: meta.specForm === true, before: end?.specLines ?? null, told, auto: meta.auto === true }),
     ...(gap.length ? [{ item: "명세가 틀을 갖추지 못한 채 단계가 끝남", ref: "02-spec.md", why: oneLine(gap.join(". "), 480) }] : [])];
 }
@@ -1745,23 +1748,9 @@ function needsNewline(file) {
   return text.length > 0 && !text.endsWith("\n");
 }
 
-// Which session writes this run, and what chain-stop.mjs counts of it. Another session's run never holds a turn.
-const TURN_FILE = ".turn.json";
-export function readTurn(dir) {
-  try {
-    const turn = JSON.parse(readFileSync(join(dir, TURN_FILE), "utf8"));
-    return isObject(turn) ? turn : {};
-  } catch {
-    return {};
-  }
-}
-export function writeTurn(dir, turn) {
-  const part = join(dir, `${TURN_FILE}.${process.pid}`);
-  writeFileSync(part, `${JSON.stringify(turn)}\n`);
-  renameSync(part, join(dir, TURN_FILE));
-}
+// Which session writes this run (chain-answer.mjs, readTurn). Another session's run never holds a turn.
 function bindSession(dir) {
-  const session = ownEnv(readRun(dir).runtime).CLAUDE_CODE_SESSION_ID;
+  const own = ownEnv(readRun(dir).runtime), session = own.CLAUDE_CODE_SESSION_ID || own.CODEX_THREAD_ID;
   if (!session) return;
   try {
     writeTurn(dir, { ...readTurn(dir), session, at: Date.now() });

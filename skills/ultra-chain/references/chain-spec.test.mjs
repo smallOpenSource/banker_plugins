@@ -1,7 +1,7 @@
 // Tests for chain-spec.mjs. Run from the repo root: node --test skills/ultra-chain/references/chain-spec.test.mjs
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { SPEC_FORM, specChecklist, specGap, specLines } from "./chain-spec.mjs";
+import { ANYWHERE, SPEC_FORM, specChecklist, specGap, specLines } from "./chain-spec.mjs";
 
 const DUE = [
   "- 붙여 쓴 값(`--due=2026-12-31`): 오류로 거절(AC-2)", "- **되풀이**: `--due` 두 번은 오류로 거절 (AC-3). 요청은 마감일 하나를 정함",
@@ -31,6 +31,23 @@ test("no section, a line left out, empty or as in the form, one without a criter
   const copied = [...SPEC_FORM.matchAll(/`(- [^`]+)`/g)].map((m) => m[1]);
   assert.equal(copied.length, 4);
   assert.equal(specGap(spec({ decided: copied })).length, 4, "the form copied as it is says nothing");
+});
+
+// Two runs of 2026-12-30: `todo add <title> --due <date>` refused on Rocky 8, `todo add --due <date> <title>` on Windows.
+test("an option of the request refused for its place goes back, in the line or in its criterion; a second meaning or the request's word lets it stand", () => {
+  const at = (line, ac = "- AC-1: `--due` 를 앞이나 뒤에 받음", said = "") => specGap(spec({ decided: [DUE[0], DUE[1], line, DUE[3]] }).replace("- AC-1: `--due` 를 앞이나 뒤에 받음", ac), said);
+  const REFUSES = ["제목 앞만 받으며 가운데·뒤는 오류로 거절 (AC-1).", "제목 뒤에만 받고 앞이나 가운데는 오류로 거절 (AC-1)", "제목 앞에서만 받음(AC-1)", "뒤에 오면 지금처럼 제목의 일부로 저장(AC-1)"];
+  for (const line of REFUSES) assert.match(at(`- 자리(옵션이 앞, 가운데, 뒤): ${line}`).join(), /^"자리" 줄이나 그 수용 기준이 요청한 옵션을 자리 때문에 받지 않음/, line);
+  assert.match(at("- 자리: 한 번 받음(AC-1)", "- AC-1: `--due` 는 한 번만 씀. 누락, 중복, 제목 뒤 위치는 오류로 거부한다.").join(), /자리 때문에 받지 않음[^:]*: - AC-1/);
+  const TAKES = ["모두 받음(AC-1)", "제목 앞이나 뒤에서 한 번만 받음(AC-1)", "add 뒤에서 모두 받음(AC-1); add 앞은 기존 오류(AC-1)", "앞뒤 모두 받고 두 번이면 오류로 거절(AC-1)", "제목 앞이나 뒤에 받음. 뒤에 값이 없으면 거절(AC-1)", "어디든 받고 앞뒤 나머지 낱말은 제목으로 이음(AC-1)"];
+  for (const line of TAKES) assert.deepEqual(at(`- 자리: ${line}`), [], line);
+  assert.deepEqual(at("- 자리: 뒤는 거절(AC-1). 두 뜻: 뒤에 오면 넘겨받은 명령의 옵션인지 이 프로그램의 옵션인지 갈림"), []);
+  assert.equal(at("- 자리: 뒤는 거절(AC-1). 두 뜻: <갈리는 두 뜻>").length, 1, "the form copied as it is");
+  const quoted = '- 자리: 뒤는 거절(AC-1). 요청: "옵션은 제목 앞에만"';
+  assert.deepEqual(at(quoted, undefined, "마감일 더하기. 옵션은 제목 앞에만 둔다"), []);
+  assert.equal(at(quoted, undefined, "마감일 더하기").length, 1, "words the request does not have");
+  assert.equal(at('- 자리: 뒤는 거절(AC-1). 요청: "마감일 더하기"', undefined, "마감일 더하기").length, 1, "words that say nothing of the place");
+  assert.ok(SPEC_FORM.includes(ANYWHERE) && SPEC_FORM.includes("- 자리(옵션이 앞, 가운데, 뒤): <모두 받음>(AC-n)"));
 });
 
 test("a work without a new option says so in the four lines, and a person sees that in one entry", () => {

@@ -5,37 +5,23 @@
 // that stands still gets another way on each time, and in the end the way to stop with its headline (chain-ledger.mjs, stepOf).
 //
 // Once a run has ended, the last answer is chain-final.mjs's text: a session that stopped its run read a part of that text
-// and wrote an answer of its own, without the headline. It is asked for ANSWER_BACKS times at most.
+// and wrote an answer of its own, without the headline. It is asked for twice at most, and once more care for lines that
+// came out otherwise (chain-answer.mjs).
 //
 // Let through: a question recorded with `chain-ledger.mjs wait` (or one the ledger knows is due), background work that
 // wakes the session by itself, a sub-agent, another session's run, a run whose last answer is given, and LIMIT stops
 // with nothing new in the ledger. Claude Code runs no Stop hook on a user's interrupt.
 // BANKER_NO_CHAIN_CONTINUE turns it off. Any error lets the turn end: exit 0, nothing printed.
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STOP_LIMIT as LIMIT, asksUser, finalCommand, readEvents, readRun, readTurn, standing, stopCommand, summarize, turnKey, waitCommand, writeTurn } from "./chain-ledger.mjs";
-import { flat } from "./chain-spec.mjs";
+import { STOP_LIMIT as LIMIT, asksUser, finalCommand, readEvents, readRun, standing, stopCommand, summarize, turnKey, waitCommand } from "./chain-ledger.mjs";
+import { ANSWER_BACKS, askAgain, runOf as lastRun, wrongLines, writeTurn } from "./chain-answer.mjs";
 
 const TOTAL = 100; // all the stops of one run
-const ANSWER_BACKS = 2;
-const ANSWER_DUE = 30 * 60 * 1000; // an end older than this belongs to an earlier turn
-const BASE = join(".omc", "ultra-chain");
-const RUN_ID = /^\d{6}-\d{4}-[0-9a-f]+$/;
-
-// The folders the run may be under: the session may have gone into a subfolder (one stood in the run folder itself).
-function basesOf(cwd, env) {
-  const up = [];
-  for (let d = cwd && resolve(cwd); d && d !== up.at(-1); d = dirname(d)) up.push(d);
-  return [...new Set([env.CLAUDE_PROJECT_DIR, ...up].filter(Boolean).map((d) => join(d, BASE)))].filter((d) => existsSync(d));
-}
 
 // The run this session wrote to last, or null.
-function runOf(session, cwd, env) {
-  const mine = basesOf(cwd, env).flatMap((base) => readdirSync(base).filter((name) => RUN_ID.test(name)).map((name) => join(base, name)))
-    .map((dir) => ({ dir, turn: readTurn(dir) })).filter(({ turn }) => turn.session === session);
-  return mine.sort((a, b) => (b.turn.at ?? 0) - (a.turn.at ?? 0))[0] ?? null;
-}
+const runOf = (session, cwd, env) => lastRun(session, cwd, { home: ".omc", project: env.CLAUDE_PROJECT_DIR });
 
 // A recorded question lets the turns of one prompt end; the user's answer comes as a new prompt, and the chain goes on.
 function waits({ dir, turn }, last, prompt) {
@@ -61,24 +47,14 @@ function reasonFor(dir, meta, stage, count, { text, offers, open }) {
     `(새 기록 없이 멈추려 한 횟수 ${count}/${LIMIT})`].join(" ");
 }
 
-// Whether `said` is the text of final.md, by its first line and its headings.
-function isFinal(said, text) {
-  const [first, ...rest] = text.split(/\r?\n/).map(flat).filter(Boolean);
-  const got = flat(said);
-  return got.startsWith(first) && rest.filter((line) => line.startsWith("## ")).every((line) => got.includes(line));
-}
-
 // The run has ended: the reason to ask for its last answer, or null when it is given, asked for often enough, or not due.
-function answerReason({ dir, turn }, events, said) {
-  const { t } = events.filter((e) => e.status !== "note").at(-1) ?? {};
-  if (typeof said !== "string" || turn.answered === t || !(Date.now() - Date.parse(t) < ANSWER_DUE)) return null;
+function answerReason(run, events, said) {
+  const { t } = events.filter((e) => e.status !== "note").at(-1) ?? {}, { dir } = run;
   const file = join(dir, "final.md");
-  const made = existsSync(file) && statSync(file).mtimeMs >= Date.parse(t);
-  const nth = (turn.asked?.t === t ? turn.asked.nth : 0) + 1;
-  const given = made && isFinal(said, readFileSync(file, "utf8"));
-  writeTurn(dir, { ...turn, ...(given || nth >= ANSWER_BACKS ? { answered: t } : {}), asked: { t, nth } });
-  return given ? null : `ultra-chain 실행의 마지막 답이 아직 아님. 손으로 쓴 요약은 최종 보고가 아님. ${finalCommand(dir)} 를 돌리고(파일로 돌리거나 자르지 않음), 출력이 잘렸으면 ${file} 을 파일 도구로 끝까지 읽어, `
-    + `[보낼 글] 과 [보낼 글 끝] 사이를 첫 줄부터 글자 그대로 마지막 답으로 보냄. 덧붙이지 않음(이 까닭으로 돌려보내는 것은 많아야 ${ANSWER_BACKS}번, 지금 ${nth}번째)`;
+  const ask = askAgain(run, t, said, existsSync(file) && statSync(file).mtimeMs >= Date.parse(t));
+  if (!ask) return null;
+  return ask.final ? wrongLines(dir, ask) : `ultra-chain 실행의 마지막 답이 아직 아님. 손으로 쓴 요약은 최종 보고가 아님. ${finalCommand(dir)} 를 돌리고(파일로 돌리거나 자르지 않음), 출력이 잘렸으면 ${file} 을 파일 도구로 끝까지 읽어, `
+    + `[보낼 글] 과 [보낼 글 끝] 사이를 첫 줄부터 글자 그대로 마지막 답으로 보냄. 덧붙이지 않음(이 까닭으로 돌려보내는 것은 많아야 ${ANSWER_BACKS}번, 지금 ${ask.nth}번째)`;
 }
 
 /**
