@@ -66,6 +66,15 @@ if "skill" in swap:
     studio.SKILL = Path(swap["skill"])
 if "python" in swap:
     studio.MIN_PYTHON = tuple(swap["python"])
+if "os" in swap:  # 설치 안내를 고르는 동안만 OS 를 바꿔 끼운다
+    real_help, real_os = studio.ffmpeg_help, sys.platform
+    def ffmpeg_help():
+        sys.platform, studio.WINDOWS = swap["os"], swap["os"] == "win32"
+        try:
+            return real_help()
+        finally:
+            sys.platform, studio.WINDOWS = real_os, real_os == "win32"
+    studio.ffmpeg_help = ffmpeg_help
 if "doctor" in swap:
     say = swap["doctor"]
     studio.program = lambda n: say["path"].get(n, n)
@@ -358,10 +367,16 @@ test("font 는 이웃 video-gen 의 글꼴을 풀고, 다른 파일을 덮지 �
 test("doctor 는 빠진 것마다 막고, 판을 고정한 설치 줄을 낸다", (t) => {
   if (!needPython(t, PY)) return;
   const k = kit(t), good = { path: {}, lost: [], version: "7.1", util: "59. 39", coders: " V..... libx264  H.264" };
-  const doctor = (more) => k.run(["doctor", "--dir", k.dir], { doctor: { ...good, ...more } });
+  const doctor = (more, os) => k.run(["doctor", "--dir", k.dir], { doctor: { ...good, ...more }, ...(os && { os }) });
+  const guide = { win32: "Windows 절이 잇는 빌드의 zip", darwin: "macOS 절이 잇는 정적 빌드", linux: "Linux 절이 잇는 정적 빌드" };
   has(doctor({}), 0, "모두 됨");
   has(doctor({ version: "5.1", util: "57. 28" }), 0);
-  has(doctor({ version: "4.4.9", util: "56. 70" }), 3, "5.1 이상이어야 함", "정적 빌드");
+  has(doctor({ version: "4.4.9", util: "56. 70" }), 3, "5.1 이상이어야 함", guide[process.platform]);
+  for (const os of Object.keys(guide)) {
+    const old = doctor({ version: "4.4.9", util: "56. 70" }, os);
+    has(old, 3, "5.1 이상이어야 함", guide[os]);
+    for (const other of Object.keys(guide)) assert.equal(old.out.includes(guide[other]), other === os, `${os}: ${other}`);
+  }
   has(doctor({ coders: " V..... libopenh264" }), 3, "libx264 가 들어 있지 않음");
   has(doctor({ path: { ffprobe: null } }), 3, "ffprobe: PATH 에 없음");
   const lost = doctor({ lost: ["skia", "uharfbuzz"] });
