@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { brokenAt, countWait } from "./dead-end.mjs";
-import { leftOut, seenByVoters } from "./left-out.mjs";
+import { isOpened, leftOut, placesIn, seenByVoters } from "./left-out.mjs";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
 import { enclosing, isCode } from "./source-code.mjs";
 import { parseVotes, render, renderOffline, reviewClaims, reviewFinish, reviewOffline } from "./research-report.mjs";
@@ -891,7 +891,7 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
     const done = s.check();
     assert.equal(done.status, 0, done.out);
     assert.match(done.out, /- 살아남은 주장의 출처가 한 곳뿐임: nodejs\.org\./);
-    assert.doesNotMatch(done.out, /열지 않은 자료가 이 보고서에|새로 연 기록 없이/);
+    assert.doesNotMatch(done.out, /열지 않은 자료가 이 보고서에|새로 연 쪽이 없고/);
     assert.match(done.out, /Node 24 에서 Windows 실패 시[^\n]*새로 연 쪽이 1곳뿐이라, 이 자료를 열었는지는 가리지 못함/, "보고 셋 가운데 하나만 엶");
   });
   session((s) => {
@@ -936,8 +936,9 @@ function visited(s, own, sub) {
 test("열어 보라고 한 자료를 열지 않고 지우면 보고서가 다시 싣고 건수에 셈. 새로 연 쪽이 있으면 싣지 않음", () => {
   for (const between of [() => {}, (s) => visited(s, [], [PULL]), (s) => noteOpened(s.dir, "[받음] https://en.wikipedia.org/w/api.php?srsearch=x (900자")]) session((s) => {
     const { out, line } = dropping(s, between);
-    assert.ok(line.startsWith(`- 조사 못 한 각도와 열지 못한 자료: ${BUDGET} (검색 요약에서만 본 PR 주장. PR 을 열어 확인하지 않음): 열어 보라고 알렸으나, 새로 연 기록 없이 이 세션이 적은 것에서 빠짐. ${SPREAD} (릴리스 노트나`), line);
-    assert.match(out, /\n- 열지 않은 자료가 이 보고서에 2건 있음\./);
+    assert.ok(line.startsWith(`- 조사 못 한 각도와 열지 못한 자료: ${BUDGET} (검색 요약에서만 본 PR 주장. PR 을 열어 확인하지 않음): 열어 보라고 알렸으나 이 세션이 적은 것에서 빠짐. 그 뒤 새로 연 쪽이 없고, 글에 자료의 주소가 없어 앞서 연 것인지는 확인하지 못함. ${SPREAD} (릴리스 노트나`), line);
+    assert.match(out, /\n- 열어 보라고 알렸으나 열었는지 확인하지 못한 자료가 2건 있음\n/);
+    assert.doesNotMatch(out, /열지 않은 자료가 이 보고서에|모두 읽음/);
   });
   // 하나만 열고 둘을 지웠으면 어느 것을 열었는지 모름. 싣되, 열지 않았다고 세지는 않음
   session((s) => {
@@ -952,6 +953,54 @@ test("열어 보라고 한 자료를 열지 않고 지우면 보고서가 다시
     assert.doesNotMatch(out, /적은 것에서 빠짐|이 보고서에 \d건/);
     assert.ok(!line.includes(BUDGET), line);
   });
+});
+// 2026-12-28 Rocky 8 세션(267r)의 값. 두 이슈를 WebFetch 로 열고, 돌려보낸 뒤 원문까지 받고 지웠는데 보고서가 "새로 연 기록 없이", "열지 않은 자료 2건" 이라고 했다
+const TWO_ISSUES = "Node 24 Windows 에서 rmSync 가 재시도 없이 즉시 실패한다는 보고(digitopvn/clarkcant#563)와 delete-pending 파일 보고(oven-sh/bun#48531)는 WebFetch 요약만 받아 원문 대목을 확인하지 못함";
+const NO_ISSUE = "Node 24 Windows 보고의 원인과 Node 소스 사이 차이를 설명하는 Node 쪽 이슈나 회귀 기록은 열지 못함";
+const BOTH = ["https://github.com/oven-sh/bun/issues/48531", "https://github.com/digitopvn/clarkcant/issues/563"];
+test("owner/repo#번호 로 적은 자료를 열고 지웠으면 다시 싣지 않음. 정말 열지 않은 것과 어느 자료인지 모르는 것은 싣고, 저마다 아는 만큼만 적음", () => {
+  // missed 에 적었다가, 돌려받은 뒤 between 을 하고 지움
+  const erased = (missed, web, between) => { let out; session((s) => {
+    const env = { ...process.env, ...visited(s, web, []) }, go = () => { const r = spawnSync(process.execPath, [script, "check", s.file], { encoding: "utf8", env }); return { status: r.status, out: r.stdout + r.stderr }; };
+    s.put("research.json", { ...opened(), unverified: [] });
+    pages(s.dir);
+    noteOpened(s.dir, `[받음] ${DOC} (900자`);
+    assert.match(go().out, ALL_ASKED);
+    s.votes(ANSWERS);
+    s.put("finish.json", { ...finish(), missed });
+    assert.match(go().out, /missed 1번째: 열지 않은 자료가 글에 남음/);
+    between(s);
+    s.put("finish.json", { ...finish(), missed: [] });
+    const done = go();
+    assert.equal(done.status, 0, done.out);
+    out = done.out;
+  }); return out; };
+  const fetchBoth = (s) => { for (const u of BOTH) noteOpened(s.dir, `[받음] ${u} (900자`); };
+  const real = erased([TWO_ISSUES, NO_ISSUE], BOTH, fetchBoth), line = missedLine(real);
+  assert.ok(!line.includes("clarkcant"), line);
+  assert.ok(line.includes(`${NO_ISSUE}: 열어 보라고 알렸으나 이 세션이 적은 것에서 빠짐. 그 뒤 새로 연 쪽이 없고, 글에 자료의 주소가 없어 앞서 연 것인지는 확인하지 못함`), line);
+  assert.match(real, /열었는지 확인하지 못한 자료가 1건 있음/);
+  assert.doesNotMatch(real, /열지 않은 자료가 이 보고서에/);
+  // 하나만 열었으면 열지 않은 하나를 짚고 셈
+  const half = erased([TWO_ISSUES], [], (s) => noteOpened(s.dir, `[받음] ${BOTH[0]} (900자`));
+  assert.ok(missedLine(half).includes(`${TWO_ISSUES}: 열어 보라고 알렸으나, 이 세션이 연 기록 없이 적은 것에서 빠짐(digitopvn/clarkcant#563)`), half);
+  assert.match(half, /\n- 열지 않은 자료가 이 보고서에 1건 있음\./);
+  // 주소를 적지 않았어도, 앞서 WebFetch 로 연 쪽의 원문을 새로 받았으면 연 것. 이미 받은 원문을 또 받은 것은 아님
+  const unnamed = "Windows 이슈 두 건은 요약만 받아 원문 대목을 확인하지 못함";
+  assert.doesNotMatch(erased([unnamed], BOTH, fetchBoth), /적은 것에서 빠짐|자료가 \d건|이 보고서에/);
+  assert.match(erased([unnamed], [], (s) => { const at = join(s.dir, "raw-opened.tsv"); writeFileSync(at, readFileSync(at, "utf8").repeat(2)); }), /그 뒤 새로 연 쪽이 없고/);
+});
+test("글이 가리키는 자료: 주소와 owner/repo#번호 를 이슈, PR, api 의 주소와 같게 봄", () => {
+  const keys = (s) => placesIn(s).map((p) => p.key);
+  for (const s of ["https://github.com/nodejs/node/pull/64698", "https://github.com/nodejs/node/issues/64698#issuecomment-1", "https://github.com/nodejs/node/pull/64698/files", PULL, "nodejs/node#64698", "(Nodejs/Node PR #64698)", "nodejs/node 이슈 #64698 은"]) assert.deepEqual(keys(s), ["nodejs/node#64698"], s);
+  assert.deepEqual(keys("vercel/next.js#12, #34 와 #56"), ["vercel/next.js#12", "vercel/next.js#34", "vercel/next.js#56"]);
+  for (const s of ["PR #64698", "issue/PR #563", "EBUSY/EPERM 오류 5종", "src/node_file.cc 의 1946행"]) assert.deepEqual(keys(s), [], s);
+  assert.equal(isOpened("nodejs/node#1 과 nodejs/node#2", ["nodejs/node#1"]), false);
+  assert.equal(isOpened("릴리스 노트", ["nodejs/node#1"]), false);
+  // 늦게 알린 것은 앞의 것이 연 쪽을 나눠 갖지 않음
+  const row = (text, opens, at) => ({ text, why: "", opens, at });
+  assert.deepEqual(leftOut([row("상반된 보고", [], 0), row("회귀 기록", ["a"], 1)], {}, ["a"]).map((g) => [g.text, g.fresh]), [["회귀 기록", 0]]);
+  assert.equal(leftOut([row("상반된 보고", [], 0), row("회귀 기록", [], 0)], {}, ["a"]).length, 2);
 });
 test("열지 않은 자료가 보고서에 남았으면 모두 읽었다고 하지 않음. 주장으로 옮긴 것과 말만 다듬은 것은 다시 싣지 않음", () => {
   const kept = [{ text: BUDGET, why: "열지 않음", opens: [] }, { text: SPREAD, why: "", opens: [] }], texts = (...claims) => leftOut(kept, { claims }, []).map((g) => g.text);

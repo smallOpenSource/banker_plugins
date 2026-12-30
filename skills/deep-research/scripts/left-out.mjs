@@ -13,25 +13,42 @@ export function isAbout(item, said, question) {
   return shared.length > 0 && shared.length >= mine.length * (question === undefined ? 0.7 : 0.5) && mine.every((w) => !/^\d/.test(w) || shared.includes(w));
 }
 
-// 이 세션이 연 쪽(받지 못한 것도)의 주소들. 검증자가 연 쪽과 검색 결과 쪽은 세지 않는다
+// 견줄 주소. 이슈와 PR 은 쪽(issues, pull, api, /files)이 여럿이라 저장소와 번호로 본다
+const keyOf = (url) => addressKey(url).replace(/^github\.com\/([^/]+\/[^/]+)\/(?:issues|pulls?)\/(\d+)(?:\/.*)?$/, (_, repo, n) => `${repo.toLowerCase()}#${n}`);
+// 글이 가리키는 자료 [{ said: 적은 그대로, key }]. 주소이거나 "owner/repo#12", "owner/repo 이슈 #12"
+// 2026-12-28 Rocky 8 세션(267r)은 "digitopvn/clarkcant#563" 이라고 적고 그 이슈를 열었는데, 주소만 보던 때라 보고서가 "새로 연 기록 없이" 라고 했다
+const TICKET = /(?<![\w/.@-])(?!(?:issues?|pulls?|pr)\/|[\w-]+\/(?:issues?|pulls?|pr)\s*#)([\w-]+\/[\w.-]+)\s?(?:(?:PR|pull request|issues?|이슈)\s?)?(#\d+(?:\s*(?:,|과|와|및|and)\s*#\d+)*)/gi;
+export function placesIn(s) {
+  const tickets = [...s.replace(/https?:\/\/\S+/g, ' ').matchAll(TICKET)].flatMap(([, repo, ns]) => ns.match(/#\d+/g).map((n) => ({ said: `${repo}${n}`, key: `${repo.toLowerCase()}${n}` })));
+  return [...urlsIn(s).map((u) => ({ said: u, key: keyOf(u) })), ...tickets].filter((p, i, all) => all.findIndex((q) => q.key === p.key) === i);
+}
+// 글이 가리키는 자료를 모두 열었는가. 가리키는 자료가 없으면 모르는 것이라 false
+export const isOpened = (s, opens) => { const places = placesIn(s); return places.length > 0 && places.every((p) => opens.includes(p.key)); };
+
+// 이 세션이 연 쪽(받지 못한 것도). 검증자가 연 쪽과 검색 결과 쪽은 세지 않는다. fetch 로 원문을 받은 쪽은 앞에 RAW 를 붙인 것도 함께 둔다. 앞서 WebFetch 로 연 쪽의 원문을 나중에 받은 것도 새로 연 것이다
+const RAW = '원문 ';
 export function opensOf(dir, env, mark) {
-  const urls = [...fetched(dir), ...ownPages(env, mark)].map((o) => o.url).filter((u) => parsed(u) && !isSearchPage(parsed(u)));
-  return [...new Set(urls.map(addressKey))];
+  const keys = (rows) => rows.map((o) => o.url).filter((u) => parsed(u) && !isSearchPage(parsed(u))).map(keyOf), raw = keys(fetched(dir));
+  return [...new Set([...raw, ...keys(ownPages(env, mark)), ...raw.map((k) => RAW + k)])];
 }
 
 // 처음 돌려보낸 때의 글과 그때까지 연 쪽을 남긴다. 다시 돌려보내도 처음 것을 둔다. at 은 함께 돌려보낸 것끼리 같다
 export const remember = (kept, items, opens) => [...kept, ...items.filter((i) => !kept.some((k) => k.text === i.text)).map((i) => ({ ...i, opens, at: kept.length }))];
 
-const ownUrls = (k) => urlsIn(`${k.text} ${k.why}`).map(addressKey);
-// 돌려보낸 뒤 열지도, 남기지도 않은 자료. 글에 주소가 있으면 그 주소를 연 적이 있는지 보고, 없으면 새로 연 쪽의 수를 본다. 연 쪽이 빠진 것보다 적으면 어느 것을 열었는지 모르므로, 연 수를 fresh 에 적어 모두 싣는다
+const saidOf = (k) => `${k.text} ${k.why}`;
+// 돌려보낸 뒤 열지도, 남기지도 않은 자료. 글이 자료를 가리키면 그것을 연 적이 있는지 보고, 열지 않은 것을 shut 에 적는다
+// 가리키지 않으면 열었는지 바로 알 수 없어 새로 연 쪽의 수(fresh)를 본다. 연 쪽이 같은 때까지 빠진 것보다 적으면 어느 것을 열었는지 모르므로 모두 싣는다
 // claims 는 주장의 글, open 은 확인하지 못했다고 남긴 글. 남긴 글은 보고서에 그대로 보이므로 말을 바꿔 적었어도 같은 것으로 본다
 export function leftOut(kept, { claims = [], open = [] }, opens, question = '') {
   const isSaid = (k) => claims.some((s) => isAbout(k.text, s)) || open.some((s) => isAbout(k.text, s) || isAbout(k.text, s, question) || isAbout(s, k.text, question));
   const isSame = (a, b) => isAbout(a.text, b.text, a.at === b.at ? undefined : question);
-  const lost = kept.filter((k) => !ownUrls(k).some((u) => opens.includes(u)) && !isSaid(k));
+  const lost = kept.filter((k) => !isOpened(saidOf(k), opens) && !isSaid(k));
   const gone = lost.filter((k, i) => !lost.slice(0, i).some((g) => isSame(k, g) || isSame(g, k)));
-  const theirs = kept.flatMap(ownUrls), most = gone.filter((k) => !ownUrls(k).length).length;
-  return gone.map((k) => ({ ...k, fresh: ownUrls(k).length ? 0 : opens.filter((u) => !k.opens.includes(u) && !theirs.includes(u)).length })).filter((k) => k.fresh < most || ownUrls(k).length);
+  const theirs = kept.flatMap((k) => placesIn(saidOf(k)).map((p) => p.key));
+  const freshOf = (k) => new Set(opens.filter((u) => !k.opens.includes(u)).map((u) => u.replace(RAW, '')).filter((u) => !theirs.includes(u))).size;
+  const rows = gone.map(({ text, why, opens: then, at }) => ({ text, why, at, shut: placesIn(saidOf({ text, why })).filter((p) => !opens.includes(p.key)).map((p) => p.said), fresh: freshOf({ opens: then }) }));
+  const rivals = (r) => rows.filter((o) => !o.shut.length && o.fresh > 0 && o.fresh <= r.fresh).length;
+  return rows.filter((r) => r.shut.length || !r.fresh || r.fresh < rivals(r));
 }
 
 // ---------- 검증자가 연 쪽 ----------
