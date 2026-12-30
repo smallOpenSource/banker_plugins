@@ -671,9 +671,12 @@ function amountsIn(tail) {
 /** 문장 하나에서 낸 글과 다른 것. chosen 은 낸 글의 표에서 추천으로 정한 번호들. */
 function strayWords(line, reply, chosen) {
   const said = [...line.matchAll(/#(\d+)([^#]*)/g)].map(([, n, tail]) => ({ n: Number(n), tail, row: rowsOf(reply, n) })), out = [];
-  const asChosen = /추천(?:으로\s*정|값|한\s*값|대로\s*정)/.test(line) && !/사용자|답변|가정|질문|물음|아니|않/.test(line);
+  const says = line.replace(/^[^.]*?(?:이|가)\s+아니(?:라|고)\s+/, ""); // "법에서 도출한 값이 아니라 추천으로 정한 것" 은 뒤의 말만 봄
+  const asChosen = /추천(?:으로\s*정|값|한\s*값|대로\s*정)/.test(says) && !/사용자|답변|가정|질문|물음|아니|아닙|않/.test(says);
+  const notChosen = /추천(?:값|한\s*값|으로\s*정한\s*(?:것|값))?(?:이|가)\s+아[니닙]/.test(line);
   for (const { n, tail, row } of said) {
     if (asChosen && chosen.length && !chosen.includes(n)) out.push(`그 글에서 추천으로 정한 것은 ${chosen.map((x) => `#${x}`).join(', ')} 이고 #${n} 은(는) 아님`);
+    if (notChosen && said.length === 1 && chosen.includes(n)) out.push(`그 글에서 #${n} 은(는) 추천으로 정한 것임`);
     const absent = amountsIn(tail).filter((x) => !row.replace(/\s/g, '').includes(x.replace(/\s/g, '')));
     if (row && absent.length) out.push(`그 글의 #${n} 에는 ${absent.join(', ')} 이(가) 없음`);
   }
