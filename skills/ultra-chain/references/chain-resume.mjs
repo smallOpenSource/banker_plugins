@@ -100,7 +100,8 @@ const lastMatch = (texts, re) => texts.flatMap((t) => [...t.matchAll(re)].map((m
  * allowed, `kinds`: the kinds of sub-agent the runtime listed, or null, `startedAfter(name)`: one was started after the skill was first
  * called, `failed(name)`: the skill's own call came back as an error, `tripped`: so did the last call of all, `steps`: how many skills, sub-agents and scripts of the work,
  * `agentSince(at)`: a sub-agent was started after `at` (ms), `ran(re)`: a command, a file written or the name of a sub-agent
- * matches, `gates`: a gate was run, `skills`: the names the runtime listed, or null, `ralphEnd`: endOfRalph.
+ * matches, `lastCall(re)`: the place of the last command or skill that matches, or -1, `wrongAt(place)`: it came back as an error,
+ * `failedAt(names)`: `tripped`, and that last call has one of the names in it, `gates`: a gate was run, `skills`: the names the runtime listed, or null, `ralphEnd`: endOfRalph.
  */
 export function readHand(since, { file, codex = false, env = process.env } = {}) {
   const rows = rowsOf(file && existsSync(file) ? [file] : sessionFiles(codex, env));
@@ -125,6 +126,8 @@ function agentsIn(calls, outs, callsIt, codex) {
   const prepares = calls.flatMap((c, i) => (/seat-run\.mjs["']?\s+prepare\b/.test(c.text) ? [i] : []));
   return { started: ok.map((c) => ({ name: `${c.text} ${c.kind}`, prompt: c.prompt })), launchError: error, noAgents: NO_TOOL.test(error), startedAfter: (name) => after(calls.findIndex(callsIt(name))).length > 0,
     failed: (name) => { const mine = calls.filter((c) => c.skill && callsIt(name)(c)); return mine.length > 0 && mine.every((c) => wrong(c, /^\s*<tool_use_error>/)); },
+    lastCall: (re) => calls.map((c) => re.test(`${c.text} ${c.skill}`)).lastIndexOf(true), wrongAt: (i) => i >= 0 && wrong(calls[i], WENT_WRONG),
+    failedAt: (names) => Boolean(last) && wrong(last, WENT_WRONG) && names.some((name) => `${last.text} ${last.skill}`.includes(name)),
     tripped: Boolean(last) && wrong(last, WENT_WRONG), steps: calls.filter((c) => c.agent || c.skill || STEPS.test(c.text)).length, seated: after(prepares.at(-1) ?? -1), prepared: prepares.length };
 }
 function kindsIn(rows) {

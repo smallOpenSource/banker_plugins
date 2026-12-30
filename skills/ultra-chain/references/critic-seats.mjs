@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 
 // ralph-qa's folder beside this skill: its plain name in a plugin, `banker-` before it in an npm install for Codex.
 const READER = ["ralph-qa", "banker-ralph-qa"].map((name) => new URL(`../../${name}/references/seat-answers.mjs`, import.meta.url)).find((u) => existsSync(u));
-const { agentsOf, askAgain, bare, finalsOf, findAnswer, rows, unrecorded, verdictLines } = READER ? await import(READER.href) : {};
+const { agentsOf, askAgain, bare, finalsOf, findAnswer, rows, textOf, unrecorded, verdictLines } = READER ? await import(READER.href) : {};
 
 // seat-answers.mjs tells ralph-qa's own seats apart by their files; a critic seat has none, so that part is not used.
 const AS_SEAT = "backbone#99(critic)";
@@ -82,9 +82,26 @@ function passAgents(agents, { since, there, env }) {
     const description = descriptionOf(a);
     const began = beganAt(a);
     const fresh = !(began < since) && !a.given.size;
-    return { ref: a.ref, line, description, start: began || finalsOf(a.ref, env).at, fresh, id: seatNamed(a) ?? (a.file && fresh ? seatDescribed(description, line) : null), round: roundNamed(firstLine(a), description) };
-  }).sort((a, b) => a.start - b.start));
+    return { ref: a.ref, file: a.file, line, description, start: began || finalsOf(a.ref, env).at, fresh, id: seatNamed(a) ?? (a.file && fresh ? seatDescribed(description, line) : null), round: roundNamed(firstLine(a), description) };
+  }).flatMap((k) => askedOn(k, env)).sort((a, b) => a.start - b.start));
 }
+
+// An agent asked on in a later round (SendMessage, whose first line names it) is one entry a round, each with the answers it gave
+// there (`keys`) and, but for the last, where they end (`upTo`). One run asked its three seats on before it had put round 1 down:
+// their answers of round 2 were counted as round 1's, and three new seats were asked for. A round is over once it has a verdict, so
+// words sent into a turn still at work open none. Codex keeps what a seat is told encrypted: there the record comes first (now).
+const roundsTold = (text) => text.split(/\r?\n/).filter((l) => l.trim()).slice(0, 2).flatMap((l) => [...l.matchAll(ROUND_NO)]).map((m) => Number(m[1] ?? m[2]));
+function askedOn(k, env) {
+  if (!k.id || !k.file) return [k];
+  const answers = new Map(finalsOf(k.ref, env).finals.map((f) => [f.key, f.text])), parts = [{ ...k, keys: [] }];
+  for (const { type, message, timestamp } of rows(k.file).filter((r) => r.message)) {
+    const now = parts[parts.length - 1], next = type === "user" ? Math.min(...roundsTold(textOf(message.content)).filter((n) => n > (now.round ?? 1))) : Infinity;
+    if (answers.has(message.id) && !now.keys.includes(message.id)) now.keys.push(message.id);
+    if (next < Infinity && now.keys.some((key) => new Set(verdictLines(answers.get(key))).size === 1)) parts.push({ ...k, round: next, start: Date.parse(timestamp) || now.start, keys: [] });
+  }
+  return parts.map((p, i) => (i < parts.length - 1 ? { ...p, upTo: p.keys[p.keys.length - 1] } : p));
+}
+const finalsIn = (k, env) => finalsOf(k.ref, env).finals.filter((f) => !k.keys || k.keys.includes(f.key));
 
 // A seat's agent that names no round is of the latest round named before it began, and of round 1 when a later one is
 // named after it. Null when no agent names a round: then the answers are told apart by what is on record alone.
@@ -97,7 +114,7 @@ function inRounds(agents) {
 // `overtaken`: the later dissent of an earlier round, for an agent whose approval was asked for before the same seat gave
 // it (rounds 2 and 3 were run, then 2 again). Such an approval answers nothing.
 function overtake(known, env) {
-  const said = new Map(known.filter((k) => k.id && k.round).map((k) => [k, verdictIn(finalsOf(k.ref, env).finals, new Set())]));
+  const said = new Map(known.filter((k) => k.id && k.round).map((k) => [k, verdictIn(finalsIn(k, env), new Set())]));
   const after = (k) => [...said].filter(([d, v]) => dissents(v) && d.id === k.id && d.round < k.round && d.start > k.start).map(([d]) => d)[0];
   return known.map((k) => (said.get(k) === "APPROVE" ? { ...k, overtaken: after(k) } : k));
 }
@@ -113,9 +130,9 @@ function flaw(found) {
 
 // Every answer of this round by the agents of one seat (one that stopped, or a second one started): the first that does
 // not approve, else the first. `seen` keeps what this round has used up, so that no later round takes it again.
-function answerOf(seat, refs, used, { env, refuse }) {
+function answerOf(seat, refs, used, { env, refuse, known, round }) {
   const tried = refs.map((ref) => {
-    const found = findAnswer(ref, AS_SEAT, env, used);
+    const found = findAnswer(ref, AS_SEAT, env, used, known.filter((k) => k.ref === ref && !(k.round > round)).pop()?.upTo);
     return { ref, found, why: flaw(found) };
   });
   const good = tried.filter((t) => !t.why);
@@ -152,7 +169,7 @@ function verdictIn(finals, used) {
 const FREE_MAX = 20;
 function unplaced(taken, before, { known, env, round }) {
   const used = new Set(before.filter((s) => !(s.now && s.round === round)).flatMap((s) => (s.seen ?? "").split(" ")).filter(Boolean));
-  return known.filter((k) => k.fresh && !k.overtaken && !taken.includes(k.ref)).slice(-FREE_MAX).map((k) => ({ ...k, ...finalsOf(k.ref, env) })).filter((k) => !used.has(k.finals.at(-1)?.key))
+  return known.filter((k, i) => k.fresh && !k.overtaken && !taken.includes(k.ref) && known.findIndex((o) => o.ref === k.ref) === i).slice(-FREE_MAX).map((k) => ({ ...k, ...finalsOf(k.ref, env) })).filter((k) => !used.has(k.finals.at(-1)?.key))
     .map(({ finals, unfinished, ...k }) => ({ ...k, working: unfinished, verdict: verdictIn(finals, used) }));
 }
 
@@ -181,7 +198,7 @@ function spentIn(ref, before, env) {
 // The dissents of the seats' agents that no record holds yet, in the order they were given.
 function unwritten(seats, before, { known, env }) {
   const used = new Set(before.flatMap((s) => (s.seen ?? "").split(" ")).filter(Boolean));
-  return known.filter((k) => k.round && seats.some((s) => s.id === k.id)).filter((k) => dissents(verdictIn(finalsOf(k.ref, env).finals, used)));
+  return known.filter((k) => k.round && seats.some((s) => s.id === k.id)).filter((k) => dissents(verdictIn(finalsIn(k, env), used)));
 }
 const GO_ON = "[지금 할 일] 멈출 까닭이 아님. build 를 stopped 로 적지 않고";
 const dissentOf = (k) => `${k.id} 의 ${k.round}회차 반대(${k.ref})`;
@@ -294,7 +311,7 @@ function verdictFrom({ note, blockers: typed = [], ...said }, result, done) {
 
 // What the round's record is followed by. No next round is spoken of after the last: one run went on to eight of five.
 const nextRound = (round, last) => (last ? `${round}회차가 마지막이다. 좌석을 다시 띄우지 않고 출력의 now 를 한다`
-  : `같은 회차에 반박하거나 다시 묻지 않는다. blockers 를 고친 뒤([밖] 표지가 붙은 것은 고치지 않는다. 장부가 사람이 볼 것에 넣는다) round ${round + 1} 로 좌석을 다시 띄우고, 답을 받으면 다음 회차를 띄우기 전에 바로 기록한다. 사실과 다른 지적은 고치지 않고, 확인한 명령과 출력을 그 좌석의 ${round + 1}회차 지시에 준다`);
+  : `같은 회차에 반박하거나 다시 묻지 않는다. blockers 를 고친 뒤([밖] 표지가 붙은 것은 고치지 않는다. 장부가 사람이 볼 것에 넣는다) round ${round + 1} 로 좌석을 다시 띄우고(이 회차는 기록했으니 같은 에이전트에 이어 물어도 됨. 그 말의 첫 줄도 좌석의 이름 그대로), 답을 받으면 다음 회차를 띄우기 전에 바로 기록한다. 사실과 다른 지적은 고치지 않고, 확인한 명령과 출력을 그 좌석의 ${round + 1}회차 지시에 준다`);
 
 // { event, notes, facts }: the critic record with each seat's verdict, the result and the blockers taken from the answers. An
 // end whose seats do not all approve is kept as a note, so the dissent is on record. `before`: the seats of the critic

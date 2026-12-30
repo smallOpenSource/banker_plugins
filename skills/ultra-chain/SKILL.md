@@ -407,7 +407,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      - OMC 의 내부 모듈(`dist/` 아래)을 불러 PRD 나 상태를 만들지 않는다. 판이 다른 내부 API 를 부르게 된다. 이 확인과 고친 것을 `build` 의 `note` 에 적는다.
 3. ralph 가 끝까지 가게 둔다(검토자 승인, deslop, 회귀 확인). Claude Code 의 끝맺음은 이 차례다.
    - **승인 기록**: 검토자가 승인하면 `node "<S>/references/ralph-signoff.mjs" "<저장소>"`. 검토자의 승인이 기록에 있고 그 뒤 코드가 바뀌지 않았을 때만 ralph 의 PRD 에 적는다. `architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다.
-   - **closeout, verify, cancel**: 그 출력대로 `omc ralph closeout`, `omc ralph verify`, `/oh-my-claudecode:cancel` 을 한다. cancel 이 부르는 상태 도구에도 `handoff` 의 `session_id` 를 준다. 승인 기록이나 closeout 이 거부하고 풀 수 없으면 거부한 줄을 `build` 의 `note` 에 `checklist` 의 `{"item": "ralph closeout 거부", "why": "<거부한 줄>"}` 로 적고 다음으로 간다.
+   - **closeout, verify, cancel**: 그 출력대로 `omc ralph closeout`, `omc ralph verify`, `/oh-my-claudecode:cancel` 을 한다. cancel 이 부르는 상태 도구에도 `handoff` 의 `session_id` 를 준다. 승인 기록이나 closeout 이 거부하고 풀 수 없으면 거부한 줄을 `build` 의 `note` 에 `checklist` 의 `{"item": "ralph closeout 거부", "why": "<거부한 줄>"}` 로 적고 다음으로 간다. 승인 뒤 남은 슬롭 정리, closeout, verify, cancel 을 아직 하지 않았다는 것은 멈출 까닭이 아니다. 무엇이 남았는지 모르면 `show` 를 돌려 `now` 가 내는 명령 하나를 한다.
    - cancel 은 구현 단계의 끝이지 연쇄의 끝이 아니다. cancel 의 정리 글은 답으로 내지 않고 같은 턴에서 이어 간다. ralph 가 아직 도는 동안 6단계를 시작하지 않는다.
 
    끝나면 `.omc/state/sessions/<id>/prd.json`(`OMC_STATE_DIR` 이 있으면 그 아래)을 `<run>/05-prd.json` 으로 복사한다. ralph 의 반복 한도는 ralph 자신의 것이다. ralph 보고에서 실제로 승인한 검토자가 critic 인지 확인해 기록한다. Skill 경로로 켠 ralph 는 검토자 설정이 architect 로 남을 수 있다. ralph 의 승인은 `build` 에 `note` 하나로 `verdict.by: "ralph-reviewer"` 로 기록한다(좌석 수 검사 대상이 아니다). 이어서 5의 critic 좌석 루프를 돈다.
@@ -425,6 +425,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    - 출력 꼴을 고정한다: 단독 줄 `VERDICT: APPROVE` 나 `VERDICT: ITERATE`, 그 아래 번호 붙은 고칠 목록(번호 뒤에 `now` 의 말이 정한 표지 `[AC-<번호>]`, `[요청]`, `[동작]`, `[밖]` 하나). 꼴이 어긋나면 판정 줄만 한 번 다시 묻고, 그래도 어긋나면 그 좌석은 `ERROR` 다.
    - **한 회차에서 처음 반대한 답이 그 좌석의 그 회차 판정이다.** 같은 회차에 반박하거나 다시 확인하라고 보내지 않는다. 고친 뒤 다음 회차의 재판정으로만 풀린다.
    - 회차마다 고치기 전에 `build` 에 `note` 하나를 남긴다: `round`, `verdict.by: "critic"`, `verdict.seats` 는 좌석 `<agents>` 개, `verdict.blockers` 는 `critic#<i>: <내용>`. 합치기는 전원 승인이다. 모든 좌석이 `APPROVE` 면 `APPROVE`, 하나라도 `ITERATE` 면 `ITERATE` 다. 기록 스크립트가 좌석 수, id, 전원 승인을 검사하고 어긋나면 종료 2 로 거부한다. 좌석의 판정은 하위 에이전트의 답에서 읽어, 적은 값과 다르면 바꿔 적고 출력의 `seatNotes` 로 알린다. 답을 찾지 못해 거부하면 출력 끝의 `[지금 할 일]` 을 한다. 그 거부는 `build` 를 `stopped` 로 적을 까닭이 아니다. 답을 지어 파일로 만들지 않는다.
+   - 답을 받으면 고치거나 이어 묻기 전에 그 회차를 먼저 기록한다. 그 뒤에는 새로 띄우지 않고 같은 에이전트에 이어 물어도 된다(Claude Code `SendMessage`, 첫 줄은 `critic#<i> <k>회차`. Codex `followup_task`). Codex 에서 기록하기 전에 이어 물어 받은 답은 앞 회차의 답으로 세어 다음 회차에 쓰지 못한다.
    - `ITERATE` 면 고친 뒤 같은 좌석 id 로 다시 띄운다. 명세가 정하지 않은 모양을 정했으면 고치기 전에 `now` 의 정하는 규칙대로 `02-spec.md` 에 먼저 적는다. `[밖]`(요청과 수용 기준 밖)은 고치지 않는다. 장부가 사람이 볼 것에 넣는다. `<max>` 회차를 다 쓰면 스크립트가 다음 회차를 받지 않고 `now` 로 할 일 하나를 낸다(남은 반대가 모두 `[밖]` 이면 `done`, 아니면 `stopped`). 2회차부터는 그 좌석이 낸 앞 회차 목록을 주고 항목마다 해소 여부를 판정하게 한다. 사실과 다른 지적은 고치지 않고, 확인한 명령과 그 출력을 목록과 함께 준다. 해소됐는지는 그 좌석이 정한다.
    - 다시 띄울 수 없는 좌석(좌석 상실)은 좌석 `verdict: "ERROR"` 로 남기고 그 회차 판정은 `INCONCLUSIVE` 다.
 6. 게이트

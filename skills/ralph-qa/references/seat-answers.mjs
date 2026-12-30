@@ -118,12 +118,12 @@ function claudeTurns(all) {
 // The model the session that started this agent last answered with: the seats that ran on it are the quorum's.
 const claudeSession = (file) => lastIn(`${dirname(dirname(file))}.jsonl`, (r) => r.type === "assistant" && !r.isSidechain && r.message?.model !== "<synthetic>" && r.message?.model);
 
-function claudeAnswer(file, seat, used) {
+function claudeAnswer(file, seat, used, upTo) {
   const all = rows(file);
   const list = claudeTurns(all);
-  const finals = list.filter((t) => !t.tool && t.text.trim());
+  const told = list.filter((t) => !t.tool && t.text.trim()), finals = told.slice(0, upTo ? told.findIndex((t) => t.key === upTo) + 1 : undefined);
   const last = list[list.length - 1];
-  if (!finals.length || last.tool) return { unfinished: true };
+  if (!finals.length || (last.tool && !upTo)) return { unfinished: true };
   const metaFile = file.replace(/\.jsonl$/, ".meta.json");
   const meta = isFile(metaFile) ? parsed(readFileSync(metaFile, "utf8")) : {};
   const prompts = since(all, used, (r) => r.message?.id).filter((r) => r.type === "user" && r.message).map((r) => textOf(r.message.content)).filter((x) => x.trim());
@@ -290,10 +290,11 @@ export function askAgain(ref, env, values = ["APPROVE", "ITERATE"]) {
 
 // The answer `ref` names: { text, verdicts, key, seen, passed, other, type, model, sessionModel, strength, inherited, given },
 // { unfinished: true } while the seat still works, or null when nothing has that name. `used` holds the keys of the
-// answers other iterations and seats have; `other` names another seat's file this one was given.
-export function findAnswer(ref, seat, env, used = new Set()) {
+// answers other iterations and seats have; `other` names another seat's file this one was given. `upTo` (Claude Code): the key
+// of the last answer that counts, for an agent that was asked on in a later round.
+export function findAnswer(ref, seat, env, used = new Set(), upTo = undefined) {
   const claude = claudeFile(ref, env);
-  if (claude) return claudeAnswer(claude, seat, used);
+  if (claude) return claudeAnswer(claude, seat, used, upTo);
   const codex = codexFile(ref, env);
   if (codex) return codexAnswer(codex, seat, used, env);
   if (!isFile(resolve(ref))) return null;

@@ -49,7 +49,7 @@ import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
 import { NOTHING, REPORT_FILE, countOf, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
 import { freeHand, interviewOpen, interviewWays, planLeft, readHand, researchWays, seatCalls, workMark } from "./chain-resume.mjs";
-import { draftText, modesOn, ralphBaselined, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
+import { closeStep, draftText, modesOn, ralphBaselined, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
 import { beginRalph, endedRalph, finishRalph, openRalph, recordRalph } from "./chain-ralph.mjs";
 import { baselineStands, buildFacts, notYet, settledWords } from "./chain-facts.mjs";
 import { saidSo, skipsIn, unsaid, userWords } from "./chain-said.mjs";
@@ -298,6 +298,12 @@ function settled(dir, raw, file) {
 // What a seat's agent is told first, so that its answer is found by name: Claude Code's prompt line, Codex's task name.
 const seatName = (codex, id, round) => (codex ? `\`${id.replace("#", "_")}_r${round}\`` : `\`${id} ${round}회차\``);
 const NAMED_BY = { true: "`task_name` 은 글자 그대로", false: "지시의 첫 줄은 글자 그대로" };
+// A seat asked on in its own agent: said before any seat is started. One run asked all three on ahead of the record, and was told
+// only when their answers were in that round 2 wanted new seats.
+const ASK_ON = {
+  true: (round) => `기록하기 전에 \`followup_task\` 로 이어 물어 받은 답은 ${round}회차의 답으로 세어 다음 회차에 쓰지 못함. 기록한 뒤에는 같은 좌석에 이어 물어도 새로 띄운 것과 같게 받음`,
+  false: (round) => `다음 회차는 새로 띄워도, 같은 좌석에 \`SendMessage\` 로 이어 물어도 받음. 이어 물을 때는 그 말의 첫 줄을 \`critic#<i> ${round + 1}회차\` 로 씀(회차가 없으면 ${round}회차의 답으로 셈)`,
+};
 const isCritic = (e) => e.verdict?.by === "critic";
 
 // A round refused because a seat's agent is not to be told is sent back SEAT_BACKS times at most; each is a line of the
@@ -674,7 +680,7 @@ function openFacts(dir, event, meta) {
 const BY_AGENTS = ["plan", "build", "qa", "visual"];
 function spawnFacts(dir, event, meta, { couldGo } = {}) {
   if (!meta?.gated || !halts(event) || !BY_AGENTS.includes(event.stage) || SKILL_NAMES.includes(couldGo?.uncalled[0])) return {};
-  const { events } = readEvents(dir), missing = lackingIn(dir, event, events);
+  const { events } = readEvents(dir), missing = missingOf(dir, event.stage, events, [event]);
   if (stageSummary(STAGES[STAGE_IDS.indexOf(event.stage)], events).status !== "started" || !missing.length || missing.includes("05-baseline.md")) return {};
   const hand = waysOf(dir, event.stage, meta, events).seen();
   return hand?.whole && !hand.started.length ? { spawned: { count: 0, error: oneLine(hand.launchError, 200) } } : {};
@@ -700,23 +706,41 @@ function standingChecklist(dir, events) {
 
 const sendBack = (dir, stage, more = {}) => appendLine(dir, { t: new Date().toISOString(), stage, status: "note", stopBack: true, ...more });
 const ENDS = ["INCONCLUSIVE", "REJECT", "FAIL", "STOPPED"];
-const loopEnded = (dir, stage, mine, meta) => (hasReport(mine) && !mine.filter((e) => e.declared).at(-1).declared.none)
-  || ENDS.includes(mine.filter((e) => e.verdict).at(-1)?.verdict.result) || roundsOf(dir, stage, mine, meta).left === 0;
-// The last two stages only record what is there, so one that lacks nothing is recorded done, not stopped. So is a research
-// whose lfm fell short and is not asked for any more.
+// The stage's own judge has approved. A loop that ended so is no cause to stop, in its last round or with its report in.
+const judgedWell = (stage, mine) => Boolean(LOOP[stage]) && approved(mine, [LOOP[stage]]);
+const loopEnded = (dir, stage, mine, meta) => ENDS.includes(mine.filter((e) => e.verdict).at(-1)?.verdict.result)
+  || (!judgedWell(stage, mine) && ((hasReport(mine) && !mine.filter((e) => e.declared).at(-1).declared.none) || roundsOf(dir, stage, mine, meta).left === 0));
+// A stage that lacks nothing is recorded done, not stopped, unless its record holds a failure: a test, a picture not passed.
+const DONE_LACK = "done 기록";
+const foundWrong = (mine) => mine.some((e) => e.tests?.some((t) => t.status === "fail") || e.visual?.some((v) => ["revise", "fail"].includes(v.verdict)));
 const lackingIn = (dir, event, events) => {
   const missing = missingOf(dir, event.stage, events, [event]);
-  return missing.length || !(["trace", "share"].includes(event.stage) || (event.stage === "research" && lfmShort(dir))) ? missing : ["done 기록"];
+  return missing.length || foundWrong([...sinceHalt(event.stage, events), event]) ? missing : [DONE_LACK];
 };
+// Whether all that is left are commands the chain can run by itself: its judge has approved, nothing but the `done` is missing, or
+// ralph waits for its closing (chain-build.mjs, closeStep). One run was told four of them after the approval, did none, and stopped
+// "because the clean-up has not been run yet"; the stop was taken, since the send-back of round 1 had used up the only one there was.
+// Such a stop is taken when the user spoke, when the very command `now` gives was run and failed (the last two stages have nothing but
+// that command, and are asked for it again as before), or when its send-backs are used up.
+const CLOSING = /ai-slop-cleaner|ralph closeout --deslop|ralph verify --session/;
+const BY_COMMANDS = ["trace", "share"];
+const commandsOnly = (stage, mine, missing, text) => BY_COMMANDS.includes(stage) || judgedWell(stage, mine) || missing[0] === DONE_LACK || CLOSING.test(text);
+const namesIn = (text) => (text.match(/[\w-]+\.mjs|ralph (?:closeout|verify)|ai-slop-cleaner/g) ?? []).filter((name) => !/^(?:ralph-signoff|chain-ledger|chain-final)\./.test(name));
+// { rest: only such commands are left, cause: and the record holds one of those causes }
+function restOf(dir, event, events, { text }, hand) {
+  const mine = [...sinceHalt(event.stage, events), event], rest = commandsOnly(event.stage, mine, lackingIn(dir, event, events), text);
+  return { rest, cause: rest && Boolean(hand) && (hand.said || (!BY_COMMANDS.includes(event.stage) && hand.failedAt(namesIn(text)))) };
+}
+const REST = "남은 것은 지금 이 턴에서 부를 수 있는 명령뿐입니다. 아직 하지 않았다는 것은 멈출 까닭이 아니라, 지금 할 일입니다";
 // What the stage lacks and which send-back this is, or null when the stop is taken. A loop already begun had its own
-// send-backs (checkRounds). `at`: the step, by the text of what to do.
+// send-backs (checkRounds); once its judge has approved they are no longer counted. `at`: the step, by the text of what to do.
 function givenUp(dir, event, events, meta, { mark: at, open, spent }, idle) {
   const { stage } = event;
   const since = sinceHalt(stage, events);
   const missing = lackingIn(dir, event, events);
   if (!missing.length || loopEnded(dir, stage, [...since, event], meta)) return null;
   if (open) return backsOf(since) < GO_BACKS && !spent ? { missing, nth: backsOf(since) + 1, open } : null;
-  const begun = roundsOf(dir, stage, [...since, event], meta).left !== null || (stage === "plan" && planFolders(dir).length > 0);
+  const begun = !judgedWell(stage, [...since, event]) && (roundsOf(dir, stage, [...since, event], meta).left !== null || (stage === "plan" && planFolders(dir).length > 0));
   const backs = since.filter((e) => e.stopBack && !e.idle && (begun || e.at === at)).length;
   const most = begun ? 1 : STEP_BACKS;
   if (idle) return { missing, nth: idle, idle };
@@ -824,18 +848,33 @@ function goOnText(stage, nth, uncalled, skipped) {
   const [why, how] = (stage === "interview" && skipped ? [CAN_GO, UNOPENED] : GO_ON[stage]) ?? ["이 단계에 필요한 것을 한 번도 부르지 않아 멈춤을 받지 않고 돌려보냅니다", CAUSE];
   return `${why}(지금 ${nth}번째). ${uncalled.length ? `${uncalledText(uncalled)}. ` : ""}사용자가 정하지 않은 것은 보수적인 쪽으로 정합니다. ${how}`;
 }
+// The stop of a stage that has ended, because the one after it was not begun: what comes next is that one, not the ended one again.
+function checkEnded(dir, event, meta) {
+  const { events } = readEvents(dir), { current, stages } = summarize(events), { stage, status } = event;
+  const nth = sinceHalt(stage, events).filter((e) => e.stopBack).length + 1;
+  if (!endedAt(stages, stage) || !current || nth > STEP_BACKS || !meta?.gated || meta.auto !== true) return;
+  const now = nowLine(dir);
+  if (waysOf(dir, current, meta, events).seen()?.said) return;
+  sendBack(dir, stage);
+  throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 ${stage} 는 이미 끝난 단계입니다. 다음 단계를 아직 시작하지 않았다는 것은 멈출 까닭이 아니라, 지금 할 일입니다.\n[지금 할 일] ${now}\n`
+    + `이렇게 돌려보내는 것은 ${STEP_BACKS}번까지입니다(지금 ${nth}번째). 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없으면 같은 명령을 다시 돌립니다`);
+}
+const endedAt = (stages, id) => FINISHED.has(stages.find((s) => s.id === id).status);
 function checkGivenUp(dir, event, meta) {
   const { stage, status } = event;
   if (!meta?.gated || meta.auto !== true || stage === "preflight" || !halts(event)) return;
   const { events } = readEvents(dir);
+  if (endedAt(summarize(events).stages, stage)) return;
   const begun = stageSummary(STAGES[STAGE_IDS.indexOf(stage)], events).status === "started";
   const step = begun ? stageStep(dir, stage, meta, events, { refused: true }) : beginStep(dir, stage, meta, events, { refused: true });
   const hand = step.seen(), at = step.open ? {} : workAt(dir, stage, meta, events, hand);
-  const back = hand?.noAgents && BY_AGENTS.includes(stage) ? null : givenUp(dir, event, events, meta, step, at.idle);
+  const { rest, cause } = restOf(dir, event, events, step, hand);
+  if (cause) return;
+  const back = hand?.noAgents && BY_AGENTS.includes(stage) && !rest ? null : givenUp(dir, event, events, meta, step, at.idle);
   if (!back) return;
   if (begun && !back.open && onlyLfm(back.missing)) countBack(dir, events);
   sendBack(dir, stage, { at: step.mark, ...at });
-  throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${back.missing.join(", ")}). ${step.drafted && /기준선|baseline/i.test(event.reason ?? "") ? NO_BASELINE : NO_REASON(stage)}.\n`
+  throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${back.missing.join(", ")}). ${step.drafted && /기준선|baseline/i.test(event.reason ?? "") ? NO_BASELINE : rest ? REST : NO_REASON(stage)}.\n`
     + `[지금 할 일] ${step.text}\n${back.open ? goOnText(stage, back.nth, step.uncalled, skipRun(dir, meta)) : `${back.idle ? `${IDLE_NOTE(back.idle)}.` : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째).`} 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
 }
 
@@ -1011,7 +1050,7 @@ const compareCommand = (dir) => thisCommand("compare", dir);
 const showCommand = (dir) => thisCommand("show", dir);
 function ralphNow(c) {
   const begun = c.mine.find((e) => e.status === "started"); // the first: a resume starts the stage again
-  const step = begun && ralphStep(c.meta, Date.parse(begun.t), { run: slashed(resolve(c.dir)), signoff: signoffCommand(c), note: ledgerCommand(c.dir, "build", "note") });
+  const step = begun && ralphStep(c.meta, Date.parse(begun.t), { run: slashed(resolve(c.dir)), signoff: signoffCommand(c), note: ledgerCommand(c.dir, "build", "note"), close: closeStep(c.meta, c.hand(), c.changed()) });
   return step ? `ralph 는 이미 불렀으니 다시 부르지 않음. ${step}. 끝나면 ${showCommand(c.dir)} 로 다음 하나를 받음` : null;
 }
 
@@ -1097,10 +1136,12 @@ function judgePlanNow(c, judged) {
   return `${withArgs(c, `${bankerCall(c, "ralph-qa")}${judged.again}`, `--lens=plan --agents=${c.agents} --max=${c.meta.flags ? c.meta.flags.max ?? 5 : "<--max 값, 없으면 5>"} 와 3단계 4의 목록.`)}${typed}`;
 }
 // What ends a ralph this session still has open, or null.
-function ralphLeft({ dir, meta }) {
+function ralphLeft({ dir, meta, id, hand, changed }) {
   const next = `끝나면 ${showCommand(dir)} 로 다음 하나를 받음`, open = openRalph(meta);
   if (open) return `${finishRalph(open)}. ${next}`;
   if (!modesOn(meta).some((m) => m.mode === "ralph")) return null;
+  const step = id === "build" && hand ? closeStep(meta, hand(), changed()) : null;
+  if (step) return `ralph 의 승인은 기록했는데 ralph 가 아직 켜져 있음. ${step}. ${next}`;
   return `ralph 의 승인은 기록했는데 ralph 가 아직 켜져 있음. closeout, verify 가 남았으면 ${signoffCommand({ meta })} 의 출력대로 하고 ralph 를 끔: ${clearCall("ralph", sessionOf(meta))}. ${next}`;
 }
 // The fingerprint gate-evidence.mjs keeps with each run, of the tree as it is now, or null. Its output goes to a file: a pipe of
@@ -1196,7 +1237,7 @@ const NOW = {
     if (c.meta.gated && spentRounds(c.dir, since, c.meta)) return spentText(c.dir, since, c.meta);
     const round = Math.max(0, ...c.mine.filter(isCritic).map((e) => e.round ?? 1)) + 1;
     if (open) return open;
-    return `5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again} 좌석마다 ${NAMED_BY[c.codex]} ${seatIds("critic", c.agents).map((id) => seatName(c.codex, id, round)).join(", ")}. 이 이름으로 답을 찾음. ${seats.again ? `고칠 때 ${DECIDE}. ` : ""}회차마다 모든 좌석의 지시에 이 말을 그대로 넣음: "${JUDGE_BY}" 답을 받으면 고치거나 다음 회차를 띄우기 전에 바로 기록함`;
+    return `5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again} 좌석마다 ${NAMED_BY[c.codex]} ${seatIds("critic", c.agents).map((id) => seatName(c.codex, id, round)).join(", ")}. 이 이름으로 답을 찾음. ${seats.again ? `고칠 때 ${DECIDE}. ` : ""}회차마다 모든 좌석의 지시에 이 말을 그대로 넣음: "${JUDGE_BY}" 답을 받으면 고치거나 같은 좌석에 이어 묻거나 다음 회차를 띄우기 전에 바로 기록함. ${ASK_ON[c.codex](round)}`;
   },
   qa: (c) => {
     const judged = lackOf(c, GATES.qa.approvals[0]);
@@ -1760,7 +1801,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
   checkWaiting(dir, event, meta);
   const alone = checkAlone(dir, event, meta);
   checkSpentRounds(dir, event, meta);
-  if (halts(event) && !(meta && standing(dir).offers === event.stage)) for (const check of [checkRounds, checkStopped, checkGivenUp]) check(dir, event, meta);
+  if (halts(event) && !(meta && standing(dir).offers === event.stage)) for (const check of [checkRounds, checkStopped, checkEnded, checkGivenUp]) check(dir, event, meta);
   checkEarly(dir, event, meta);
   checkMockPages(dir, event);
   if (event.status === "done") checkMock(dir, event.stage);
