@@ -665,7 +665,8 @@ const lowerText = (handed, d) => savedText(d, lawUrl(handed.lower)) || d.researc
 // 하위 법령에서 그 조를 받는 조와 항, 이 요청의 낱말이 든 호("6. 휴가에 관한 서류"). 이 줄에 없는 낱말은 세 줄 넘게 나온 것만 봄
 function lowerArticle(i, d, handed) {
   if (!handed.no) return null;
-  const part = '①②③④⑤⑥⑦⑧⑨⑩'.indexOf(handed.said[0]) + 1, takes = new RegExp('(?:법|영)\\s*' + handed.no + '(?:\\s*제' + (part || '\\d+') + '항)?(?:\\s*(?:본문|단서|전단|후단))?\\s*에');
+  // 법이 맡긴 것은 "법 제N조", 시행령이 맡긴 것은 "영 제N조" 로 받음. 둘을 섞으면 번호만 같은 다른 조를 냄
+  const part = '①②③④⑤⑥⑦⑧⑨⑩'.indexOf(handed.said[0]) + 1, takes = new RegExp((/시행령$/.test(lawName(handed.url)) ? '(?<!같은\\s*)영' : '법') + '\\s*' + handed.no + '(?:\\s*제' + (part || '\\d+') + '항)?(?:\\s*(?:본문|단서|전단|후단))?\\s*에');
   const clauseOf = (a, test) => clausesOf(a.text).find((s) => takes.test(s) && test.test(s)), all = articlesOf(lowerText(handed, d));
   const found = all.find((a) => clauseOf(a, HANDED_DOWN)) || all.find((a) => clauseOf(a, /./));
   if (!found) return null;
@@ -699,7 +700,12 @@ const isSplit = (i, d, topic) => Boolean(topic.act) && d.live.some((k) => k !== 
 const pastTerm = (i) => !asksTerm(i) || /보다|더\s*(?:오래|길게|둘)/.test(i.text);
 const isKept = (i, d, article) => pastTerm(i) && Boolean(article.row) && d.live.some((k) => k.kind === 'E' && letters(k.basis).indexOf(letters(article.row)) >= 0);
 // 쉬는 날을 휴가 일수에서 빼는지 묻는 것. 목록을 어디서 가져올지, 달력에 어떻게 보일지는 아님. "(공휴일 목록은 23번)" 같은 덧말은 보지 않음
-const asksCount = (i, topic) => Boolean(topic.off) && !FEATURE.test(i.text.replace(/\([^)]*\)/g, '')) && /일수|차감|산입|(?:연차|휴가|기간)에서/.test(i.text) && (topic.act.test(i.text) || /다루|다룰|처리/.test(i.text));
+// "신청 화면에서 공휴일을 뺄지" 의 화면은 자리일 뿐이라 묻는 것이 그대로임. 화면이라는 말 때문에 답을 말해 주지 못해 사용자에게 물은 세션이 있음(271r). 뺀 뒤의 것("뺀 일수를 화면에 보일지")과 목록을 묻는 것만 가름
+function asksScreen(i, topic) {
+  const text = i.text.replace(/\([^)]*\)/g, ''), acts = Array.from(text.matchAll(new RegExp(topic.act.source + '|다루|다룰|처리', 'g'))), last = acts[acts.length - 1];
+  return /목록/.test(text) || FEATURE.test(last ? text.slice(last.index) : text);
+}
+const asksCount = (i, topic) => Boolean(topic.off) && !asksScreen(i, topic) && /일수|차감|산입|(?:연차|휴가|기간)에서/.test(i.text) && (topic.act.test(i.text) || /다루|다룰|처리/.test(i.text));
 
 // ---------- 읽은 조문이 물음의 답을 정한 것 ----------
 
@@ -749,7 +755,7 @@ function withoutTopic(text, topic) {
 function offAnswer(i, d, handed, article, topic) {
   const clause = unquoted(article.clause), asked = i.text.match(new RegExp(topic.has.source, 'g')) || [];
   if (!asksCount(i, topic) || !topic.off.when.test(handed.said) || !asked.some((w) => new RegExp('(?<![가-힣])' + w).test(clause))) return null;
-  return { article, handed, quote: article.clause, off: topic, rows: offRows(i, d, topic, { kind: 'E', text: topic.off.text, url: citedUrl(i, d, lowerUrls(handed, d)), basis: handedBasis(handed, article, article.clause) }) };
+  return { article, handed, quote: article.clause, off: topic, rows: offRows(i, d, topic, { kind: 'E', text: topic.off.text, url: citedUrl(i, d, lowerUrls(handed, d)), basis: handedBasis(handed, article, article.clause) + '. ' + topic.off.where }) };
 }
 // 이미 그렇게 적은 가정이 있으면 새로 적지 않고 이 줄만 고침
 function offRows(i, d, topic, guess) {
@@ -820,7 +826,7 @@ function sayAnswer(i, d, { article, handed, quote, rows, off }) {
   const fresh = rows.filter((r) => r.kind === 'E' && r.n !== i.n).map((r) => r.n), row = d.research.findIndex((r) => r.opened.map(String).indexOf(url) >= 0) + 1;
   return '"법이 정하지 않음" 이 아님. ' + (article ? handed.no + ' 이(가) 맡긴 것을 받아 둔 ' + handed.lower + ' ' + article.no + ' 이(가) 정함: “' + cell(quote) + '”' : '적은 조문이 답을 정함: ' + quote)
     + '. 법보다 더 두거나 달리 할지도 묻지 않음(사용자가 가정을 보고 고침). 법에 없거나 찾지 못했다고 적은 말이 있으면 고침' + (fresh.length || !linked ? '. research 의 ' + row + '번째 줄 items 에 ' + (fresh[0] || i.n) + ' 을(를) 더함' : '')
-    + '. 이 물음이 여기에 들면 이 ' + (rows.length > 1 ? '두 줄' : '줄') + '로 바꾸고 묻지 않음: ' + rows.map((r) => JSON.stringify(r)).join(', ') + '. 들지 않으면' + (off ? ONLY_BEYOND : '') + ' 이 번호의 research 줄 result 에 ' + (article ? article.no : '그 조문') + ' ' + NOT_IN;
+    + (off ? '. 이 조문이 이 물음의 답임. ' + off.off.why + '. 이 ' : '. 이 물음이 여기에 들면 이 ') + (rows.length > 1 ? '두 줄' : '줄') + '로 바꾸고 묻지 않음: ' + rows.map((r) => JSON.stringify(r)).join(', ') + '. 들지 않으면' + (off ? ONLY_BEYOND : '') + ' 이 번호의 research 줄 result 에 ' + (article ? article.no : '그 조문') + ' ' + NOT_IN;
 }
 // 이 대화에서 열어 본 법의 이름(빈칸 없이). 받지 못한 것도 셈. 고시는 이름이 법과 달라 '고시' 로만 적고, 이름을 주소에 적지 않고 연 것은 '?' 로 적어 어느 법이든 열어 본 것으로 봄. 기록이 없으면 null
 const squeezed = (name) => name.replace(/\s/g, '');
@@ -981,7 +987,7 @@ function checkLaw(i, d) {
 // off 는 맡긴 조문이 when 을 말할 때 옮겨 적을 가정. loose 는 꾸미는 말이라, 그 줄이 가정으로 바뀌어 답이 적히면 없어도 됨. wide 는 그 법의 거의 모든 조문에 나오는 말
 const EXPIRY = { has: /소멸|(?:사용|유효)\s*기한|유효\s*기간|언제까지/ };
 const TOPICS = [
-  { has: /공휴일|휴일|쉬는\s*날/, act: /빼|뺄|뺀|뺌|제외|포함|차감|산입/, off: { when: /유급/, near: /휴가|연차/, find: '휴일', text: '공휴일은 연차에서 차감하지 않음(유급휴일이라 그날에는 연차를 쓰지 않음)', follow: '공휴일을 연차에서 차감할지 = 법령이 정하는 값을 따름(유급휴일로 정한 날이면 차감하지 않음)' } }, { has: /보관|보존|파기|삭제/ }, EXPIRY, { has: /개인정보/, wide: true }, { has: /세금|세율/ }, { has: /환불/ }, { has: /연차/ },
+  { has: /공휴일|휴일|쉬는\s*날/, act: /빼|뺄|뺀|뺌|제외|포함|차감|산입/, off: { when: /유급/, near: /휴가|연차/, find: '휴일', text: '공휴일은 연차에서 차감하지 않음(유급휴일이라 그날에는 연차를 쓰지 않음)', why: '공휴일은 이미 유급휴일이라 휴가를 쓸 근로일이 아니므로 연차에서 빼지 않음', where: '상시 5명 이상 사업장 기준', follow: '공휴일을 연차에서 차감할지 = 법령이 정하는 값을 따름(유급휴일로 정한 날이면 차감하지 않음)' } }, { has: /보관|보존|파기|삭제/ }, EXPIRY, { has: /개인정보/, wide: true }, { has: /세금|세율/ }, { has: /환불/ }, { has: /연차/ },
   { has: /최소|최대|한도|상한|하한|제한|이상|이하|이내/, loose: true }, { has: /(?<!방)법|규정|시행령|의무/, loose: true }
 ];
 const topicOf = (word) => TOPICS.find((t) => t.has.test(word)) || { has: new RegExp(word.replace(/[^\p{L}\p{N}\s]/gu, '.')) };
@@ -2096,10 +2102,11 @@ function handedHint(urls, find, text, file) {
   const rows = urls.filter((url) => find && lawName(url)).flatMap((url) => text(url).split(/\n|(?=[①-⑳])/).filter((s) => s.indexOf(find) >= 0 && handsDown(s)).slice(0, 1).map((s) => ({ said: s.trim(), handed: lowerOf(lawName(url), s) })));
   return rows.filter(({ handed }) => !text(lawUrl(handed.lower))).map(({ said, handed }) => '[하위 법령에 맡김] “' + cell(said).slice(0, 200) + '”. 이것만으로는 답을 알 수 없으므로 사람에게 묻기 전에 ' + openLower(handed, find, file));
 }
+// 받은 글은 주소의 글자로 찾으므로, 일부만 인코딩한 한글은 풀어 한 꼴로 맞춤(보낼 때 다시 인코딩함).
 // 받은 글은 new 가 만든 폴더에만 둠. 항목 파일이 다른 곳에 있으면 새 임시 폴더를 씀
 function fetchTo(argv) {
   const at = argv.indexOf('--find'), find = at < 0 ? '' : String(argv[at + 1] || '').trim(), rest = at < 0 ? argv : argv.slice(0, at).concat(argv.slice(at + 2));
-  const [file, ...urls] = rest, odd = urls.find((u) => !/^https?:\/\/[^\s/]/.test(u));
+  const [file, ...given] = rest, urls = given.map(shortUrls), odd = urls.find((u) => !/^https?:\/\/[^\s/]/.test(u));
   if (!urls.length || odd || (at >= 0 && !find)) throw new UsageError(odd ? '주소가 아님: ' + odd : 'fetch 는 항목 파일과 주소가 필요함');
   const home = path.dirname(path.resolve(file)), dir = FOLDER.test(path.basename(home)) ? home : fs.mkdtempSync(path.join(os.tmpdir(), 'banker-interview-'));
   const { out, late, got } = fetchPages(dir, Array.from(new Set(urls)), find), text = (url) => savedText({ file: path.join(dir, 'items.json') }, url);
