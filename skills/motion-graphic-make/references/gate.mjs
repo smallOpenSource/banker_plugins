@@ -288,7 +288,9 @@ async function showRender(dir, given) {
   const prompt = snapshotScenes.map((s) => `${s.label}: ${lastTake(s)?.prompt ?? ''}`).join('\n');
   const takes = [{ file, take: 1, prompt, seconds: lengthOf(path.join(dir, file)) }];
   save(dir, { ...input, stage: 'render', scenes: [{ id: 'render', label: '렌더', takes }], snapshotScenes });
-  recordDecision(dir, { scene: 'render', verdict: 'pending' });
+  // Never dated before the file: on Windows a file's time can be some ms ahead of Date, and renderLeft would take it for a later render.
+  const at = Math.max(Date.now(), Math.ceil(fs.statSync(path.join(dir, file)).mtimeMs));
+  recordDecision(dir, { scene: 'render', verdict: 'pending' }, new Date(at));
   await showPage(dir, `${file} 을 검토 페이지에 올렸습니다.`);
 }
 
