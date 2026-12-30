@@ -166,7 +166,7 @@ test('넘김은 handoff.mjs 가 시키는 대로 하고, 판정과 sha256 목록
   assert.match(commandsOf(7).join(), /^node "<R>\/handoff\.mjs" "<작업 폴더>" --site "<사이트>"$/);
   assert.match(step(7), /판정은 명령이 하위 에이전트의 기록에서 읽음[^\n]*손으로 만들지 않음/);
   assert.match(step(7), /사이의 줄을 그대로 마지막 답으로 보냄/);
-  assert.match(rows(DOCS['SKILL.md'], '좌석 기다리기')[0], /`run_in_background: false`[^|]*\|[^|]*`wait_agent`[^|]*세션을 다시 부르지 않음/);
+  assert.match(rows(DOCS['SKILL.md'], '좌석 기다리기')[0], /`run_in_background: false`[^|]*\|[^|]*`wait_agent`[^|]*FINAL_ANSWER[^|]*있을 때만[^|]*`followup_task`[^|]*세션을 다시 부르지 않음/);
   assert.match(rows(DOCS['SKILL.md'], '질문 기다리기')[0], /도구가 없으면[^|]*턴을 끝냄/);
 });
 
