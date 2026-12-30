@@ -8,9 +8,10 @@ npm 패키지에 넣지 않는 원본 소스 묶음이다. 배포하는 실행 �
 
 ## 스킬 폴더에 원본 소스를 그대로 둔 것
 
-아래는 고치지 않은 소스가 스킬 폴더와 npm 패키지에 함께 있어, 여기에는 묶음을 두지 않는다.
+아래는 소스가 스킬 폴더와 npm 패키지에 함께 있어, 여기에는 묶음을 두지 않는다.
 
 | 이름 | 무엇 | 라이선스 | 있는 곳 |
 |---|---|---|---|
 | `hyparquet` | npm `hyparquet` 1.35.3(github.com/hyparam/hyparquet)의 `src/`. `snappy.js` 에 snappyjs(MIT)에서 온 코드가 있음 | MIT | `skills/setup-persona-feedback/vendor/hyparquet/`. 출처와 sha256 은 `skills/setup-persona-feedback/vendor/README.md` |
+| Cinetic Studio 3.1 | github.com/Leonxlnx/cinetic 커밋 `07e41b240ad41e3831732b2257e491882b6c4ef3` 의 `skills/cinetic-studio`. `lettering.py` 한 줄, `canvas_movie.py` 의 Windows 거절 줄, 안내 글의 앞머리만 고침 | MIT | `skills/cinetic-studio/`. 고친 줄은 `skills/cinetic-studio/NOTICE.md`, sha256 은 `skills/cinetic-studio/banker/vendor-sha256.json` |
 | Nemotron-Personas-Korea 표본 | NVIDIA 의 합성 인물 데이터셋에서 고른 3,000명 | CC BY 4.0 | `skills/setup-persona-feedback/assets/bundles/Korea.json.gz`. 저작자, 원본 주소, 바꾼 것, 상위 출처는 `skills/setup-persona-feedback/assets/README.md` |

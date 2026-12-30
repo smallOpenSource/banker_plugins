@@ -3,3 +3,6 @@
 # for 3.7 parses on 3.6 too. A higher target lets the formatter write parenthesized context managers, which python
 # before 3.9 cannot parse.
 target-version = "py37"
+
+# Vendored from Leonxlnx/cinetic: formatting would change files whose sha256 is on record.
+extend-exclude = ["skills/cinetic-studio/scripts"]

@@ -13,7 +13,7 @@
 [빠른 시작](#빠른-시작) · [워크플로 예시](#워크플로-사용-예시) · [구성](#구성) · [설치 상세](#설치-상세-npm--codex) · [설정 변경 지점](#설정-변경-지점-claude-code--codex) · [요구사항](#요구사항) · [업데이트 / 제거](#업데이트--제거) · [업데이트 확인](#업데이트-확인-및-사용량-카운팅) · [오프라인](#오프라인에서-쓰기) · [라이선스 / 서드파티](#라이선스--서드파티)
 
 □ banker는 다음을 포함하는 Claude Code 및 Codex CLI 플러그인입니다.
-- QA·보안 감사·문서·아키텍처·위키·미디어 작업과 의존성·개발환경(OS별) 설치를 아우르는 **스킬 85개 + 커맨드 2개**(총 87개 구성요소. Codex 는 Claude Code 전용 `ultraqa` 를 뺀 스킬 84개와 Codex 전용 스킬 4개)
+- QA·보안 감사·문서·아키텍처·위키·미디어 작업과 의존성·개발환경(OS별) 설치를 아우르는 **스킬 87개 + 커맨드 2개**(총 89개 구성요소. Codex 는 Claude Code 전용 `ultraqa` 를 뺀 스킬 86개와 Codex 전용 스킬 4개)
 - Claude Code 즉시 명령 `/graceful-pause`, `/progress`
 
 □ 설치하면 스킬과 커맨드를 `/banker:<이름>` 으로 부를 수 있습니다.
@@ -137,6 +137,7 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | `wide-pptx` | 발표용 16:9 슬라이드를 한 JSON 덱에서 PPTX 와 단일 HTML 덱으로 같은 배치로 만듦. 슬라이드 종류 9개(표지, 글머리, 2단, 차트, 표, 그림, 인용, 구역, 끝)와 발표자 노트. 번들한 PptxGenJS 4.0.1 을 써 설치와 내려받기 없이 동작하고, 글꼴은 한글 Noto Sans KR, 그 밖 Noto Sans |
 | `single-mockup` | 기존 서비스를 오프라인에서 동작하는 단일 HTML 로 만듦. 원래 앱 JS 를 그대로 돌리고 녹화(HAR)한 API 응답을 파일 안에 넣어 서버 없이 `file://` 로 열림. 받는 팀은 파일 안의 디자인 블록만 고침. 원본 폴더판과 화면, 콘솔 오류를 견주고 페이지 이동을 시험하는 브라우저 검사 포함. 빌드는 Node 만으로 되고, 브라우저 검사에는 playwright 와 Chromium 이 필요 |
 | `wbs-gen` | WBS 를 간트 차트 XLSX(셀 채움 막대, 인쇄 설정)와 같은 격자의 단일 HTML 표로 만듦. 기간이 2일 이내면 모든 시간을 시간 열(11:00, 12:00)로 그림. 영업일과 주차를 계산하고 공휴일은 온라인이면 Google 공개 캘린더에서 읽어 사용자가 확인, 닿지 못하면 사용자가 `월/일, 월/일` 로 입력. XLSX 는 순수 Node 로 직접 써 설치가 필요 없음 |
+| `cli-guide` | 명령어를 따라 하는 절차(배포, 설치, 이관, 복구)를 오프라인 단일 HTML 과 md 로 만듦. 순서도를 누르면 그 단계로 가고, 명령마다 복사 단추가 있고, 입력란의 값을 고치면 관계된 명령이 모두 바뀜. 문서의 명령을 실제로 돌려 확인하고(git 은 시험용 저장소로만 감) 브라우저로 눌러 봄 |
 | `make-notion-guide` | API 호출 가이드를 노션 양식 문서로 작성 |
 | `pdf-vision-extract` | 비주얼 PDF를 고해상도 PNG로 변환(비전 입력) |
 | `nothing-design` | Nothing 스타일 UI 디자인 적용 |
@@ -201,10 +202,11 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | `codebase-video` | 주제를 받아 3차원 모형 장면을 Blender 파이썬 코드로 짓고 렌더해 MP4 와 대표 그림을 만듦. 이름은 코드로 만드는 영상이라는 뜻이고 저장소를 설명하는 스킬이 아님. 유료 API, 내려받기, GPU 없이 내 PC 의 CPU 로 그림. 장면표와 시안과 렌더 시간을 먼저 보여 주고 확인받은 뒤 본 렌더. 겹친 면, 파고듦, 튐, 화면 밖을 수치로 검사하고, 멈춘 렌더는 빠진 장만 이어 그림 |
 | `editable-motion-graphic` | 웹 페이지에 얹는 투명한 입체 모션 그래픽을 Blender, HTML, 파이썬 소스로 만듦. 글자, 색, 시각, 물건을 고치면 바뀐 층과 장만 다시 렌더. 결과는 투명 WebM, 첫 그림, 끝 그림, 의존성 없는 재생 코드. 유료 API 와 생성 모델은 쓰지 않음. 시안과 예상 시간을 보여 주고 확인받은 뒤 정식 렌더 |
 | `video-build-guide` | Muse, Google Flow 같은 바깥 AI 영상 서비스에 사용자가 넣을 글과 그림을 만들고, 받은 조각을 재고 편집해 MP4 하나로 합침. 서비스를 대신 부르거나 로그인하지 않고, 서비스가 넣은 AI 표시를 지우지 않음. 글을 복사하고 받은 파일을 올리는 작업 페이지를 내 PC 에 띄움. 자르기, 덮기, 글자, 해설, 음악은 ffmpeg 로 처리 |
+| `cinetic-studio` | 음악과 효과음의 박자에 글자와 그림의 움직임을 맞춘 16~38초 출시 영상, 제품 광고를 파이썬 코드로 만듦. 이야기와 문구, 장면 그림, 음악을 차례로 승인받고, 완성 파일의 크기, 길이, 소리 크기, 검은 화면, 멈춘 화면을 잰 뒤 독립 확인을 받음. 결과는 MP4 와 고칠 수 있는 소스. 음원은 들어 있지 않고 목록만 보이며, 이용 조건은 사용자가 출처에서 확인함. 출시 영상, 제품 광고, cinetic 이라고 말한 때만 씀 |
 | `motion-sites` | MotionSites 의 `motionsites-web-builder` 스킬을 짧은 이름으로 부름. 첫 실행 때 원본 플러그인을 MotionSites 마켓플레이스에서 설치하고 Playwright 와 Chromium 을 갖춘 뒤 프롬프트를 그대로 넘김. 만든 페이지는 데스크톱과 모바일에서 슬라이드 상태마다 찍어 명암비, 가려진 글, 넘침, 콘솔 오류, 사용자가 말하지 않은 값을 검사함. 원본은 banker 에 복사하지 않음(예시와 미디어 재배포 금지), 첫 실행에 네트워크 필요 |
 | `3d-intro-build` | 스크롤-스크럽 3D 인트로 사이트 제작 (Azure gpt-image 스틸 + WAN 키 풀 영상, 소진 시 Sora-2 폴백, 유료). 단계별 검토 페이지, 엄격한 CSP 에서 도는 페이지, 실제 브라우저 독립 검증. 영상 모드는 chain, dive 나가기 없음(기본), dive 나가기 있음 가운데 고름. 장면 단위 이동(장면 시작점에 멈춤, Home, End, 장면 점은 바로 이동)은 기본 켬이고 끌 수 있음, 기존 사이트 통합은 선택. 결과 페이지는 데스크톱의 Chrome, Edge, Safari(같은 엔진인 WebKit 으로 잼), Firefox 를 지원하고 휴대폰 재생은 지원하지 않음 |
 
-영상 스킬 다섯은 아래처럼 나눠 맡고, 맞지 않는 요청은 서로에게 넘깁니다.
+영상 스킬 여섯은 아래처럼 나눠 맡습니다. 맞지 않는 요청은 서로에게 넘깁니다. 단 다른 다섯은 `cinetic-studio` 로 넘기지 않으므로, 음악에 맞춘 출시 영상은 이 스킬을 직접 부릅니다.
 
 | 원하는 것 | 스킬 | 미리 있어야 하는 것 |
 |---|---|---|
@@ -213,6 +215,7 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | 물건이나 사람이 나오는 3차원 장면의 MP4 | `codebase-video` | Blender, ffmpeg |
 | 웹 페이지에 얹는 투명한 입체 그래픽. 나중에 고칠 것 | `editable-motion-graphic` | Blender, Python, ffmpeg |
 | 바깥 AI 영상 서비스에 넣을 글과, 받은 조각 합치기 | `video-build-guide` | 서비스 계정, ffmpeg |
+| 음악과 효과음에 맞춘 출시 영상, 제품 광고. 나중에 고칠 것 | `cinetic-studio` | Python 3.11 이상과 꾸러미 5개, ffmpeg 5.1 이상 |
 
 ### 스킬: 개발환경 setup (OS별 · 런타임별)
 
@@ -266,14 +269,14 @@ banker uninstall        # 제거
 - `--scope project` 로 프로젝트 로컬(`./.codex`)에 설치하고, `--dry-run` 으로 미리 볼 수 있습니다.
 - non-root 전용입니다(전역 sudo 설치 시 root 소유 파일을 방지). postinstall이 없으므로 `banker setup` 을 직접 실행합니다.
 - npm 전역 설치는 `banker` 와 함께 터미널 명령 `compress-string`, `decompress-string` 을 PATH 에 둡니다. `transfer-string` 스킬과 같은 일(긴 글을 한 줄 문자열로 압축, 원래 글로 복원)을 하고, `banker setup` 없이 바로 씁니다.
-- Codex에는 스킬 84개와 Codex 전용 스킬 4개(`graceful-pause`, `progress`, `ralph`, `teamwork`)가 `~/.codex/skills/banker-<name>/` 에, 커맨드 2개가 `~/.codex/prompts/banker-<name>.md` 에 설치됩니다(`codex/manifest.json`). \
+- Codex에는 스킬 86개와 Codex 전용 스킬 4개(`graceful-pause`, `progress`, `ralph`, `teamwork`)가 `~/.codex/skills/banker-<name>/` 에, 커맨드 2개가 `~/.codex/prompts/banker-<name>.md` 에 설치됩니다(`codex/manifest.json`). \
   `CODEX_HOME` 을 설정했으면 `~/.codex` 대신 그 폴더에 설치합니다(Codex 가 읽는 곳). \
   `lineage`, `progress`, 사용량 카운팅은 Codex 의 대화 기록(rollout)을 읽습니다. Codex 는 이 형식을 공개 약속으로 내놓지 않아 업데이트로 바뀔 수 있습니다. \
   Codex 를 업데이트한 뒤에는 `banker doctor` 로 형식을 점검합니다. 읽지 못하면 lineage 는 빈 페이지 대신 오류로 멈추고, progress 는 경고 줄을 보이며, 카운팅은 다음 세션 시작 때 경고를 한 번 보입니다. \
   Codex 0.144 이상에는 사용자 프롬프트가 없으므로 커맨드 2개는 스킬로도 설치되어 `$banker-front-qa`, `$banker-setup` 으로 부릅니다. \
   디렉터리명과 일치하도록 프론트매터 `name:` 이 `banker-<name>` 으로 재작성되어 Codex가 `banker-<name>` 으로 인식합니다.
 - Codex 플러그인 설치(`codex plugin add banker@banker-plugins`)는 저장소를 `~/.codex/plugins/cache/banker-plugins/banker/<판>/` 에 두고 `.codex-plugin/plugin.json` 을 읽습니다. \
-  스킬 84개, Codex 전용 스킬 4개, 커맨드 2개(스킬로)가 `$banker:<name>` 으로 보이고, 업데이트 알림, 사용량 카운팅, banker `ralph` 계속 훅은 `codex/hooks.json` 에 들어 있습니다. \
+  스킬 86개, Codex 전용 스킬 4개, 커맨드 2개(스킬로)가 `$banker:<name>` 으로 보이고, 업데이트 알림, 사용량 카운팅, banker `ralph` 계속 훅은 `codex/hooks.json` 에 들어 있습니다. \
   훅은 Codex CLI 에서만 지원합니다. Codex 앱과 IDE 확장에서의 훅은 지원하지 않습니다. 그 환경이 훅을 불러도 node 를 찾지 못하면 아무것도 돌리지 않고 이유를 알린 뒤 끝납니다. \
   훅의 시간 제한은 10초입니다. Codex 는 플러그인 훅을 돌릴 때마다 플러그인 폴더 전체의 해시를 먼저 구하고 그 시간도 제한에 넣으므로, Stop 쪽 기능(ralph 계속, 사용량 카운팅)은 훅 하나로 합쳤습니다. \
   Codex 는 세션을 시작할 때 마켓플레이스를 스스로 올려 새 판을 설치합니다. 훅 명령 앞에는 훅이 실행하는 파일의 해시가 붙어 있어, 훅 코드가 바뀐 판에서는 `/hooks` 가 다시 신뢰를 묻고 신뢰하기 전에는 훅이 돌지 않습니다. 훅 코드가 그대로인 판은 신뢰도 그대로입니다. 스킬 파일은 신뢰 확인 없이 새 판으로 바뀝니다. \
@@ -338,6 +341,8 @@ banker uninstall        # 제거
   - `codebase-video`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Node 16.7 이상, Blender 4.5 이상 6.0 미만(4.5, 5.2, 5.3 으로 시험. Intel Mac 은 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함), libx264 가 든 ffmpeg 4.4 이상. 스킬이 내려받거나 설치하지 않고, 없으면 `references/install.md` 의 설치 안내를 보여 주고 멈춥니다. 인터넷이 없는 PC 에는 압축 파일을 옮겨 풉니다. 렌더는 CPU 로 하며 몇 분에서 몇십 분 걸립니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
   - `editable-motion-graphic`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Blender 4.5 이상 6.0 미만(4.5, 5.2, 5.3 으로 시험. Intel Mac 은 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함), `libvpx-vp9` 가 든 ffmpeg 4.4 이상, Python 3.11 부터 3.15 와 Pillow, numpy. HTML 화면을 쓰면 HyperFrames 0.8.216, Node(22.21 이상, 24.5 이상, 26.13 이상. Windows 의 24 는 24.13.1 이상), chrome-headless-shell, ffprobe 도 필요합니다. 완성한 영상의 재생을 확인하는 서버도 Node 로 돕니다. 스킬이 말없이 내려받지 않고, `doctor` 가 빠진 도구와 그것이 막는 일을 알립니다. 만든 영상은 데스크톱의 Chromium 계열과 Firefox 에서 투명하게 재생되고, 투명 영상을 풀지 못하는 브라우저에서는 그림 둘로 바뀝니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
   - `video-build-guide`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Node 16.7 이상(macOS 는 22.23 이상). 재기, 편집, 합치기에는 ffmpeg 가 필요합니다(Linux 4.4 이상, Windows 와 macOS 6.1 이상). 없으면 종료 코드 3 과 설치 안내로 끝나고, 글과 작업 페이지는 ffmpeg 없이도 됩니다. 그림, 영상, 음악을 만들 서비스의 계정과 비용은 사용자 몫입니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
+  - `cli-guide`: Node 18 이상(npm 의존 없음). 명령을 돌려 보는 `run` 에는 그 명령의 셸과 git 2.6 이상이 필요합니다. 화면 확인(`verify`)에는 Node 용 playwright 패키지와 Chromium 이 필요하고, 없으면 종료 코드 3 과 손으로 보는 방법으로 끝납니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel)에서 했습니다.
+  - `cinetic-studio`: Python 3.11 이상과 numpy, scipy, skia-python, uharfbuzz, opencv-python-headless(영상 폴더의 가상 환경에 둠), libx264 가 든 FFmpeg 5.1 이상과 ffprobe. Rocky 8 과 RHEL 8 의 RPM Fusion 은 4.4 라 정적 빌드를 씁니다. 한글 글꼴을 풀 때 Node, 캔버스 뽑기를 할 때만 Python Playwright 와 Chromium(Windows 는 Playwright 의 것만). `doctor` 가 빠진 것과 설치 줄을 알리고, 묻지 않고 설치하지 않습니다. 꾸러미는 Rocky Linux 8, Windows 10, Intel Mac(macOS 26)에서 미리 만든 파일로만 설치되는 것을 확인했습니다.
   - `build-testbox`: Node 18 이상. 브라우저 칸의 Playwright(전역 설치. 저장소 의존성 아님. 1.64 는 Node 20 이상)와 컨테이너 칸의 docker 또는 podman 은 선택이며, 없으면 그 칸은 `unverified` 와 사유로 끝납니다. macOS 칸은 지원하지 않습니다(`--os macos` 는 안내를 내고 끝남).
   - `init-dir`: 만든 틀(서비스 시작, 정지 스크립트와 시험 실행기)은 대상 프로젝트에 Node 18 이상이 필요합니다.
   - `/graceful-pause`: Claude Code 2.1.289 이상(mod). 그보다 오래된 Claude Code 는 명령을 등록하지 않고 한 줄로 알립니다. Codex 는 스킬 `$banker-graceful-pause` 입니다(0.144.5 에서 확인).
@@ -474,12 +479,13 @@ banker setup
   - `npx` 로 부르는 도구(`motion-graphic-make` 의 hyperframes 등): 전역 설치가 없으면 패키지를 받으려 해, 네트워크가 없으면 약 70초 뒤 실패합니다. 오프라인에서는 전역 설치한 실행 파일을 부릅니다.
   - `editable-motion-graphic`: 만드는 일은 네트워크를 쓰지 않습니다. 네트워크가 없는 PC 에는 Blender, ffmpeg, Pillow 와 numpy 의 wheel, HTML 화면을 쓰면 HyperFrames 폴더와 chrome-headless-shell 까지 미리 옮겨 둡니다(`references/install.md` 의 "파일을 옮겨 설치").
   - `video-build-guide`: 도구는 네트워크를 쓰지 않습니다. 그림, 영상, 음악 만들기는 사용자가 바깥 서비스 화면에서 합니다. 서비스의 규격을 다시 확인할 주소를 열 수 없으면 규격 기준일의 값이고 다시 확인하지 못했다고 알립니다.
+  - `cinetic-studio`: 만드는 일은 네트워크를 쓰지 않습니다. 음원은 들어 있지 않아, 네트워크가 없으면 사용자가 가진 파일을 쓰거나 소리 없이 만듭니다. 네트워크가 없는 PC 에는 꾸러미의 wheel 과 FFmpeg 를 미리 옮겨 둡니다(`doctor` 가 옮긴 폴더에서 설치하는 법을 알림).
   - 유료 API 를 부르는 `3d-intro-build`(요청마다 시간 제한), `ralph-qa` 의 외부 좌석(codex, gemini, opencode, 좌석마다 600초)
   - `build-testbox`: `run` 은 내려받지 않고, 없는 이미지, 브라우저, 엔진의 칸은 `unverified` 와 setup 할 항목으로 끝납니다. `setup` 은 `--yes` 확인 뒤에만 받고, 원천에 닿지 못하면 받지 않고 "네트워크 필요" 로 끝납니다.
   - `wbs-gen` 의 공휴일 조회(Google 공개 캘린더): 닿지 못하면 기다리지 않고 종료 코드 3 으로 끝나고, 스킬이 사용자에게 공휴일을 `월/일, 월/일` 로 받습니다. 공휴일 표를 지어내지 않습니다.
   - `persona-feedback-ui` 의 국가판 확인과 패널 조회(`huggingface.co`, 거기서 옮겨 가는 파일 서버, `datasets-server.huggingface.co`): 처음 준비할 때 닿지 못하면 등록한 묶음이나 동봉 한국판(3,000명, 드문 직업은 모자랄 수 있음)으로 넘어가 네트워크 없이 끝까지 갑니다. 쓸 묶음이 없는 국가는 종료 코드 3 으로 끝나고 묶음을 옮기는 방법을 알립니다. 전체 데이터를 쓰던 중에 끊기면 종료 코드 3 으로 끝나고, 패널 본문은 받은 사람까지 저장합니다. `datasets-server.huggingface.co` 에만 닿지 못하면 본문을 파일에서 읽고, 한 번에 100 MB 까지 받아 같은 명령을 다시 실행하면 이어받습니다. 사내 미러는 데이터셋 정보, 파일 목록, 파일의 세 주소에 답해야 합니다(`skills/setup-persona-feedback/references/sources.md`). 패널을 확정한 뒤의 도우미 명령은 네트워크를 쓰지 않습니다.
   - `vertical-pptx`, `pdf-vision-extract` 가 빠진 도구를 설치하라고 안내할 때, `nothing-design` 의 글꼴(Google Fonts. 받지 못하면 대체 글꼴로 보임)
-- 네트워크를 쓰지 않는 스킬(예: `lineage`, `setup-hud`, `tone-compact`, `anti-drm`, `payload-mon`, `init-dir`, `git-init`, `tune-tmux`, `wide-pptx`, `video-gen`, `presentation-graphic-gen`, `transfer-string`, `never-public`, `in-korean`, `single-mockup`, `codebase-video`)은 네트워크 없이 그대로 씁니다.
+- 네트워크를 쓰지 않는 스킬(예: `lineage`, `setup-hud`, `tone-compact`, `anti-drm`, `payload-mon`, `init-dir`, `git-init`, `tune-tmux`, `wide-pptx`, `video-gen`, `presentation-graphic-gen`, `transfer-string`, `never-public`, `in-korean`, `single-mockup`, `codebase-video`, `cli-guide`)은 네트워크 없이 그대로 씁니다.
 
 ## 라이선스 / 서드파티
 
@@ -528,8 +534,10 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). 소유자: [smallOpenSource](http
   `src/snappy.js` 에는 snappyjs(Zhipeng Jia, **MIT License**)에서 온 코드가 있고 고지는 그 파일 머리에 있습니다. 실행할 때마다 sha256 을 대조합니다.
 - `skills/setup-persona-feedback/assets/bundles/Korea.json.gz`: [Nemotron-Personas-Korea](https://huggingface.co/datasets/nvidia/Nemotron-Personas-Korea/tree/ada0f5b53a38bb5a30cce09358adde883c1ab63a)(NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))에서 고른 합성 인물 3,000명과 열 10개.\
   값은 고치지 않았습니다. 상위 출처와 만든 방법은 `skills/setup-persona-feedback/assets/README.md` 에 있습니다.
+- `skills/cinetic-studio`: [Leonxlnx/cinetic](https://github.com/Leonxlnx/cinetic) 커밋 07e41b2 의 Cinetic Studio 3.1(파이썬 도구, HTML 도구, 안내 글)을 벤더링, **MIT License**(© 2026 Leonxlnx, `LICENSE-cinetic.md`).\
+  `lettering.py` 한 줄, `canvas_movie.py` 의 Windows 거절 줄, 안내 글의 앞머리만 고쳤고, 고친 것과 까닭은 `NOTICE.md`, 파일별 sha256 은 `banker/vendor-sha256.json` 에 있습니다. 음원은 목록만 있고 파일은 없습니다.
 
-코드로 포함(재배포)하는 서드파티는 `humanizer`, `scroll-world`(`3d-intro-build`), `omc_hud`(`setup-hud`), PptxGenJS(`wide-pptx`), CanvasKit 과 h264-mp4-encoder 와 aimotion 도우미(`video-gen`), harfbuzz-subset.wasm 과 h264-mp4-encoder 와 PptxGenJS(`presentation-graphic-gen`), hyparquet(`setup-persona-feedback`)이고, 데이터로 포함하는 것은 `awesome-design-md`(`theme-selection`)와 Nemotron-Personas-Korea 의 3,000명(`setup-persona-feedback`)과 Noto 글꼴(`video-gen`, `presentation-graphic-gen`, `theme-selection`, `single-mockup`, `editable-motion-graphic`)입니다.\
+코드로 포함(재배포)하는 서드파티는 `humanizer`, Cinetic Studio(`cinetic-studio`), `scroll-world`(`3d-intro-build`), `omc_hud`(`setup-hud`), PptxGenJS(`wide-pptx`), CanvasKit 과 h264-mp4-encoder 와 aimotion 도우미(`video-gen`), harfbuzz-subset.wasm 과 h264-mp4-encoder 와 PptxGenJS(`presentation-graphic-gen`), hyparquet(`setup-persona-feedback`)이고, 데이터로 포함하는 것은 `awesome-design-md`(`theme-selection`)와 Nemotron-Personas-Korea 의 3,000명(`setup-persona-feedback`)과 Noto 글꼴(`video-gen`, `presentation-graphic-gen`, `theme-selection`, `single-mockup`, `editable-motion-graphic`)입니다.\
 아래는 스킬이 **런타임에 의존하거나 연동**하는 외부 요소로, banker 가 재배포하지 않으며 각 라이선스·상표는 소유자에게 있습니다.
 
 **의존 라이브러리·도구 (사용 시 별도 설치, 라이선스는 각 프로젝트 소유)**
@@ -538,9 +546,9 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). 소유자: [smallOpenSource](http
 |---|---|---|---|
 | Python | python-pptx | MIT | `arch-diagram` · `vertical-pptx` |
 | Node | pptxgenjs | MIT | `vertical-pptx` |
-| Node | Playwright | Apache-2.0 | `3d-intro-build`(독립 검증, `verify-intro.mjs`), `single-mockup`(브라우저 검사) |
+| Node | Playwright | Apache-2.0 | `3d-intro-build`(독립 검증, `verify-intro.mjs`), `single-mockup`(브라우저 검사), `cli-guide`(`verify`) |
 | Python | python-docx | MIT | `rfp-author` |
-| Python | Playwright | Apache-2.0 | `audit-web-page`·`ultra-ui-qa` |
+| Python | Playwright | Apache-2.0 | `audit-web-page`·`ultra-ui-qa`·`cinetic-studio`(캔버스 뽑기) |
 | Python | detect-secrets | Apache-2.0 | `lineage`(시크릿 스캔) |
 | 브라우저·렌더링 | Chromium | BSD-3-Clause | `setup-playwright`·브라우저 QA |
 | 브라우저·렌더링 | SwiftShader | Apache-2.0 | `setup-playwright`·브라우저 QA |
@@ -560,10 +568,14 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). 소유자: [smallOpenSource](http
 | 개발환경·LSP | bubblewrap | LGPL-2.0 | `setup-sandbox` |
 | 개발환경·LSP | rustup | 각 프로젝트 | `setup-sandbox` |
 | 미디어·영상 | hyperframes (HeyGen) | Apache-2.0 | `motion-graphic-setup`, `motion-graphic-make`, `editable-motion-graphic`(HTML 화면) |
-| 미디어·영상 | ffmpeg | LGPL-2.1+/GPL | `motion-graphic-setup`, `motion-graphic-make`, `3d-intro-setup`, `3d-intro-build`, `codebase-video`, `editable-motion-graphic`, `video-build-guide` |
+| 미디어·영상 | ffmpeg | LGPL-2.1+/GPL | `motion-graphic-setup`, `motion-graphic-make`, `3d-intro-setup`, `3d-intro-build`, `codebase-video`, `editable-motion-graphic`, `video-build-guide`, `cinetic-studio` |
 | 미디어·영상 | Blender | GPL-3.0-or-later | `codebase-video`, `editable-motion-graphic` |
 | Python | Pillow | MIT-CMU | `editable-motion-graphic` |
-| Python | numpy | BSD-3-Clause | `editable-motion-graphic` |
+| Python | numpy | BSD-3-Clause | `editable-motion-graphic`, `cinetic-studio` |
+| Python | scipy | BSD-3-Clause | `cinetic-studio` |
+| Python | skia-python | BSD-3-Clause | `cinetic-studio` |
+| Python | uharfbuzz | Apache-2.0 | `cinetic-studio` |
+| Python | opencv-python-headless | Apache-2.0(wheel 에 든 FFmpeg 는 LGPL-2.1) | `cinetic-studio` |
 | 미디어·영상 | ffmpeg-static, @ffprobe-installer/ffprobe(시스템 ffmpeg 를 설치할 수 없을 때만 받음) | 각 프로젝트 | `motion-graphic-setup` |
 
 **연동·참조 (외부 프레임워크·서비스·브랜드, banker 는 재배포하지 않음)**

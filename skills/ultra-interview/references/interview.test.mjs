@@ -2907,3 +2907,56 @@ test('failed 의 곳 수가 opened 와 다르면 그대로 붙일 까닭을 주�
   assert.match(out, /\[알림\] masters 의 failed 가 기록과 달라/);
   assert.match(back, /못 고친 것이 남아도 실패가 아니므로 횟수를 아끼거나 상태를 보고하며 멈추지 않음\. 많아야 4번 더/);
 });
+
+// 2026-12-28 Rocky 8 세션(271r): 법 전체와 시행령을 받아 제55조와 제30조를 다 읽고도 "빼는지는 두 조문 모두 말하지 않음" 이라 적어 물음. 물음에 "신청 화면에서" 가 있어 답을 말해 주지 못했음
+const OFF_271R = { text: '신청 화면에서 공휴일을 연차 일수에서 뺄지?', notLaw: '법 제55조②와 시행령 제30조②가 공휴일을 유급으로 보장하라고 정하지만, 그 휴일을 연차 일수에서 빼는지는 두 조문 모두 말하지 않아 회사가 고를 일이라고 본 까닭' };
+const SAID_271R = '법 제55조②와 시행령 제30조②를 읽음: 대통령령 휴일 = 관공서의 공휴일과 대체공휴일이 유급. 연차 일수에서 빼는지는 두 조문 모두 말하지 않음';
+test('받아 둔 조문이 공휴일을 유급휴일로 정했으면, 법 전체로 받았든 조 하나로 받았든 그것이 답이라고 말하고 넣을 줄을 냄', () => {
+  for (const [act, text] of [[ACT, ACT_TEXT], [DAY_ACT, '[시행 2026. 12. 10.]\n' + DAY_OFF]]) {
+    for (const [asked, left] of [[OFF_271R, 0], [OFF_271, 1]]) {
+      const d = actDraft([[15, asked]], [[[15], [act, RULES], SAID_271R]]), file = withPages(d, { [act]: text, [RULES]: RULES_271 }), back = once(ROOT, 'ask', file);
+      assert.equal(back.code, 1, back.out);
+      assert.match(back.out, /- #15 [^\n]*제55조 이\(가\) 맡긴 것을 받아 둔 근로기준법 시행령 제30조 이\(가\) 정함[^\n]*이 조문이 이 물음의 답임\. 공휴일은 이미 유급휴일이라 휴가를 쓸 근로일이 아니므로 연차에서 빼지 않음\./);
+      assert.doesNotMatch(back.out, /구제명령|제11조/);
+      const rows = answersIn(back.out, 15), row = rows[left];
+      assert.deepEqual([rows.length, row.kind, row.url], [left + 1, 'E', act]);
+      assert.match(row.text, /^공휴일은 연차에서 차감하지 않음/);
+      assert.match(row.basis, /제55조 “② 사용자는[^”]*유급으로[^”]*” 근로기준법 시행령 제30조 “② 법 제55조제2항[^]*”\. 상시 5명 이상 사업장 기준$/);
+      const sent = body(untilSent(file).out);
+      assert.match(sent, /^\| \d+ \| 공휴일은 연차에서 차감하지 않음[^\n]*상시 5명 이상 사업장 기준/m);
+      assert.equal(/\*\*#15\*\*/.test(sent), left === 1);
+      assert.doesNotMatch(sent, /\*\*#\d+\*\* [^\n]*공휴일/);
+    }
+  }
+});
+test('공휴일 물음에는 제60조만 잇고 법 전체와 시행령은 다른 번호의 줄에 있어도 답을 말함', () => {
+  const d = actDraft([[6, { text: OFF_271R.text, notLaw: '제60조 본문에 공휴일 규정이 없어 회사가 운영상 고를 일' }]], [[[6], [LEAVE_LAW], '제60조 본문을 읽음. 공휴일 언급 없음'], [[1], [ACT, RULES], '제42조와 시행령 제22조를 읽음']]);
+  const out = once(ROOT, 'ask', withPages(d, { [LEAVE_LAW]: LAPSES, [ACT]: ACT_TEXT, [RULES]: RULES_271 })).out;
+  assert.match(out, /- #6 [^\n]*이 조문이 이 물음의 답임/);
+  assert.doesNotMatch(out, /이 문장이 물음에 답하면/);
+});
+test('공휴일을 뺀 일수를 화면에 보일지 묻는 것은 차감을 묻는 것이 아님', () => {
+  for (const text of ['공휴일을 뺀 연차 일수를 신청 화면에 보일까?', '연차 일수에서 뺄 공휴일 목록은 누가 관리할까?']) {
+    const out = once(ROOT, 'ask', withPages(actDraft([[15, { text, notLaw: '회사가 고름' }]], [[[15], [ACT, RULES], SAID_271R]]), { [ACT]: ACT_TEXT, [RULES]: RULES_271 })).out;
+    assert.doesNotMatch(out, /이 물음의 답임|아직 읽지 않음/, text);
+  }
+});
+test('시행령이 맡긴 것은 시행규칙에서 "영 제N조" 를 받은 조에서만 찾음', () => {
+  const NORM = LAW_URL('근로기준법 시행규칙'), decree = '[시행 2026. 12. 10.]\n제20조(서류의 보존) 사용자는 고용노동부령으로 정하는 서류를 3년간 보존하여야 한다.';
+  const norm = '[시행 2026. 12. 10.]\n제3조(명부) 법 제20조에서 "고용노동부령으로 정하는 서류"란 다음 각 호의 서류를 말한다.\n 1. 휴가를 적은 명부\n제5조(보존 서류) 영 제20조에서 "고용노동부령으로 정하는 서류"란 다음 각 호의 서류를 말한다.\n 1. 휴가에 관한 서류';
+  const d = actDraft([[24, { text: ROW_24.text, notLaw: '회사가 고름' }]], [[[24], [RULES, NORM], '읽음']]), out = once(ROOT, 'ask', withPages(d, { [RULES]: decree, [NORM]: norm })).out;
+  assert.match(out, /근로기준법 시행규칙 제5조 이\(가\) 정함: “휴가에 관한 서류”/);
+  assert.doesNotMatch(out, /휴가를 적은 명부/);
+});
+// 2026-12-28 macOS 의 Codex 세션(269mx): 일부만 인코딩한 주소로 받고 항목에는 모두 인코딩한 주소를 적어, 받아 둔 시행령을 받지 않은 것으로 보았음
+test('한글과 %XX 가 섞인 주소로 받아도, 항목에 적은 주소로 그 글을 찾음', async () => {
+  const seen = [], server = http.createServer((q, s) => { seen.push(q.url); s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><body><p>제30조(휴일) 휴일을 보장한다.</p></body></html>'); });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), base = 'http://127.0.0.1:' + server.address().port + '/x?lsNm=';
+    const names = ['%EA%B7%BC%EB%A1%9C기준법%20시행령', encodeURIComponent('근로기준법 시행령'), '근로기준법%20시행령'].map((name) => base + name + '&joNo=003000');
+    for (const url of names) await new Promise((done) => execFile(process.execPath, [TOOL, 'fetch', path.join(dir, 'items.json'), url], { cwd: ROOT, env: ENV, encoding: 'utf8' }, done));
+    assert.deepEqual(seen, names.map(() => '/x?lsNm=' + encodeURIComponent('근로기준법 시행령') + '&joNo=003000'), '보내는 주소는 모두 인코딩한 것임');
+    assert.equal(fs.readdirSync(path.join(dir, 'raw')).length, 1, '세 꼴이 한 글임');
+  } finally { server.close(); }
+});
