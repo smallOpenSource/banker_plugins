@@ -11,7 +11,7 @@ import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts
 import { OPEN_SIDE, lookAtRun, lookAtWatch, sheetSize } from "./lens.mjs";
 import * as measure from "./measure.mjs";
 import { DEVICES, film, keyOf, leftFor } from "./player.mjs";
-import { cellsOf, doubt, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteDenied, noteDoubt, noteMeasured, noteShown, noteWritten, outcome, pairHint, weigh, reportText, sendLines, verdictProblem } from "./report.mjs";
+import { cellsOf, doubt, freshen, hiddenHint, lapse, lookOutcome, lookProblem, measuredWords, noteDenied, noteDoubt, noteMeasured, noteShown, noteWritten, outcome, pairHint, weigh, reportText, sendLines, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
 import { PLAYS, closeShape, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, touchesOf, waysOf, workOn } from "./work.mjs";
 
@@ -649,7 +649,7 @@ function pairGame(list, { controls = [shot(quiet), shot(quiet)], probe = false, 
   const state = { target: "x", devices: { pc: { drawn: 100, play }, phone: { drawn: 100, play } }, enter: { pc: { ok: true, acts: [], play }, phone: { ok: true, acts: [], play } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] };
   rows.forEach((row, i) => waysOf(row, p, state).forEach((w) => {
     Object.assign(state.runs, { [w.id]: list[i][1] });
-    state.controls[controlId(w)] = controls;
+    state.controls[controlId(w)] = typeof controls === "function" ? controls(w) : controls;
     state.probes[w.id] = { ok: true, tried: [{ name: "화면을 한 번 누른 뒤 " + w.name, changed: probe }] };
     state.sheets[w.id] = { ok: true, sheets: [{ file: `${row.n}.jpg`, code: row.code }] };
   }));
@@ -699,6 +699,43 @@ test("화소 재기가 틀릴 수 있거나 짝이 없는 줄에는 끼어들지
   const wall = [RIGHT, [went(144, 0, { x0: 420, y0: 640, x1: 516, y1: 672 }), went(144)]];
   assert.match(pairGame([[LEFT, STILL, unsure], wall, [{ drag: [[640, 660], [500, 660]] }, [went(-40), went(-40)]]]).first(), DENIED, "다른 조작으로 왼쪽으로 간 것은 자리가 있는 것");
   assert.match(pairGame([[LEFT, STILL, unsure], [{ ...RIGHT }, pair[1], { device: "phone", do: { drag: [[300, 660], [440, 660]] } }]]).first(), /^$|셋 이상/, "다른 기기의 줄은 짝이 아님");
+});
+// 2026-12-28 Rocky 8 세션(271r): 0.8초 방법만 "가렸을 수 있음" 이라 앞뒤 칸을 모델에게 맡겼더니, 그대로인 막대를 "x≈105", "x≈92", "약 13 화소 왼쪽으로 옮긴 뒤 멈춤" 이라고 적음
+const wide = (...at) => { const on = Array(1600).fill("0"); for (const i of at) on.fill("1", i, i + 4); return { ok: true, active: on.join(""), last: on.join(""), cols: 40, rows: 40, scale: 1 }; };
+const CALM = [wide(), wide()], RAIN = [wide(0), wide(30)], SAID13 = "막대가 거의 움직이지 않음(약 13 화소 왼쪽으로 옮긴 뒤 멈춤). 오른쪽 키는 0.8초에 144 화소 움직임";
+const sailed = () => ({ ...wide(1210), moved: { dx: 144, dy: 0, from: { x0: 592, y0: 640, x1: 688, y1: 672 } } }), rained = (longest) => (w) => (w.acts[0].ms > longest ? CALM : RAIN);
+const guessed = { verdict: "결함", before: "막대 x≈105 (그림 패널 눈금)", after: "x≈92 로 약간 옮겨 간 뒤 멈춤", because: SAID13 };
+test("같은 키를 do 만큼은 누른 다른 방법이 가림 없이 그대로면 가려진 줄로 보지 않음: 앞뒤 칸과 근거를 스크립트가 채우고 짝도 견줌", () => {
+  const game = (row, calm = 1000) => pairGame([[LEFT, CALM, { more: [{ key: "ArrowLeft", ms: 1500 }], ...row }], [RIGHT, [sailed(), sailed()]]], { controls: rained(calm) });
+  const text = game(guessed).report();
+  assert.match(text, /실제 결함: 1건[^]*앞 그림: 조작하기 전\n[^]*뒤 그림: 조작하기 전과 같음/);
+  assert.doesNotMatch(text, /x≈|13 화소|가렸을 수 있음/);
+  assert.match(game({ verdict: "됨", because: SAID13 }).report(), DENIED);
+  assert.deepEqual(cellsOf(game(guessed, 9000).outs()[0]), ["", ""], "두 방법 다 가려짐");
+  const short = pairGame([[LEFT, CALM, { ...guessed, more: [{ key: "ArrowLeft", ms: 300 }] }], [RIGHT, [sailed(), sailed()]]], { controls: (w) => (w.acts[0].ms < 500 ? CALM : RAIN) });
+  assert.deepEqual(cellsOf(short.outs()[0]), ["", ""], "더 짧게 누른 것이 그대로인 것으로는 모름");
+  const spots = pairGame([[{ tap: [500, 500] }, CALM, { ...guessed, more: [{ tap: [600, 500], ms: 1500 }] }]], { controls: rained(1000), guide: "탭하면 움직임" });
+  assert.deepEqual(cellsOf(spots.outs()[0]), ["", ""], "다른 자리의 탭으로는 모름");
+});
+test("모두 가려진 줄: 스크립트가 재지 않은 자리와 거리를 두 번 돌려보내고, 그래도 남으면 그 칸을 가려져 재지 못함 으로 바꿔 실음. 수가 까닭의 전부인 됨 은 확인하지 못함", () => {
+  const game = (row) => pairGame([[LEFT, CALM, { ...guessed, ...row }], [RIGHT, [sailed(), sailed()]]], { controls: RAIN }), hidden = "저절로 움직이는 것에 가려져 재지 못함";
+  const bug = game({});
+  for (const time of [1, 2]) assert.match(bug.report(), /^before, after, because 에 적은 "x≈105", "x≈92", "13 화소" 는 스크립트가 잰 값이 아님/, String(time));
+  const text = bug.report();
+  assert.match(text, new RegExp(`실제 결함: 1건[^]*앞 그림: ${hidden}\n[^]*뒤 그림: ${hidden}\n[^]*근거: ${hidden}`));
+  assert.doesNotMatch(text, /x≈|13 화소/);
+  const works = game({ verdict: "됨" });
+  works.report(); works.report();
+  assert.match(works.report(), new RegExp(`실제 결함: 0건[^]*4번 줄 확인하지 못함: ${hidden}`));
+  const half = game({ before: "가운데", after: "가운데 그대로", because: "막대가 13px 갔다가 제자리로 돌아옴" });
+  half.report(); half.report();
+  assert.match(half.report(), new RegExp(`앞 그림: 가운데\n[^]*뒤 그림: 가운데 그대로\n[^]*근거: ${hidden}`), "수가 없는 칸은 그대로 둠");
+  assert.match(hiddenHint(game({}).outs()[0]), /좌표나 화소 수는 적지 않음/, "run 의 출력에도 미리 말함");
+  assert.equal(hiddenHint(game({}).outs()[1]), "");
+  const plainly = { before: "가운데", after: "가운데 그대로" };
+  for (const because of ["막대가 가운데에 그대로 있음", "오른쪽 키는 144 화소 갔으나 왼쪽은 그대로임", "0.8초 눌러도 가운데 그대로이고 5번 줄은 움직임"]) assert.match(game({ ...plainly, because }).report(), /실제 결함: 1건/, because);
+  for (const because of ["막대가 (105, 92) 에 있음", "위치 105 에서 멈춤", "막대가 640→627 로 감", "831에서 1073으로 감", "92 지점에서 멈춤", "bar at x = 92"]) assert.match(game({ ...plainly, because }).report(), /잰 값이 아님/, because);
+  assert.doesNotMatch(pairGame([[LEFT, [sailed(), sailed()], guessed]], { controls: CALM }).report(), /잰 값이 아님/, "가려지지 않은 줄에는 묻지 않음");
 });
 test("진짜 명령으로: run 이 미리 알리고, report 가 두 번 돌려보낸 뒤 결함으로 실음. 방법을 더해도 돌려보낸 수를 잊지 않음", () => {
   const left = { n: 3, device: "pc", kind: "move", guide: 2, do: { ...LEFT }, expect: "왼쪽으로 감" }, right = { n: 4, device: "pc", kind: "move", guide: 2, do: { ...RIGHT }, expect: "오른쪽으로 감" }, f = folder("paired", { more: [left, right] }), file = join(tmp, "paired", "state.json");

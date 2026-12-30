@@ -113,14 +113,14 @@ setInterval(() => { if (!on) return; if (tick++ % 60 === 0) fruits.push({ x: [21
 })();
 </script>`;
 
-// 별이 떨어지는 옆에서 받침이 좌우로 가는 게임. 왼쪽 키를 누르는 동안 한 번에 left 화소씩 감. 0 은 듣지 않음(결함), 아주 작으면 받침 가장자리의 색만 옅게 달라짐
+// 한자리에서 깜박이는 별 옆에서 받침이 좌우로 가는 게임(떨어지는 별은 느린 PC 에서 판마다 다르게 찍혀 가려진 줄이 됨). 왼쪽 키를 누르는 동안 한 번에 left 화소씩 감. 0 은 듣지 않음(결함), 아주 작으면 받침 가장자리의 색만 옅게 달라짐
 const paddle = (left) => `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#0d1322;display:grid;place-items:center}</style><canvas id="c" width="450" height="800"></canvas><script>
-const g = document.getElementById("c").getContext("2d"), held = {}; let on = false, x = 180, y = 0;
+const g = document.getElementById("c").getContext("2d"), held = {}; let on = false, x = 180, tick = 0;
 onkeydown = (e) => { if (e.code === "Space") on = true; if (!held[e.code] && e.code === "ArrowLeft") x -= ${left}; held[e.code] = true; }; onkeyup = (e) => { held[e.code] = false; };
-setInterval(() => { if (!on) return; y = (y + 4) % 800; if (held.ArrowRight) x = Math.min(350, x + 3); }, 16);
+setInterval(() => { if (!on) return; tick++; if (held.ArrowRight) x = Math.min(350, x + 3); }, 16);
 (function draw() {
   g.fillStyle = "#16203a"; g.fillRect(0, 0, 450, 800); g.fillStyle = "#e8ecf6"; g.font = "bold 24px sans-serif";
-  if (!on) g.fillText("Press Space to start", 90, 300); else { g.fillText("SCORE 0", 16, 36); g.fillStyle = "#ffd75e"; g.fillRect(400, y, 20, 20); g.fillStyle = "#5aa9ff"; g.fillRect(x, 700, 96, 24); }
+  if (!on) g.fillText("Press Space to start", 90, 300); else { g.fillText("SCORE 0", 16, 36); g.fillStyle = tick % 24 < 12 ? "#ffd75e" : "#5a4a1e"; g.fillRect(400, 300, 20, 20); g.fillStyle = "#5aa9ff"; g.fillRect(x, 700, 96, 24); }
   requestAnimationFrame(draw);
 })();
 </script>`;

@@ -1,7 +1,7 @@
 // report.mjs - 잰 값을 말로 옮기고, 모델이 적은 판정을 잰 값과 그림의 CODE 에 견줘 본 뒤 보고 글을 냄
 import path from 'node:path';
 import { LOOKS, VERDICTS, actName, filled, isReason, keySaid, list, playsIn, shortName, unreadParts, wayName } from './plan.mjs';
-import { DEVICES, kindOf } from './player.mjs';
+import { DEVICES, kindOf, lengthOf } from './player.mjs';
 import { START_SHARE, controlId, filmLength, freezes, hungIn, idleHangs, judge, lookId, touchesOf, waysOf } from './work.mjs';
 
 const good = (v) => list(v).filter((r) => r.ok);
@@ -19,6 +19,11 @@ function watched(way, state) {
 function pressed(way, state) {
   const probe = state.probes[way.id], ready = good(state.runs[way.id]).length > 1 && good(state.controls[controlId(way)]).length > 0;
   return { way, ready, outside: ready && good(state.runs[way.id]).every((r) => r.outside), j: ready ? judge(way, state) : null, tried: probe && probe.ok ? probe.tried : [], sheets: list(state.sheets[way.id] && state.sheets[way.id].sheets) };
+}
+/** 같은 키를 do 만큼은 누른 다른 방법이 가려지지 않고 그대로면, 가렸을 수 있다던 방법도 그대로로 봄. 탭과 끌기는 방법마다 자리가 달라 빼 둠 */
+function unveil(row, done) {
+  const clear = row.do.key && done.some(({ way, j }) => j && j.changed === false && !j.veiled && !j.hits && !j.faint && lengthOf(way.acts[0]) >= lengthOf(row.do));
+  return clear ? done.map((d) => (d.j && d.j.changed === false ? { ...d, j: { ...d.j, veiled: false } } : d)) : done;
 }
 /** 조작 앞뒤가 그대로이거나 페이지만 밀린 방법 */
 const unmoved = (d) => Boolean(d.j) && (d.j.changed === false || Boolean(d.j.scrolled));
@@ -53,7 +58,7 @@ function mustSee(score, ready, main) {
 export function outcome(row, plan, state) {
   const ways = waysOf(row, plan, state), enter = state.enter[row.device], score = row.kind === 'score';
   if (!ways) return { row, blocked: true, ways: [], sheets: [], failed: Boolean(enter && enter.error), why: (enter && enter.error) || '', tried: (enter && enter.tried) || [] };
-  const done = ways.map((w) => (score ? watched(w, state) : pressed(w, state))), ready = done.filter((d) => d.ready);
+  const done = score ? ways.map((w) => watched(w, state)) : unveil(row, ways.map((w) => pressed(w, state))), ready = done.filter((d) => d.ready);
   const failed = ways.flatMap((w) => [...list(state.controls[controlId(w)]), ...list(state.runs[w.id])]).filter((r) => !r.ok).map((r) => r.error);
   const still = ways.find((w) => idleHangs(w, state)), idle = Boolean(still), frozen = still || ways.find((w) => freezes(w, state)), froze = Boolean(frozen);
   const stuck = frozen || ways.find((w) => hungIn(w, state)), hung = idle ? idleHangs(still, state) : stuck ? hungIn(stuck, state) : 0;
@@ -317,13 +322,35 @@ export function pairHint(o, outs, state) {
 }
 /** 그 조작으로 움직였다는 말. "움직이지 않음", "옮겨 가지 못함" 은 아님 */
 const saysMoved = (r) => /움직|이동|옮겨|옮긴|moved?\b/i.test([r.because, r.again].join(' ').replace(/(?:안|못)\s*(?:움직|이동|옮)[가-힣]*|(?:움직|이동|옮)[가-힣]*(?:\s+[가-힣]+){0,2}\s*(?:않|없|못|안)[가-힣]*/g, ' '));
+// 모델이 적은 자리와 거리: "x≈105", "(640, 660)", "13 화소", "20px", "92 지점", "640→448"
+const PLACES = /(?<![A-Za-z])[xy]\s*(?:좌표|축|값)?(?:는|은|가|이)?\s*[≈~=:]?\s*(?:약\s*)?\d+|\(\s*\d+\s*,\s*\d+\s*\)|(?:좌표|눈금|위치)\s*(?:약\s*)?\d+|\d+(?:\.\d+)?\s*(?:화소|픽셀|px|pixels?|지점|부근|근처|만큼)|\d{2,}\s*(?:→|->|에서)\s*\d{2,}/gi;
+const NOTES = ['before', 'after', 'because', 'again'], VEILED = '저절로 움직이는 것에 가려져 재지 못함';
+/** 해 본 방법에 가려졌을 수 있는 것이 남은 조작 줄 */
+const hiddenRow = (o) => o.row.kind !== 'score' && !o.lapsed && !o.froze && !o.left && o.changed === false && o.ways.some((d) => d.j.veiled);
+export const hiddenHint = (o) => (hiddenRow(o) ? '저절로 움직이는 것이 가려 자리와 거리를 재지 못했음. 앞뒤 칸과 because 에는 그림에서 본 것을 낱말로만 적고(예: "가운데", "가운데 그대로") 좌표나 화소 수는 적지 않음' : '');
+/** 가려져 재지 못한 조작 줄에 모델이 적은, 스크립트가 재지도 넣지도 않은 자리와 거리 [[칸, 글]]. 다른 줄에서 잰 거리와 그 줄에 넣은 자리는 받음 */
+function inventedIn(o, outs) {
+  if (!hiddenRow(o)) return [];
+  const numbers = (text) => text.match(/\d+(?:\.\d+)?/g) || [], known = new Set(numbers(o.tried.join(' ')).concat(outs.filter((x) => x.ways.length && x.row.kind !== 'score').flatMap((x) => (measuredWords(x).match(/\d+ 화소/g) || []).flatMap(numbers))));
+  return NOTES.flatMap((k) => (String(o.row[k] ?? '').match(PLACES) || []).filter((text) => !numbers(text).every((n) => known.has(n))).map((text) => [k, text.trim()]));
+}
+/** 재지 못한 자리와 거리를 적은 줄: REASKS 번까지 지우라고 돌려보내고, 그래도 남은 칸은 통째로 바꿔 실음. 까닭까지 그 수였던 됨 은 근거가 없으니 확인하지 못함 */
+function unnumber(o, outs, spent) {
+  const found = inventedIn(o, outs), { row } = o, bad = new Set(found.map(([k]) => k));
+  if (!found.length) return o;
+  if (!spent) return { ...o, denial: [...bad].join(', ') + ' 에 적은 ' + [...new Set(found.map(([, text]) => '"' + text + '"'))].join(', ') + ' 는 스크립트가 잰 값이 아님. 이 줄은 저절로 움직이는 것이 가려 자리와 거리를 재지 못했음. 그림을 다시 열어 조작한 것의 앞뒤 자리를 견주고, 수를 지우고 본 것만 낱말로 적음(예: "가운데", "가운데 그대로")' };
+  for (const k of bad) row[k] = VEILED;
+  const groundless = row.verdict === VERDICTS[0] && !['because', 'again'].some((k) => !bad.has(k) && filled(row[k]));
+  if (groundless) Object.assign(row, { verdict: VERDICTS[2], because: VEILED });
+  return { ...o, worn: [], lapsed: groundless, basis: bad.has('because') || groundless ? VEILED : o.basis };
+}
 /** 잰 것이 결함을 가리키는데 다르게 판정한 줄에 denial(돌려보낼 말)을 더함. 같은 촬영에서 REASKS 번 돌려보낸 뒤에는 잰 것을 앞세움:
  * 됨 이나 움직였다는 까닭은 화소와 맞지 않으니 결함으로 싣고(overruled), 다른 까닭으로 확인하지 못한 줄은 그대로 두되 직접 확인할 것에 올림(pointed) */
 export function weigh(outs, state) {
   return outs.map((o) => {
-    const { row } = o, peer = [VERDICTS[0], VERDICTS[2]].includes(row.verdict) && pairOf(o, outs, state), was = (state.denied || {})[row.n];
-    if (!peer) return o;
-    if (!o.lapsed && !(was && was.film === filmOf(o) && was.times >= REASKS)) return { ...o, denial: pairHint(o, outs, state) };
+    const { row } = o, peer = [VERDICTS[0], VERDICTS[2]].includes(row.verdict) && pairOf(o, outs, state), was = (state.denied || {})[row.n], spent = Boolean(was) && was.film === filmOf(o) && was.times >= REASKS;
+    if (!peer) return unnumber(o, outs, spent);
+    if (!o.lapsed && !spent) return { ...o, denial: pairHint(o, outs, state) };
     if (open(row) && !saysMoved(row)) return { ...o, pointed: peer };
     Object.assign(row, { verdict: VERDICTS[1], because: '', again: '' });
     return { ...o, worn: [], overruled: peer, basis: '판정은 잰 값으로 정함. ' + stillWords(o) + '. 같은 기기의 ' + pairWords(peer) };
