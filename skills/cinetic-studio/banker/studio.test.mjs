@@ -384,7 +384,7 @@ test("묻지 않은 관문 바로 뒤의 답은 한 번 돌려보내고, 부탁 
   has(music("--in-request", "없음"), 2);
   has(k.cmd("approve", "--gate", "pictures", "--shown", "edit.json", "--in-request", "네"), 2, "music 에만");
   const c = k.cmd("check", "film.mp4");
-  has(k.cmd("report", "film.mp4", "--verdict", verdict(number(c.out))), 0, /완료\. 승인받지 않은 관문: 장면 그림\. 부탁 글대로 한 관문: 음악\r?\n/, "음악: 부탁 글에 있음. 부탁 글의 말: 소리 없이 가도 됨");
+  has(k.cmd("report", "film.mp4", "--verdict", verdict(number(c.out))), 0, /완료\. 승인받지 않은 관문: 장면 그림\. 부탁 글대로 한 관문: 음악\r?\n/, "음악: 부탁 글에 있음. 부탁 글에서 옮긴 뜻(글자 그대로가 아닐 수 있음): 소리 없이 가도 됨");
 });
 
 test("verify.md 는 만든 그림만 말하고, 목록에 없는 그림은 완료를 막지 않는다", (t) => {
@@ -405,6 +405,43 @@ test("verify.md 는 만든 그림만 말하고, 목록에 없는 그림은 완�
   n = number(k.cmd("check", "film.mp4").out);
   assert.ok(form(10).includes("`join` 그림에서 앞뒤가") && !form(10).includes("판정하지 않음"), form(10));
   has(k.cmd("report", "film.mp4", "--verdict", verdict(n, undefined, "이음매 그림")), 1, "열지 않은 그림이 남음(이음매 그림)");
+});
+
+test("원본이 묻는 말은 모두 한국어로 보이고, 모르는 말은 원문 그대로 둔다", (t) => {
+  if (!needPython(t, PY)) return;
+  const source = readFileSync(join(HERE, "..", "scripts", "review.py"), "utf8");
+  const asked = [...source.matchAll(/questions\.append\(\s*\[[^\n]*?"([^"]+[.?])"\]/g)].map((m) => m[1]);
+  assert.equal(asked.length, source.match(/questions\.append\(/g).length);
+  const k = kit(t, { questions: [...asked, "A new question?"].map((q, i) => [i, q]) });
+  const r = k.story();
+  has(r, 0, "글자가 읽을 만큼 오래 또렷한가", "A new question?");
+  for (const q of asked) assert.ok(!r.out.includes(q), q);
+  k.all();
+  const c = k.cmd("check", "film.mp4"), keys = [...c.out.matchAll(/q\d+-[0-9a-f]{6}/g)].map((m) => m[0]);
+  k.put("answers.json", Object.fromEntries(keys.map((key) => [key, "그림을 열어 봄"])));
+  const again = k.cmd("check", "film.mp4"), last = k.cmd("report", "film.mp4", "--verdict", verdict(number(again.out)));
+  has(last, 0, `까닭을 적고 넘긴 것: ${asked.length}번 장: A new question? 까닭: 그림을 열어 봄`, "글자가 읽을 만큼 오래 또렷한가 까닭: 그림을 열어 봄");
+  for (const q of asked) assert.ok(!last.out.includes(q), q);
+});
+
+test("다시 만드는 명령은 새 영상 이름 하나를 받는 rebuild.py 가 있을 때만 나온다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  const v = verdict(number(k.cmd("check", "film.mp4").out)), say = (...texts) => has(k.cmd("report", "film.mp4", "--verdict", v), 0, ...texts);
+  say("다시 만드는 명령: 없음. 영상 폴더에 rebuild.py 가 없음");
+  const main = "import sys\nname = sys.argv[1] if len(sys.argv) > 1 else 'a.mp4'\n";
+  const parse = (...rows) => ["import argparse, sys", "p = argparse.ArgumentParser()", ...rows, "p.parse_args(sys.argv[1:])"].join("\n");
+  for (const bad of ["print(1)", "import sys\nsys.argv[1], sys.argv[2]", "import sys\nsys.argv[2]", "import sys\nsys.argv[1:]", "def (", parse("p.add_argument('a')", "p.add_argument('b')"), parse("p.add_argument('a')", "p.add_argument('--fps', required=True)"), parse("p.add_argument('--out')")]) {
+    k.put("rebuild.py", bad);
+    say("다시 만드는 명령: 없음. rebuild.py 가");
+  }
+  for (const good of [main, parse("p.add_argument('out')", "p.add_argument('--threads', type=int)")]) {
+    k.put("rebuild.py", good);
+    say(/다시 만드는 명령\(돌려 보지 않음\): .* -B -X utf8 .*rebuild\.py.*film-rebuild\.mp4/);
+  }
+  k.put("film-rebuild.mp4", "old");
+  say(/film-rebuild-2\.mp4/);
 });
 
 test("깨진 기록과 답 파일은 추적 글 없이 종료 2 로 끝난다", (t) => {

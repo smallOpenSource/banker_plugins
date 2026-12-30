@@ -9,6 +9,7 @@
 """
 
 import argparse
+import ast
 import glob
 import hashlib
 import json
@@ -94,8 +95,25 @@ TOGETHER = 30  # 묻지 않았다고 적은 지 이만큼(초) 안에 다른 관
 WAYS = {
     "answer": ("승인받음", "사용자의 답"),
     "unasked": ("승인받지 않음", "까닭"),
-    "request": ("부탁 글에 있음", "부탁 글의 말"),
+    "request": ("부탁 글에 있음", "부탁 글에서 옮긴 뜻(글자 그대로가 아닐 수 있음)"),
     "doubt": ("승인받지 않음", "답으로 볼 수 없는 말"),
+}
+# review.py 가 편집표를 보고 묻는 말. 여기 없는 말은 원문 그대로 보인다
+QUESTIONS = {
+    "Try this phrase on mute. Are any of its words already familiar?": "소리 없이 이 문구를 읽어 볼 것. 읽을 시간이 짧은데 이미 익숙한 낱말이 있는가",
+    "What should the eye follow through this contact?": "이 이음매에서 눈이 무엇을 따라가야 하는가",
+    "Is this a walkthrough? Could the result leave the interface?": "화면을 차례로 훑는 설명인가. 결과를 화면 밖으로 꺼내 보일 수 있는가",
+    "Which of these lines changes the picture as it reads?": "이 문구들 가운데 읽히는 동안 그림을 바꾸는 것은 무엇인가",
+    "What idea does the object reveal with each change of view?": "보는 각도가 바뀔 때마다 물체가 어떤 뜻을 드러내는가",
+    "What visible detail links this beat to the next?": "이 묶음과 다음 묶음을 잇는, 눈에 보이는 것은 무엇인가",
+    "Try this join with a fixed camera. What does the lens add?": "카메라를 고정하고 이 이음매를 볼 것. 카메라 움직임이 더하는 것은 무엇인가",
+    "Do the words stay clear long enough to read?": "글자가 읽을 만큼 오래 또렷한가",
+    "Does this effect need a full second away from the task?": "이 효과가 할 일을 떠나 1초를 넘게 쓸 만한가",
+    "Could the viewer see this change happen in the product?": "이 변화를 제품 안에서 일어나는 것으로 보일 수 있는가",
+    "Does the final frame identify the product?": "마지막 장만 보고 어떤 제품인지 알 수 있는가",
+    "Does the mark stay visible through the last frame?": "상표가 마지막 장까지 보이는가",
+    "Check the settled mark and the last sound.": "멈춘 상표와 마지막 소리를 확인할 것",
+    "What connects this stretch to the product?": "이 구간은 제품과 어떻게 이어지는가",
 }
 # 확인하는 에이전트가 여는 그림의 종류, 그림마다 든 것, 한글로 부르는 말
 LOOKS = {
@@ -195,15 +213,13 @@ def quote(word):
     return '"%s"' % word if WINDOWS else shlex.quote(word)
 
 
-def line_for(*args):
-    head = [
-        Path(sys.executable).as_posix(),
-        "-B",
-        "-X",
-        "utf8",
-        (HERE / "studio.py").as_posix(),
-    ]
+def python_line(script, *args):
+    head = [Path(sys.executable).as_posix(), "-B", "-X", "utf8", script.as_posix()]
     return " ".join(quote(a) for a in head + list(args))
+
+
+def line_for(*args):
+    return python_line(HERE / "studio.py", *args)
 
 
 def own_folder(parent, name):
@@ -539,6 +555,10 @@ def question_key(row):
     return "q%d-%s" % (row[0], hashlib.sha256(row[1].encode("utf-8")).hexdigest()[:6])
 
 
+def in_korean(question):
+    return QUESTIONS.get(question, question)
+
+
 def story(a, folder):
     """편집표를 원본의 검사에 한 번 넣어 보고, 승인할 값을 모은다."""
     if not re.match(r"^[1-9]\d*x[1-9]\d*$", a.size or "") or not a.fps or not a.seconds:
@@ -574,7 +594,7 @@ def story(a, folder):
     )
     if code != 0:
         raise Stop(2, "편집표를 읽지 못함: %s" % text.strip()[-400:])
-    asks = [(question_key(q), q[1]) for q in json.loads(text)["questions"]]
+    asks = [(question_key(q), in_korean(q[1])) for q in json.loads(text)["questions"]]
     if asks:
         print(
             "편집표를 본 질문. %s 에 열쇠마다 답 한 줄을 적어 둘 것(편집표가 바뀌면 열쇠도 바뀜):"
@@ -809,7 +829,7 @@ def judge(got, plan, silent):
         "거의 멈춘 화면. 일부러 둔 것인가",
     )
     asks += [
-        (question_key(q), "%d번 장: %s" % (q[0], q[1]))
+        (question_key(q), "%d번 장: %s" % (q[0], in_korean(q[1])))
         for q in got.get("edit", {}).get("questions", [])
     ]
     return flaws, asks
@@ -1247,6 +1267,46 @@ def review_line(state, verdict, alone):
     return "- 확인 판정: %s" % (had or "받지 않음. 독립 검토 없음. 까닭: %s" % alone)
 
 
+def takes_one_name(path):
+    """rebuild.py 가 새 영상 이름 하나만 받는지. 돌리지 않고 글로만 보고, 알 수 없으면 아니라고 한다."""
+    try:
+        nodes = list(ast.walk(ast.parse(path.read_bytes())))
+    except (OSError, SyntaxError, ValueError):
+        return False
+    names, spots = 0, set()
+    for node in nodes:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr == "add_subparsers":
+                return False
+            if node.func.attr == "add_argument" and node.args:
+                if not str(getattr(node.args[0], "value", "-")).startswith("-"):
+                    names += 1
+                elif any(k.arg == "required" for k in node.keywords):
+                    return False
+        elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute):
+            if node.value.attr == "argv":
+                spots.add(getattr(node.slice, "value", None))
+    return names == 1 if names else spots - {0} == {1}
+
+
+def rebuild_line(folder, movie):
+    script = folder / "rebuild.py"
+    if not script.is_file():
+        return "- 다시 만드는 명령: 없음. 영상 폴더에 rebuild.py 가 없음"
+    if not takes_one_name(script):
+        return (
+            "- 다시 만드는 명령: 없음. rebuild.py 가 새 영상 이름 하나를 받는 꼴이 아님"
+        )
+    stem, n = Path(movie).stem + "-rebuild", 1
+    new = folder / (stem + ".mp4")
+    while os.path.lexists(str(new)):
+        n += 1
+        new = folder / ("%s-%d.mp4" % (stem, n))
+    return "- 다시 만드는 명령(돌려 보지 않음): %s" % python_line(
+        script, new.as_posix()
+    )
+
+
 def film_lines(folder, state, verdict, alone):
     now = state["check"]
     got = now["facts"]
@@ -1274,6 +1334,7 @@ def film_lines(folder, state, verdict, alone):
         "- 검사 폴더: %s. 작업용이므로 영상과 함께 넘기지 않음"
         % (folder / "studio" / now["home"]).as_posix()
     )
+    rows.append(rebuild_line(folder, now["movie"]))
     return rows
 
 
@@ -1357,7 +1418,8 @@ def parser():
     who.add_argument("--answer", help="보인 파일을 본 뒤에 사용자가 한 말")
     who.add_argument("--unasked", help="묻지 않은 까닭. 보고 첫 줄에 드러남")
     who.add_argument(
-        "--in-request", help="music: 처음 부탁 글에서 음악이나 소리 없음을 정한 말"
+        "--in-request",
+        help="music: 음악이나 소리 없음을 정한 대목을 부탁 글에서 글자 그대로 옮김",
     )
     p.add_argument("--size", help="story: 가로x세로")
     p.add_argument("--fps", type=float, help="story: 초당 장 수")
