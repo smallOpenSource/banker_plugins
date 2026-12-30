@@ -833,3 +833,85 @@ test("Codex: the plan written, then the words of codex-plan.md filled in for eac
   skill(build, "ralph");
   assert.match(build.now(), /ralph 는 이미 불렀으니 다시 부르지 않음\. 이 세션이 시작한 실행이 없음\. 지금 `node "[^"]+gate-evidence\.mjs" init --cwd "[^"]+"` 를 돌리고[^\n]*ralph-state\.mjs" start --dir "<g>"/);
 });
+
+// ── what the record of a consent on the plan may not say ─────────────────────
+
+const put = (c, name, body) => { const file = join(c.dir, name); writeFileSync(file, JSON.stringify(body)); return file; };
+const consent = (c, more = {}, note = "Architect CLEAR, Critic APPROVE") => event(c, "--stage", "plan", "--status", "note", "--file", put(c, ".event.json", { verdict: { by: c.codex ? "banker-plan" : "ralplan", result: "APPROVE", note }, ...more }));
+const WAITING = { checklist: [{ item: "목업과 구현, 수용 시험 미실행", why: "이번 턴에서 아직 도달하지 않음" }] };
+
+for (const codex of [false, true]) {
+  test(`work whose turn has not come is sent back twice, then taken (${codex ? "Codex" : "Claude Code"})`, () => {
+    const c = chain("plan", { codex });
+    const first = consent(c, WAITING, "합의함. ralph-qa 계획 검토는 미실행");
+    assert.equal(first.code, 2);
+    assert.match(first.err, /하지 않은 일로 적었습니다\(시험, 목업, 구현, ralph-qa 의 계획 검토\)/);
+    assert.match(first.err, /그 항목과 문장만 빼고[^\n]*많아야 2번, 지금 1번째/);
+    assert.ok(existsSync(join(c.dir, ".event.json")), "the file is there to be put right");
+    assert.match(consent(c, WAITING).err, /지금 2번째/);
+    assert.equal(consent(c, WAITING).code, 0, "there is an end to it");
+  });
+}
+
+test("what is really left out, a stop and a skipped stage may say so", () => {
+  const c = chain("plan");
+  assert.equal(consent(c, { checklist: [{ item: "OS 시험 미검증: linux", why: "--boxes=none" }, { item: "웹 조사를 하지 않음", why: "--skip=research" }] }).code, 0);
+  const user = chain("plan", { auto: false });
+  assert.equal(event(user, "--stage", "plan", "--status", "stopped", "--file", put(user, ".event.json", { reason: "사용자가 멈추라고 함", ...WAITING })).code, 0);
+  const less = chain("plan"), run = join(less.dir, "run.json");
+  writeFileSync(run, JSON.stringify({ ...JSON.parse(readFileSync(run, "utf8")), skip: ["mock"] }));
+  assert.equal(consent(less, { checklist: [{ item: "목업 미실행" }] }).code, 0);
+});
+
+/** The reviewers of a plan, one after the other: [who, line, start, end] in seconds from now. */
+function reviewed(c, ...seats) {
+  const later = (s) => new Date(Date.now() + s * 1000).toISOString(), write = (file, rows) => writeFileSync(file, rows.map((r) => `${JSON.stringify(r)}\n`).join(""));
+  if (c.codex) told(c, "", { command: "cat /x/ralph-qa/references/codex-plan.md" }, "# x");
+  else told(c, "Skill", { skill: "oh-my-claudecode:ralplan" }, "ok");
+  const dir = c.codex ? join(c.record, "..") : join(c.record.replace(/\.jsonl$/, ""), "subagents");
+  mkdirSync(dir, { recursive: true });
+  seats.forEach(([who, line, from, to], i) => {
+    if (c.codex) {
+      const round = 1 + seats.slice(0, i).filter((s) => s[0] === who).length;
+      write(join(dir, `rollout-s${i}.jsonl`), [{ type: "session_meta", timestamp: later(from), payload: { id: `s${i}`, session_id: ME, parent_thread_id: ME, agent_path: `/root/plan_${who}_r${round}` } },
+        { type: "event_msg", timestamp: later(to), payload: { type: "task_complete", last_agent_message: line } }]);
+      return;
+    }
+    const row = (s, type, text) => ({ timestamp: later(s), type, message: { id: `m${i}`, role: type, content: [{ type: "text", text }] } });
+    writeFileSync(join(dir, `agent-r${i}.meta.json`), JSON.stringify({ agentType: `oh-my-claudecode:${who}`, description: `${who} ${i}` }));
+    write(join(dir, `agent-r${i}.jsonl`), [row(from, "user", "x"), row(to, "assistant", line)]);
+  });
+  return c;
+}
+const [CLEAR, ITERATE, APPROVE] = ["architectStatus: CLEAR", "VERDICT: ITERATE", "VERDICT: APPROVE"];
+const ROUND1 = [["architect", CLEAR, 1, 5], ["critic", ITERATE, 2, 6]];
+
+for (const codex of [false, true]) {
+  test(`a plan mended after ITERATE and shown to the Critic alone is no consent: twice sent back, then taken and told (${codex ? "Codex" : "Claude Code"})`, () => {
+    const c = reviewed(chain("plan", { codex }), ...ROUND1, ["critic", APPROVE, 8, 9]);
+    assert.match(c.now(), /뒤에 고친 계획을 Critic 만 다시 봤음\. 같은 계획을 Architect 에게도 보임/);
+    for (const nth of [1, 2]) {
+      const { code, err } = consent(c);
+      assert.equal(code, 2);
+      assert.match(err, new RegExp(`모두 다시 봐야 합니다\\([^)]*지금 ${nth}번째\\)[^]*"VERDICT: ITERATE" 뒤에 고친 계획을 Critic 만`));
+    }
+    assert.equal(consent(c).code, 0);
+    assert.match(human(c), /고친 계획을 Architect 에게 다시 보이지 않고 합의로 적음\. 까닭: 검토자의 기록에 /);
+    const both = reviewed(chain("plan", { codex }), ...ROUND1, ["architect", CLEAR, 7, 9], ["critic", APPROVE, 8, 10]);
+    assert.match(both.now(), /Critic 이 승인했음/);
+    assert.equal(consent(both).code, 0, "both saw it");
+    assert.doesNotMatch(human(both), /다시 보이지 않고/);
+  });
+}
+
+test("the call for the Architect comes with it; asked after the Critic counts, and one round with no objection is a consent", () => {
+  const c = reviewed(chain("plan"), ...ROUND1, ["critic", APPROVE, 8, 9]), dir = join(c.repo, ".omc", "plans");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `ultra-chain-${c.dir.split(/[\\/]/).at(-1)}.md`), "# 계획\n");
+  const [call] = callsIn(consent(c).err);
+  assert.deepEqual([call.subagent_type, call.description], ["oh-my-claudecode:architect", "Architect 계획 검토 2회차"]);
+  assert.equal(consent(reviewed(chain("plan"), ...ROUND1, ["critic", APPROVE, 8, 9], ["architect", CLEAR, 10, 11])).code, 0);
+  assert.equal(consent(reviewed(chain("plan"), ["architect", CLEAR, 1, 5], ["critic", APPROVE, 2, 6])).code, 0);
+  assert.equal(consent(reviewed(chain("plan"), ["critic", ITERATE, 1, 3], ["architect", CLEAR, 2, 5], ["critic", APPROVE, 8, 9])).code, 2, "an Architect that was at work already saw the plan of before");
+  assert.equal(consent(chain("plan")).code, 0, "no reviewer on record: nothing can be told");
+});

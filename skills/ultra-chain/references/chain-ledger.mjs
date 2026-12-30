@@ -30,7 +30,8 @@
 // `init` have no reason on the checklist: chain-early.mjs. The visual stage also does not end while a mock page
 // changed after its approval has no reason on the checklist. The interview is sent back twice at most for a spec that does
 // not have its form: chain-spec.mjs. The mock is sent back twice at most for output lines no expected file has, or an
-// expected output it does not show: chain-frame.mjs. A critic round of the build stage takes its seats' verdicts
+// expected output it does not show: chain-frame.mjs. A record that puts down a later work as not done yet is sent back twice at
+// most (chain-facts.mjs), and so is a consent on a plan that only the Critic saw again (chain-resume.mjs). A critic round of the build stage takes its seats' verdicts
 // from their sub-agents' own answers: critic-seats.mjs; a round whose seats it cannot tell apart is sent back four
 // times at most, with what to do next. An --auto run that stops a stage with nothing of it done is sent back twice
 // a step at most, each time with another way on (stepOf), and never once a stop has been offered; a stage that can still
@@ -50,7 +51,7 @@ import { recentAgents, settleCritic } from "./critic-seats.mjs";
 import { freeHand, interviewOpen, interviewWays, planLeft, readHand, researchWays, seatCalls, workMark } from "./chain-resume.mjs";
 import { draftText, modesOn, ralphBaselined, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
 import { beginRalph, finishRalph, openRalph } from "./chain-ralph.mjs";
-import { baselineStands, buildFacts, settledWords } from "./chain-facts.mjs";
+import { baselineStands, buildFacts, notYet, settledWords } from "./chain-facts.mjs";
 import { saidSo, skipsIn, unsaid, userWords } from "./chain-said.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
 import { compareExpected, isOutput } from "./chain-compare.mjs";
@@ -588,6 +589,44 @@ function mockChecklist(dir, events) {
   return gap ? [{ item: "목업과 기대 파일이 어긋난 채 남음", ref: "mock/", why: `${oneLine(gapWords(gap), 600)}. 이 글은 실제 출력으로 바뀌지 않으므로 "실제" 그림에 있어도 실제 출력이 아니고, 시각 판정이 가리지 못함` }] : [];
 }
 
+// Work whose turn has not come is no matter for a person: "ralph-qa 계획 검토 미실행" stood in a last answer long after its APPROVE.
+// So it is sent back while the chain goes on, WAIT_BACKS times a stage; a stop may say it, and so may a run that skips the work.
+const WAIT_BACKS = 2;
+const WORK_NAME = { planQa: "ralph-qa 의 계획 검토", qa: "ralph-qa 의 검토", critic: "critic 좌석", visual: "시각 검토", tests: "시험", mock: "목업", build: "구현" };
+function checkWaiting(dir, event, meta) {
+  if (!meta?.gated || halts(event) || event.status === "skipped") return;
+  const { stage } = event, skips = skipsOf(dir, meta), works = notYet(event).filter((w) => !skips.includes(w));
+  const { events } = readEvents(dir), nth = events.slice(freshFrom(stage, events)).filter((e) => e.stage === stage && e.waitBack).length + 1;
+  if (!works.length || nth > WAIT_BACKS) return;
+  appendLine(dir, { t: new Date().toISOString(), stage, status: "note", waitBack: nth });
+  throw new UsageError(`${stage} 의 ${event.status} 를 기록하지 않았습니다. 아직 차례가 오지 않은 일을 checklist 나 verdict.note 에 하지 않은 일로 적었습니다(${works.map((w) => WORK_NAME[w]).join(", ")}). 그 일을 마친 뒤의 최종 보고에 하지 않은 일로 남을 수 있습니다.\n`
+    + `[지금 할 일] 파일에서 그 항목과 문장만 빼고 같은 명령을 다시 돌림. 정말 하지 않을 일이면 남기고 why 에 하지 못하는 까닭을 적음(이 까닭으로 돌려보내는 것은 많아야 ${WAIT_BACKS}번, 지금 ${nth}번째)`);
+}
+
+// A plan mended after ITERATE goes back to both reviewers. One run showed it to the Critic alone, wrote so in its note, and the
+// consent was taken. By the reviewers' own answers, PLAN_BACKS times; then it is taken, and a person is told (aloneChecklist).
+const PLAN_BACKS = 2;
+const planBacks = (events) => events.slice(freshFrom("plan", events)).filter((e) => e.planBack).length;
+function seenAlone(dir, event, meta) {
+  if (!meta?.gated || event.stage !== "plan" || event.verdict?.result !== "APPROVE" || !GATES.plan.approvals[0].includes(event.verdict.by)) return null;
+  const { events } = readEvents(dir), hand = waysOf(dir, "plan", meta, events).seen();
+  if (!hand || !["ralplan", "codex-plan"].some((name) => hand.called(name))) return null;
+  const begun = sinceHalt("plan", events).find((e) => e.status === "started");
+  return begun ? planLeftOf({ dir, meta, codex: meta.runtime === "codex", since: Date.parse(begun.t), hand: () => hand }) : null;
+}
+// What the event then says of it: the session's record is read once, it can be large.
+function checkAlone(dir, event, meta) {
+  const left = seenAlone(dir, event, meta), nth = planBacks(readEvents(dir).events) + 1;
+  if (!left?.alone) return {};
+  if (nth > PLAN_BACKS) return { alone: left.alone };
+  appendLine(dir, { t: new Date().toISOString(), stage: "plan", status: "note", planBack: nth });
+  throw new UsageError(`plan 의 합의를 기록하지 않았습니다. 고친 계획은 Architect 와 Critic 이 모두 다시 봐야 합니다(이 까닭으로 돌려보내는 것은 많아야 ${PLAN_BACKS}번, 지금 ${nth}번째).\n[지금 할 일] ${left.text}`);
+}
+function aloneChecklist(events) {
+  const last = events.filter((e) => e.stage === "plan" && GATES.plan.approvals[0].includes(e.verdict?.by)).at(-1);
+  return last?.alone ? [{ item: "고친 계획을 Architect 에게 다시 보이지 않고 합의로 적음", ref: "03-plan.md", why: `검토자의 기록에 ${oneLine(last.alone, 100)} 의 반대 뒤 Critic 의 승인만 있고 Architect 의 답이 없음` }] : [];
+}
+
 // A stage that ralph-qa judged and that stops: the last answer has its declaration only when the report came in. One run
 // stopped without it, found no word of the five rounds in the finished text, and wrote an answer of its own. With --auto
 // the first stop that says there is no report is sent back too: that word was the easy way past this.
@@ -945,8 +984,9 @@ const interviewLeft = (c) => interviewWays(c.hand(), { interview: scriptOf("ultr
 
 // The plan of a ralplan already called: the one call that comes next (chain-resume.mjs), or the record of what was agreed on.
 const rqFile = (name) => scriptOf("ralph-qa", name);
+const planLeftOf = (c) => planLeft(c, { env: ownEnv(c.meta.runtime), ref: rqFile, show: showCommand(c.dir), skillDoc: slashed(join(dirname(dirname(fileURLToPath(import.meta.url))), "SKILL.md")), clip: (line) => oneLine(line, 120) });
 function planWays(c) {
-  const { agreed, text, judged } = planLeft(c, { env: ownEnv(c.meta.runtime), ref: rqFile, show: showCommand(c.dir), skillDoc: slashed(join(dirname(dirname(fileURLToPath(import.meta.url))), "SKILL.md")), clip: (line) => oneLine(line, 120) });
+  const { agreed, text, judged } = planLeftOf(c);
   const left = agreed ? `Critic 이 승인했음(${agreed.label}). 같은 회차의 Architect 도 막지 않았으면 합의를 ${inRun(c, ".event.json")} 에 {"verdict": {"by": "${c.hand().called("codex-plan") ? "banker-plan" : "ralplan"}", "result": "APPROVE", "note": "<회차와 두 검토자의 판정 줄>"}} 로 쓰고 ${ledgerCommand(c.dir, c.id, "note")} --file "${inRun(c, ".event.json")}"\` 로 기록함` : text;
   const first = `계획 합의(ralplan 이나 codex-plan.md)는 이미 시작했으니 다시 부르지 않음. ${left}`;
   return agreed || judged ? [first, `${first}. 의견이 갈려 멈췄으면 ${DECIDE}`] : [first];
@@ -1540,7 +1580,7 @@ function unopenedChecklist(dir) {
 }
 
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...flagChecklist(dir, events), ...skipChecklist(events), ...openChecklist(events), ...standingChecklist(dir, events), ...readChecklist(dir), ...lfmChecklist(events), ...unopenedChecklist(dir), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...mockChecklist(dir, events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...flagChecklist(dir, events), ...skipChecklist(events), ...openChecklist(events), ...standingChecklist(dir, events), ...readChecklist(dir), ...lfmChecklist(events), ...unopenedChecklist(dir), ...specItems(dir, events), ...aloneChecklist(events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...mockChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 
@@ -1702,6 +1742,8 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
   checkGate(dir, event, meta);
   checkRalph(dir, event, meta);
   checkSpec(dir, event, meta);
+  checkWaiting(dir, event, meta);
+  const alone = checkAlone(dir, event, meta);
   checkSpentRounds(dir, event, meta);
   if (halts(event) && !(meta && standing(dir).offers === event.stage)) for (const check of [checkRounds, checkStopped, checkGivenUp]) check(dir, event, meta);
   checkEarly(dir, event, meta);
@@ -1712,7 +1754,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
     writeFileSync(join(dir, event.declared.file), taken.body);
   }
   const open = openFacts(dir, event, meta);
-  return appendLine(dir, Object.assign(event, spawnFacts(dir, event, meta, open), given.from ? { from: given.from } : {}, endFacts(dir, event), skipFacts(dir, event, meta), open, loopFacts(event, meta)));
+  return appendLine(dir, Object.assign(event, spawnFacts(dir, event, meta, open), given.from ? { from: given.from } : {}, endFacts(dir, event), skipFacts(dir, event, meta), alone, open, loopFacts(event, meta)));
 }
 
 function appendLine(dir, event) {

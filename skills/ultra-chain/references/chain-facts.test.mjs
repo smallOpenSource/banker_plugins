@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { settled, settledWords } from "./chain-facts.mjs";
+import { caughtUp, notYet, settled, settledWords } from "./chain-facts.mjs";
 
 const at = (name) => fileURLToPath(new URL(name, import.meta.url));
 const tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "chain facts 시험-")));
@@ -175,4 +175,54 @@ test("code written before ralph took its baseline: the note of it and the line o
   assert.equal(settledWords(note, events), note);
   assert.match(text, /기준선: 5단계 게이트\(`05-baseline\.md`\)를 구현 전에 돌림\. tests 통과\. `omc ralph verify` 의 기준선은 이것과 다른 기록임/);
   assert.doesNotMatch(text, /구현 전 상태가 아님/);
+});
+
+// ── work whose turn had not come ─────────────────────────────────────────────
+
+const SOON = "이번 턴에서 아직 도달하지 않음";
+const LATER = [{ stage: "plan", status: "note", round: 1, verdict: { by: "ralph-qa", result: "APPROVE" } }, { stage: "mock", status: "done" },
+  { stage: "build", status: "note", round: 1, verdict: { by: "critic", result: "APPROVE" } }, { stage: "build", status: "done" },
+  { stage: "qa", status: "note", tests: [{ where: "local:tests", status: "pass" }] }, { stage: "qa", status: "done", verdict: { by: "ralph-qa", result: "APPROVE" } },
+  { stage: "visual", status: "done", visual: [{ name: "index", verdict: "revise" }] }];
+const stays = (item, why, later = LATER, stage = "plan") => caughtUp([{ stage, status: "note", checklist: [{ item, ...(why ? { why } : {}) }] }, ...later])[0].checklist.length === 1;
+
+test("an entry that a later work is not done yet goes once the record has that work done, and only then", () => {
+  const all = [["ralph-qa 계획 검토 미실행", "3명 이상 독립 검토가 남아 있음"], ["목업과 구현, 수용 시험 미실행", SOON], ["`ralph-qa` 검토는 아직 하지 않음"], ["미실행: 목업, 구현, 시험", "뒤 단계에서 함"], ["critic 좌석 검토가 남아 있음"], ["시각 검토 예정"]];
+  for (const [item, why] of all) {
+    assert.equal(stays(item, why), false, item);
+    assert.equal(stays(item, why, []), true, `not done: ${item}`);
+  }
+  const less = (drop) => LATER.filter((e) => !drop(e));
+  assert.ok(stays("목업과 구현, 수용 시험 미실행", SOON, [...less((e) => e.stage === "mock"), { stage: "mock", status: "skipped", reason: "--skip=mock" }]), "one of the three was skipped");
+  assert.ok(stays("목업과 구현, 수용 시험 미실행", SOON, less((e) => e.tests)), "no test on record");
+  assert.ok(stays("구현 미실행", SOON, [{ stage: "build", status: "stopped", reason: "x" }]));
+  assert.ok(stays("ralph-qa 계획 검토 미실행", SOON, [{ ...LATER[0], verdict: { by: "ralph-qa", result: "INCONCLUSIVE" } }]), "no verdict came of it");
+  assert.ok(stays("ralph-qa 미실행", SOON, LATER.slice(0, 1), "build"), "the plan's review is not the one of stage 6");
+  const before = caughtUp([...LATER, { stage: "qa", status: "note", checklist: [{ item: "목업 미실행" }] }]);
+  assert.equal(before.at(-1).checklist.length, 1, "written after it: something else is meant");
+});
+
+test("what was really not done stays, whatever was done later", () => {
+  for (const [item, why] of [["웹 조사와 lfm 을 하지 않음", "--skip=research"], ["OS 시험 미검증: linux", "--boxes=none 이라 박스에서 시험하지 않음"], ["OS 박스 시험 미실행(--boxes=none)", "Linux, macOS 는 미검증"], ["OS 시험 미실행", SOON], ["테스트박스 시험 안 함"],
+    ["목업과 수용 기준을 사람이 승인하지 않음", "--auto"], ["목업을 사람이 확인하지 않음"], ["목업 검토하지 않음"], ["[밖] 계획의 unit 시험 계층 미구현"], ["단위 시험 미실행", SOON], ["ralph-qa 외부 좌석 미실행", SOON], ["ralph-qa 2회차 미실행", SOON],
+    ["PNG 시각 판정 미실행(CLI 기계 대조로 갈음)", "웹 화면이 없음"], ["시각 검토 미실행", "아직 브라우저가 없어 못 함"], ["수용 시험 미실행", "사용자가 직접 돌림"], ["구현 미실행", "아직 도달하지 않음. 사용자가 범위에서 제외함"], ["Architect 재검토 미실행", SOON], ["시험하지 않음: 옛 자료 파일", SOON]]) {
+    assert.ok(stays(item, why), item);
+    assert.deepEqual(notYet({ stage: "plan", status: "note", checklist: [{ item, why }] }), [], `nor is it sent back: ${item}`);
+  }
+});
+
+test("a verdict's note and a summary lose only the words that were overtaken", () => {
+  const cut = (note, later = LATER) => {
+    const [e] = caughtUp([{ stage: "plan", status: "note", summary: note, verdict: { by: "ralplan", result: "APPROVE", note } }, ...later]);
+    assert.equal(e.summary, e.verdict.note);
+    return e.summary;
+  };
+  assert.equal(cut("Critic 2회차 APPROVE(1회차 ITERATE 후 수정). ralph-qa 계획 검토는 미실행"), "Critic 2회차 APPROVE(1회차 ITERATE 후 수정).");
+  assert.equal(cut("Critic APPROVE. Architect 재검토는 하지 않음(1회차 CLEAR). ralph-qa 계획 검토(3명 이상)는 아직 하지 않음."), "Critic APPROVE. Architect 재검토는 하지 않음(1회차 CLEAR).");
+  assert.equal(cut("합의만 기록. 3단계 5의 ralph-qa APPROVE 는 아직 없음."), "합의만 기록.");
+  assert.equal(cut("Critic APPROVE, ralph-qa 계획 검토는 미실행."), "Critic APPROVE.");
+  const list = "합의함. 목업, 구현, 시험 미실행.", some = LATER.filter((e) => e.stage !== "mock");
+  assert.equal(cut(list), "합의함.");
+  assert.equal(cut(list, some), list, "a list is not cut in two");
+  for (const s of ["줄 하나\n줄 둘  그대로. 끝", "프로브(관측): 미실행 (외부 플래그 없음)", "Architect(2회차 APPROVE, 3회차 미실행)"]) assert.equal(cut(s), s);
 });

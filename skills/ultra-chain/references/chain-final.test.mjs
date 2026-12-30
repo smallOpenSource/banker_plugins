@@ -65,7 +65,7 @@ test("a finished chain: the ledger's headline first, a row per stage, both decla
   const dir = runWith(FULL, { files: REPORTS });
   const { code, before, sent, tail } = await finalOf(dir);
   assert.equal(code, 0);
-  assert.match((await finalOf(runWith([...FULL.slice(0, 3), agreed, ...FULL.slice(3)], { files: { ...REPORTS, "03-plan.md": "# 계획\n" } }))).sent, /\n- 계획: `[^`\n]*\/261228-0551-6db2\/03-plan\.md`\. banker 대체 절차\([^\n]*2회차 합의, prd-due\.md, test-spec-due\.md\n/, "the plan's path stands on a line of its own");
+  assert.match((await finalOf(runWith([...FULL.slice(0, 3), agreed, ...FULL.slice(3)], { files: { ...REPORTS, "03-plan.md": "# 계획\n" } }))).sent, /\n- 계획: `[^`\n]*\/261228-0551-6db2\/03-plan\.md`\. banker 대체 절차\([^\n]*2회차 합의, prd-due\.md, test-spec-due\.md\. ralph-qa APPROVE\(2회차\)\n/, "the plan's path stands on a line of its own");
   assert.equal(sent.split("\n")[0], "완료(건너뜀: 자료 조사). 사람이 볼 것 1건");
   assert.ok(sent.startsWith(headline(summarize(readEvents(dir).events))));
   assert.match(sent, /\n- 요청: 마감일 더하기\n- 계획: 기록 없음\n- 구현: 마감일을 더함\n- 검토자 수: 3\(기본\)\n/);
@@ -300,4 +300,28 @@ test("command line: usage 2, no run folder 1, and the ledger's next names this v
   const r = node(file, run);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /\[보낼 글\]\n완료\(건너뜀: 자료 조사\)/);
+});
+
+// The run of 2026-12-30 (268w), whose stages were all done, told "ralph-qa 계획 검토는 미실행" and two more of the kind.
+const WROTE = { stage: "plan", status: "note", summary: "합의 계획. ralph-qa 계획 검토(3명 이상)는 아직 하지 않음.",
+  verdict: { by: "ralplan", result: "APPROVE", note: "Architect 1회차 CLEAR, Critic 2회차 APPROVE(1회차 ITERATE 후 수정). ralph-qa 계획 검토는 미실행" },
+  checklist: [{ item: "ralph-qa 계획 검토 미실행", why: "3명 이상 독립 검토가 남아 있음", ref: "03-plan.md" }, { item: "목업과 구현, 수용 시험 미실행", why: "이번 턴에서 아직 도달하지 않음", ref: "03-plan.md" }] };
+const agreedFirst = (events) => [...events.slice(0, 3), WROTE, ...events.slice(3)];
+
+test("words of the plan stage that later work was not done: the last answer and the page tell the record instead", async () => {
+  const dir = runWith(agreedFirst(FULL), { files: { ...REPORTS, "03-plan.md": "# 계획\n" } }), { sent } = await finalOf(dir);
+  assert.match(sent, /\n- 계획: `[^`\n]*03-plan\.md`\. Architect 1회차 CLEAR, Critic 2회차 APPROVE\(1회차 ITERATE 후 수정\)\. ralph-qa APPROVE\(2회차\)\n/);
+  assert.doesNotMatch(sent.replace(/```text[^]*?```/g, ""), /미실행|아직/);
+  assert.match(section(sent, "사람이 볼 것"), /^\n1\. 마감일 표기는 가정[^\n]*\n$/, "the entry that is true stays");
+  assert.match(sent, /^완료\(건너뜀: 자료 조사\)\. 사람이 볼 것 1건\n/);
+  const [page, log] = readFileSync(join(dir, "index.html"), "utf8").split("<details>");
+  assert.doesNotMatch(page, /계획 검토는 미실행|수용 시험 미실행|아직 하지 않음/);
+  assert.match(log, /ralph-qa 계획 검토\(3명 이상\)는 아직 하지 않음/, "the log keeps each line as it was written");
+});
+
+test("a chain that stopped before that work: the same words are true, and stay", async () => {
+  const stopped = [...agreedFirst(FULL).slice(0, 4), { stage: "plan", status: "stopped", reason: "사용자가 멈추라고 함" }];
+  const { sent } = await finalOf(runWith(stopped, { files: { "03-plan.md": "# 계획\n" } }));
+  assert.match(sent, /\n- 계획: [^\n]*후 수정\)\. ralph-qa 계획 검토는 미실행\n/);
+  assert.match(section(sent, "사람이 볼 것"), /ralph-qa 계획 검토 미실행\.[^]*목업과 구현, 수용 시험 미실행\./);
 });

@@ -212,7 +212,7 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
 | `tests` | `{where, os, status, tests, pass, fail, skipped, note, log}`. `status` 는 `pass`, `fail`, `unverified` |
 | `visual` | `{name, mock, actual, score, verdict, intended, note, judges}`. `verdict` 는 `pass`, `revise`, `fail`, `unverified`. `mock`, `actual` 은 `visual/` 아래 PNG 경로 |
 | `visual.judges` | `{id, score, verdict}` 최대 20. 판정자마다 하나. `verdict` 는 점수 규칙을 적용한 뒤의 판정이다. `pass` 인 보기는 판정자가 정확히 `<agents>` 명(`judge#1`..`judge#N`)이고 모두 `pass` 와 90점 이상이며, 보기의 `score` 는 그 최솟값이어야 한다 |
-| `checklist` | `{item, why, ref}`. 사람이 볼 것. `ref` 는 실행 폴더 안 실제 파일의 상대 경로만 쓴다. 절이나 줄 같은 설명은 `why` 에 쓴다 |
+| `checklist` | `{item, why, ref}`. 사람이 볼 것. 아직 차례가 오지 않은 일(뒤의 검토, 목업, 구현, 시험)은 적지 않는다. 그 일을 마친 뒤에도 최종 보고에 하지 않은 일로 남을 수 있다. `ref` 는 실행 폴더 안 실제 파일의 상대 경로만 쓴다. 절이나 줄 같은 설명은 `why` 에 쓴다 |
 
 - 판정 낱말 옮기기
   - ralph-qa 의 `APPROVE(3축)`, `ITERATE(한도 소진)` 같은 종결어는 괄호 앞 낱말만 `result` 에 쓰고, 종결어 전체와 판정 줄은 `verdict.note` 에 쓴다.
@@ -312,11 +312,11 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      - 6단계 박스 실행기(`<boxes>`): git 이 추적하는 파일만 보낸다(새 파일은 6단계에서 스테이징). `--node-test` 는 그 커밋의 `*.test.mjs` 전부를 `node --test --test-reporter=tap` 으로 돌리고, 그 밖은 `--cmd "<명령>"` 이다. 박스는 의존성을 설치하지 않는다. Windows 박스의 명령은 `.cmd` 안에서 돈다. 결과는 박스마다 접속 여부, 종료 코드, TAP 수, 로그 경로다
      - 더 볼 것이 있으면 이 `SKILL.md` 의 해당 절과 `<boxes>` 파일만 읽게 경로를 준다
 2. ralplan 은 계획을 승인 대기(`pending approval`)로 두고 멈춘다. 이것은 ralplan 의 끝이지 연쇄의 끝이 아니다. 사용자가 이 스킬을 부른 것이 실행까지 가겠다는 명시적 선택이다. 같은 턴에서 합의를 기록하고 3으로 이어 간다.
-   - **`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다.** 고친 계획을 Architect 와 Critic 에게 다시 보인다. 같은 회차에서 둘 다 승인하거나 5회를 다 쓸 때까지 하고, Critic 만 다시 부르지 않는다. ralplan 은 Critic 의 `APPROVE` 와 Architect 의 `BLOCK` 아님이 합의다. 그 전에는 사용자의 결정이 필요한 blocker 일 때만 멈춘다(`--auto` 는 승인, 비밀값, 되돌릴 수 없는 동작이 걸린 것만 멈추고 나머지는 4의 명세 공백처럼 정한다). 고치기만 하고 새 판정이 없는 계획은 합의한 것이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
+   - **`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다.** 고친 계획을 Architect 와 Critic 에게 다시 보인다. 같은 회차에서 둘 다 승인하거나 5회를 다 쓸 때까지 하고, Critic 만 다시 부르지 않는다. ralplan 은 Critic 의 `APPROVE` 와 Architect 의 `BLOCK` 아님이 합의다. 그 전에는 사용자의 결정이 필요한 blocker 일 때만 멈춘다(`--auto` 는 승인, 비밀값, 되돌릴 수 없는 동작이 걸린 것만 멈추고 나머지는 4의 명세 공백처럼 정한다). 고치기만 하고 새 판정이 없는 계획은 합의한 것이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다). 이때도 다른 검토자에게 함께 보인다.
    - 합의는 따로 띄운 Architect 와 Critic 하위 에이전트가 낸 판정이다. 띄우지 않았으면 합의가 없는 것이니 `APPROVE` 로 기록하지 않는다.
    - Codex 의 OMX `ralplan` 은 합의 기록(`ralplan_consensus_gate`)이 완료인지 확인한다. OMX 가 권하는 후속 스킬 대신 이 연쇄를 잇는다.
    - Codex 에서 대체 절차를 썼으면 OMX 의 합의 기록은 없고, 만들지도 않는다. 대신 마지막 회차의 Architect 와 Critic 답이 둘 다 `VERDICT: APPROVE` 이고 막는 지적이 없는지 확인한다.
-   - 합의 결과는 `round` 없이 `note` 하나로 기록한다. `verdict.by` 는 `ralplan`(대체 절차면 `banker-plan`), `verdict.result` 는 합의했으면 `APPROVE`, `verdict.note` 에 합의까지 걸린 회차와 Architect, Critic 의 판정을 적는다. 대체 절차면 `codex-plan.md` 가 정한 보고 한 줄도 적는다. `round` 는 4의 ralph-qa 회차가 쓴다.
+   - 합의 결과는 `round` 없이 `note` 하나로 기록한다. `verdict.by` 는 `ralplan`(대체 절차면 `banker-plan`), `verdict.result` 는 합의했으면 `APPROVE`, `verdict.note` 에 합의까지 걸린 회차와 Architect, Critic 의 판정만 적는다(뒤에 할 ralph-qa 검토는 적지 않음). 대체 절차면 `codex-plan.md` 가 정한 보고 한 줄도 적는다. `round` 는 4의 ralph-qa 회차가 쓴다.
 3. 합의된 계획을 `<run>/03-plan.md` 로 복사한다.
    - Claude Code: 1 에서 지정한 경로, 또는 ralplan 이 보고한 계획 경로다. 둘 다 없으면 이 단계가 시작된 뒤 `.omc/plans/` 에 쓰였고 `pending approval` 표지가 있는 파일을 고른다. 검토 문서(이름이 `-critic.md`, `-architect.md`, `-review.md` 로 끝남)와 `open-questions.md` 는 고르지 않는다. 원본 경로는 `summary` 에 적는다.
    - Codex: 이번에 쓰인 `.omx/plans/prd-*.md` 와 `test-spec-*.md` 를 차례로 붙이고, 원본 경로를 맨 위에 적는다.

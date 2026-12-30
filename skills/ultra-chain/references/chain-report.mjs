@@ -11,7 +11,7 @@ import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STAGES, ledgerChecklist, readEvents, readRun, runPath, summarize } from "./chain-ledger.mjs";
-import { settled } from "./chain-facts.mjs";
+import { caughtUp, settled } from "./chain-facts.mjs";
 
 export const STATUS_LABEL = {
   pending: "대기", started: "진행 중", done: "완료", failed: "실패", skipped: "건너뜀", stopped: "멈춤", note: "기록",
@@ -215,12 +215,13 @@ const CSP = "script-src 'none'; object-src 'none'; base-uri 'none'; form-action 
 
 // The whole page. generatedAt is the time printed as "보고서 생성". exists(rel) says whether the run folder
 // holds that file; without it every path in the folder counts as one. expected: the entries of ledgerChecklist, put
-// first so that each stands in for the chain's own entry about the same file.
-export function renderReport({ run, task, events, bad = [], generatedAt = new Date().toISOString(), exists = () => true, expected = [] }) {
+// first so that each stands in for the chain's own entry about the same file. Only the log at the end keeps every line as written.
+export function renderReport({ run, task, events: told, bad = [], generatedAt = new Date().toISOString(), exists = () => true, expected = [] }) {
+  const events = caughtUp(told);
   const sum = summarize(events);
   const ctx = { exists };
   const body = [renderHeader(run, task, sum, generatedAt), renderChecklist([{ checklist: expected }, ...events], ctx), renderTimeline(sum.stages), renderVerdicts(events),
-    renderTests(events, ctx), renderVisual(events, ctx), renderArtifacts(events, ctx), renderLog(events, bad)].join("\n");
+    renderTests(events, ctx), renderVisual(events, ctx), renderArtifacts(events, ctx), renderLog(told, bad)].join("\n");
   return `<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
     + `<meta http-equiv="Content-Security-Policy" content="${CSP}">`
     + `<title>ultra-chain ${esc(run.id)}</title><style>${CSS}</style></head><body><main>\n${body}\n</main></body></html>\n`;
