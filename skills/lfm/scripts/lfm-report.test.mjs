@@ -1487,7 +1487,7 @@ const LACK = {
   text: zero([["GitHub", GH], ["Shopify", FERRY], ["Stripe", DOCDB]], ["검토와 검증, 하나는 복제본의 표를, 하나는 스냅숏을 견줌", "작업 순서, 하나는 쓰기를 멈추고 하나는 경로를 바꿈"],
     [["복제본에서 이관을 시험", "검토와 검증", "GitHub", "Build your trust in gh-ost by testing it on replicas."],
       ["전환 때 원본 쓰기를 멈춤", "작업 순서", "Shopify", "Ghostferry mandates that you stop writes to the dataset you are copying at a stage of execution called cutover."],
-      ["스냅숏으로 정합성 검사", "검토와 검증", "Stripe", "we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots"]])
+      ["스냅숏으로 정합성 검사", "검토와 검증", "Stripe", "After the replication syncs between the source and target shard, we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots"]])
     .replace("\n## 고른 그룹", () => "| 이중 쓰기(dual write) | 자료 못 찾음(세 그룹 본문에서 이중 쓰기 관행 확인 안 됨) |\n| 백필(batch backfill) | 자료 못 찾음(세 그룹 본문에서 배치 백필 관행 확인 안 됨) |\n\n## 고른 그룹")
     .replace("- 웹 검색: 됨", "- 웹 검색: 됨\n- \"자료 못 찾음\" 관행(이중 쓰기, 백필)은 세 그룹의 본문에서 확인하지 못함"),
   pages: {
@@ -1618,7 +1618,7 @@ test("바꾸면 청함의 횟수가 그대로 남고, 까닭이 무엇이든 모
 // 2026-12-28 Windows 의 Claude Code 세션(223w): 걸린 다섯 줄을 "다름" 으로만 적고, pgroll 의 기능 목록에 있는 되돌리기를 "자료 못 찾음" 으로 냄. 기능 목록의 줄은 한 번도 보이지 않았음
 const PGROLL = "https://github.example/pgroll", FEATURES = "Zero-downtime migrations (no database locking, no breaking changes).\n\nKeep old and new schema versions working simultaneously.\n\nAutomatic columns backfilling when needed.\n\nInstant rollback in case of issues during migration.\n\nWorks against existing schemas, no need to start from scratch.";
 const NAMED_METHOD = {
-  text: LACK.text.replace(DOCDB, PGROLL).replaceAll(DOCDB, PGROLL).replaceAll("| Stripe |", "| pgroll |").replace("we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots", "the migration can be completed once clients moved to the new schema")
+  text: LACK.text.replace(DOCDB, PGROLL).replaceAll(DOCDB, PGROLL).replaceAll("| Stripe |", "| pgroll |").replace("After the replication syncs between the source and target shard, we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots", "the migration can be completed once clients moved to the new schema")
     .replace(/^\| 이중 쓰기\(dual.*\n/m, "").replace(/^\| 백필\(batch.*$/m, "| 단계적 컷오버와 롤백 | 자료 못 찾음(찾은 말: canary release, rollback, switchover) |").replace(/^- "자료 못 찾음" 관행.*\n/m, ""),
   pages: { ...LACK.pages, [PGROLL]: `${PAD}\n\nFeatures\n\n${FEATURES}\n\n${PAD}\n\nThis greatly simplifies client application rollout, also allowing for instant rollbacks.\n\nthe migration can be completed once clients moved to the new schema. ${PAD}` },
 };
@@ -2403,6 +2403,175 @@ test("다른 스킬이 부른 lfm: --next 를 넘겼든 빠뜨렸든 넘길 글�
   assert.ok(other.out.trimEnd().endsWith(LOOP), "모르는 스킬이 불렀으면 준 대로 둠");
 });
 
+// ---------- clean 뒤에 다시 부른 check ----------
+// 2026-12-28 Windows 의 Claude Code 세션(269w): 폴더 안에서 clean 을 불러 빈 폴더만 남고, 답이 잘려 훅이 다시 청한 check 가 모두 대조한 다섯 주소를 "원문과 대조하지 못함" 이라고 결과 파일과 답에 적음
+
+const FALSE_NOTE = /원문과 대조하지 못함|임시 폴더를 받지 않음/;
+// 검사를 지난 결과. fn({ dir, file, out, text: 결과 파일, check })
+const passed = (fn, ...next) => inDir((file) => {
+  const dir = newDir(run("new", "리허설", ...next)), check = (...more) => run("check", file, dir, ...more);
+  try {
+    for (const [url, body] of Object.entries(PAGES)) keep(dir, url, body);
+    writeFileSync(file, GOOD);
+    const out = toEnd(dir, check).r.stdout;
+    fn({ dir, file, out, text: readFileSync(file, "utf8"), check });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("clean 뒤에 같은 check 를 다시 부르면 결과 파일을 고치지 않고 앞의 글을 그대로 냄", () => passed(({ dir, file, out, text, check }) => {
+  assert.doesNotMatch(text, FALSE_NOTE);
+  assert.equal(run("clean", dir, file).status, 0);
+  for (const r of [check(), check(), run("check", file)]) {
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(sent(r.stdout), sent(out));
+    assert.ok(!r.stdout.includes("lfm-report.mjs\" clean"), "지운 폴더를 또 지우라고 하지 않음");
+    assert.equal(readFileSync(file, "utf8"), text);
+  }
+  assert.equal(sent(check("--full").stdout), text.trim());
+}));
+
+test("Stop 훅: 잘린 답을 막은 뒤, clean 이 지운 폴더로 다시 부른 check 의 글을 보내면 지나감", () => passed(({ dir, file, out, check }) => {
+  const rows = [TYPED("banker:lfm", "DB 이관"), ...RAN("c", `node "/p/lfm-report.mjs" check "${file}" "${dir}" | tail -c 900`, out.slice(-900)), ...RAN("d", `node "/p/lfm-report.mjs" clean "${dir}" "${file}"`, run("clean", dir, file).stdout)];
+  const stop = (answer, ...more) => decide({ stop_hook_active: more.length > 0, transcript_path: "x", last_assistant_message: answer }, "lfm-report.mjs", () => talk(...rows, ...more))?.reason ?? "";
+  const held = stop("전문가 작업 방식을 정리했습니다.");
+  assert.match(held, /같은 인자로 다시 실행/);
+  const again = check().stdout, more = [SAY(`Stop hook feedback:\n${held}`, { isMeta: true }), ...RAN("e", `node "/p/lfm-report.mjs" check "${file}" "${dir}"`, again)];
+  assert.doesNotMatch(again, FALSE_NOTE);
+  assert.equal(stop(sent(again), ...more), "");
+}));
+
+test("다른 스킬이 부른 lfm 도 clean 뒤에 다시 부르면 넘길 글과 그 스킬의 할 일이 나옴", () => inDir((file) => {
+  const dir = newDir(run("new", "리허설")), at = join(dir, ".start.json");
+  try {
+    writeFileSync(at, JSON.stringify({ ...JSON.parse(readFileSync(at, "utf8")), next: "인터뷰로 돌아감" }));
+    for (const [url, body] of Object.entries(PAGES)) keep(dir, url, body);
+    writeFileSync(file, GOOD);
+    const out = toEnd(dir, () => run("check", file, dir)).r.stdout, body = /\[넘길 글\]\n[^]*\n\[넘길 글 끝\]\n/.exec(out)[0];
+    run("clean", dir, file);
+    const r = run("check", file, dir).stdout;
+    assert.ok(r.includes(body), r);
+    assert.ok(r.endsWith("지금 할 일: 인터뷰로 돌아감\n") && !r.includes("[보낼 글]"), r);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("결과 파일이 임시 폴더에 있어 함께 지워졌어도 앞의 글이 나옴", () => withPages(GOOD, ({ dir, file, check }) => {
+  const out = toEnd(dir, check).r.stdout;
+  assert.equal(run("clean", dir, file).status, 0);
+  assert.ok(!existsSync(file));
+  assert.equal(sent(check().stdout), sent(out));
+}));
+
+test("clean 뒤에 결과 파일을 고쳤으면 앞의 글을 내지 않고, 새 폴더에 원문을 다시 받게 함", () => passed(({ dir, file, text, check }) => {
+  run("clean", dir, file);
+  writeFileSync(file, text.replace('"four steps"', '"five steps"'));
+  const r = check(), made = /fetch "([^"]+)"/.exec(r.stdout)?.[1];
+  try {
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /구절을 쪽의 원문과 대조함\n\n\[다음 할 일\] 원문을 받음: /);
+    assert.doesNotMatch(readFileSync(file, "utf8"), FALSE_NOTE);
+  } finally { if (made) rmSync(made, { recursive: true, force: true }); }
+}));
+
+test("폴더 안에서 부른 clean 이 빈 폴더를 남기면 밖에서 부를 명령을 보이고, 그 명령이 마저 지움", () => passed(({ dir, file, out, text, check }) => {
+  // Windows 처럼, 부른 셸의 현재 폴더인 폴더를 지우지 못하게 함
+  const stub = join(dirname(file), "busy.cjs");
+  writeFileSync(stub, `const fs = require("fs"), own = fs.rmdirSync, held = ${JSON.stringify(realpathSync(dir))};\nfs.rmdirSync = (p, ...a) => { if (fs.realpathSync(p) === held) throw Object.assign(new Error("EBUSY: resource busy or locked, rmdir '" + p + "'"), { code: "EBUSY" }); return own(p, ...a); };\n`);
+  const r = spawnSync(process.execPath, ["--require", stub, script, "clean", dir, file], { cwd: dir, env: ENV, encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.deepEqual(readdirSync(dir), [".emptied"], "안의 것은 지움");
+  assert.ok(r.stdout.includes(`밖으로 나감: cd "${WORK}"\n`) || r.stdout.includes(`밖으로 나감: cd "${realpathSync(WORK)}"\n`), r.stdout);
+  assert.match(r.stdout, /EBUSY[^\n]*\n\[먼저 할 일\][^\n]*\n그다음 실행함: node "[^"]*" clean "[^"]*" "[^"]*"\n[^\n]*지우지 못할 때만[^\n]*지우지 못한 것: /);
+  const again = check();
+  assert.equal(sent(again.stdout), sent(out));
+  assert.match(again.stdout, /\[지금 할 일\] node "[^"]*" clean "/, "남은 빈 폴더도 지우게 함");
+  assert.equal(readFileSync(file, "utf8"), text);
+  const done = run("clean", dir, file);
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /^임시 폴더를 지움: [^\n]*\n\[지금 할 일\] check 가 낸 /);
+  assert.ok(!existsSync(dir));
+}));
+
+// ---------- 고유 관행의 짝과 전제의 번호 ----------
+// 269w: "배치로 나눠 이관" 을 GitLab 만의 것으로 두었으나 받은 Percona 의 글에 같은 일이 있었고, 한계에 "2 = 롤백 시점 미정" 이라 적었으나 전제의 2번은 "사내 서비스" 였음. 구절은 그 글들의 것
+
+const SMALL_CHUNKS = "The data copy process is performed in small chunks of data, which are varied to attempt to make them execute in a specific amount of time (see --chunk-time).", COPYING = "The tool may only suspend the tedious and long task of copying the millions of rows from the original table onto the ghost table.";
+const OWN_ROWS = [
+  { name: "배치로 나눠 이관", group: "GitLab", quote: "Background migrations spread the work / load over a longer time period, without slowing down deployments." },
+  { name: "원본을 잠그지 않고 복사본으로 이관", group: "Percona", quote: "This means that the original table is not locked, and clients may continue to read and change data in it." },
+];
+const OTHER_PAGES = [
+  { group: "Percona", url: "p", text: `${PAD}\n\n${SMALL_CHUNKS}\n\nUse this option if the tool spends too much time copying the first chunk with default --chunk-size.\n\nThe tool prints a warning and exits when the server is too busy.` },
+  { group: "GitHub", url: "h", text: `${PAD}\n\n${COPYING}\n\nWe do not expect to find concurrency on a single table in this release.` },
+  { group: "GitLab", url: "l", text: `${PAD}\n\nRenaming tables requires downtime, as an application might continue using the old table name.` },
+];
+
+test("고유 관행마다 이름의 말로 다른 그룹의 받은 글 전체에서 같은 일을 말하는 줄을 찾음", () => {
+  const found = pairing.findKin(OWN_ROWS, OTHER_PAGES), of = (name) => found.filter(([r]) => r.name === name).map(([, l]) => `${l.group}: ${l.quote}`);
+  assert.ok(of(OWN_ROWS[0].name).includes(`Percona: ${SMALL_CHUNKS}`), JSON.stringify(found));
+  assert.ok(of(OWN_ROWS[1].name).includes(`GitHub: ${COPYING}`), JSON.stringify(found));
+  assert.deepEqual(pairing.findKin(OWN_ROWS.slice(0, 1), OTHER_PAGES.slice(2)), [], "제 그룹의 글은 보지 않음");
+  assert.deepEqual(pairing.findKin(OWN_ROWS.slice(0, 1), OTHER_PAGES.slice(0, 1), [SMALL_CHUNKS]).filter(([, l]) => l.quote === SMALL_CHUNKS), [], "이미 읽은 구절은 다시 내지 않음");
+  const ko = pairing.findKin([{ name: "Copy in batches", group: "A", quote: "Copy rows in batches." }], [{ group: "B", url: "b", text: "이관할 자료는 작은 배치로 나눠 차례로 복사합니다. 회의는 매주 한 번 엽니다." }]);
+  assert.match(ko[0]?.[1].quote ?? "", /배치로 나눠/, "한국어 글");
+  const many = Array.from({ length: 30 }, (_, i) => ({ ...OWN_ROWS[0], name: `배치로 나눠 이관 ${i}` }));
+  assert.ok(pairing.findKin(many, OTHER_PAGES).length <= 8);
+});
+
+test("공통 관행이 이미 둘이어도 고유 관행의 짝을 다른 그룹의 받은 글에서 찾아 물음", () => {
+  const own = '| 네 단계 이관 | 작업 순서 | Stripe | https://c.example/st | "four steps" |', short = (group, url, quote) => `| 잠금을 짧게 둠 | 품질 기준 | ${group} | ${url} | "${quote}" | 찾지 않음(검색이 막힘) |\n`;
+  const text = GOOD.replace("\n## 그룹 고유 관행", () => `${short("GitLab", "https://b.example/gl", "Always keep every lock short.")}${short("Stripe", "https://c.example/st", "Locks must stay very short.")}\n## 그룹 고유 관행`)
+    .replace(own, () => `${own}\n| 배치로 나눠 이관 | 작업 순서 | Stripe | https://c.example/st | "Background migrations spread the work over a longer time period." |`).replace("\n\n## 한계", "\n| M-3 | 잠금을 짧게 둠 | 적용 | 상한을 둠 |\n\n## 한계");
+  withPages(text, ({ dir, check }) => {
+    readRows(dir, check().stdout);
+    const ask = check().stdout, words = { "복제본에서": ["test on a", "run on a"], "잠금을": ["lock short", "very short"] };
+    assert.match(ask, /^공통 관행 2개의 구절들이/);
+    for (const [name, said] of Object.entries(words)) more(dir, [idOf(ask, name), ...said, "같음"]);
+    const out = check().stdout;
+    assert.match(out, /^공통 관행이 2개인데/);
+    assert.ok(pairsIn(out).some((p) => both(p, /^Stripe \(그룹 고유 관행 "배치로 나눠 이관"\)/, /^GitLab \(받은 글 [^)]*\) .*small chunks of data/)), out);
+  }, { ...PAGES, "https://c.example/st": `${PAD}\nIt has four steps. Then lag spiked. Locks must stay very short. Background migrations spread the work over a longer time period. ${PAD}`, "https://b.example/gl": `${PAD}\nWe run on a clone. Locks stay under 100ms. Always keep every lock short.\n\n${SMALL_CHUNKS}\n\n${PAD}` });
+});
+
+test("고유 관행의 절에 찾아본 만큼을 한 줄로 적고, 다시 검사해도 한 줄임", () => {
+  const LINE = "- 다른 그룹: 옮긴 구절과 받은 글에서 짝을 찾지 못함. 그 그룹에 없다는 뜻은 아님";
+  passed(({ file, check }) => {
+    const once = readFileSync(file, "utf8");
+    assert.match(once, /\| "four steps" \|\n\n- 다른 그룹: [^\n]*그 그룹에 없다는 뜻은 아님\n\n## 품질 기준 후보/);
+    assert.equal(check().status, 0);
+    assert.equal(readFileSync(file, "utf8"), once);
+    assert.deepEqual(review(once).problems, []);
+  });
+  const part = "## 그룹 고유 관행\n| 관행 |\n|---|\n| 가 |\n\n", crlf = part.replace(/\n/g, "\r\n");
+  assert.equal(claims.measuredOwn(part, 0), `${part}${LINE}\n\n`);
+  assert.equal(claims.measuredOwn(claims.measuredOwn(part, 2), 0), `${part}${LINE}\n\n`);
+  assert.equal(claims.measuredOwn(part, 2), `${part}${LINE}. 한계에 적은 짝은 뺀 말임\n\n`);
+  assert.equal(claims.measuredOwn(claims.measuredOwn(crlf, 0), 0), `${crlf}${LINE}\r\n\r\n`);
+});
+
+test("짝을 찾아보기 전에 끝난 결과에는 찾지 못했다고 적지 않음", () => withPages(GOOD, ({ dir }) => {
+  const unlooked = (last) => quotes.reviewQuotes([dir], [], { groups: [], twoIn, title: "", fetch: "", again: "", last }).unlooked;
+  assert.deepEqual([unlooked(true), unlooked(false), unlooked(true)], [null, [], []]);
+  assert.match(claims.measuredOwn("## 그룹 고유 관행\n| 가 |\n", 0, ["가"]), /뜻은 아님\. 나중에 넣어 찾아보지 않은 것: 가\n/);
+}));
+
+const NUMBERS = "- 적용 대상 전제 번호: 1 = 소규모 팀(가정), 2 = 롤백 시점 미정(가정)";
+const PREMISES = GOOD.replace("- 적용 대상 전제: 5명, 사내(가정)", "- 적용 대상 전제: 소규모 팀(가정); 사내 서비스(가정); 규제 미정(가정)");
+
+test("한계에 풀어 적은 전제의 번호가 전제 줄과 다르면 걸리고, 맞거나 번호가 아니면 둠", () => {
+  const said = (line) => review(PREMISES.replace("- 웹 검색: 됨", () => `- 웹 검색: 됨\n${line}`)).problems.join("\n");
+  assert.match(said(NUMBERS), /^한계: 전제의 번호를 풀어 적은 것이 "적용 대상 전제" 줄과 다름: "2 = 롤백 시점 미정\(가정\)"\. 지금 전제: 1 "소규모 팀", 2 "사내 서비스", 3 "규제 미정"\./);
+  assert.match(said("- 전제 2(롤백 시점 미정)에 따라 판정함"), /"2 = 롤백 시점 미정"/);
+  assert.match(said("- 전제 번호: 4 = 단일 DB"), /"4 = 단일 DB"/, "없는 번호");
+  for (const ok of ["- 적용 대상 전제 번호: 1 = 소규모 팀(가정), 2 = 사내 서비스, 3 = 규제 미정", "- 전제 2(사내 서비스)에 따라 판정함", "- 전제 3개는 모두 가정임", "- 전제 1은 확인하지 못함", "- 전제 2(가정)는 사용자에게 묻지 않음", "- 사용자가 전제를 주지 않아 가정으로 둠"]) assert.equal(said(ok), "", ok);
+});
+
+test("전제의 번호를 풀어 적은 줄은 스크립트가 전제 줄에서 만들고, 끝내 고치지 않아도 틀린 번호가 나가지 않음", () => withPages(PREMISES.replace("- 웹 검색: 됨", () => `- 웹 검색: 됨\n${NUMBERS}`), ({ dir, file, check }) => {
+  assert.match(check().stdout, /^고칠 것 1개[^]*전제의 번호를 풀어 적은 것이/);
+  const answer = sent(toEnd(dir, check).r.stdout);
+  assert.match(answer, /^- 적용 대상 전제 번호: 1 = 소규모 팀, 2 = 사내 서비스, 3 = 규제 미정$/m);
+  assert.ok(!answer.includes("롤백 시점") && !readFileSync(file, "utf8").includes("롤백 시점"), answer);
+}));
+
 // 2026-12-28 Windows 세션(207w): 따옴표 뒤에 "(항목 7)" 을 붙인 구절이 원문대로 고쳐도 두 번 걸리고 clean 도 거절되어, 부른 연쇄가 통째로 멈춤. 구절과 원문의 줄바꿈은 그 세션의 것
 const SEMVER = "https://a.example/gh", RFC = "https://b.example/gl";
 const SPECS = {
@@ -2945,6 +3114,98 @@ test("바로 뒤 문장이 못 한다고 하면, 그 제한을 푸는 옵션과 
     assert.match(out, /같은 쪽의 옵션: --preserve-triggers\. [^\n]*제한: "The use of triggers means that the tool will not work[^\n]*\n {4}--preserve-triggers Preserves old triggers when specified\./);
   }, { ...PAGES, "https://c.example/st": `${PAGES["https://c.example/st"]}\n\n${page}` });
   withPages(GOOD.replace('"four steps"', `"${made}"`), ({ check }) => assert.doesNotMatch(check().stdout, /같은 쪽의 옵션/), { ...PAGES, "https://c.example/st": `${PAGES["https://c.example/st"]}\n\n${page.replace("will not work if any triggers are already defined on the table", "works well")}` });
+});
+
+// ---------- 잘린 구절과 버린 방식 ----------
+
+// Rocky 8 세션의 쪽(gh-ost 의 why-triggerless.md). 버린 방식의 부담을 말한 문장에서 앞뒤를 잘라 그 그룹의 관행으로 올렸음
+const PRICE = "With triggers, for every `INSERT`, `DELETE`, `UPDATE` on our often busy table, we pay the necessary price of the additional write (onto ghost or changelog table), but also the price of interpreting the trigger body.";
+const WHOLE = PRICE.replace(/`/g, ""), HALF = "we pay the necessary price of the additional write (onto ghost or changelog table)", REASONS = "Here are reasons why we choose to design a triggerless solution to schema migrations.", BINLOGS = "It uses the binary log stream to capture table changes, and asynchronously applies them onto the ghost table.";
+const WHY_PAGE = { ...PAGES, "https://a.example/gh": `${PAGES["https://a.example/gh"]}\n\n# Why triggerless\n\n${REASONS}\n\n### Triggers, overhead\n\nMySQL stored routines are interpreted, never compiled. ${PRICE}\n\nWe know this to be a visible overhead on very busy tables.\n\n${BINLOGS}\n` };
+const withRow = (name, quote) => GOOD.replace("\n## 품질 기준 후보", () => `| ${name} | 작업 순서 | GitHub | https://a.example/gh | "${quote}" |\n\n## 품질 기준 후보`).replace("| 되돌리기 | 자료 못 찾음(찾은 말: rollback, revert, undo the switch) |", `| 이중 쓰기 | ${name} |`);
+const BOTH_WAYS = "쓰기를 두 경로에 함께 보냄";
+
+test("잘린 구절: 문장을 여는 조건절이나 뒤집는 뒷말이 빠지면 온전한 문장을 냄. 한국어도 같고, 멀쩡한 구절은 두고 봄", () => {
+  const { sentenceAt } = claims, at = (page, quote) => { const from = page.indexOf(quote); assert.ok(from >= 0, quote); return sentenceAt(page, [from, from + quote.replace(/[.!?]$/, "").length]); };
+  const cut = (page, quote) => { const { before, after } = at(page, quote); return [before, after]; };
+  const page = WHY_PAGE["https://a.example/gh"], half = at(page, HALF);
+  assert.deepEqual([half.whole, half.before], [WHOLE, "With triggers"]);
+  assert.match(half.after, /^, but also the price/);
+  assert.deepEqual(cut(page, PRICE), ["", ""]);
+  assert.deepEqual(cut("First. For large tables, copy the rows in batches. Last.", "copy the rows in batches."), ["For large tables", ""]);
+  assert.deepEqual(cut("You can drop the column, unless a view still reads it.", "You can drop the column"), ["", ", unless a view still reads it."]);
+  for (const [text, quote] of [["Locks are short. Copy the rows in batches. But stop on lag.", "Copy the rows in batches"], ["For example, we copy the rows in batches.", "we copy the rows in batches"], ["For data integrity reasons, we stop writes.", "we stop writes"], ["We not only copy the rows, but also verify them.", "We not only copy the rows"], ["- When it fails\n- copy the rows again", "copy the rows again"], ["The tool then copies rows in batches of 500.", "copies rows in batches"]]) assert.deepEqual(cut(text, quote), ["", ""], text);
+  const korean = "먼저 읽는다. 트리거를 쓰면 바뀔 때마다 두 테이블에 함께 기록하지만, 원본의 부담이 커진다. 끝.";
+  assert.deepEqual(cut(korean, "두 테이블에 함께 기록하"), ["트리거를 쓰면", "지만, 원본의 부담이 커진다."]);
+  assert.equal(at(korean, "두 테이블에 함께 기록하").whole, "트리거를 쓰면 바뀔 때마다 두 테이블에 함께 기록하지만, 원본의 부담이 커진다.");
+  for (const [text, quote] of [["다른 화면 두 테이블에 함께 기록한다.", "두 테이블에 함께 기록한다"], ["우리는 중단 없이 두 테이블에 함께 기록한다.", "두 테이블에 함께 기록한다"]]) assert.deepEqual(cut(text, quote), ["", ""], text);
+});
+
+test("버린 방식 찾기: 문장이 쓰는 것을 같은 쪽이 쓰지 않는다고 하거나 남의 도구를 말하면 그 글을 냄", () => {
+  const { doubtIn } = claims, page = WHY_PAGE["https://a.example/gh"];
+  assert.equal(doubtIn(page, WHOLE, "GitHub gh-ost"), REASONS);
+  assert.equal(doubtIn("우리는 트리거를 쓰지 않는다. 로그를 읽는다.", "트리거를 쓰면 두 테이블에 함께 기록한다.", "가나"), "우리는 트리거를 쓰지 않는다.");
+  for (const theirs of ["Existing online migration tools support the notion of throttling.", "The Facebook solution uses a non-atomic swap.", "기존 도구들은 트리거로 바뀐 것을 옮긴다."]) assert.equal(doubtIn(theirs, theirs, "GitHub gh-ost"), theirs);
+  assert.equal(doubtIn("The Facebook solution swaps tables.", "The Facebook solution swaps tables.", "Facebook"), "");
+  for (const ok of [BINLOGS, "With pgroll, you can roll back at once.", "We copy the rows in batches.", "It works without triggers."]) assert.equal(doubtIn(`${page}\nThe table without pgroll is faster.`, ok, "Xata pgroll"), "", ok);
+});
+
+test("앞뒤가 잘린 구절은 온전한 문장으로 바꾼 줄을 보이고, 버린 방식이면 늘도 같음도 받지 않으며 끝내 표와 방법 칸에서 빠짐", () => withPages(withRow(BOTH_WAYS, HALF), ({ dir, file, check, edit }) => {
+  const first = check().stdout, row = `| ${BOTH_WAYS} | 작업 순서 | GitHub | https://a.example/gh | "${WHOLE}" |`;
+  assert.match(first, /^문장의 앞이나 뒤가 잘려 뜻이 달라질 수 있는 구절 1개\n/);
+  assert.ok(first.includes(`이 줄로 바꿈: ${row}\n`) && first.includes('잘린 말 "With triggers", ", but also'), first);
+  edit(`| ${BOTH_WAYS} | 작업 순서 | GitHub | https://a.example/gh | "${HALF}" |`, row);
+  const asked = check().stdout, id = idOf(asked, BOTH_WAYS);
+  assert.ok(asked.includes(`판정: 같은 쪽이 "${REASONS}" 이라고 함.`) && /- "버림": /.test(asked), asked);
+  assert.match(asked, new RegExp(`${id} [^]*?\\n {2}언제: 구절에 조건이 있으므로 이 말을 그대로 옮김: "With triggers"`));
+  const others = idsIn(asked).filter((i) => i !== id).map(plainRow), say = (when, verdict) => { sheet(dir, [...others, [id, "we", "두 테이블", when, verdict]]); return check().stdout; };
+  const wrong = say("늘", "같음");
+  assert.match(wrong, /언제\("늘"\)가 구절과 다름/);
+  assert.match(wrong, /그러면 "버림"\. 그 그룹이 지금 그렇게 한다는 말이/);
+  assert.match(say("With triggers", `같음: ${REASONS}`), /그러면 "버림"/, "쓰지 않는다는 말은 쓴다는 근거가 아님");
+  assert.match(say("With triggers", "버림"), /남의 도구라고 적은 줄임\. 결과 파일에서 줄을 지움\./);
+  for (let n = 0; n < 6 && !/\[보낼 글\]/.test(check().stdout); n += 1) { touched(dir); const out = check().stdout; if (/^공통 관행 1개의 구절들이/.test(out)) more(dir, [idsIn(out)[0], "test on a", "run on a", "같음"]); pairsIn(out).forEach((p) => more(dir, differ(p))); }
+  const done = readFileSync(file, "utf8");
+  assert.ok(!done.includes(`| ${BOTH_WAYS} |`), done);
+  assert.match(done, new RegExp(`확인하지 못해 뺀 것: ${BOTH_WAYS} \\(GitHub\\): 그 그룹이 버렸거나 비판하는 방식, 남의 도구를 말하는 구절이라고 적고`));
+}, WHY_PAGE));
+
+test("버림이라 적은 줄을 지우면 되돌리라고 하지 않고, 쓰지 않는 것이 관행이면 원문의 말을 붙여 지나감", () => {
+  withPages(withRow(BOTH_WAYS, WHOLE), ({ dir, check, edit }) => {
+    const asked = check().stdout, id = idOf(asked, BOTH_WAYS);
+    sheet(dir, idsIn(asked).map((i) => (i === id ? [i, "we", "두 테이블", "With triggers", "버림"] : plainRow(i))));
+    check();
+    edit(`| ${BOTH_WAYS} | 작업 순서 | GitHub | https://a.example/gh | "${WHOLE}" |\n`, "");
+    edit(`| 이중 쓰기 | ${BOTH_WAYS} |\n`, "");
+    assert.match(check().stdout, /^공통 관행 1개의 구절들이/);
+  }, WHY_PAGE);
+  withPages(withRow("부담 때문에 트리거를 쓰지 않음", WHOLE), ({ dir, check }) => {
+    const asked = check().stdout, id = idOf(asked, "부담 때문에");
+    sheet(dir, idsIn(asked).map((i) => (i === id ? [i, "we", "두 테이블", "With triggers", `같음: ${REASONS}`] : plainRow(i))));
+    assert.match(check().stdout, /^공통 관행 1개의 구절들이/);
+  }, WHY_PAGE);
+});
+
+test("못 찾은 방법에 걸린 줄이 버린 방식을 말하면, 같음만으로 근거 표에 넣으라고 하지 않음", () => {
+  const text = GOOD.replace("| 되돌리기 | 자료 못 찾음(찾은 말: rollback, revert, undo the switch) |", "| 이중 쓰기 | 자료 못 찾음(찾은 말: additional write, second copy, mirrored insert) |");
+  withPages(text, ({ dir, check }) => {
+    const asked = check().stdout, id = idsIn(asked).find((i) => new RegExp(`${i} [^\\n]*\\n(?: {2}앞: [^\\n]*\\n)? {2}구절: With triggers`).test(asked));
+    assert.ok(id && asked.includes(`판정: 같은 쪽이 "${REASONS}"`), asked);
+    sheet(dir, [[id, "additional write", "같음"]]);
+    assert.match(check().stdout, new RegExp(`- ${id}: 같은 쪽이 "[^"]*triggerless[^"]*" 이라고 함\\.[^\\n]*그러면 "다름"`));
+    sheet(dir, [[id, "additional write", "버림"]]);
+    assert.doesNotMatch(check().stdout, /근거 표나 그 방법의 칸에 없음|가리지 않은 것/);
+  }, WHY_PAGE);
+});
+
+test("한국어 쪽에서도 잘린 구절을 온전한 문장으로 바꾸게 함", () => {
+  const whole = "트리거를 쓰면 바뀔 때마다 두 테이블에 함께 기록하지만, 원본의 부담이 커진다.", page = `${PAGES["https://a.example/gh"]}\n\n우리는 트리거를 쓰지 않는다.\n\n${whole}\n`;
+  withPages(withRow(BOTH_WAYS, "바뀔 때마다 두 테이블에 함께 기록"), ({ check, edit }) => {
+    const first = check().stdout;
+    assert.ok(first.includes(`"${whole}" |`) && /^문장의 앞이나 뒤가 잘려/.test(first), first);
+    edit('"바뀔 때마다 두 테이블에 함께 기록"', `"${whole}"`);
+    assert.ok(check().stdout.includes('판정: 같은 쪽이 "우리는 트리거를 쓰지 않는다." 이라고 함.'));
+  }, { ...PAGES, "https://a.example/gh": page });
 });
 
 test("SKILL.md 의 틀에 스크립트가 보는 절과 칸이 모두 있음", () => {

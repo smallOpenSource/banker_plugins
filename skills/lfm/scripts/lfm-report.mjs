@@ -8,15 +8,16 @@
 //                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄. 새 폴더로 바꿔도 앞의 목록을 지킴
 //                                                임시 폴더가 있으면 구절을 받은 원문과 대조하고, 앞뒤 문장을 보여 누가 무엇을 언제 하는지 적게 함(lfm-quotes.mjs)
 //                                                뜻을 가린 줄이 표에서 사라지면 되돌리게 하고, 두 번 뒤에는 스크립트가 되돌림
-//                                                공통 관행이 거의 없으면 다른 그룹의 관행끼리, 그다음 받은 원문의 구절을 짝으로 보이고 함께 덮는 이름이 있는지 적게 함(lfm-pairs.mjs)
+//                                                고유 관행마다 다른 그룹의 받은 원문에서, 공통 관행이 거의 없으면 관행끼리도 짝을 찾아 보이고 함께 덮는 이름이 있는지 적게 함(lfm-pairs.mjs)
 //                                                못 찾았다는 방법의 이름이 받은 쪽의 절 제목이나 목록에 있으면 왜 다른 일인지 적게 하고, 구절 없이 "X 에만 있다" 고 한 적용 항목(lfm-claims.mjs)을 돌려보냄. 저마다 두 번까지
 //                                                꼴과 구절과 짝마다 다섯 번까지 돌려보냄. 그 뒤에는 풀리지 않은 줄을 빼고, 뺀 것과 남은 것을 한계에 적은 답을 냄
+//                                                지난 뒤 임시 폴더를 지웠으면, 결과 파일이 그대로일 때 다시 대조하지 않고 그때의 글을 냄(임시 폴더 밖의 lfm-passed-*.json. 하루 지난 것은 new 가 지움)
 //   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
 //   node lfm-report.mjs fetch <임시 폴더> <주소>... [--find <말>]  쪽의 원문을 curl 로 임시 폴더에 받고, 찾은 말의 둘레를 보임
 //   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림. check 가 글을 낸 적이 없으면 뜻을 가린 줄만으로 글을 내고,
 //                                                그런 줄이 없으면 조사 못 함과 연 주소를 냄. 본문을 받은 쪽이 있는데 검사가 남았으면 몇 번은 지우지 않고 남은 것을 보임
 //
-// 결과 파일에서 고치는 자리는 "관점별 자료" 절과, 대조하지 못했거나 고치지 못한 것이 있을 때 한계의 줄과 적용 항목의 표시, 끝내 풀리지 않아 빼는 줄뿐이다. 작업 폴더의 파일은 지우지 않는다.
+// 결과 파일에서 고치는 자리는 "관점별 자료" 절과, 대조하지 못했거나 고치지 못한 것이 있을 때 한계의 줄과 적용 항목의 표시, 끝내 풀리지 않아 빼는 줄, 고유 관행의 절에 찾아본 만큼을 적은 줄뿐이다. 작업 폴더의 파일은 지우지 않는다.
 // 종료 코드: 0 됨, 1 고치거나 치울 것이 있음, 2 인자나 파일이 잘못됨.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -25,7 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LOST, SHEET, allWords, askedKind, authorsOf, barredIn, bodiesIn, citedIn, doersIn, fetchInto, looked, lostNow, namesIn, noteCut, noteForeign, noteLimits, noNewPairs, noteUnmatched, noteUnread, outLines, pageOf, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, sourcesOf, startAsking, takenOut, vanished } from './lfm-quotes.mjs';
 import { fetched } from './open-log.mjs';
-import { LEAKED, UNMOVED, foreignRows, foreignSay, lackingClaims, lackingLeft, lackingSay, leakProblem, measuredGaps, measuredLimits, ownerOf, ownerless, unbacked, unmarked, unmarkedSay, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
+import { LEAKED, UNMOVED, foreignRows, foreignSay, lackingClaims, lackingLeft, lackingSay, leakProblem, measuredGaps, measuredLimits, measuredOwn, ownerOf, ownerless, unbacked, unmarked, unmarkedSay, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
 import { otherWords } from './lfm-pairs.mjs';
 import { toText } from './page-text.mjs';
 import { NO_RESULTS, addressKey, isUnsaved, lfmCaller, lossOf, lossSay, openedPages, resultOf, searchesIn, seenAddresses, unsavedIn, withoutResults } from './web-log.mjs';
@@ -138,6 +139,23 @@ function withPremises(text) {
     const last = Object.keys(r).pop(), found = REASON.exec(r[last]), list = picked(found?.[1], items);
     return list.length ? { [last]: `${r[last].slice(0, found.index)}까닭(전제: ${list.join(' / ')}): ${found[2]}` } : undefined;
   });
+}
+
+// 한계에 전제의 번호를 손으로 풀어 적은 것. 전제 표의 2번은 "사내 서비스" 인데 "2 = 롤백 시점 미정" 이라 적은 결과가 있었다(269w). [{ line, said: 전제와 다른 것 }]
+const NUMBERED = /^\s*- *(?:적용 대상 )?전제(?:의)? ?번호/, NUMBER_OF = /(?:^|[\s,;:(])(\d+)번? ?[=:：] ?["']?([^,;"']+)|전제 ?(\d+)번? ?\(([^()]+(?:\([^()]*\))?)\)/g;
+function numberedIn(limits, items) {
+  const own = (s) => letters(s.replace(/\([^()]*\)/g, '')), like = (n, said) => { const [a, b] = [own(items[n - 1] ?? ''), own(said)]; return /^(?:가정|요청|저장소에서 확인)$/.test(said.trim()) || (a && b && (a.includes(b) || b.includes(a))); };
+  return limits.split('\n').filter((l) => NUMBERED.test(l) || /전제 ?\d/.test(l)).map((line) => ({ line, said: [...line.matchAll(NUMBER_OF)].filter((m) => !like(m[1] ?? m[3], m[2] ?? m[4])).map((m) => `${m[1] ?? m[3]} = ${(m[2] ?? m[4]).trim()}`) }));
+}
+const itemsSaid = (items) => items.map((p, i) => `${i + 1} "${p}"`).join(', ');
+function numberProblems(limits, items) {
+  const wrong = numberedIn(limits, items).flatMap((n) => n.said);
+  return wrong.length ? [`한계: 전제의 번호를 풀어 적은 것이 "적용 대상 전제" 줄과 다름: ${wrong.map((s) => `"${s}"`).join(', ')}. 지금 전제: ${itemsSaid(items)}. 이 말을 지움. 번호는 이 스크립트가 전제의 글로 바꾸므로 풀어 적지 않음. 정말 이 작업의 전제면 "적용 대상 전제" 줄의 끝에 더함. 이 번호로 까닭을 적은 적용 항목도 맞는 전제의 번호로 고침`] : [];
+}
+// 번호를 풀어 적은 줄을 "적용 대상 전제" 에서 만든 것으로 바꾼 글
+function withNumbers(text) {
+  const items = premisesOf(parse(text).premise);
+  return items.length ? inLimits(text, (part) => part.split('\n').map((l) => (NUMBERED.test(l) ? `- 적용 대상 전제 번호: ${items.map((p, i) => `${i + 1} = ${p}`).join(', ')}${l.endsWith('\r') ? '\r' : ''}` : l)).join('\n')) : text;
 }
 
 // 칸에 적은 검색 주소들의 검색어
@@ -451,7 +469,7 @@ function groundProblems(rows, known, premises) {
   const why = (r) => REASON.exec(said(r)) ?? [], bare = at((r) => plain(r['판정'] ?? '') === '조정' && (blank(why(r)[2]) || (premises.length && !picked(why(r)[1], premises).length)));
   return [
     loose && `계획 적용 항목 ${loose}번째 줄: 근거 표에 없는 관행. "관행" 칸에 근거 표의 이름을 글자까지 같게 적음. 자료를 못 찾은 것이면 이 줄을 빼고 한계의 "모델 지식(미확인)" 으로 옮김. 근거 표의 이름: ${known.map((k) => `"${k}"`).join(', ')}`,
-    bare && `계획 적용 항목 ${bare}번째 줄: "조정" 인데 이 작업의 어느 전제 때문에 바꿨는지 없음. 칸의 끝을 "까닭(전제 <번호>): <그 전제 때문에 왜 바꿨는지>" 로 적음. 번호는 이 스크립트가 전제의 글로 바꿈. 맞는 전제가 없으면 "적용 대상 전제" 줄의 끝에 이 작업의 규모나 제약, 정해지지 않은 것을 더하고 그 번호를 씀. 지금 전제: ${premises.map((p, i) => `${i + 1} "${p}"`).join(', ')}`,
+    bare && `계획 적용 항목 ${bare}번째 줄: "조정" 인데 이 작업의 어느 전제 때문에 바꿨는지 없음. 칸의 끝을 "까닭(전제 <번호>): <그 전제 때문에 왜 바꿨는지>" 로 적음. 번호는 이 스크립트가 전제의 글로 바꿈. 맞는 전제가 없으면 "적용 대상 전제" 줄의 끝에 이 작업의 규모나 제약, 정해지지 않은 것을 더하고 그 번호를 씀. 지금 전제: ${itemsSaid(premises)}`,
   ].filter(Boolean);
 }
 
@@ -635,6 +653,7 @@ export function review(text, asked = [], { opened = () => [], searches = () => n
     ...planProblems(tables['계획 적용 항목'].rows, text),
     ...groundProblems(tables['계획 적용 항목'].rows, known, premisesOf(doc.premise)),
     ...limitProblems(doc.sections.get('한계') ?? '', groups, hunt?.blocked.length && !made.length ? null : made),
+    ...numberProblems(doc.sections.get('한계') ?? '', premisesOf(doc.premise)),
     ...falseLimits(doc.sections.get('한계') ?? '', tables, got, made, hunt),
     ...unreadProblems(doc.sections.get('한계') ?? ''),
     ...emptyClaims(doc.sections.get('한계') ?? '').map((n) => `한계: "${n}" 에 "없음" 과 항목이 함께 있음. 항목이 맞으면 "없음" 줄을 지움`),
@@ -850,14 +869,14 @@ const command = (name, dir) => `node "${path.resolve(process.argv[1])}" ${name} 
 
 // 할 일은 글 뒤, 출력의 맨 끝에 둔다. 앞에만 있을 때 글을 새로 써서 보낸 세션이 있었다
 const SEND = '"[보낼 글]" 과 "[보낼 글 끝]" 사이를 글자 그대로 답으로 보냄. 사용자는 도구의 출력을 보지 못함. 빼거나 바꾸거나 요약하는 줄이 없고, 앞뒤에 보고, 메모, 실행 과정 이야기를 붙이지 않음. 다른 스킬이 불렀으면 이 글로 턴을 끝내지 않고 그 스킬의 다음 단계를 이어 감';
-const sendAfter = (file, dir) => `[지금 할 일] ${dir && readStart(dir) ? `${command('clean', dir)} "${file}" 을 실행한 뒤 ` : ''}${SEND}. 결과 파일을 더 고치면 이 글은 옛 글이므로 먼저 check 를 다시 돌림`;
+const sendAfter = (file, dir) => `[지금 할 일] ${dir && (readStart(dir) || isEmptied(dir)) ? `${command('clean', dir)} "${file}" 을 실행한 뒤 ` : ''}${SEND}. 결과 파일을 더 고치면 이 글은 옛 글이므로 먼저 check 를 다시 돌림`;
 
 // 다른 스킬이 부른 lfm 이 검사에 걸리자 그 사정을 답으로 보내고 턴을 끝낸 세션이 있었다. 그래서 할 일을 언제나 마지막 줄에 둔다
 function lastLine(name, passed, next, dir) {
   const end = command('clean', dir);
   const first = { clean: '', fetch: `읽은 것으로 lfm 의 절차를 이어 감. 끝나면 ${end} 을 실행한 뒤 ` }[name]
     ?? (passed ? `${end} 을 실행한 뒤 ` : `위의 [다음 할 일]. 돌려보낸 것은 실패가 아니라 남은 차례임. 몇 번 안에 끝나고, 못 고친 줄만 빼고 한계에 적은 글이 나오므로 그만두지 않음. 그 글이 나온 뒤에 할 일: `);
-  return `이 글로 답하거나 턴을 끝내지 않음. 지금 할 일: ${first}${next}`;
+  return nextLine(`${first}${next}`);
 }
 
 // brief: 그만두려는 clean 이 다시 보일 글. idle: 그 뒤로 check 없이 부른 clean 의 수
@@ -865,6 +884,44 @@ function heldBack(dir, why, again, text, brief = text) {
   note(dir, { why, again, brief, idle: 0 });
   console.log(text);
   return 1;
+}
+
+// ---------- 지난 검사의 글 ----------
+
+// 답이 잘려 Stop 훅이 같은 check 를 다시 청했을 때, clean 이 이미 폴더를 지운 세션이 있었다(269w). 받은 글이 없는 채로 다시 검사해, 모두 대조한 주소를 "원문과 대조하지 못함" 이라고 결과 파일과 답에 적었다.
+// 그래서 검사를 지난 글을 임시 폴더 밖에 적어 두고, 결과 파일이 그대로면 다시 검사하지 않고 그 글을 낸다. 하루 지난 것은 다음 new 가 지운다
+const PASSED = 'lfm-passed-', digest = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const realest = (p) => { try { return fs.realpathSync(p); } catch { return path.dirname(p) === p ? p : path.join(realest(path.dirname(p)), path.basename(p)); } }; // 폴더와 함께 지워진 파일도 앞의 이름을 냄
+const passFile = (file) => path.join(os.tmpdir(), `${PASSED}${digest(realest(path.resolve(file))).slice(0, 16)}.json`);
+function keepPass(file, body, next) {
+  const at = passFile(file);
+  try { fs.unlinkSync(at); } catch { /* 처음임 */ }
+  try { fs.writeFileSync(at, JSON.stringify({ mark: digest(fs.readFileSync(file)), body, next }), { flag: 'wx', mode: 0o600 }); } catch { /* 적지 못하면 다시 부른 check 가 새로 대조함 */ }
+}
+// { mark, body, next }. 없거나 남이 만든 것이면 null
+function passOf(file) {
+  try {
+    const at = passFile(file);
+    return process.getuid && fs.lstatSync(at).uid !== process.getuid() ? null : JSON.parse(fs.readFileSync(at, 'utf8'));
+  } catch { return null; }
+}
+function dropPasses() {
+  try {
+    for (const n of fs.readdirSync(os.tmpdir()).filter((x) => x.startsWith(PASSED))) {
+      const at = path.join(os.tmpdir(), n);
+      try { if (Date.now() - fs.lstatSync(at).mtimeMs > KEEP_MS) fs.unlinkSync(at); } catch { /* 남의 것 */ }
+    }
+  } catch { /* 임시 폴더를 읽지 못함 */ }
+}
+const nextLine = (next) => `이 글로 답하거나 턴을 끝내지 않음. 지금 할 일: ${next}`;
+// 결과 파일이 검사를 지난 그대로이거나 폴더와 함께 지워졌으면 그때의 글을 다시 낸다. 고쳤으면 false
+function sayAgain(file, dir, full) {
+  const kept = passOf(file), raw = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  if (!kept || (raw && digest(raw) !== kept.mark)) return false;
+  const body = full && raw ? raw.toString('utf8').replace(/^\uFEFF/, '').trim() : kept.body;
+  console.log(['임시 폴더는 이미 지웠고 결과 파일은 검사를 지난 그대로임. 다시 대조하지 않고 그때의 글을 냄', '',
+    ...(kept.next ? ['[넘길 글]', body, '[넘길 글 끝]', nextLine(kept.next)] : ['[보낼 글]', body, '[보낼 글 끝]', sendAfter(file, dir)])].join('\n'));
+  return true;
 }
 
 // 검사를 지난 글. 부른 스킬이 있으면 답이 아니라 그 스킬의 재료다
@@ -969,10 +1026,10 @@ ${list.map((c) => `- M-${c.at}: "${c.said}"`).join('\n')}
 [다음 할 일] ${file} 의 그 칸에서 이 말을 뺌. 판정과 까닭은 근거 표의 구절과 전제만으로 적음(예: "이 제어가 있는지는 도구를 고른 뒤 확인"). 알고 있는 내용이라 남기려면 한계의 "모델 지식(미확인)" 으로 옮김. 받은 쪽에 그렇게 적혀 있으면 그 구절을 글자 그대로 따옴표로 칸에 옮김
 고친 뒤 실행함: ${again}`;
 
-// 겹치는 것이 없다는 말과 한 그룹에만 있다는 말을 견준 만큼으로 바꾼 글
-function asMeasured(text, tables, apart) {
+// 겹치는 것이 없다는 말과 한 그룹에만 있다는 말을 견준 만큼으로 바꾼 글. unlooked 가 없으면(짝을 찾아보지 않음) 고유 관행의 절은 그대로 둔다
+function asMeasured(text, tables, { apart, loose, unlooked }) {
   const rows = evidenceRows(tables), groups = tables['고른 그룹'].rows.map((r) => plain(r['그룹'])), shared = rows.filter((r) => r.table === SHARED).flatMap((r) => r.views);
-  return text.split(/^(?=## )/m).map((p) => (inSection(p, SHARED) ? measuredGaps(p, VIEWS, rows, shared, apart) : inSection(p, '한계') ? measuredLimits(p, groups) : p)).join('');
+  return text.split(/^(?=## )/m).map((p) => (inSection(p, SHARED) ? measuredGaps(p, VIEWS, rows, shared, apart) : inSection(p, OWN) && unlooked && tables[OWN].rows.length ? measuredOwn(p, loose, unlooked) : inSection(p, '한계') ? measuredLimits(p, groups) : p)).join('');
 }
 
 const inLimits = (text, change) => text.split(/^(?=## )/m).map((p) => (inSection(p, '한계') ? change(p) : p)).join('');
@@ -994,14 +1051,14 @@ function settle(seen, quotes) {
   const { text: whole, back } = out.length || goneFrom(text).length ? without(text, out, goneFrom) : { text, back: [] };
   const bare = unplanned(tablesIn(parse(whole))).filter((r) => !back.some((b) => b.first === r.first));
   const fact = (r) => (NO_SOURCE.test(plain(r['찾은 관행'])) ? quotes.facts.get(plain(r['방법'])) : undefined);
-  const cut = withoutUnseen(noteUnjudged(withoutEmpty(withPremises(editRows(withoutDenied(saidUnchecked(unsearched ? saidUnsearched(whole, hunt) : whole, log)), METHODS, (r) => (fact(r) ? { '찾은 관행': fact(r) } : undefined)))), [...back, ...bare]), unseen);
+  const cut = withoutUnseen(noteUnjudged(withoutEmpty(withPremises(withNumbers(editRows(withoutDenied(saidUnchecked(unsearched ? saidUnsearched(whole, hunt) : whole, log)), METHODS, (r) => (fact(r) ? { '찾은 관행': fact(r) } : undefined))))), [...back, ...bare]), unseen);
   if (out.length === rows.length && !back.length) return null;
   if (back.length) noNewPairs(dirs);
   noteCut(dirs, other.filter((o) => o.row.lost === undefined).map((o) => o.row));
   const now = judge(cut);
   const wiped = unseen(whole).length, unsought = now.tables[SHARED].rows.filter((r) => Object.values(NOT_SOUGHT).includes(plain(r['반대 근거']))).length;
   const left = [...headLeft(foreign, unmarked(now.doc.premise)), ...(wiped ? [{ line: `이번 조사에서 본 적 없는 주소 ${wiped}개를 지우고 "${NO_ADDRESS}" 으로 적음` }] : []), ...(unsought ? [{ line: `공통 관행 ${unsought}줄의 반대 근거: "찾지 못함" 이라 적었으나 결과를 본 반대 근거 검색이 없어 "찾지 않음" 으로 고침` }] : []), ...now.doubts.map((name) => ({ name })), ...[...now.problems, ...sameNamedProblems(dirs, evidenceRows(now.tables))].map((p) => ({ line: why(p) })), ...lackingLeft(lacks), ...quotes.left, ...soleIn(now.tables, dirs).map((c) => ({ line: `계획 적용 항목 M-${c.at}: "${c.said}" 는 받쳐 주는 구절을 찾지 못한 말임. 모델 지식(미확인)으로 봄` })), ...ownerlessIn(now.tables, dirs).map((c) => ({ line: `계획 적용 항목 M-${c.at}: 누구의 쓰기를 멈추는지 적지 않음. 읽은 글에서 멈추는 이는 ${c.who} 임` })), ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
-  const filled = asMeasured(unread(withoutUnseen(withLeft(noteUnmatched(fill(cut, now.table), quotes.unmatched), left), unseen)), now.tables, quotes.apart);
+  const filled = asMeasured(unread(withoutUnseen(withLeft(noteUnmatched(fill(cut, now.table), quotes.unmatched), left), unseen)), now.tables, quotes);
   if (filled !== raw) fs.writeFileSync(file, filled);
   return { tables: now.tables, body: full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...now, ...review(filled, undefined, undefined, found(filled)) }) };
 }
@@ -1059,10 +1116,12 @@ function markOf(file, home, counts) {
 // 청한 것을 하지 않고 같은 명령만 되풀이하다가, 글 없이 "이어 갈지 알려 달라" 는 답으로 끝낸 세션이 있었다.
 // 바뀐 것 없이 다시 부르면 그 청함은 건너뛰고, 또 그러거나 돌려보낸 것이 모두 TURNS_MAX 번이면 풀리지 않은 것을 뺀 글로 끝낸다
 function check(file, given, full) {
-  const dir = folderFor(file, given), seen = examine(file, dir, full), { home, dirs } = seen;
+  const dir = folderFor(file, given), gone = !readStart(given ?? dir ?? path.dirname(file));
+  if (gone && sayAgain(file, given, full)) return 0;
+  const seen = examine(file, dir, full), { home, dirs } = seen;
   if (home && dir !== given) console.error(`이 조사의 임시 폴더를 붙이지 않아 찾아서 씀. 다음부터 이 명령으로 실행함: ${seen.again}`);
   if (!home) {
-    const made = seen.result.problems.length || sameNamedProblems(dirs, seen.rows).length || absentIn(seen).length || foreignIn(dirs, seen.result.tables, true).length ? folderFrom(seen) : null;
+    const made = given || passOf(file) || seen.result.problems.length || sameNamedProblems(dirs, seen.rows).length || absentIn(seen).length || foreignIn(dirs, seen.result.tables, true).length ? folderFrom(seen) : null;
     if (!made) return judged(seen, true);
     console.error('이 결과 파일의 임시 폴더가 없어 새로 만듦');
     return check(file, made, full);
@@ -1092,6 +1151,7 @@ function judged(seen, last) {
   if (result.overlap && sendBack(dirs, 'form')) return askForm([result.overlap]);
   if (home && askPlan(seen, quotes)) return 1;
   const done = settle(seen, quotes);
+  if (done && home) keepPass(file, done.body, nextIn(home));
   if (!done) {
     note(home, { why: '뜻을 가린 관행이 하나도 없음' });
     console.log(handOver(file, home, notDone(home)).join('\n'));
@@ -1149,6 +1209,7 @@ function start(args) {
   // 받지 않은 --next 를 지어내, 보낼 글이 넘길 글로 나온 세션이 있었다. 반대로 부른 스킬이 --next 를 빠뜨리면 그 스킬의 답을 lfm 의 글로 끝내게 된다
   const by = lfmCaller(process.env), then = by === 'user' ? '' : next || nextOf(by);
   if (next && !then) console.error('--next 를 쓰지 않음: 다른 스킬이 아니라 사용자가 lfm 을 직접 불렀고 --next 를 주지 않았음. check 가 낸 글을 그대로 답으로 보냄');
+  dropPasses();
   const dir = makeFolder({ methods, next: then, out });
   console.log(dir);
   // 첫 출력은 경로뿐이어야 하므로 할 일과 받은 인자는 표준 오류로 보인다
@@ -1159,8 +1220,9 @@ function start(args) {
 }
 
 // 링크는 따라가지 않고 링크만 지운다. rmSync 는 Windows 의 Node 24.13.0 이 한글 경로에서 죽어 쓰지 않는다.
+// 표지는 끝에 지운다. 쓰는 중인 파일 때문에 멈췄을 때 다시 부른 clean 이 제 폴더인 줄 안다
 function removeTree(dir) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name === START) - (b.name === START))) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) removeTree(p);
     else fs.unlinkSync(p);
@@ -1237,7 +1299,9 @@ function salvaged(dir) {
   if (sent || !why || !file) return null;
   try {
     const seen = examine(file, dir, / --full$/.test(again));
-    return settle(seen, seen.quotes(true))?.body ?? null;
+    const body = settle(seen, seen.quotes(true))?.body ?? null;
+    if (body) keepPass(file, body, nextIn(dir));
+    return body;
   } catch { return null; }
 }
 
@@ -1252,11 +1316,33 @@ function afterClean(dir, result) {
   return sent ? `[지금 할 일] check 가 낸 ${SEND}` : `[보낼 글]\n${notDone(dir)}\n[보낼 글 끝]\n[지금 할 일] check 가 글을 낸 적이 없어 조사 못 함을 알림. ${web}${SEND}`;
 }
 
+// 폴더 안에서 부른 clean 이 안의 것만 지우고 남긴 폴더(Windows). 제 것인 줄 알게 이 파일만 둔다
+const EMPTIED = '.emptied';
+const isEmptied = (dir) => { try { return path.basename(path.resolve(dir)).startsWith(PREFIX) && fs.lstatSync(dir).isDirectory() && fs.readdirSync(dir).join() === EMPTIED; } catch { return false; } };
+
+// 폴더를 지움. 남았으면 그 까닭과 밖에서 부를 명령, 다 지웠으면 ''. Windows 는 어느 프로세스의 현재 폴더인 폴더를 지우지 못한다(EBUSY). 이 프로세스는 먼저 나가고, 부른 셸은 나가게 한다
+function sweep(dir, result, out) {
+  const at = path.resolve(dir), again = `${command('clean', at)}${result ? ` "${path.resolve(result)}"` : ''}`;
+  try { process.chdir(os.tmpdir()); } catch { /* 그 자리에서 지워 봄 */ }
+  try { removeTree(at); return ''; } catch (e) {
+    try { if (!fs.readdirSync(at).length) fs.writeFileSync(path.join(at, EMPTIED), ''); } catch { /* 표시하지 못함 */ }
+    return `임시 폴더를 지우지 못함(${e.message})\n[먼저 할 일] 셸의 현재 폴더가 그 안이면 지워지지 않으므로 밖으로 나감: cd "${out}"\n그다음 실행함: ${again}\n밖에서 실행해도 지우지 못할 때만 답 끝에 이 한 줄을 적음: 지우지 못한 것: ${dir}`;
+  }
+}
+
+function cleanEmptied(dir, result) {
+  const kept = result && passOf(result), left = sweep(dir, result, os.tmpdir());
+  console.log(left || `임시 폴더를 지움: ${dir}`);
+  if (kept) console.log(kept.next ? nextLine(kept.next) : `[지금 할 일] check 가 낸 ${SEND}`);
+  return left ? 1 : 0;
+}
+
 function clean(dir, result) {
   if (!fs.existsSync(dir)) {
     console.log(`이미 없음: ${dir}`);
     return 0;
   }
+  if (isEmptied(dir)) return cleanEmptied(dir, result);
   const mark = path.join(dir, START);
   if (!path.basename(path.resolve(dir)).startsWith(PREFIX) || fs.lstatSync(dir).isSymbolicLink() || !fs.existsSync(mark)) throw new Error(`new 가 만든 폴더가 아니라 지우지 않음: ${dir}`);
   const { cwd, names } = JSON.parse(fs.readFileSync(mark, 'utf8'));
@@ -1265,8 +1351,7 @@ function clean(dir, result) {
   const added = fs.existsSync(cwd) ? shown(cwd).filter((n) => !names.includes(n) && !own.includes(n)) : [];
   if (heldOpen(dir)) return 1;
   const after = afterClean(dir, result);
-  let left = '';
-  try { removeTree(dir); } catch (e) { left = `임시 폴더를 지우지 못함(${e.message}). 답 끝에 이 한 줄을 적음: 지우지 못한 것: ${dir}`; }
+  const left = sweep(dir, result, fs.existsSync(cwd) ? cwd : os.tmpdir());
   if (added.length) console.log(`작업 폴더에 새로 생긴 것 ${added.length}개. 이번 조사에서 받거나 만든 파일만 지우고, 아니면 그대로 둠(${cwd})\n${added.map((n) => `- ${n}`).join('\n')}`);
   console.log(left || `임시 폴더를 지움: ${dir}`);
   if (after) console.log(after);

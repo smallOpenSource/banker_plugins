@@ -127,6 +127,56 @@ export function findTwins(rows, pages, read = []) {
   return found.slice(0, TWINS).map(({ row, line: { group, url, quote } }) => [row, { group, url, quote }]);
 }
 
+// 고유 관행마다 그 이름의 말로 다른 그룹의 받은 글 전체에서 가장 가까운 줄을 찾는다. "배치로 나눠 이관" 을 한 그룹의 것으로 두었으나 받은 다른 글에 "performed in small chunks of data" 가 있던 결과가 있었다(269w).
+// 옮긴 구절("spread the work over a longer time period")에는 배치라는 말이 없어 위의 짝으로는 찾지 못한다. 이름은 한글이고 글은 영어라 두 언어의 말을 나란히 둔다. 어느 일에나 쓰는 말만 두고 분야의 낱말은 넣지 않는다
+const TERMS = [
+  [/배치|청크|묶음|조금씩|잘게|작은 ?단위/, /\b(?:batch|chunk)\w*|\bsmall\w* (?:pieces|parts|steps|groups|amounts|portions|increments)\b|\bat a time\b/i],
+  [/나눠|나누|나눔|나눈|쪼개|분할/, /\b(?:split|divid|chunk|batch|spread|separat|phase|stage|increment)\w*|\b(?:two|three|four|five|multiple|several|\d) (?:\w+ )?(?:steps|parts|releases)\b/i],
+  [/단계|차례|순차|점진|서서히|천천히|비율|일부/, /\b(?:phase|gradual|slowly|ramp|percentage|canar|subset|stage|increment)\w*|\bone (?:by one|at a time)\b|\b(?:two|three|four|five|multiple|several|\d) (?:\w+ )?(?:steps|releases)\b/i],
+  [/복사|복제|사본|백필|채우/, /\b(?:cop(?:y|ies|ied|ying)|duplicat\w+|backfill\w*|clon(?:e|ed|ing))\b/i],
+  [/이관|옮[기긴길김겨]|이동|적재/, /\b(?:migrat|transfer|mov(?:e|es|ed|ing)\b|import|transition)\w*|\b(?:cop(?:y|ies|ied|ying)|backfill\w*)\b/i],
+  [/함께|동시|양쪽|이중|병행|나란히/, /\bboth\b|\b(?:dual|simultaneous|parallel)\w*|\bside by side\b|\bin sync\b|\bat the same time\b/i],
+  [/비교|대조|일치|맞는지|견주/, /\b(?:compar|match|consisten|inconsisten|reconcil|identical|discrepan|mismatch)\w*/i],
+  [/확인|검증|점검|검사/, /\b(?:verif|validat|confirm|inspect)\w*|\bcheck(?:s|ed|ing)?\b|\bmake sure\b/i],
+  [/시험|테스트|리허설|연습|예행|실험|모의/, /\b(?:test|rehears|experiment|simulat|pilot)\w*|\btrial\b|\bdry[- ]run\w*|\bno-?op\b|\bstaging\b|\bproof of concept\b/i],
+  [/되돌|롤백|복구|복원|원복/, /\broll(?:s|ed|ing)?[- ]?back\w*|\b(?:revert|undo|restor|abort)\w*|\bfall back\b|\bback out\b/i],
+  [/삭제|제거|정리|지[우운울움워]|폐기/, /\b(?:remov|delet|drop|retir|deprecat|decommission)\w*|\bclean(?:s|ed|ing)?[- ]?up\b/i],
+  [/교체|바꿔치|전환|컷오버/, /\b(?:swap|replac|switch)\w*|\bcut[- ]?over\b|\bfailover\b/i],
+  [/읽기/, /\breads?\b|\breading\b/i],
+  [/쓰기|기록/, /\bwrit(?:e|es|ing|ten)\b|\brecord(?:s|ed|ing)?\b/i],
+  [/멈[추춘출춤춰]|보류|미[루룬룰룸뤄]|늦[추춘출춤춰]|조절|제한/, /\b(?:throttl|paus|postpon|delay|suspend|defer|limit)\w*|\bhold(?:s|ing)? off\b|\bslow(?:s|ed|ing)? down\b/i],
+  [/모니터|관측|관찰|감시|지표|측정|알림/, /\b(?:monitor|metric|measur|observ|alert|dashboard|track|benchmark)\w*/i],
+  [/검토|리뷰|승인|의견/, /\b(?:review|approv|feedback|critique)\w*|\bsign[- ]?off\b/i],
+  [/담당|책임|결정|맡/, /\b(?:owner|responsib|accountab|decid|decision|assign)\w*/i],
+  [/문서|양식|템플릿|체크리스트|제안서|명세/, /\b(?:document|template|checklist|proposal|runbook|playbook|specification)\w*|\brfcs?\b|\bwritten\b/i],
+  [/자동|스크립트|파이프라인/, /\b(?:automat|script|pipeline|continuous)\w*/i],
+  [/회고|사후|교훈|사고/, /\bpost-?mortem\w*|\b(?:incident|blameless|retrospectiv|lesson)\w*|\broot cause\w*/i],
+  [/사용자|고객|인터뷰|설문/, /\b(?:user|customer|stakeholder|interview|survey)\w*/i],
+  [/작게|작은|소규모/, /\b(?:small|minimal|tiny)\w*/i],
+  [/먼저|미리|앞서|사전|전에/, /\b(?:first|before|beforehand|early|prior)\b|\bin advance\b|\bup front\b/i],
+  [/계획|일정|추정|범위/, /\b(?:plan|estimat|schedul|scop)\w*|\btime ?lines?\b/i],
+  [/명시|기본|옵션/, /\b(?:explicit|option|default|flag)\w*/i],
+];
+const KIN = 8, KIN_EACH = 2, KIN_NEAR = 0.6, ASIDE = 0.5; // 한 번에 낼 수, 관행 하나에, 이름의 말 가운데 줄에 있어야 하는 만큼(그 말과 구절의 낱말을 합쳐 둘은 겹쳐야 함), 옵션을 설명하는 줄의 값
+const OPTION = /\b(?:this|that|the) options?\b/i;
+// rows: 고유 관행의 줄 [{ name, group, quote }], read: 이미 옮겼거나 읽은 구절. [[표의 줄, { group, url, quote }]]. 관행마다 하나씩 먼저 낸다
+export function findKin(rows, pages, read = []) {
+  const old = [...rows.map((r) => r.quote), ...read].map(letters).filter(Boolean), fresh = (quote) => { const q = letters(quote); return !old.some((r) => r.includes(q) || q.includes(r)); };
+  const termsIn = (s) => TERMS.flatMap((pair, i) => (pair.some((w) => w.test(s)) ? [i] : []));
+  const lines = pages.flatMap(({ group, url, text }) => passages(text).filter((q) => !CODE.test(q) && fresh(q)).map((quote) => ({ group, url, quote, words: wordsIn(quote), terms: termsIn(quote) })));
+  const rarity = (has) => Math.log((lines.length + 1) / (lines.filter(has).length + 0.5)), sum = (list) => list.reduce((n, [, r]) => n + r, 0);
+  const near = (row) => {
+    const terms = termsIn(row.name).map((t) => [t, rarity((l) => l.terms.includes(t))]), said = [...wordsIn(row.quote)].map((w) => [w, rarity((l) => l.words.has(w))]), whole = sum(terms);
+    const found = lines.filter((l) => l.group !== row.group).map((line) => {
+      const both = terms.filter(([t]) => line.terms.includes(t)), beside = said.filter(([w]) => line.words.has(w)), hit = sum(both);
+      return { row, line, hit, count: both.length + beside.length, score: (hit + sum(beside) / 4) * (OPTION.test(line.quote) ? ASIDE : 1) / whole };
+    }).filter((f) => f.hit > 0 && f.count > 1 && f.hit >= KIN_NEAR * whole).sort((a, b) => b.score - a.score || a.line.quote.length - b.line.quote.length);
+    return found.filter((f, i) => found.findIndex((x) => x.line.group === f.line.group) === i).slice(0, KIN_EACH);
+  };
+  const all = rows.map(near), turns = Array.from({ length: KIN_EACH }, (_, n) => all.flatMap((f) => f.slice(n, n + 1)).sort((a, b) => b.score - a.score));
+  return turns.flat().slice(0, KIN).map(({ row, line: { group, url, quote } }) => [row, { group, url, quote }]);
+}
+
 // 받은 글의 단계 목록 가운데, 둘 이상의 단계가 표의 구절(quotes)과 낱말을 나누는 것 하나. 없으면 빈 배열
 // 방법의 이름을 쓰지 않고 절차만 적은 글은 다른 말로도 찾지 못한다. "expand contract" 를 못 찾았다는 결과가 받은 글에 그 절차가 목록으로 있었다
 export function findSteps(pages, quotes) {
