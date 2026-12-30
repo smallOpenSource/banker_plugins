@@ -1,5 +1,6 @@
 // look.mjs: which pictures were opened and looked at, by what was written down of each.
-//   lookAt(runDir, file)    how the record `file` stands now; adds an empty row for every new or changed picture
+//   lookAt(runDir, file)    how the record `file` stands now; adds an empty row for every new or changed picture. The words
+//                           of a picture that is the same stay, whatever else of the row was lost
 //   toLook(look)            what is left to look at and where to write it, or ''
 //   fixesOf(runDir)         what the look found and nobody mended: a picture made again loses its row
 //   noteSlides(runDir, screen, pictures)   the record of the slides of one screen; pictures: { cur, aft } of each slide
@@ -9,6 +10,7 @@
 //   judged(runDir, told)    what keeps the finished page from being made: { stale, screens }, see below
 //   keepSlides(runDir, change)     what was seen of the slides stays when `change` puts the agreed words into them
 //   slidesSeen(runDir)      { slides, unseen, left, wrong, unsaid, rows } of the briefing, for the user
+//   tellCleared(runDir)     why words were taken out of a record, for the end of the next commands, or ''
 //   unlooked(look)          the sentence for the user when pictures were shown that nobody had looked at, or ''
 // A session told the user twice that it had checked the previews itself and had opened none of them. No program sees a
 // look, so the record asks for what can be seen in each picture: `saw`. Only an empty one and the same words for several
@@ -24,6 +26,11 @@
 // Whoever looks may be wrong each time, or find something else each time, and the briefing would never be made. So
 // agents/briefing-wrong.json keeps for each slide in how many forms it was refused, and after RETRIES mended ones it stops
 // nothing more: the reason goes to the user instead. Only another slide or picture is another form, not another call.
+// The one who looks may write the whole record again and lose what is not theirs: a session left out five of six sha256,
+// the next command took the rows for new pictures and emptied them, and the session stopped to ask who had done that. So
+// look-made.json holds what this program wrote: { records: { "shots/look.json": { rows, gone, notices } } }. Of the record
+// only the words are read; which picture a row is about comes from here. A picture made again still loses its words, with
+// `cleared` in its row and a line after the next commands. `past` keeps the words and the hashes of the pictures before.
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { handOver, slideBrief, slideLines } from './briefs.mjs';
@@ -32,50 +39,135 @@ import { PF, hashJson, hashPath, readJson, writeJson } from './run-state.mjs';
 
 export const PREVIEWS = 'previews/look.json', SHOTS = 'shots/look.json';
 const from = (runDir, file, list) => (existsSync(join(runDir, file)) ? list(readJson(join(runDir, file))) : []);
+/** The same file, or the same screen drawn again. */
+const samePicture = (a, b) => a.sha256 === b.sha256 || Boolean(a.input && a.input === b.input);
+/**
+ * What decided how a picture looks: the way into its state and what was measured there. A busy PC draws the same screen in two
+ * slightly different ways, and then only the hash of the file is another one. It is kept in look-made.json alone.
+ */
+function measuredIn(runDir) {
+  const { items = [], styles = [] } = from(runDir, 'elements.json', (e) => e), { screens = [] } = from(runDir, 'screen-plan.json', (p) => p), base = hashPath(join(runDir, 'base.html'));
+  const styled = (p) => p && { ...p, style: styles[p.style] }; // the number of a style depends on the styles before it
+  return ({ screen, key }) => {
+    const plan = screens.find((x) => x.id === screen), here = items.filter((e) => e.screen === screen && e.state === key && !e.probe).map((e) => ({ ...styled(e), before: styled(e.before), after: styled(e.after), dom: { ...e.dom, parent: null } }));
+    return here.length ? { input: hashJson([base, plan?.viewport ?? '', plan?.states.find((x) => x.key === key) ?? null, here]) } : {};
+  };
+}
 const PICTURES = {
-  [PREVIEWS]: (runDir) => from(runDir, 'previews.json', (p) => p.entries.filter((e) => e.status === 'ready').map((e) => ({ id: e.id, file: e.preview.file, sha256: e.preview.sha256 }))),
-  [SHOTS]: (runDir) => from(runDir, 'shots/cur/index.json', (p) => p.states.filter((s) => !s.error).flatMap((s) => s.tiles.map(({ png, ...webp }) => ({ id: `${s.screen}:${s.key}`, file: (png ?? webp).file, sha256: (png ?? webp).sha256 })))),
+  [PREVIEWS]: (runDir) => from(runDir, 'previews.json', (p) => p.entries.filter((e) => e.status === 'ready').map((e) => ({ id: e.id, file: e.preview.file, sha256: e.preview.sha256, ...(e.elements ? { input: hashJson([p.settings, e.changesSha256, e.stepsSha256, e.elements.sha256, e.screen, e.state, e.probe, e.viewport, e.yCss ?? 0, e.boxes]) } : {}) }))),
+  [SHOTS]: (runDir) => from(runDir, 'shots/cur/index.json', (p) => { const measured = measuredIn(runDir); return p.states.filter((s) => !s.error).flatMap((s) => s.tiles.map(({ png, ...webp }) => ({ id: `${s.screen}:${s.key}`, file: (png ?? webp).file, sha256: (png ?? webp).sha256, ...measured(s) }))); }),
 };
 
-/** The rows as they were left. A file that cannot be read is told and never written over: it may hold what somebody saw. */
-function rowsOf(path) {
-  if (!existsSync(path)) return { rows: [], broken: '' };
-  try {
-    const { pictures } = readJson(path);
-    return Array.isArray(pictures) ? { rows: pictures, broken: '' } : { rows: [], broken: `${path} 에 pictures 목록이 없음` };
-  } catch (e) { return { rows: [], broken: e.message }; }
+const MADE = 'look-made.json', WORDS = ['saw', 'fix', 'fits'], PAST = 10, TELLS = 3;
+const madeIn = (runDir) => { try { return readJson(join(runDir, MADE)).records ?? {}; } catch { return {}; } };
+const str = (v) => (typeof v === 'string' ? v : '');
+const seenIn = (r) => Object.fromEntries(WORDS.filter((k) => typeof r?.[k] === 'string').map((k) => [k, r[k]]));
+const hasWords = (r) => WORDS.some((k) => str(r?.[k]).trim());
+/** Whether `r`, as somebody wrote it, names the picture or slide of the row `m`. */
+const names = (r, m, made) => (!m.about && typeof r.file === 'string' ? r.file.replaceAll('\\', '/').endsWith(m.file) : r.id === m.id && (m.about || made.filter((x) => x.id === m.id).length === 1));
+
+/**
+ * The rows as they were left, each about the picture that this program gave it. `strays` are rows with words that name none
+ * of them, `late` those written for a picture of before. A file that cannot be read is told and never written over: it may
+ * hold what somebody saw.
+ */
+function rowsOf(runDir, file) {
+  const path = join(runDir, file), none = { rows: [], strays: [], late: [], given: [], broken: '' };
+  if (!existsSync(path)) return none;
+  let given;
+  try { given = readJson(path).pictures; } catch (e) { return { ...none, broken: e.message }; }
+  if (!Array.isArray(given)) return { ...none, broken: `${path} 에 pictures 목록이 없음` };
+  const made = madeIn(runDir)[file]?.rows, list = given.filter((r) => r && typeof r === 'object');
+  if (!made) return { ...none, rows: list, given }; // a run of an older version
+  const used = new Set(), late = [];
+  const rows = made.map((m) => {
+    const own = list.filter((r) => names(r, m, made)), r = own.find((x) => x.sha256 === m.sha256) ?? own.find(hasWords) ?? own[0] ?? list.find((x) => x.sha256 === m.sha256);
+    for (const x of [...own, r]) used.add(x);
+    if (r && r.sha256 !== m.sha256 && m.past?.some((x) => x.sha256 === r.sha256)) { if (hasWords(r)) late.push(m.id); return m; }
+    return { ...m, ...seenIn(r) };
+  });
+  return { rows, strays: list.filter((r) => !used.has(r) && hasWords(r)), late, given, broken: '' };
+}
+/** Writes the record and what this program has to remember of it. */
+function keepRows(runDir, file, rows, { gone = [], notices = [] } = {}) {
+  if (!rows.length && !existsSync(join(runDir, file))) return;
+  const all = madeIn(runDir), was = JSON.stringify(all), shown = rows.map(({ past, input, ...r }) => r);
+  if (!existsSync(join(runDir, file)) || JSON.stringify(rowsOf(runDir, file).given) !== JSON.stringify(shown)) writeJson(join(runDir, file), { schemaVersion: 1, pictures: shown });
+  all[file] = { rows, gone, notices };
+  if (JSON.stringify(all) !== was) writeJson(join(runDir, MADE), { schemaVersion: 1, records: all });
 }
 /** The words without the number of the picture, spaces and marks. */
 const wordsOf = ({ id, saw }) => saw.replaceAll(id, '').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
 
 const NONE = '없음';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-/** { path, pictures, unseen, repeated, broken, open }: how many pictures there are, and the numbers of those without words of their own. `open`: seen, and nothing said of what to mend. */
+/** The row of `p` when nothing was seen of it as it is now. `old` is the row of the same picture or slide before. */
+function madeAgain(p, old, known) {
+  const past = old ? [...(old.past ?? []), { sha256: old.sha256, ...(old.input ? { input: old.input } : {}), ...seenIn(old) }].slice(-PAST) : [], back = !p.about && past.find((x) => samePicture(x, p) && hasWords(x));
+  if (back) return { ...p, ...seenIn(back), past }; // the picture is again what it was
+  const why = !old || !hasWords(old) ? old?.cleared : p.about ? '장이나 그림이 바뀜' : known ? '다시 찍은 그림이 전과 다름' : 'sha256 이 지금 그림의 것이 아니고, 전 그림의 기록도 없음';
+  return { ...p, ...(why ? { cleared: why } : {}), ...(past.length ? { past } : {}) };
+}
+/** One notice for each reason. */
+function noticesOf(was, now, { strays, late }) {
+  const fresh = now.filter((r) => r.cleared && !was.some((o) => o.sha256 === r.sha256 && o.cleared === r.cleared)), whys = [...new Set(fresh.map((r) => r.cleared))];
+  return [...whys.map((why) => ({ ids: [...new Set(fresh.filter((r) => r.cleared === why).map((r) => r.id))], why, tells: TELLS })),
+    ...(late.length ? [{ ids: late, why: '바뀌기 전 그림의 sha256 이 적힌 줄이라 그 글을 받지 않음', tells: TELLS }] : []),
+    ...(strays.length ? [{ strays: strays.map((r) => ({ id: str(r.id), ...seenIn(r) })), why: '어느 그림의 줄인지 알 수 없어 뺌(id, file, sha256 이 모두 맞지 않음)', tells: TELLS }] : [])];
+}
+const isFilled = (r) => Boolean(str(r.saw).trim() && (!r.slide || str(r.fits).trim()));
+/** The row of `p` with what was seen of it. `own` is the row that is already about it, `stays` whether its slide says the same as then. */
+function rowNow(file, p, own, made) {
+  const { saw, fix, fits, past, cleared, ...rest } = own ? { ...own, ...p, ...seenIn(own) } : made(), stays = !p.slide || !own || same(own.slide, p.slide);
+  const why = !stays && str(fits).trim() ? '결과 표시나 바뀐 값이 달라져 fits 를 다시 적음' : cleared;
+  const row = { ...rest, saw: str(saw), ...(file === SHOTS ? {} : { fix: str(fix) }), ...(p.slide ? { fits: stays ? str(fits) : '' } : {}) };
+  return { ...row, ...(why && !isFilled(row) ? { cleared: why } : {}), ...(past ? { past } : {}) };
+}
+/**
+ * { path, pictures, unseen, repeated, copied, broken, open }: how many pictures there are, and the numbers of those without
+ * words of their own. `copied`: the very words for the picture before this one. `open`: seen, and nothing said of what to mend.
+ */
 export function lookAt(runDir, file, list = PICTURES[file](runDir)) {
-  const path = join(runDir, file), { rows, broken } = rowsOf(path);
-  const now = list.map((p) => {
-    const { saw, fix, fits, slide } = rows.find((r) => r?.file === p.file && r.sha256 === p.sha256) ?? {}, str = (v) => (typeof v === 'string' ? v : '');
-    return { ...p, saw: str(saw), ...(file === SHOTS ? {} : { fix: str(fix) }), ...(p.slide ? { fits: same(slide, p.slide) ? str(fits) : '' } : {}) };
+  const path = join(runDir, file), left = rowsOf(runDir, file), { rows, broken } = left, record = (existsSync(path) && madeIn(runDir)[file]) || {}, before = [...rows, ...(record.gone ?? [])];
+  const place = (p) => (r) => (p.about ? r.about === p.about : r.file === p.file);
+  const now = list.map(({ past: _, cleared: __, ...p }) => {
+    const here = rows.filter((r) => r.file === p.file), own = here.find((r) => r.sha256 === p.sha256) ?? here.find((r) => samePicture(r, p));
+    return rowNow(file, p, own, () => madeAgain(p, before.find(place(p)), Boolean(record.rows)));
   });
-  if (!broken && JSON.stringify(rows) !== JSON.stringify(now)) writeJson(path, { schemaVersion: 1, pictures: now });
-  const alike = (a) => wordsOf(a) && now.some((b) => b.sha256 !== a.sha256 && wordsOf(b) === wordsOf(a)), ids = (list) => [...new Set(list.map((p) => p.id))];
-  return { path, pictures: now.length, unseen: ids(now.filter((p) => !wordsOf(p))), repeated: ids(now.filter(alike)), left: now.filter((p) => !wordsOf(p) || alike(p)).length, broken, open: ids(now.filter((p) => wordsOf(p) && p.fix?.trim() === '')) };
+  if (!broken) keepRows(runDir, file, now, { gone: before.filter((r) => hasWords(r) && !list.some((p) => place(p)(r))), notices: [...(record.notices ?? []), ...noticesOf(record.rows ?? [], now, left)] });
+  const alike = (a) => wordsOf(a) && now.some((b) => b.sha256 !== a.sha256 && wordsOf(b) === wordsOf(a)), ids = (some) => [...new Set(some.map((p) => p.id))];
+  const copy = (p) => !p.about && wordsOf(p) && (p.past ?? []).some((x) => !samePicture(x, p) && x.saw && wordsOf({ id: p.id, saw: x.saw }) === wordsOf(p));
+  return { path, pictures: now.length, unseen: ids(now.filter((p) => !wordsOf(p))), repeated: ids(now.filter(alike)), copied: ids(now.filter(copy)), left: now.filter((p) => !wordsOf(p) || alike(p) || copy(p)).length, broken, open: ids(now.filter((p) => wordsOf(p) && p.fix?.trim() === '')) };
+}
+
+/** Said TELLS times, for the output of a command may go nowhere, and only of what is still empty. */
+export function tellCleared(runDir) {
+  const all = madeIn(runDir), lines = [];
+  for (const [file, record] of Object.entries(all)) for (const n of (record.notices ?? []).filter((x) => x.tells > 0)) {
+    const empty = new Set(rowsOf(runDir, file).rows.filter((r) => !isFilled(r)).map((r) => r.id)), ids = n.strays ? n.strays.map((r) => r.id || '번호 없음') : n.ids.filter((id) => empty.has(id));
+    n.tells = ids.length ? n.tells - 1 : 0;
+    if (ids.length) lines.push(`${file} 에서 ${n.strays ? '뺀 줄' : '비운 칸'}: ${ids.join(', ')}. 까닭: ${n.why}`);
+  }
+  if (!lines.length) return '';
+  for (const record of Object.values(all)) record.notices = (record.notices ?? []).filter((n) => n.tells > 0 || n.strays);
+  writeJson(join(runDir, MADE), { schemaVersion: 1, records: all });
+  return `${lines.join('\n')}\n이 프로그램이 한 일이라 사용자에게 묻지 않고 이어 감. 그림을 다시 열어 보고 적음. 전에 적은 글은 ${MADE} 에 있으나 옛 그림의 것이라 옮겨 적지 않음\n`;
 }
 
 const said = (p) => (typeof p?.fix === 'string' ? p.fix.replace(/\s+/g, ' ').trim() : '');
 const toMend = (p) => said(p) && said(p).replace(/[^\p{L}\p{N}]/gu, '') !== NONE;
 /** { left, untold }: the lines "V003(S01-3) ..." of the previews whose `fix` names something, and the numbers of those seen without a word on that. */
 export function fixesOf(runDir) {
-  const items = new Map(from(runDir, 'previews.json', (p) => p.entries.map((e) => [e.id, e.items.join(', ')]))), { rows } = rowsOf(join(runDir, PREVIEWS));
+  const items = new Map(from(runDir, 'previews.json', (p) => p.entries.map((e) => [e.id, e.items.join(', ')]))), { rows } = rowsOf(runDir, PREVIEWS);
   return {
     left: rows.filter(toMend).map((p) => `${p.id}${items.get(p.id) ? `(${items.get(p.id)})` : ''} ${said(p)}`),
     untold: rows.filter((p) => typeof p?.saw === 'string' && p.saw.trim() && !said(p)).map((p) => p.id),
   };
 }
 const TO_FIX = `fix 에는 고칠 점을 적고 없으면 ${NONE} 이라고 적음`;
-export const toLook = ({ path, pictures, unseen, repeated, left, broken, open }) => (!left && open.length ? `그림 ${pictures}장 가운데 ${open.length}장에 고칠 점을 적지 않음: ${open.join(', ')}\n할 일: ${path} 의 ${TO_FIX}` : left ? [
-  broken || `그림 ${pictures}장 가운데 ${left}장에 본 것을 적지 않음${unseen.length ? `. 빈 칸: ${unseen.join(', ')}` : ''}${repeated.length ? `. 다른 그림과 똑같은 글: ${repeated.join(', ')}` : ''}`,
-  `할 일: 그림을 하나씩 열어 보고(Claude Code 는 Read, Codex 는 view_image) ${path} 의 saw 에 그 그림에서 보이는 것을 적음. 열지 않은 그림에는 적지 않음${path.endsWith(join(PREVIEWS)) ? `. ${TO_FIX}` : ''}`].join('\n') : '');
+export const toLook = ({ path, pictures, unseen, repeated, copied, left, broken, open }) => (!left && open.length ? `그림 ${pictures}장 가운데 ${open.length}장에 고칠 점을 적지 않음: ${open.join(', ')}\n할 일: ${path} 의 ${TO_FIX}` : left ? [
+  broken || `그림 ${pictures}장 가운데 ${left}장에 본 것을 적지 않음${unseen.length ? `. 빈 칸: ${unseen.join(', ')}` : ''}${repeated.length ? `. 다른 그림과 똑같은 글: ${repeated.join(', ')}` : ''}${copied.length ? `. 바뀌기 전 그림에 적은 것과 똑같은 글: ${copied.join(', ')}` : ''}`,
+  `할 일: 그림을 하나씩 열어 보고(Claude Code 는 Read, Codex 는 view_image) ${path} 의 saw 에 그 그림에서 보이는 것을 적음. 다른 칸(sha256 등)은 그대로 둠. 열지 않은 그림에는 적지 않음${path.endsWith(join(PREVIEWS)) ? `. ${TO_FIX}` : ''}`].join('\n') : '');
 
 /** `look` is what run.json and approval-2.json keep: { pictures, unseen }, both counts. */
 export const unlooked = (look) => (look?.unseen ? `시안 그림 ${look.pictures}장${look.unseen === look.pictures ? '을' : ` 가운데 ${look.unseen}장을`} 사용자에게 보이기 전에 아무도 보지 않음. 겹침, 잘림, 어색한 모양이 남아 있을 수 있음` : '');
@@ -90,7 +182,7 @@ const stampOf = (slide, { cur, aft }) => hashJson([slide, cur?.sha256 ?? null, a
 export const wordsIn = ({ now, head, body }) => ({ now, head, body });
 /** The row of each slide as it is now, undefined where the slide or a picture changed since the row was made. */
 function rowsNow(runDir, screen) {
-  const { rows } = rowsOf(join(runDir, slidesLook(screen))), there = (p) => !p || hashPath(join(runDir, p.file)) === p.sha256;
+  const { rows } = rowsOf(runDir, slidesLook(screen)), there = (p) => !p || hashPath(join(runDir, p.file)) === p.sha256;
   return slidesOf(runDir, screen).map((slide) => rows.find((r) => r && r.sha256 === stampOf(slide, r) && there(r.cur) && there(r.aft)));
 }
 
@@ -98,7 +190,7 @@ function rowsNow(runDir, screen) {
 const namesOf = (slides) => { const seen = new Map(); return slides.map(({ opinion, state }) => { const name = opinion || state, n = (seen.get(name) ?? 0) + 1; seen.set(name, n); return `${name} ${n}`; }); };
 
 export function noteSlides(runDir, screen, pictures) {
-  noteWrong(runDir, screen, rowsOf(join(runDir, slidesLook(screen))).rows); // before the row of a mended slide is gone
+  noteWrong(runDir, screen, rowsOf(runDir, slidesLook(screen)).rows); // before the row of a mended slide is gone
   const slides = slidesOf(runDir, screen), names = namesOf(slides);
   return lookAt(runDir, slidesLook(screen), slides.map((slide, i) => ({ id: `${screen} ${i + 1}번째 장`, about: names[i], file: `briefing/${screen}.json`, sha256: stampOf(slide, pictures[i]), ...pictures[i] })));
 }
@@ -112,10 +204,10 @@ const unjudged = (r) => Boolean(r.slide) && wordsOf(r) && !isWrong(r) && fitsOf(
 export function slidesLeft(runDir, screens = withSlides(runDir)) {
   const now = screens.map((screen) => [screen, rowsNow(runDir, screen)]), stale = now.filter(([, rows]) => rows.includes(undefined)).map(([screen]) => screen);
   if (stale.length) return staleSlides(stale);
-  const looks = now.map(([screen, rows]) => { const look = lookAt(runDir, slidesLook(screen), rows); return { screen, ...look, unjudged: rowsOf(look.path).rows.filter(unjudged).map((r) => r.id) }; }).filter((l) => l.left || l.open.length || l.unjudged.length);
+  const looks = now.map(([screen, rows]) => { const look = lookAt(runDir, slidesLook(screen), rows); return { screen, ...look, unjudged: rowsOf(runDir, slidesLook(screen)).rows.filter(unjudged).map((r) => r.id) }; }).filter((l) => l.left || l.open.length || l.unjudged.length);
   const told = (name, kind) => { const list = looks.filter((l) => l[kind].length); return list.length ? [`${name}: ${list.map((l) => `${l.screen} ${l[kind].map(numberIn).join(', ')}번째`).join(', ')}`] : []; };
   if (!looks.length) return '';
-  const briefs = looks.map((l) => slideBrief(runDir, l.screen, { file: slidesLook(l.screen), rows: rowsOf(l.path).rows.filter((r) => [...l.unseen, ...l.repeated, ...l.open, ...l.unjudged].includes(r.id)) }));
+  const briefs = looks.map((l) => slideBrief(runDir, l.screen, { file: slidesLook(l.screen), rows: rowsOf(runDir, slidesLook(l.screen)).rows.filter((r) => [...l.unseen, ...l.repeated, ...l.open, ...l.unjudged].includes(r.id)) }));
   return [...told('검토하지 않은 장', 'unseen'), ...told('다른 장과 똑같은 글을 적은 장', 'repeated'), ...told('고칠 점이 있는지 적지 않은 장', 'open'), ...told(`글이 그림과 맞는지 적지 않은 장(fits 는 ${FITS} 이나 다름: <까닭>)`, 'unjudged'),
     ...handOver('할 일: 장을 쓰지 않은 검토 에이전트', briefs)].join('\n');
 }
@@ -167,7 +259,7 @@ export function slidesWrong(runDir, screens = withSlides(runDir)) {
  * whose rows ask for `fits`; `stale` tells what to do when one of them was looked at with other words, results or values.
  */
 export function judged(runDir, told) {
-  const screens = Object.keys(told).filter((screen) => rowsOf(join(runDir, slidesLook(screen))).rows.some((r) => r?.slide));
+  const screens = Object.keys(told).filter((screen) => rowsOf(runDir, slidesLook(screen)).rows.some((r) => r?.slide));
   const stale = screens.filter((screen) => rowsNow(runDir, screen).some((r, i) => !r || !same(r.slide, told[screen][i])));
   return { screens, stale: stale.length ? staleSlides(stale) : '' };
 }
@@ -177,7 +269,7 @@ export function keepSlides(runDir, change) {
   change();
   for (const [screen, rows] of was.filter((w) => w[1].some(Boolean))) {
     const slides = slidesOf(runDir, screen);
-    writeJson(join(runDir, slidesLook(screen)), { schemaVersion: 1, pictures: rows.flatMap((r, i) => (r ? [{ ...r, sha256: stampOf(slides[i], r), ...(r.slide ? { slide: { ...r.slide, ...wordsIn(slides[i]) } } : {}) }] : [])) });
+    keepRows(runDir, slidesLook(screen), rows.flatMap((r, i) => (r ? [{ ...r, sha256: stampOf(slides[i], r), ...(r.slide ? { slide: { ...r.slide, ...wordsIn(slides[i]) } } : {}) }] : [])), madeIn(runDir)[slidesLook(screen)]);
   }
 }
 

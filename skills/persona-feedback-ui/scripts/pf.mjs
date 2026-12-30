@@ -92,6 +92,15 @@ async function noteAfter(name, code, options, cwd) {
   } catch { /* no run folder, or it cannot be written */ }
 }
 
+/** Why the words about a picture are gone. A command that throws tells it too: the output of the one that did it may be lost. */
+async function clearedAfter(name, options, cwd) {
+  if (['stop', 'finish', 'verify-run'].includes(name)) return '';
+  try {
+    const [{ resolveRun }, { tellCleared }] = [await import('./lib/run-state.mjs'), await import('./lib/look.mjs')];
+    return tellCleared(resolveRun({ options: { run: options.run ?? options.resume }, cwd }));
+  } catch { return ''; } // no run folder, or it cannot be written
+}
+
 /** Runs one command and returns its exit code. libDir is replaced only by tests. */
 export async function main(argv, { cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr, libDir = LIB } = {}) {
   const stop = (message) => { stderr.write(`오류: ${message}\n`); return 2; };
@@ -116,7 +125,7 @@ export async function main(argv, { cwd = process.cwd(), stdout = process.stdout,
     }
     if (args.values.help) { stdout.write(`${usage}\n`); return 0; }
     let code = 2;
-    try { code = await command.run({ positionals: args.positionals, options: { ...args.values }, cwd, stdout, stderr }); } finally { await noteAfter(name, code, args.values, cwd); }
+    try { code = await command.run({ positionals: args.positionals, options: { ...args.values }, cwd, stdout, stderr }); } finally { await noteAfter(name, code, args.values, cwd); stdout.write(await clearedAfter(name, args.values, cwd)); }
     if (!Number.isInteger(code)) return stop(`${name} 명령이 종료 코드를 돌려주지 않음`);
     stdout.write(await goOnAfter(name, code, args.values, cwd));
     return code;

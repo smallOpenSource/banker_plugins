@@ -105,8 +105,13 @@ describe('the comparison in a real run', { skip: SKIP, concurrency: 3 }, () => {
     assert.equal(inside.code, 1);
     assert.match(inside.err, /근거에 내부 말이 있음\(\.badge, fontSize, S01-1-P1\)/);
     review(dir);
+    // the whole file again, with what a reader needs and without the keys
+    change(dir, REVIEW, (r) => { for (const c of r.candidates) for (const k of ['key', 'why', 'places']) delete c[k]; });
     // a session that answered the last question by itself, right in recheck.json
-    assert.match((await pf(dir, 'compare')).err, /해소 확인이 없는 항목/);
+    const again1 = await pf(dir, 'compare');
+    assert.match(again1.err, /해소 확인이 없는 항목/);
+    assert.doesNotMatch(again1.out, /비운 답/);
+    assert.ok(read(dir, REVIEW).candidates.every((c) => c.accepted && /^[0-9a-f]{64}$/.test(c.key) && c.places.length));
     writeJson(join(dir, 'recheck.json'), { schemaVersion: 1, checks: read(dir, 'modify/recheck-input.json').items.map(({ item, order }) => ({ item, order, result: 'resolved', withinApprovedFix: true, evidence: '직접 봄' })) });
     const alone = await pf(dir, 'compare');
     assert.equal(alone.code, 1, 'no file of an agent has it');

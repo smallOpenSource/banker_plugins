@@ -134,7 +134,8 @@ const PROPERTIES = [...new Set(STYLE_PROPS.flatMap((p) => [p.replace(/[A-Z]/g, (
 const TAG = '[a-z][a-z0-9]*', NTH = ':nth-[a-z-]+\\([^)]*\\)';
 const INSIDE = new RegExp(`\\b[A-Z]\\d{2}-\\d+-[A-Z]\\d*\\b|(?<![\\w)\\]}])[.#](?![0-9a-fA-F]{3,8}\\b)[A-Za-z_][\\w-]*|\\[[a-z][a-z-]*(?:=[^\\]]*)?\\]|\\b${TAG}(?:${NTH})?(?:\\s*>\\s*${TAG}(?:${NTH})?)+|${NTH}|\\b(?:${PROPERTIES}|pixels|fix)\\b`, 'g');
 /** Words that are quoted come from the screen and count for nothing here. */
-export const insideWords = (text) => [...new Set(text.replace(/"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|(?<!\w)'(?:[^'\n]|(?<=\w)'(?=\w))*'/g, '""').match(INSIDE) ?? [])];
+export const unquoted = (text) => text.replace(/"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|(?<!\w)'(?:[^'\n]|(?<=\w)'(?=\w))*'/g, '""');
+export const insideWords = (text) => [...new Set(unquoted(text).match(INSIDE) ?? [])];
 
 const sameSources = (runDir, map) => map.entries.every((e) => e.places.every((p) => clean(String(at(readJson(join(runDir, p.file)), p.path))) === e.text));
 

@@ -121,7 +121,7 @@ export function otherWording(files) {
 
 /** Every preview was looked at. The words are made up. */
 export function lookAll(dir) {
-  if (lookAt(dir, PREVIEWS).pictures) change(dir, PREVIEWS, (v) => { v.pictures.forEach((p, i) => { Object.assign(p, { saw: `시험용 글 ${i + 1}`, fix: '없음' }); }); });
+  if (lookAt(dir, PREVIEWS).pictures) change(dir, PREVIEWS, (v) => { v.pictures.forEach((p, i) => { Object.assign(p, { saw: `시험용 글 ${i + 1} ${p.sha256.slice(0, 8)}`, fix: '없음' }); }); });
 }
 
 /** Fills the rows of the slides that `briefing shoot` left, or those of slides without pictures for a run without a browser. */

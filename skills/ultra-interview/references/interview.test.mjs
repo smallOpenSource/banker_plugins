@@ -678,8 +678,10 @@ test('견준 뒤에 고친 사용자의 말은 옮긴 항목 옆에 그대로 �
 
 // ---------- 돌려보내는 횟수의 끝 ----------
 
+// 파일은 바꾸었으나 고칠 것은 남아 있음. 바뀐 것 없이 다시 부르면 고칠 것을 더 묻지 않음
+const tried = (file) => fs.appendFileSync(file, '\n');
 // 고쳐지지 않는 초안을 글이 나올 때까지 다시 실행함
-function until(name, file, change = () => {}) {
+function until(name, file, change = () => tried(file)) {
   for (let back = 0; back < 20; back++) {
     change(back);
     const r = once(ROOT, name, file);
@@ -707,7 +709,7 @@ test('돌려보내기를 다 쓴 마지막 글은 통과로 내지 않고 구현
   assert.match(body(r.out), /\n- 답을 문장마다 옮긴 칸 의 "하지 않은 말"/);
   assert.doesNotMatch(r.out, /구현할까요|undefined|NaN/);
   const none = draftFile(draft(E(1, { url: '' }), P(2, { decided: '필수', how: '보수적 가정' })));
-  for (let i = 0; i < 5; i++) assert.equal(once(ROOT, 'final', none, '--auto').code, 1);
+  for (let i = 0; i < 5; i++) { tried(none); assert.equal(once(ROOT, 'final', none, '--auto').code, 1); }
   assert.match(once(ROOT, 'final', none, '--auto').out, /\n- 판정: 미달 \(확인하지 못한 것 1건\)\n/);
 });
 
@@ -726,7 +728,7 @@ test('꼴이 크게 틀린 초안도 글을 내다 죽지 않음', () => {
     for (const [name, ...flags] of [['ask'], ['final', '--auto']]) {
       const file = draftFile(Object.assign(draft(E(1), P(2)), more));
       let r;
-      for (let i = 0; i < 6; i++) r = once(ROOT, name, file, ...flags);
+      for (let i = 0; i < 6; i++) { tried(file); r = once(ROOT, name, file, ...flags); }
       assert.equal(r.code, 0, name + JSON.stringify(more) + r.out + r.err);
       assert.doesNotMatch(r.out, /undefined|NaN|\[object/, JSON.stringify(more));
     }
@@ -1124,7 +1126,7 @@ test('기록에 lfm 이 연 것으로 나오지 않는 주소는 세지 않고, 
 
 test('돌려보내는 글이 말한 횟수 안에 보낼 글이 나옴. 꼴이 틀린 채여도 같음', () => {
   const file = draftFile(draft(E(1, { url: '' }), P(2)));
-  for (let left = 4; left >= 0; left--) assert.ok(once(ROOT, 'ask', file).out.includes(left ? `많아야 ${left}번 더 돌려보낸 뒤에는 그 사실을 적은 글이 나옴` : '다음 실행에서는 그 사실을 적은 글이 나옴'), String(left));
+  for (let left = 4; left >= 0; left--, tried(file)) assert.ok(once(ROOT, 'ask', file).out.includes(left ? `많아야 ${left}번 더 돌려보낸 뒤에는 그 사실을 적은 글이 나옴` : '다음 실행에서는 그 사실을 적은 글이 나옴'), String(left));
   assert.equal(once(ROOT, 'ask', file).code, 0);
 });
 
@@ -1598,12 +1600,28 @@ test('끝까지 고치지 않은 말은 글에 사용자의 말로 실리지 않
   const send = answeredFile(), wrong = talked({ confirmed: MADE, replies: [SPOKEN + '. 연차는 회계연도로 해'] });
   wrong.items[1].said = '사유는 안 받아도 됨';
   wrong.heard.push({ said: '연차는 회계연도로 해', note: '새 결정' });
-  const outs = [1, 2, 3, 4, 5, 6].map(() => send(wrong)), sent = outs.findIndex((r) => r.code === 0), text = body(outs[sent].out);
+  const outs = [1, 2, 3, 4, 5, 6].map((n) => send({ ...wrong, tries: n })), sent = outs.findIndex((r) => r.code === 0), text = body(outs[sent].out);
   assert.ok(sent === 5, sent + outs[5].out);
   assert.match(outs[0].out, /replies "연차는 회계연도로 해", confirmed "가정 전부 읽음\."[^\n]*#2 의 said "사유는 안 받아도 됨"/);
   assert.match(text, /사용자가 확인함: "틀린 것 없으니[^]*## 확인하지 못한 것\n[^]*사용자가 하지 않은 말이/);
   assert.doesNotMatch(text.split('## 확인하지 못한 것')[0], /전부 읽음|회계연도|안 받아도/);
 }));
+
+// 2026-12-29 lfm 세션(255w)이 청한 것을 하지 않고 같은 명령만 되풀이하다가 글 없이 끝난 것과 같은 유형
+test('고칠 것을 하나도 고치지 않고 다시 부르면 더 묻지 않고 다음 차례로 가고, 고친 자취가 있으면 다시 물음. 두 런타임 모두', () => {
+  for (const rows of Object.values(TALKS)) recorded(rows, () => {
+    const file = draftFile({ ...draft(...BAD), ...NO_WEB }), outs = [once(ROOT, 'ask', file)];
+    tried(file);
+    outs.push(once(ROOT, 'ask', file));
+    outs.forEach((r) => assert.match(r.out, /^고칠 것 \d+건/));
+    const end = [];
+    do end.push(once(ROOT, 'ask', file)); while (end[end.length - 1].code === 1 && end.length < 5);
+    assert.ok(end.length <= 2, end.length + end[0].out);
+    end.forEach((r) => assert.doesNotMatch(r.out, /^고칠 것 /));
+    assert.match(body(end[end.length - 1].out), /\n## 확인하지 못한 것\n\n[^]*#2 한 줄에 사실이 여럿/, '못 고친 것은 글에 드러남');
+    assert.match(once(ROOT, 'ask', file).out, /^고칠 것 /, '글을 낸 뒤에는 처음부터 셈');
+  });
+});
 
 test('묻는 도구로 받은 답, 도는 동안 넣은 말, 앞 세션에서 확인한 말은 사용자의 말이고, 훅과 도구의 글은 아님', () => {
   const said = [[{ type: 'attachment', attachment: { type: 'queued_command', prompt: SPOKEN } }],
@@ -1877,6 +1895,72 @@ test('보낼 글에서 푼 주소를 항목 파일에 옮겨도 받아 둔 쪽�
 });
 
 // ---------- 조사 표시, 한 줄의 사실, 어긋난 수 ----------
+
+// 2026-12-29 Windows(255w) 세션: 제60조의 앞 44줄만 보고 "소멸 조항 없음" 이라 적어, 제7항이 정한 것을 사용자에게 물음
+const LAPSES = LEAVE_TEXT + '\n⑦ 제1항ㆍ제2항 및 제4항에 따른 휴가는 1년간(계속하여 근로한 기간이 1년 미만인 근로자의 제2항에 따른 유급휴가는 최초 1년의 근로가 끝날 때까지의 기간을 말한다) 행사하지 아니하면 소멸된다. 다만, 사용자의 귀책사유로 사용하지 못한 경우에는 그러하지 아니하다.';
+const LAPSE_ASK = { was: 'E', text: '미사용 연차의 소멸 기준(1년 등)을 화면에 안내할지, 그 기준을 어디서 가져올지?', notLaw: '제60조 본문에는 소멸 조항이 없어 하위 규정이나 취업규칙을 확인해야 하는 사람의 판단 사항' };
+const NO_LAPSE = '제60조 본문에 소멸 조항 없음. 소멸 기준은 하위 규정이나 취업규칙 확인 필요', SHOWN = /- #2 받아 둔 조문에 "소멸" 을\(를\) 말하는 문장이 있음: “⑦ [^\n]*행사하지 아니하면 소멸된다\.”[^\n]*\{"n":2,"kind":"E",[^\n]*joNo=006000/;
+function withPages(d, pages) {
+  const file = draftFile(d);
+  Object.entries(pages).forEach(([url, text]) => keep(path.dirname(file), url, text));
+  return file;
+}
+
+test('법에 없다고 적은 것이 받아 둔 조문에 있으면 그 문장을 보이며 돌려보내고, 끝까지 그대로면 "답 없음" 이라고 하지 않음', () => {
+  const file = withPages(termDraft(LAPSE_ASK, NO_LAPSE, [LEAVE_LAW]), { [LEAVE_LAW]: LAPSES }), back = once(ROOT, 'ask', file);
+  assert.equal(back.code, 1, back.out);
+  assert.match(back.out, SHOWN);
+  const sent = body(untilSent(file).out);
+  assert.match(sent, /^- \*\*#2\*\* [^\n]* \[P, 받은 조문에 관련 문장이 있음\]$/m);
+  assert.match(sent, /## 확인하지 못한 것\n[^]*- #2 받아 둔 조문에 "소멸"/);
+  const all = withPages(termDraft(LAPSE_ASK, '근로기준법에 소멸 조항 없음', [LAW_URL('근로기준법')]), { [LAW_URL('근로기준법')]: ['제36조(금품 청산) 가', '제42조(계약 서류의 보존) 나', '제49조(임금의 시효) 임금채권은 3년간 행사하지 아니하면 시효로 소멸한다.', '제55조(휴일) 다', '제56조(연장 근로) 라', LAPSES.split('\n').slice(1).join('\n')].join('\n') });
+  assert.match(runIn(ROOT, 'ask', all).out, /말하는 문장이 있음: “⑦ /, '법 전체에서는 그 물음의 다른 낱말도 든 문장');
+  assert.match(runIn(ROOT, 'ask', withPages(termDraft({ text: '미사용 연차의 소멸 기준은?', notLaw: '회사가 고르는 일임' }, '제60조를 읽음', [LEAVE_LAW]), { [LEAVE_LAW]: LAPSES })).out, SHOWN, '없다고 적지 않고 까닭만 적음');
+});
+
+test('그 문장을 옮기고 까닭을 적거나 가정으로 바꾸거나 사용자가 답하면 지남', () => {
+  const sends = (d) => { const r = runIn(ROOT, 'ask', withPages(d, { [LEAVE_LAW]: LAPSES })); assert.doesNotMatch(r.out, /받아 둔 조문에|관련 문장이 있음/); assert.equal(r.code, 0, r.out); };
+  sends(termDraft({ ...LAPSE_ASK, notLaw: '소멸 시점은 법이 정하고, 화면에 안내할지는 정하지 않음' }, '제60조 ⑦ “1년간 행사하지 아니하면 소멸된다.”', [LEAVE_LAW]));
+  sends({ items: [I(1), E(2, { text: '행사하지 않은 연차 = 1년 뒤 소멸', url: LEAVE_LAW, basis: '⑦ “1년간 행사하지 아니하면 소멸된다.”' })], research: [{ items: [2], opened: [LEAVE_LAW], result: '제60조를 읽음' }] });
+  sends({ ...termDraft({ ...LAPSE_ASK, decided: '안내하지 않음', how: '사용자 답변', said: '안내는 빼' }, NO_LAPSE, [LEAVE_LAW]), replies: ['안내는 빼'], heard: [{ said: '안내는 빼', items: [2] }] });
+});
+
+test('받아 둔 조문에 정말 없는 것과, 이미 읽고 가른 것은 막지 않음', () => {
+  const holidays = LAW_URL('관공서의 공휴일에 관한 규정', '000200'), privacy = LAW_URL('개인정보 보호법', '002100');
+  const pages = { [LEAVE_LAW]: LAPSES, [holidays]: '[시행 2026. 5. 11.]\n제2조(공휴일) 관공서의 공휴일은 다음 각 호와 같다.', [privacy]: '[시행 2026. 9. 11.]\n제21조(개인정보의 파기) ① 개인정보처리자는 보유기간의 경과 등 그 개인정보가 불필요하게 되었을 때에는 지체 없이 그 개인정보를 파기하여야 한다.' };
+  for (const [text, notLaw, result, opened] of [
+    ['신청 마감 기한(며칠 전까지 신청)을 둘지?', '제60조 본문에 신청 기한 조항이 없음. 회사 운영 선택', '제60조를 읽음', [LEAVE_LAW]],
+    ['신청 기간에 공휴일을 차감에서 뺄지?', '제60조 본문에 공휴일 처리 조항이 없음', '제60조 본문에 공휴일 규정 없음. 제2조 목록을 읽음', [LEAVE_LAW, holidays]],
+    ['공휴일과 주말을 연차 일수에서 뺄 것인가?', '뺄지는 회사가 고르는 운영 방식이며, 읽은 조문에는 이 계산 규칙이 없음', '연차 일수에서 뺄지는 두 글 어디에도 없어 법이 정하지 않음', [LEAVE_LAW, holidays]],
+    ['시간 단위 휴가를 허용할지?', '회사가 고르는 일임', '제60조에 공휴일과 휴가 일수 계산 조항은 없음. 시간 단위 휴가 조항도 없음', [LEAVE_LAW]],
+    ['1회 신청 최소·최대 일수 제한을 둘까?', '1회 신청 한도는 법이 정하지 않는 회사 운영 선택이라고 봄', '제60조에는 과거 날짜 신청, 연속 일수 상한이 없음', [LEAVE_LAW]],
+    ['휴가 기록의 개인정보 처리 방침(보유 기간, 열람 범위)은?', '제21조는 보유기간 경과 시 파기만 정하고 보유기간 값은 정하지 않음', '제21조: 보유기간 경과 시 지체 없이 파기. 보유기간 자체는 조문에 없음', [privacy]]
+  ]) {
+    const r = runIn(ROOT, 'ask', withPages(termDraft({ text, notLaw }, result, opened), pages));
+    assert.equal(r.code, 0, text + '\n' + r.out);
+    assert.doesNotMatch(r.out, /받아 둔|관련 문장이 있음/, text);
+  }
+});
+
+test('조문을 받아 두지 않았으면 돌려보내지 않아도, 없다고 단정한 글을 내지 않음', () => {
+  const item = { text: '신청 마감 기한(며칠 전까지 신청)을 둘지?', notLaw: '회사 운영 선택' }, result = '제60조 본문에 신청 기한 조항이 없음';
+  for (const pages of [{}, { [LEAVE_LAW]: '조문정보' }]) {
+    const sent = body(untilSent(withPages(termDraft(item, result, [LEAVE_LAW]), pages)).out);
+    assert.match(sent, /신청 기한 조항이 없음 \(받아 둔 글이 없어, 없다는 것은 확인하지 못함\) \|/);
+    assert.match(sent, /^- \*\*#2\*\* [^\n]* \[P, 조문을 받아 두지 않아 답이 있는지 확인 못 함\]$/m);
+  }
+  assert.match(body(runIn(ROOT, 'ask', withPages(termDraft(item, result, [LEAVE_LAW]), { [LEAVE_LAW]: LAPSES })).out), /\[P, 조사에서 답 없음\]$/m);
+});
+
+test('연차의 소멸과 사용 기한은 조문을 읽어야 물을 수 있고, 끝내 읽지 못하면 법을 따르는 가정으로 옮김', () => {
+  for (const text of ['연차의 사용 기한은 언제까지인가?', '미사용 연차의 소멸 시점은?', '남은 휴가를 언제까지 쓸 수 있게 할지?']) {
+    const file = draftFile(termDraft({ text, notLaw: '회사가 고름' }, '조문은 열지 않음')), back = once(ROOT, 'ask', file);
+    assert.match(back.out, /#2 [^\n]*조문을 받아 읽은 것이 없어[^\n]*--find "소멸"\. 그것을 정한 조문의 뒤쪽 항까지 읽음/, text);
+    const sent = body(untilSent(file).out);
+    assert.match(sent, /^\| 2 \| [^\n]*= 법령이 정하는 값을 따름[^\n]*\| I \| 본문 확인 못 함\. [^\n]*그것을 정한 법에서 기한을 확인/m, text);
+  }
+  for (const text of ['휴가 신청 기한은 며칠 전까지로 할지?', '휴가 사용 기간에 주말을 넣어 보일지?', '초대 링크의 유효 기간은?', '잔여일 화면에 연차 일수 계산 근거와 소멸 예정일을 표시하는가?']) assert.doesNotMatch(ask(termDraft({ text }, '사내 정책이라 답 없음')).out, /조문을 받아 읽은 것이 없어|법이나 규정이/, text);
+});
 
 test('그 물음을 조사하지 않은 줄에는 "조사에서 답 없음" 을 붙이지 않음', () => {
   const mark = (result) => /^- \*\*#2\*\* .* (\[P[^\]]*\])$/m.exec(passes({ items: [I(1), P(2, { text: '결재선은 몇 단계인가?' })], research: [{ items: [2], opened: ['https://m3.material.io/components/text-fields/guidelines'], result }] }))[1];
