@@ -92,11 +92,14 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
    장면: <시작~끝 초, 보이는 글과 값, 움직임. 장면마다 한 줄>
    색: <배경, 글자, 강조>
    글꼴: <이름>
+   승인 뒤: 정지 화면을 찍어 검토 페이지로 보여 드리고, 그것도 승인하시면 영상으로 렌더합니다. 명령: node "<S>/references/gate.mjs" snapshot "<프로젝트 폴더>" --at <초,초,...>, 승인받은 뒤 같은 gate.mjs 의 render
    이 계획대로 만들어도 될지 승인해 주세요.
    ```
 
+   `승인 뒤` 행의 `<S>`(이 SKILL.md 가 있는 폴더)와 `<프로젝트 폴더>`(만들 자리)는 절대 경로로 풀고, 초도 채운다. 턴이 바뀌면 이 글이 멀어지므로, 다음 턴이 따를 명령을 자기 답에 남기는 것이다.
+
 2. **build** - `/hyperframes` 의 규약대로 컴포지션 HTML 을 만든다. 손으로 쓰기 전에 맞는 카탈로그 블록을 찾아 재사용한다(`hyperframes catalog --query "<영어 낱말>" --json`, `hyperframes add <이름>`. 자세한 것은 `/hyperframes-registry`).
-3. **lint, check, snapshot 과 스냅숏 검토** - hyperframes CLI 가 결함을 사전 검출한다. `check` 가 낸 오류를 모두 고치고 다시 돌려 통과한 뒤, 정지 화면은 아래 첫 명령으로만 찍는다. `<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다.
+3. **lint, check, snapshot 과 스냅숏 검토** - 턴이 바뀌어도 `npx hyperframes` 의 `snapshot` 을 직접 부르지 않는다. hyperframes CLI 가 결함을 사전 검출한다. `check` 가 낸 오류를 모두 고치고 다시 돌려 통과한 뒤, 정지 화면은 아래 첫 명령으로만 찍는다. `<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다.
 
    ```bash
    node "<S>/references/gate.mjs" snapshot <projectDir> --at <주요 시점과 움직임마다 그 가운데의 초,초,...>   # hyperframes snapshot 을 부르고 curate-input.json 의 뼈대를 만듦
@@ -118,7 +121,7 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
    ```
 
    재생성 요청이 있는 장면만 hyperframes 로 고치고, 그 시점만 첫 명령으로 다시 찍어 올린다(새 테이크가 붙고 다시 판정받는다). 장면의 시점을 새로 잡았으면 `curate-input.json` 을 지우고 모두 다시 찍는다. `decisions.json` 의 `snapshots` 에 모든 장면의 승인이 있어야 렌더로 간다.
-4. **render** - **명시적 렌더 승인 이후에만** 실행한다. 렌더는 이 명령으로만 한다. 스냅숏의 승인이 모두 있고 그 뒤에 컴포지션이 바뀌지 않았을 때만 hyperframes 의 렌더를 부르고, 아니면 렌더하지 않고 빠진 장면과 할 일을 낸다. 거절하면 나온 대로 하고, 돌아가는 길을 찾지 않는다.
+4. **render** - 턴이 바뀌어도 `npx hyperframes` 의 `render` 를 직접 부르지 않는다. **명시적 렌더 승인 이후에만** 실행한다. 렌더는 이 명령으로만 한다. 스냅숏의 승인이 모두 있고 그 뒤에 컴포지션이 바뀌지 않았을 때만 hyperframes 의 렌더를 부르고, 아니면 렌더하지 않고 빠진 장면과 할 일을 낸다. 거절하면 나온 대로 하고, 돌아가는 길을 찾지 않는다.
 
    ```bash
    node "<S>/references/gate.mjs" render <projectDir> --output renders/<이름>.mp4     # 뒤에 hyperframes 의 렌더 옵션을 그대로 붙임

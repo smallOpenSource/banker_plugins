@@ -53,12 +53,17 @@ test("계획 승인 없이 만들고 끝내면 한 번 막고, 만든 것은 초
   assert.doesNotMatch((await stop(answer, [CALLED, asked, snapshot(dir)])).reason, /계획을 승인받지 않고/, "물어서 답을 받음");
 });
 
-test("계획에 전할 메시지가 없으면 한 번 막음. 있거나 계획이 아닌 답은 둠", async () => {
+test("계획에 전할 메시지나 승인 뒤의 명령이 없으면 한 번에 말하고 한 번만 막음. 다 있거나 계획이 아닌 답은 둠", async () => {
   const plan = "## 계획 (승인 대기)\n| 길이 | 6.0초 |\n| 제목 | 월별 매출 |\n이 계획대로 build 해도 될지 승인해 주세요.", turn = [CALLED, tool({ command: "npx hyperframes doctor" })];
   const got = await stop(plan, turn);
-  assert.match(got?.reason ?? "", /전할 메시지가 없습니다[^]*첫 행에 "전할 메시지: <한 문장>"/);
+  const command = got?.reason.match(/node "([^"]*gate\.mjs)" snapshot/)?.[1];
+  assert.match(got.reason, /빠진 행이 있습니다[^]*- 첫 행: "전할 메시지: <한 문장>"[^]*- 승인을 청하는 말 바로 앞의 행: "승인 뒤: /);
+  assert.equal(command, join(here, "gate.mjs"));
   assert.equal(await stop(plan, [...turn, fed(got)], { stop_hook_active: true }), null);
-  assert.equal(await stop(`전할 메시지: 매출이 석 달 이어 늘었다\n${plan}`, turn), null);
+  const message = "전할 메시지: 매출이 석 달 이어 늘었다", after = (S) => `승인 뒤: 정지 화면을 보여 드립니다. 명령: node "${S}/references/gate.mjs" snapshot "/w/chart" --at 0.5,2`;
+  for (const S of ["/opt/a b/motion-graphic-make", "C:/Users/a/motion-graphic-make"]) assert.equal(await stop(`${message}\n${plan}\n${after(S)}`, turn), null);
+  assert.match((await stop(`${plan}\n${after("/opt/s")}`, turn)).reason, /- 첫 행: (?![^]*- 승인을 청하는)/);
+  for (const rest of ["", after("<S>")]) assert.match((await stop(`${message}\n${plan}\n${rest}`, turn)).reason, /넣습니다\.\n- 승인을 청하는 말 바로 앞의 행/, "경로를 풀지 않은 것도 빠진 것");
   assert.equal(await stop("hyperframes 가 없습니다. 설치부터 할까요?", turn), null);
 });
 

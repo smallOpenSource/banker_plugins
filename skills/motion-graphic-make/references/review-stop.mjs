@@ -7,7 +7,8 @@
  * - 무엇이 남았는지는 답이나 부른 명령이 아니라 프로젝트의 파일로 안다: gate.mjs 의 reviewLeft(`gate.mjs next` 와 같은 것). 프로젝트는 이
  *   스킬을 부른 뒤의 명령에 든 경로와 그때의 폴더 가운데 hyperframes 의 것이다. 사용자의 판정을 기다리는 때([기다림])는 막지 않는다.
  * - 스킬을 부른 뒤 사용자가 아직 답하지 않았는데 정지 화면이나 렌더를 만들었으면, 만든 것은 초안으로 두고 계획부터 보이게 한다. 계획에
- *   "전할 메시지" 가 빠졌으면 넣어 다시 보이게 한다. 둘 다 한 번만 막는다.
+ *   "전할 메시지" 나 "승인 뒤" 의 gate.mjs 명령이 빠졌으면 넣어 다시 보이게 한다. 모두 합해 한 번만 막는다.
+ * - 스킬 앞머리의 훅은 --resume 으로 새로 띄운 프로세스에서 돌지 않는다(2.1.358 의 기록). 그 턴은 계획에 남긴 "승인 뒤" 의 명령이 잇는다.
  * - 막지 않는 때: 하위 에이전트, 뒤에서 도는 일이나 예약이 있음, 사용자가 그만두라고 한 턴, 다른 스킬의 명령을 부른 뒤, 이번 턴에 그 프로젝트의 일을
  *   하지 않음. 검토 페이지를 원하지 않는 사용자의 길은 `gate.mjs open --no-page` 가 남기므로 그것도 [기다림] 이다.
  * - 한 턴에 세 번, 같은 할 일로 모두 세 번까지 막는다. 기록에 남은 이 훅의 말을 세고, 셀 수 없으면 더 막지 않는다.
@@ -25,10 +26,13 @@ const { FED, QUIT, ascii, isNewWord, isNotice, itemsOf, parsed, readStdin, readT
 const LIMIT = 3;
 const MINE = /(?:^|:)motion-graphic-make$/;
 const UNPLANNED = 'motion-graphic-make 의 계획을 승인받지 않고 만들었습니다.';
-const NO_MESSAGE = 'motion-graphic-make 의 계획에 전할 메시지가 없습니다.';
+const GAPS = 'motion-graphic-make 의 계획에 빠진 행이 있습니다.';
 const LEFT = 'motion-graphic-make 의 검토가 남았습니다.';
 const TOOL = /hyperframes|(?:gate|curate)\.mjs/;
 const NOT_ASKED = /묻지\s*(?:말|않)|(?:승인|확인|계획)(?:은|는|을|를)?\s*없이/; // 물을 수 없거나 묻지 말라는 부탁
+const GATE = fileURLToPath(new URL('./gate.mjs', import.meta.url));
+const COMMAND = /node(?:\.exe)?["'`]*\s+["'`]*(?:[/~\\]|[A-Za-z]:)[^\n"]*gate\.mjs["'`]*\s+snapshot\b/; // 절대 경로로 풀어 적은 것만
+const AFTER = `"승인 뒤: 정지 화면을 찍어 검토 페이지로 보여 드리고, 그것도 승인하시면 영상으로 렌더합니다. 명령: node "${GATE}" snapshot "<프로젝트 폴더의 절대 경로>" --at <초,초,...>, 승인받은 뒤 같은 gate.mjs 의 render"`;
 const KEEP = '이 확인이 있었다는 말은 하지 않습니다.';
 
 /** 스킬을 부른 때의 상태. planned 는 그 뒤에 사용자가 답했는지, fed 는 이 훅이 막은 말들, turn 은 이번 턴의 것. */
@@ -92,18 +96,28 @@ export function runOf(jsonl) {
 const planFirst = [
   `${UNPLANNED} 요청이 자세한 것은 계획 승인이 아닙니다. 만든 것은 지우지 않고 초안으로 두고, 더 만들거나 찍거나 렌더하지 않습니다.`,
   '[지금 할 일] 계획 승인: SKILL.md 의 흐름 1에 있는 틀을 "전할 메시지:" 행부터 모두 채워 마지막 답으로 보이고 승인을 청합니다. 초안을 이미 만들었다는 것을 한 줄로 알립니다.',
+  `승인을 청하는 말 바로 앞의 행: ${AFTER}`,
   `이 대화에서 사용자가 이미 계획을 승인했거나 묻지 말라고 했으면 앞 답을 그대로 다시 보냅니다. ${KEEP}`,
 ].join('\n');
 
-const messageFirst = [
-  `${NO_MESSAGE} 보는 사람이 알게 될 것 한 문장이고, 화면의 제목이 아닙니다.`,
-  `[지금 할 일] 계획의 첫 행에 "전할 메시지: <한 문장>" 을 넣고, SKILL.md 의 흐름 1에 있는 틀의 다른 행도 빠진 것이 없는지 본 뒤 계획 전체를 다시 보냅니다. 앞 답이 계획이 아니면 그대로 다시 보냅니다. ${KEEP}`,
-].join('\n');
+/** 계획인 답에 빠진 행을 넣으라는 이유, 빠진 것이 없거나 계획이 아니면 ''. */
+function gapsReason(answer) {
+  if (!/계획/.test(answer) || !/승인/.test(answer)) return '';
+  const rows = [
+    !/전할\s*메시지/.test(answer) && '- 첫 행: "전할 메시지: <한 문장>". 보는 사람이 알게 될 것이고, 화면의 제목이 아닙니다.',
+    !COMMAND.test(answer) && `- 승인을 청하는 말 바로 앞의 행: ${AFTER}`,
+  ].filter(Boolean);
+  if (!rows.length) return '';
+  return [
+    `${GAPS} 다음을 넣습니다.`, ...rows,
+    `[지금 할 일] SKILL.md 의 흐름 1에 있는 틀의 다른 행도 빠진 것이 없는지 본 뒤 계획 전체를 다시 보냅니다. 앞 답이 계획이 아니면 그대로 다시 보냅니다. ${KEEP}`,
+  ].join('\n');
+}
 
 const reviewFirst = (dir, text) => [
   `${LEFT} 그림이나 영상의 경로를 답에 적거나 직접 열어 본 것은 검토 페이지를 대신하지 않습니다. 사용자가 이미 대화로 승인했어도 기록이 있어야 합니다. 같은 턴에서 이어 합니다.`,
   `[지금 할 일] ${text}`,
-  `그것이 끝나면 실행합니다: node "${fileURLToPath(new URL('./gate.mjs', import.meta.url))}" next "${dir}"`,
+  `그것이 끝나면 실행합니다: node "${GATE}" next "${dir}"`,
   '[지금 할 일] 이 또 나오면 그대로 하고, [기다림] 이나 [검토 끝] 이 나오면 검토 페이지의 주소나 결과를 넣어 답을 다시 씁니다. 승인 명령은 사용자가 승인한 것에만 씁니다.',
   '사용자가 검토 페이지를 원하지 않거나 볼 브라우저가 없다고 말했을 때만 gate.mjs 의 open 에 --no-page "<그 말>" 을 붙입니다.',
   `명령이 실패해 할 수 없으면 그 오류와 빠진 단계를 답에 적고 끝냅니다. ${KEEP}`,
@@ -111,10 +125,9 @@ const reviewFirst = (dir, text) => [
 
 /** 계획이 빠졌거나 승인받지 않은 첫 턴의 이유, 아니면 ''. */
 function planReason(run, dirs, answer) {
-  const told = run.turn.fed.some((x) => x.includes(UNPLANNED) || x.includes(NO_MESSAGE));
+  const told = run.turn.fed.some((x) => x.includes(UNPLANNED) || x.includes(GAPS));
   if (told) return '';
-  if (dirs.length) return planFirst;
-  return /계획/.test(answer) && /승인/.test(answer) && !/전할\s*메시지/.test(answer) ? messageFirst : '';
+  return dirs.length ? planFirst : gapsReason(answer);
 }
 
 /** 프로젝트 하나에 남은 검토의 이유, 아니면 ''. */
