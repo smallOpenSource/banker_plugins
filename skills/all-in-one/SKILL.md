@@ -417,9 +417,7 @@ the end. Hand it:
 - **What to judge:** the change since `HEAD` as Stage 2 began (commits ralph
   made count as part of it), the plan path from Stage 1, and the plan's
   acceptance criteria.
-- **Author text stays away from the source-independent seat:** here the diff is
-  what is judged (when it is empty because ralph committed, give `prepare --base`
-  the commit from before Stage 2; never put the plan in its place). The Stage 1 files
+- **Author text stays away from the source-independent seat:** the Stage 1 files
   (plan, prd, test-spec) and the acceptance criteria written there never go into
   ralph-qa's `spec.md`, not as a `file`, `review`, `gate` or `new` line: that
   puts them in `raw.md`, which this seat reads. Give their paths with ralph-qa's
