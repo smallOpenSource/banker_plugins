@@ -3,7 +3,7 @@
 /*
  * S6 verification harness (no network). Run: `node scripts/smoke-test.js`.
  * npm pack -> install the tarball into a TEMP prefix + TEMP HOME (npm's cache and logs in the TEMP folder too) -> dry-run setup for both
- * targets -> assert planned actions match the manifest (85 skills + 2 command prompts, AGENTS.md
+ * targets -> assert planned actions match the manifest (86 skills + 2 command prompts, AGENTS.md
  * untouched, no writes). Exits non-zero on any failed assertion.
  */
 const fs = require('fs');
@@ -95,7 +95,7 @@ try {
   // the dry-run prints the package-relative source with the OS separator (skills\x on Windows): match on /
   const codexOut = bankerRun(['setup', '--codex', '--scope', 'project', '--dry-run'], { cwd: home, env }).replace(/\\/g, '/');
   const copies = (codexOut.match(/\[dry-run\] copy skills\//g) || []).length;
-  ok(copies === 85, `codex dry-run plans 85 skill copies (got ${copies})`);
+  ok(copies === 86, `codex dry-run plans 86 skill copies (got ${copies})`);
   const codexOnlyNames = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.filter((s) => s.target === 'codex-only').map((s) => s.name);
   const coCopies = (codexOut.match(/\[dry-run\] copy codex\/skills\//g) || []).length;
@@ -298,6 +298,15 @@ try {
       ['skills/video-gen/vendor/canvaskit/THIRD-PARTY-NOTICES.md', n, 'upstream ICU and FreeType license texts quoted as published; they name their own files']),
     ...['3d-intro-build', 'motion-graphic-make', 'ultra-chain', 'video-build-guide'].map((s) =>
       [`skills/${s}/references/preview-lib.mjs`, '.txt', 'a MIME type the preview server serves; no file is written']),
+    ...['timing.csv', 'delta.csv'].map((n) =>
+      ['skills/cinetic-studio/references/tools.md', n, 'the vendored guide names the working files its tools write']),
+    ...['proof.txt', 'delta.csv'].map((n) =>
+      ['skills/cinetic-studio/scripts/review.py', n, 'a working file of the vendored tool; SKILL.md warns about a DRM PC']),
+    ['skills/cinetic-studio/scripts/rhythm.py', 'timing.csv', 'a working file of the vendored tool; SKILL.md warns about a DRM PC'],
+    ['skills/cinetic-studio/SKILL.md', '.txt', 'the warning that a DRM may encrypt the working files of the vendored tools'],
+    ['skills/cinetic-studio/NOTICE.md', '.txt', 'says why the license file was renamed'],
+    ['skills/cinetic-studio/NOTICE.md', 'LICENSE.txt', 'the name of the license file in the source repository'],
+    ['skills/cinetic-studio/banker/vendor-sha256.json', 'LICENSE.txt', 'the same name, in the list of renamed files'],
     ['skills/editable-motion-graphic/scripts/preview-lib.mjs', '.txt', 'a MIME type the preview server serves; no file is written'],
   ];
   // Every text file under skills/ and commands/, in any letter case (a DRM matches NOTES.TXT too). A file that is
@@ -364,8 +373,8 @@ try {
   bankerRun(['setup', '--codex', '--scope', 'user'], { cwd: home2, env: env2 });
   const instDir = path.join(home2, '.codex', 'skills');
   const installed = fs.readdirSync(instDir).filter((d) => d.startsWith('banker-') && d !== 'banker-STALE');
-  const wantSkills = 85 + 2 + codexOnlyNames.length;
-  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 85 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
+  const wantSkills = 86 + 2 + codexOnlyNames.length;
+  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 86 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
   ok(['banker-setup', 'banker-front-qa', 'banker-graceful-pause'].every((d) => installed.includes(d)),
      'the commands and the codex-only skills are installed as Codex skills');
   ok(!installed.includes('banker-ultraqa'), 'the real codex install has no banker-ultraqa (claude-only; Codex keeps OMX $ultraqa)');
@@ -852,6 +861,7 @@ try {
       .map((n) => path.join('skills', 'codebase-video', 'references', `${n}.test.mjs`)),
     ...['browser', 'docs', 'faults', 'guide', 'hl', 'run'].map((n) => path.join('skills', 'cli-guide', 'references', `${n}.test.mjs`)),
     ...['av', 'docs', 'kit', 'lab', 'page', 'whole'].map((n) => path.join('skills', 'video-build-guide', 'references', `${n}.test.mjs`)),
+    ...['real', 'studio', 'vendor'].map((n) => path.join('skills', 'cinetic-studio', 'banker', `${n}.test.mjs`)),
     ...['emg.test.mjs', 'test_emg.py', 'test_fake_blender.py', 'test_fake_hyper.py'].map((f) => path.join('skills', 'editable-motion-graphic', 'scripts', f)),
     path.join('skills', 'append_wiki', 'wiki.test.mjs'), path.join('scripts', 'test-fixtures', 'omc-wiki-cases.mjs'),
     path.join('scripts', 'test-fixtures', 'omc-wiki-5.8.4', 'golden.json'), path.join('scripts', 'test-fixtures', 'omc-wiki-5.29.1', 'golden.json'), path.join('scripts', 'gen-omc-wiki-golden.mjs'),
@@ -2000,6 +2010,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       ...(s === 'video-gen' ? [] : others.filter((o) => !head.includes(`\`${o}\``)).map((o) => `${s} description: ${o}`))];
   }).concat(films.filter((s) => !new RegExp(`^\\| [^|\`]+ \\| \`${s}\` \\| [^|]+ \\|$`, 'm').test(readme)).map((s) => `README table: ${s}`));
   ok(filmMissed.length === 0, `video-handoff: the five video skills name each other, and the README table has them all (missing: [${filmMissed.join(', ')}])`);
+  // cinetic-studio takes only what says launch film, ad or cinetic. It hands every other video over, one way: the five do
+  // not name it, so that a request without those words never starts an install.
+  const [, cinHead, ...cinBody] = fs.readFileSync(path.join(root, 'skills', 'cinetic-studio', 'SKILL.md'), 'utf8').split(/^---$/m);
+  ok(films.every((s) => cinHead.includes(`\`${s}\``) && cinBody.join('---').includes(`\`${s}\``))
+     && /출시 영상, 제품 광고, cinetic 이라고 말한 때만 씀\./.test(cinHead) && /^\| [^|`]+ \| `cinetic-studio` \| [^|]+ \|$/m.test(readme),
+     'video-handoff-cinetic: cinetic-studio names the five video skills it hands over to, and the README table has it');
   // A plain request for a short video started motion-graphic-make, which needs HyperFrames installed and rendered nothing.
   // The first sentences of the two descriptions now part them, and motion-graphic-make checks the request before any install.
   const [vgText, mgText] = ['video-gen', 'motion-graphic-make'].map((s) => fs.readFileSync(path.join(root, 'skills', s, 'SKILL.md'), 'utf8'));

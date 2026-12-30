@@ -755,7 +755,7 @@ test("every file a listed supporting file imports from its own folder is in the 
 
 // A skill is installed alone, so each script that takes a reason has its own copy of the words that are none ("없음",
 // "-", "N/A"). A list that lags behind lets "해당 없음" excuse a check again.
-const TAKES_A_REASON = ["codex/skills/ralph/scripts/ralph-state.mjs", "skills/audit-web-page/harness.py", "skills/deep-research/scripts/research-report.mjs", "skills/play-qa/scripts/plan.mjs",
+const TAKES_A_REASON = ["codex/skills/ralph/scripts/ralph-state.mjs", "skills/audit-web-page/harness.py", "skills/cinetic-studio/banker/studio.py", "skills/deep-research/scripts/research-report.mjs", "skills/play-qa/scripts/plan.mjs",
   "skills/progress-mon/scripts/pm-adr.mjs", "skills/single-mockup/references/common.mjs", "skills/ultraqa/references/uqa-run.mjs"];
 test("the scripts that take a reason hold one list of the words that are no reason", () => {
   const lists = TAKES_A_REASON.map((f) => /^const NOTHING = \/(.+)\/i;$|^NOTHING = re\.compile\(\s*r"(.+)",\s*re\.I,\s*\)$/m.exec(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n")));

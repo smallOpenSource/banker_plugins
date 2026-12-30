@@ -63,6 +63,7 @@
 | skills/audit-security |  |  |  |  |  |
 | skills/audit-web-page |  |  |  |  |  |
 | skills/build-testbox |  |  |  |  |  |
+| skills/cinetic-studio |  |  |  |  |  |
 | skills/cleansing-memory |  |  |  |  |  |
 | skills/cli-guide |  |  |  |  |  |
 | skills/codebase-video |  |  |  |  |  |
