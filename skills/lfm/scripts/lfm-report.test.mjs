@@ -2403,6 +2403,175 @@ test("다른 스킬이 부른 lfm: --next 를 넘겼든 빠뜨렸든 넘길 글�
   assert.ok(other.out.trimEnd().endsWith(LOOP), "모르는 스킬이 불렀으면 준 대로 둠");
 });
 
+// ---------- clean 뒤에 다시 부른 check ----------
+// 2026-12-28 Windows 의 Claude Code 세션(269w): 폴더 안에서 clean 을 불러 빈 폴더만 남고, 답이 잘려 훅이 다시 청한 check 가 모두 대조한 다섯 주소를 "원문과 대조하지 못함" 이라고 결과 파일과 답에 적음
+
+const FALSE_NOTE = /원문과 대조하지 못함|임시 폴더를 받지 않음/;
+// 검사를 지난 결과. fn({ dir, file, out, text: 결과 파일, check })
+const passed = (fn, ...next) => inDir((file) => {
+  const dir = newDir(run("new", "리허설", ...next)), check = (...more) => run("check", file, dir, ...more);
+  try {
+    for (const [url, body] of Object.entries(PAGES)) keep(dir, url, body);
+    writeFileSync(file, GOOD);
+    const out = toEnd(dir, check).r.stdout;
+    fn({ dir, file, out, text: readFileSync(file, "utf8"), check });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("clean 뒤에 같은 check 를 다시 부르면 결과 파일을 고치지 않고 앞의 글을 그대로 냄", () => passed(({ dir, file, out, text, check }) => {
+  assert.doesNotMatch(text, FALSE_NOTE);
+  assert.equal(run("clean", dir, file).status, 0);
+  for (const r of [check(), check(), run("check", file)]) {
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(sent(r.stdout), sent(out));
+    assert.ok(!r.stdout.includes("lfm-report.mjs\" clean"), "지운 폴더를 또 지우라고 하지 않음");
+    assert.equal(readFileSync(file, "utf8"), text);
+  }
+  assert.equal(sent(check("--full").stdout), text.trim());
+}));
+
+test("Stop 훅: 잘린 답을 막은 뒤, clean 이 지운 폴더로 다시 부른 check 의 글을 보내면 지나감", () => passed(({ dir, file, out, check }) => {
+  const rows = [TYPED("banker:lfm", "DB 이관"), ...RAN("c", `node "/p/lfm-report.mjs" check "${file}" "${dir}" | tail -c 900`, out.slice(-900)), ...RAN("d", `node "/p/lfm-report.mjs" clean "${dir}" "${file}"`, run("clean", dir, file).stdout)];
+  const stop = (answer, ...more) => decide({ stop_hook_active: more.length > 0, transcript_path: "x", last_assistant_message: answer }, "lfm-report.mjs", () => talk(...rows, ...more))?.reason ?? "";
+  const held = stop("전문가 작업 방식을 정리했습니다.");
+  assert.match(held, /같은 인자로 다시 실행/);
+  const again = check().stdout, more = [SAY(`Stop hook feedback:\n${held}`, { isMeta: true }), ...RAN("e", `node "/p/lfm-report.mjs" check "${file}" "${dir}"`, again)];
+  assert.doesNotMatch(again, FALSE_NOTE);
+  assert.equal(stop(sent(again), ...more), "");
+}));
+
+test("다른 스킬이 부른 lfm 도 clean 뒤에 다시 부르면 넘길 글과 그 스킬의 할 일이 나옴", () => inDir((file) => {
+  const dir = newDir(run("new", "리허설")), at = join(dir, ".start.json");
+  try {
+    writeFileSync(at, JSON.stringify({ ...JSON.parse(readFileSync(at, "utf8")), next: "인터뷰로 돌아감" }));
+    for (const [url, body] of Object.entries(PAGES)) keep(dir, url, body);
+    writeFileSync(file, GOOD);
+    const out = toEnd(dir, () => run("check", file, dir)).r.stdout, body = /\[넘길 글\]\n[^]*\n\[넘길 글 끝\]\n/.exec(out)[0];
+    run("clean", dir, file);
+    const r = run("check", file, dir).stdout;
+    assert.ok(r.includes(body), r);
+    assert.ok(r.endsWith("지금 할 일: 인터뷰로 돌아감\n") && !r.includes("[보낼 글]"), r);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}));
+
+test("결과 파일이 임시 폴더에 있어 함께 지워졌어도 앞의 글이 나옴", () => withPages(GOOD, ({ dir, file, check }) => {
+  const out = toEnd(dir, check).r.stdout;
+  assert.equal(run("clean", dir, file).status, 0);
+  assert.ok(!existsSync(file));
+  assert.equal(sent(check().stdout), sent(out));
+}));
+
+test("clean 뒤에 결과 파일을 고쳤으면 앞의 글을 내지 않고, 새 폴더에 원문을 다시 받게 함", () => passed(({ dir, file, text, check }) => {
+  run("clean", dir, file);
+  writeFileSync(file, text.replace('"four steps"', '"five steps"'));
+  const r = check(), made = /fetch "([^"]+)"/.exec(r.stdout)?.[1];
+  try {
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /구절을 쪽의 원문과 대조함\n\n\[다음 할 일\] 원문을 받음: /);
+    assert.doesNotMatch(readFileSync(file, "utf8"), FALSE_NOTE);
+  } finally { if (made) rmSync(made, { recursive: true, force: true }); }
+}));
+
+test("폴더 안에서 부른 clean 이 빈 폴더를 남기면 밖에서 부를 명령을 보이고, 그 명령이 마저 지움", () => passed(({ dir, file, out, text, check }) => {
+  // Windows 처럼, 부른 셸의 현재 폴더인 폴더를 지우지 못하게 함
+  const stub = join(dirname(file), "busy.cjs");
+  writeFileSync(stub, `const fs = require("fs"), own = fs.rmdirSync, held = ${JSON.stringify(realpathSync(dir))};\nfs.rmdirSync = (p, ...a) => { if (fs.realpathSync(p) === held) throw Object.assign(new Error("EBUSY: resource busy or locked, rmdir '" + p + "'"), { code: "EBUSY" }); return own(p, ...a); };\n`);
+  const r = spawnSync(process.execPath, ["--require", stub, script, "clean", dir, file], { cwd: dir, env: ENV, encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.deepEqual(readdirSync(dir), [".emptied"], "안의 것은 지움");
+  assert.ok(r.stdout.includes(`밖으로 나감: cd "${WORK}"\n`) || r.stdout.includes(`밖으로 나감: cd "${realpathSync(WORK)}"\n`), r.stdout);
+  assert.match(r.stdout, /EBUSY[^\n]*\n\[먼저 할 일\][^\n]*\n그다음 실행함: node "[^"]*" clean "[^"]*" "[^"]*"\n[^\n]*지우지 못할 때만[^\n]*지우지 못한 것: /);
+  const again = check();
+  assert.equal(sent(again.stdout), sent(out));
+  assert.match(again.stdout, /\[지금 할 일\] node "[^"]*" clean "/, "남은 빈 폴더도 지우게 함");
+  assert.equal(readFileSync(file, "utf8"), text);
+  const done = run("clean", dir, file);
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /^임시 폴더를 지움: [^\n]*\n\[지금 할 일\] check 가 낸 /);
+  assert.ok(!existsSync(dir));
+}));
+
+// ---------- 고유 관행의 짝과 전제의 번호 ----------
+// 269w: "배치로 나눠 이관" 을 GitLab 만의 것으로 두었으나 받은 Percona 의 글에 같은 일이 있었고, 한계에 "2 = 롤백 시점 미정" 이라 적었으나 전제의 2번은 "사내 서비스" 였음. 구절은 그 글들의 것
+
+const SMALL_CHUNKS = "The data copy process is performed in small chunks of data, which are varied to attempt to make them execute in a specific amount of time (see --chunk-time).", COPYING = "The tool may only suspend the tedious and long task of copying the millions of rows from the original table onto the ghost table.";
+const OWN_ROWS = [
+  { name: "배치로 나눠 이관", group: "GitLab", quote: "Background migrations spread the work / load over a longer time period, without slowing down deployments." },
+  { name: "원본을 잠그지 않고 복사본으로 이관", group: "Percona", quote: "This means that the original table is not locked, and clients may continue to read and change data in it." },
+];
+const OTHER_PAGES = [
+  { group: "Percona", url: "p", text: `${PAD}\n\n${SMALL_CHUNKS}\n\nUse this option if the tool spends too much time copying the first chunk with default --chunk-size.\n\nThe tool prints a warning and exits when the server is too busy.` },
+  { group: "GitHub", url: "h", text: `${PAD}\n\n${COPYING}\n\nWe do not expect to find concurrency on a single table in this release.` },
+  { group: "GitLab", url: "l", text: `${PAD}\n\nRenaming tables requires downtime, as an application might continue using the old table name.` },
+];
+
+test("고유 관행마다 이름의 말로 다른 그룹의 받은 글 전체에서 같은 일을 말하는 줄을 찾음", () => {
+  const found = pairing.findKin(OWN_ROWS, OTHER_PAGES), of = (name) => found.filter(([r]) => r.name === name).map(([, l]) => `${l.group}: ${l.quote}`);
+  assert.ok(of(OWN_ROWS[0].name).includes(`Percona: ${SMALL_CHUNKS}`), JSON.stringify(found));
+  assert.ok(of(OWN_ROWS[1].name).includes(`GitHub: ${COPYING}`), JSON.stringify(found));
+  assert.deepEqual(pairing.findKin(OWN_ROWS.slice(0, 1), OTHER_PAGES.slice(2)), [], "제 그룹의 글은 보지 않음");
+  assert.deepEqual(pairing.findKin(OWN_ROWS.slice(0, 1), OTHER_PAGES.slice(0, 1), [SMALL_CHUNKS]).filter(([, l]) => l.quote === SMALL_CHUNKS), [], "이미 읽은 구절은 다시 내지 않음");
+  const ko = pairing.findKin([{ name: "Copy in batches", group: "A", quote: "Copy rows in batches." }], [{ group: "B", url: "b", text: "이관할 자료는 작은 배치로 나눠 차례로 복사합니다. 회의는 매주 한 번 엽니다." }]);
+  assert.match(ko[0]?.[1].quote ?? "", /배치로 나눠/, "한국어 글");
+  const many = Array.from({ length: 30 }, (_, i) => ({ ...OWN_ROWS[0], name: `배치로 나눠 이관 ${i}` }));
+  assert.ok(pairing.findKin(many, OTHER_PAGES).length <= 8);
+});
+
+test("공통 관행이 이미 둘이어도 고유 관행의 짝을 다른 그룹의 받은 글에서 찾아 물음", () => {
+  const own = '| 네 단계 이관 | 작업 순서 | Stripe | https://c.example/st | "four steps" |', short = (group, url, quote) => `| 잠금을 짧게 둠 | 품질 기준 | ${group} | ${url} | "${quote}" | 찾지 않음(검색이 막힘) |\n`;
+  const text = GOOD.replace("\n## 그룹 고유 관행", () => `${short("GitLab", "https://b.example/gl", "Always keep every lock short.")}${short("Stripe", "https://c.example/st", "Locks must stay very short.")}\n## 그룹 고유 관행`)
+    .replace(own, () => `${own}\n| 배치로 나눠 이관 | 작업 순서 | Stripe | https://c.example/st | "Background migrations spread the work over a longer time period." |`).replace("\n\n## 한계", "\n| M-3 | 잠금을 짧게 둠 | 적용 | 상한을 둠 |\n\n## 한계");
+  withPages(text, ({ dir, check }) => {
+    readRows(dir, check().stdout);
+    const ask = check().stdout, words = { "복제본에서": ["test on a", "run on a"], "잠금을": ["lock short", "very short"] };
+    assert.match(ask, /^공통 관행 2개의 구절들이/);
+    for (const [name, said] of Object.entries(words)) more(dir, [idOf(ask, name), ...said, "같음"]);
+    const out = check().stdout;
+    assert.match(out, /^공통 관행이 2개인데/);
+    assert.ok(pairsIn(out).some((p) => both(p, /^Stripe \(그룹 고유 관행 "배치로 나눠 이관"\)/, /^GitLab \(받은 글 [^)]*\) .*small chunks of data/)), out);
+  }, { ...PAGES, "https://c.example/st": `${PAD}\nIt has four steps. Then lag spiked. Locks must stay very short. Background migrations spread the work over a longer time period. ${PAD}`, "https://b.example/gl": `${PAD}\nWe run on a clone. Locks stay under 100ms. Always keep every lock short.\n\n${SMALL_CHUNKS}\n\n${PAD}` });
+});
+
+test("고유 관행의 절에 찾아본 만큼을 한 줄로 적고, 다시 검사해도 한 줄임", () => {
+  const LINE = "- 다른 그룹: 옮긴 구절과 받은 글에서 짝을 찾지 못함. 그 그룹에 없다는 뜻은 아님";
+  passed(({ file, check }) => {
+    const once = readFileSync(file, "utf8");
+    assert.match(once, /\| "four steps" \|\n\n- 다른 그룹: [^\n]*그 그룹에 없다는 뜻은 아님\n\n## 품질 기준 후보/);
+    assert.equal(check().status, 0);
+    assert.equal(readFileSync(file, "utf8"), once);
+    assert.deepEqual(review(once).problems, []);
+  });
+  const part = "## 그룹 고유 관행\n| 관행 |\n|---|\n| 가 |\n\n", crlf = part.replace(/\n/g, "\r\n");
+  assert.equal(claims.measuredOwn(part, 0), `${part}${LINE}\n\n`);
+  assert.equal(claims.measuredOwn(claims.measuredOwn(part, 2), 0), `${part}${LINE}\n\n`);
+  assert.equal(claims.measuredOwn(part, 2), `${part}${LINE}. 한계에 적은 짝은 뺀 말임\n\n`);
+  assert.equal(claims.measuredOwn(claims.measuredOwn(crlf, 0), 0), `${crlf}${LINE}\r\n\r\n`);
+});
+
+test("짝을 찾아보기 전에 끝난 결과에는 찾지 못했다고 적지 않음", () => withPages(GOOD, ({ dir }) => {
+  const unlooked = (last) => quotes.reviewQuotes([dir], [], { groups: [], twoIn, title: "", fetch: "", again: "", last }).unlooked;
+  assert.deepEqual([unlooked(true), unlooked(false), unlooked(true)], [null, [], []]);
+  assert.match(claims.measuredOwn("## 그룹 고유 관행\n| 가 |\n", 0, ["가"]), /뜻은 아님\. 나중에 넣어 찾아보지 않은 것: 가\n/);
+}));
+
+const NUMBERS = "- 적용 대상 전제 번호: 1 = 소규모 팀(가정), 2 = 롤백 시점 미정(가정)";
+const PREMISES = GOOD.replace("- 적용 대상 전제: 5명, 사내(가정)", "- 적용 대상 전제: 소규모 팀(가정); 사내 서비스(가정); 규제 미정(가정)");
+
+test("한계에 풀어 적은 전제의 번호가 전제 줄과 다르면 걸리고, 맞거나 번호가 아니면 둠", () => {
+  const said = (line) => review(PREMISES.replace("- 웹 검색: 됨", () => `- 웹 검색: 됨\n${line}`)).problems.join("\n");
+  assert.match(said(NUMBERS), /^한계: 전제의 번호를 풀어 적은 것이 "적용 대상 전제" 줄과 다름: "2 = 롤백 시점 미정\(가정\)"\. 지금 전제: 1 "소규모 팀", 2 "사내 서비스", 3 "규제 미정"\./);
+  assert.match(said("- 전제 2(롤백 시점 미정)에 따라 판정함"), /"2 = 롤백 시점 미정"/);
+  assert.match(said("- 전제 번호: 4 = 단일 DB"), /"4 = 단일 DB"/, "없는 번호");
+  for (const ok of ["- 적용 대상 전제 번호: 1 = 소규모 팀(가정), 2 = 사내 서비스, 3 = 규제 미정", "- 전제 2(사내 서비스)에 따라 판정함", "- 전제 3개는 모두 가정임", "- 전제 1은 확인하지 못함", "- 전제 2(가정)는 사용자에게 묻지 않음", "- 사용자가 전제를 주지 않아 가정으로 둠"]) assert.equal(said(ok), "", ok);
+});
+
+test("전제의 번호를 풀어 적은 줄은 스크립트가 전제 줄에서 만들고, 끝내 고치지 않아도 틀린 번호가 나가지 않음", () => withPages(PREMISES.replace("- 웹 검색: 됨", () => `- 웹 검색: 됨\n${NUMBERS}`), ({ dir, file, check }) => {
+  assert.match(check().stdout, /^고칠 것 1개[^]*전제의 번호를 풀어 적은 것이/);
+  const answer = sent(toEnd(dir, check).r.stdout);
+  assert.match(answer, /^- 적용 대상 전제 번호: 1 = 소규모 팀, 2 = 사내 서비스, 3 = 규제 미정$/m);
+  assert.ok(!answer.includes("롤백 시점") && !readFileSync(file, "utf8").includes("롤백 시점"), answer);
+}));
+
 // 2026-12-28 Windows 세션(207w): 따옴표 뒤에 "(항목 7)" 을 붙인 구절이 원문대로 고쳐도 두 번 걸리고 clean 도 거절되어, 부른 연쇄가 통째로 멈춤. 구절과 원문의 줄바꿈은 그 세션의 것
 const SEMVER = "https://a.example/gh", RFC = "https://b.example/gl";
 const SPECS = {

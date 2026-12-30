@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { doubtIn, openingOf, sentenceAt } from './lfm-claims.mjs';
-import { findPairs, findSteps, findTitles, findTwins, findWords, sayAlike, underTitle } from './lfm-pairs.mjs';
+import { findKin, findPairs, findSteps, findTitles, findTwins, findWords, sayAlike, underTitle } from './lfm-pairs.mjs';
 import { fetched, neverRead, noteOpened } from './open-log.mjs';
 import { compare, fetchPages, titleFor } from './page-text.mjs';
 import { untimed } from './web-log.mjs';
@@ -503,7 +503,7 @@ export function sameNamed(dirs, rows) {
 
 // 공통 관행이 0건이면 "겹치는 관행 없음" 의 까닭만 물었더니, 견주지 않고 까닭을 지어 지나간 세션이 둘 있었다.
 // 그래서 스크립트가 짝을 찾아 보이고 짝마다 같은지 적게 한다. 물을 짝은 처음 한 번만 정해, 표를 고칠 때마다 새 짝이 나오지 않게 한다
-const FEW = 1; // 공통 관행이 이보다 많으면, 고유 관행의 낱말이 다른 그룹의 받은 글에 있는 짝만 낸다
+const FEW = 1; // 공통 관행이 이보다 많으면, 고유 관행의 낱말이나 이름의 말이 다른 그룹의 받은 글에 있는 짝만 낸다
 const PAIR_CELLS = '<표시> | <1번 구절에서 그 일을 말하는 낱말. 원문 그대로> | <2번 구절에서> | <둘을 함께 덮는 넓은 이름 하나. 없으면 "없음"> | <같음이나 다름>';
 
 // 그룹의 쪽 가운데 받은 글이 있는 것. 두 그룹이 함께 쓰는 쪽은 누구의 말인지 몰라 뺀다
@@ -527,11 +527,11 @@ function pairsOf(dirs, rows, groups, last) {
   if (last || dirs.some((d) => toldIn(d).settled)) return [];
   const read = dirs.flatMap((d) => toldIn(d).read.map((r) => r.quote)); // 표에서 뺀 줄의 구절도 다시 내지 않는다
   const side = ({ table, name, first, group, url, quote, views }) => ({ table, name, first, group, url, quote, views, seen: markOf([group, quote].map(letters)) });
-  const pages = pagesOf(dirs[0], [...groups, ...rows]), few = sharedOf(rows).length <= FEW, twins = findTwins(rows.filter((r) => r.table === OWN), pages, [...rows.map((r) => r.quote), ...read]);
+  const pages = pagesOf(dirs[0], [...groups, ...rows]), few = sharedOf(rows).length <= FEW, own = rows.filter((r) => r.table === OWN), used = [...rows.map((r) => r.quote), ...read], twins = [...findTwins(own, pages, used), ...findKin(own, pages, used)];
   const near = few ? findPairs(rows.map((r) => ({ ...r, aside: ![SHARED, OWN].includes(r.table) })), pages, read, !sharedOf(rows).length) : [];
   const found = [...near, ...twins].filter(([, b]) => b.name || compare(dirs[0], b.url, b.quote)?.same).map((p) => p.map(side));
   const pairs = found.map((sides) => ({ id: markOf(['짝', ...sides.map((d) => d.seen)]), sides })).filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i);
-  if (pairs.length) tell(dirs[0], { pairs });
+  tell(dirs[0], { ...(pairs.length ? { pairs } : {}), looked: own.map((r) => r.seen) });
   return pairs;
 }
 
@@ -608,7 +608,8 @@ function pairing(dirs, rows, { groups, twoIn, title, again, last }) {
   const said = (p) => p.sides.map((d) => `${d.group} ${d.name ? `"${d.first}"` : `받은 글의 "${brief(plain(d.quote))}"`}`).join(' / ');
   if (open.length && !last && sendBack(dirs, PAIR)) return { todo: askPairs(dirs[0], open, sharedOf(rows).length, again), left: [] };
   if (apart.length && !last && sendBack(dirs, MOVE, MOVE_MAX)) return { todo: askMove(rows, apart, nameOf, again), left: [] };
-  return { todo: '', apart: apart.map((p) => ({ name: nameOf(p), views: together(p.sides.flatMap((d) => d.views ?? []), []), groups: p.sides.map((d) => d.group) })), left: [
+  const looked = dirs.map((d) => toldIn(d).looked).filter(Boolean);
+  return { todo: '', loose: open.length + apart.length, unlooked: looked.length ? rows.filter((r) => r.table === OWN && !looked.some((l) => l.includes(r.seen))).map((r) => r.first) : null, apart: apart.map((p) => ({ name: nameOf(p), views: together(p.sides.flatMap((d) => d.views ?? []), []), groups: p.sides.map((d) => d.group) })), left: [
     ...(open.length ? [{ line: `공통 관행이 될 만한 짝 ${open.length}개를 견주지 못함: ${open.map(([p]) => said(p)).join(', ')}` }] : []),
     ...apart.map((p) => ({ line: `${nameOf(p)}: 두 그룹이 같은 일을 말한다고 적고 공통 관행으로 옮기지 않음(${said(p)})` })),
   ] };
@@ -817,7 +818,7 @@ function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] })
 // ---------- 밖에서 부르는 것 ----------
 
 // { todo: 답 대신 낼 글, brief: 그 글의 짧은 것. 없으면 todo, why: 그 까닭. 없으면 글의 첫 문장, unmatched: 대조하지 못한 줄, left: 끝내 고치지 못한 것 [{ name, line }], out: 끝내 풀리지 않아 뺄 줄 [{ row, why }] }
-// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글, seek: 그 방법마다 받은 글에서 가린 것, apart: 같은 일로 가렸으나 공통 관행으로 옮기지 않은 것. cited: 반대 근거에 옮긴 것 [{ urls, quotes }]
+// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글, seek: 그 방법마다 받은 글에서 가린 것, apart: 같은 일로 가렸으나 공통 관행으로 옮기지 않은 것, loose: 그것과 견주지 못한 짝의 수, unlooked: 짝을 찾은 뒤에 넣은 고유 관행의 이름. 찾아본 적이 없으면 null. cited: 반대 근거에 옮긴 것 [{ urls, quotes }]
 export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, twoIn, title, lacking = [], linked = [], cited = [] }) {
   const dir = dirs[0];
   if (!dir) return { ...seekMethods([], [], lacking, [], { again, last }), out: [], unmatched: rows.map((r) => ({ urls: urlsIn(r.url), why: '임시 폴더를 받지 않음' })) };
@@ -829,7 +830,7 @@ export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, t
   if (seek.todo) return seek;
   const kept = all.filter((r) => r.lost === undefined), { todo, brief, left, out } = meanings(dirs, kept, again, last, paired(dirs, { twoIn, title }).agreed);
   const pairs = todo ? { todo, brief, left: [] } : pairing(dirs, kept.filter((r) => !out.some((o) => o.row === r)), { groups, twoIn, title, again, last });
-  return { todo: pairs.todo, brief: pairs.brief, facts: seek.facts, seek: seek.seek, apart: pairs.apart, left: [...seek.left, ...left, ...pairs.left, ...titled.map((r) => ({ line: `${r.first} (${r.group}): 구절 ${r.quote} 은 절 제목이고 본문의 문장이 아님` })), ...cut.filter((r) => !out.some((o) => o.row === r)).map((r) => ({ line: `${r.first} (${r.group}): 구절이 온전한 문장이 아님. 온전한 문장: "${r.cut.whole}"` }))], out: [...lost.map((row) => ({ row, why: '구절이 받은 원문에 없음' })), ...out], unmatched: [...all.filter((r) => r.why && !out.some((o) => o.row === r)), ...cited.map((c) => citedIn(dir, c)).filter((c) => c.why)] };
+  return { todo: pairs.todo, brief: pairs.brief, facts: seek.facts, seek: seek.seek, apart: pairs.apart, loose: pairs.loose, unlooked: pairs.unlooked, left: [...seek.left, ...left, ...pairs.left, ...titled.map((r) => ({ line: `${r.first} (${r.group}): 구절 ${r.quote} 은 절 제목이고 본문의 문장이 아님` })), ...cut.filter((r) => !out.some((o) => o.row === r)).map((r) => ({ line: `${r.first} (${r.group}): 구절이 온전한 문장이 아님. 온전한 문장: "${r.cut.whole}"` }))], out: [...lost.map((row) => ({ row, why: '구절이 받은 원문에 없음' })), ...out], unmatched: [...all.filter((r) => r.why && !out.some((o) => o.row === r)), ...cited.map((c) => citedIn(dir, c)).filter((c) => c.why)] };
 }
 
 // 한계 절에서 prefix 로 시작하는 줄을 lines 로 바꾼 글. 절이 없으면 끝에 만든다

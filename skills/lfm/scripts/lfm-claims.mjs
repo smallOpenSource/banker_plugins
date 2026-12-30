@@ -64,6 +64,13 @@ export function measuredGaps(part, views, rows, shared, apart = []) {
   return [...rest.slice(0, at), ...said, ...rest.slice(at)].join('\n');
 }
 
+// "그룹 고유 관행" 절에 찾아본 만큼을 적은 글. 다른 그룹에 없다고 읽힌 결과가 있었다. 되풀이해도 한 줄이다. loose: 견주지 못했거나 옮기지 않은 짝이 있는지, unlooked: 짝을 찾은 뒤에 넣어 찾아보지 않은 관행
+const UNPAIRED = '- 다른 그룹: 옮긴 구절과 받은 글에서 짝을 찾지 못함. 그 그룹에 없다는 뜻은 아님';
+export function measuredOwn(part, loose, unlooked = []) {
+  const nl = part.includes('\r\n') ? '\r\n' : '\n', own = part.split(nl).filter((l) => !l.startsWith(UNPAIRED)).join(nl).trimEnd();
+  return `${own}${own.endsWith('|') ? nl : ''}${nl}${UNPAIRED}${loose ? '. 한계에 적은 짝은 뺀 말임' : ''}${unlooked.length ? `. 나중에 넣어 찾아보지 않은 것: ${unlooked.join(', ')}` : ''}${nl}${nl}`;
+}
+
 // 한계의 줄이 "X 에서만 찾음", "한 그룹에만 있음" 이라 하면 본 만큼이라는 말을 붙인 글. SKILL.md 의 틀에 있던 시키는 말이 그대로 남은 것도 뺀다
 export function measuredLimits(part, groups) {
   const names = [...new Set(groups.flatMap((g) => [g, g.split(/[\s(]/)[0]]))].filter((g) => g.length > 1).map((g) => g.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
