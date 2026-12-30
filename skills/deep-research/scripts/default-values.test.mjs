@@ -43,7 +43,35 @@ test("기본값과 상관없는 조사(역사, 비교, 뉴스)는 막지 않음"
     "회사는 2026년 3분기 매출이 12% 늘었다고 밝혔다.",
     "`listen` 은 v20 에서 바뀌었다.",
   ]) assert.equal(lost(page, said), "", said);
-  assert.equal(untold([{ id: "C-1", claim: "maxRetries 가 v12 에 들어갔다", answer: false, urls: [NEWS] }], [{ url: NEWS, text: "maxRetries was added" }, { url: DOC, text: FS }]).length, 0, "직접 답이 아니면 그 주장의 출처만 봄");
+});
+
+// 2026-12-28 세션의 글. 직접 답에는 옵션 이름이 없고, maxRetries 는 이슈 하나만 단 주장에 나온다
+const SEEN = "Node 22.23.5 에서도 잠긴 폴더에 대해 rmSync 의 maxRetries 와 retryDelay 가 소용없었다. rmSync 는 1ms 만에 EBUSY 로 실패했다.";
+const ANSWER = "fs.rmSync 는 문서상 recursive 모드에서 재시도하지만, Windows 에서 잠긴 파일에는 재시도가 돌지 않았다는 보고가 있다.";
+// 직접 답 하나와 이슈만 출처인 주장 하나. text 는 이슈가 아닌 쪽의 글
+const apart = (text, side, { answer = ANSWER, question = "" } = {}) => {
+  const c = [{ id: "C-1", claim: answer, answer: true, urls: [NEWS] }, { id: "C-2", claim: side, answer: false, urls: [NEWS] }];
+  const missing = untold(c, [{ url: NEWS, text: "rmSync with maxRetries 10 fails after 1 ms" }, { url: DOC, text }], question);
+  return { said: missing.map((m) => `${m.id} ${m.name}=${m.value} ${m.url}`).join(" "), ask: matters(missing, c) };
+};
+
+test("직접 답이 아닌 주장의 이름도 0 이나 false 는 읽은 쪽 모두에서 찾아 돌려보냄. 100 같은 값은 그 주장의 출처에서만", () => {
+  const found = { said: `C-2 maxRetries=0 ${DOC}`, ask: true };
+  assert.deepEqual(apart(FS, SEEN), found, "retryDelay 100 은 나오지 않음");
+  assert.deepEqual(apart(FS, "retryDelay 를 5초로 주어도 rmSync 는 1ms 만에 실패했다."), { said: "", ask: false });
+  assert.deepEqual(apart(FS, "maxRetries 를 10 으로 주어도 1ms 만에 실패했다."), found, "함수 이름은 직접 답에 있음");
+  assert.deepEqual(apart(FS, "maxRetries 를 10 으로 주어도 1ms 만에 실패했다.", { answer: "잠긴 폴더에서는 재시도가 돌지 않았다.", question: "fs.rmSync 가 잠긴 파일을 다시 시도하는가" }), found, "함수 이름은 질문에 있음");
+  assert.equal(apart(FS, SEEN, { answer: `${ANSWER} maxRetries 의 기본값은 0 이다.` }).said, "", "직접 답이 이미 말함");
+});
+
+test("출처 밖의 쪽에서는 질문이나 주장이 말한 함수의 절만 봄. 다른 라이브러리의 같은 이름은 돌려보내지 않음", () => {
+  for (const [other, why] of [
+    [FS.replace("fs.rmSync", "client.connect"), "다른 함수의 절"],
+    ["maxRetries: Native only. Times to retry. Default 0.\n", "절이 없어 어느 함수의 것인지 모름"],
+    [`${FS}\nfs.rmSync(path[, options])\n\nmaxRetries <integer> Default: 3.\n`, "같은 함수인데 값이 갈림"],
+  ]) assert.deepEqual(apart(other, SEEN), { said: "", ask: false }, why);
+  assert.equal(apart(`client.connect(url[, options])\n\nmaxRetries <integer> Default: 5.\n\n${FS}`, SEEN).said, `C-2 maxRetries=0 ${DOC}`, "두 함수의 값이 갈리면 말한 함수의 것");
+  assert.equal(apart(FS, "maxRetries 가 v12 에 들어갔다", { answer: "옵션은 v12 에서 바뀌었다." }).said, "", "함수를 말하지 않은 조사");
 });
 
 test("쪽에서 찾기: 문서마다 다른 꼴을 읽고, 문장에 언급만 된 이름과 갈리는 값은 뺌", () => {

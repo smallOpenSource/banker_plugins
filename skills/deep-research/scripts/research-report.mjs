@@ -729,7 +729,7 @@ function wholeText(report) {
 function missingDefaults(dir, data, claims) {
   const read = list(data.pages).filter(wasRead).map((p) => bare(text(p.url)));
   const views = claims.map((c) => ({ id: text(c.id), claim: text(c.claim), answer: list(data.answer).includes(text(c.id)), urls: list(c.sources).map((s) => bare(text(s.url))) }));
-  const missing = untold(views, [...new Set(read)].map((url) => ({ url, text: textOf(dir, url) })));
+  const missing = untold(views, [...new Set(read)].map((url) => ({ url, text: textOf(dir, url) })), text(data.question));
   return { missing, ask: matters(missing, views) };
 }
 

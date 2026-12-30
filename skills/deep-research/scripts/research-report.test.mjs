@@ -1073,6 +1073,25 @@ test("받은 쪽에 적힌 기본값이 주장에 없으면 검증 앞에서 원
   });
 });
 
+// 2026-12-28 Windows 세션(267w)의 글. 직접 답에는 옵션 이름이 없고 maxRetries 는 이슈만 출처인 주장에 나와, 문서의 "Default: 0" 이 빠진 것을 묻지 않음
+test("옵션 이름이 직접 답이 아닌 주장에만 있고 그 출처에 기본값이 없어도, 받은 문서의 0 을 보이며 두 번까지 돌려보냄", () => session((s) => {
+  const d = noDefault();
+  d.claims = [
+    { id: "C-1", claim: "Node.js 문서상 fs.rmSync 는 recursive 옵션이 true 일 때 실패한 작업을 재시도하며, retryDelay 의 기본값은 100ms 다.", sources: [{ url: FS22, quote: "recursive mode operations are retried on failure. Default: false." }] },
+    d.claims[1],
+    { id: "C-5", claim: "Node 22.23.5 에서도 잠긴 폴더에 대해 rmSync 의 maxRetries 와 retryDelay 가 소용없었다.", sources: [{ url: BUG, quote: "it fails within 1 to 30 ms" }] },
+  ];
+  start22(s, d);
+  for (const n of [1, 2]) {
+    s.put("research.json", { ...d, tries: n });
+    const { status, out } = s.check();
+    assert.equal(status, 1);
+    assert.match(out, DEFAULT_GONE, `${n}번째`);
+    assert.ok(out.includes(`- C-5 의 maxRetries 의 기본값 0. 원문 "maxRetries <integer> If an EBUSY, `) && out.includes(`Default: 0" ${FS22}\n`), out);
+  }
+  assert.match(s.check().out, ALL_ASKED, "끝이 있음");
+}));
+
 test("돌려보낸 글의 원문을 근거 대목으로 옮기면 지나가고, 그 주장이 검증에서 떨어지면 보고서의 한계에 원문이 남음", () => {
   for (const [verdict, told] of [["유지", true], ["반증", false]]) session((s) => {
     start22(s, noDefault());
