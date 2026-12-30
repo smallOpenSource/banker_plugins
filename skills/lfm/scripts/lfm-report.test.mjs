@@ -393,12 +393,55 @@ test("한계: 읽지 못했다는 줄에는 연 주소와 받은 응답이 있�
   for (const ok of ["- 읽지 못한 1차 자료: https://a.example/old (404). 다른 주소는 쓰지 않음", "- https://a.example/x.pdf 는 403 이라 읽지 못함", "- 읽지 못한 1차 자료: 없음", "- 읽지 못한 1차 자료는 없음", "- 열지 않은 1차 자료: Shopify 의 2021년 글", "- 모델 지식(미확인): 책을 읽지 못해 확인하지 않은 수치"]) assert.equal(said(ok), "", ok);
 });
 
+// check 가 표준 오류에 낸, 이번에 쓴 폴더. 다음 할 일의 명령에도 있음
+const folderIn = (r) => /" check "[^"\n]+" "([^"\n]*banker-lfm-\w+)"/.exec(r.stdout + r.stderr)[1];
+const WRONG = "| 보류 | 세 단계", brokenIn = (file) => writeFileSync(file, swap("| 조정 | 세 단계", WRONG));
+
+test("임시 폴더를 빠뜨리거나 지워진 폴더를 주고 check 를 되풀이해도 끝나고, 그 폴더를 붙인 명령을 보임", () => inDir((file) => {
+  brokenIn(file);
+  for (const gone of [[], [join(tmpdir(), "banker-lfm-gone00")]]) {
+    const first = run("check", file, ...gone), dir = folderIn(first);
+    try {
+      assert.equal(first.status, 1);
+      assert.match(first.stderr, /이 결과 파일의 임시 폴더가 없어 새로 만듦/);
+      assert.ok(existsSync(join(dir, ".start.json")));
+      let r = run("check", file, ...gone), times = 2;
+      assert.match(r.stderr, /임시 폴더를 붙이지 않아 찾아서 씀\. 다음부터 이 명령으로 실행함: node /);
+      assert.equal(folderIn(r), dir, "두 번째부터는 그 폴더를 씀");
+      for (; r.status && times < 20; times += 1) r = run("check", file, ...gone);
+      assert.ok(r.status === 0 && times <= 6, `${times}\n${r.stdout}`);
+      assert.match(r.stdout, /\[보낼 글\]/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+    brokenIn(file);
+  }
+}));
+
+test("임시 폴더를 빠뜨리면 --out 으로 받은 폴더를 찾아 쓰고, --next 도 따름. 다른 결과 파일의 폴더는 쓰지 않음", () => inDir((file) => {
+  brokenIn(file);
+  const other = newDir(run("new", "리허설", "--out", `${file}.other.md`)), dir = newDir(run("new", "리허설", "이중 쓰기", "--out", file, "--next", LOOP));
+  try {
+    const r = run("check", file);
+    assert.equal(folderIn(r), dir);
+    assert.match(r.stdout, /조사 전에 적은 방법의 줄이 없음: 이중 쓰기/);
+    assert.match(r.stdout.trimEnd().split("\n").pop(), new RegExp(`^이 글로 답하거나 턴을 끝내지 않음\\.[^\\n]*${LOOP}$`));
+    assert.doesNotMatch(r.stderr, /새로 만듦/);
+  } finally { for (const d of [other, dir]) rmSync(d, { recursive: true, force: true }); }
+}));
+
+test("임시 폴더를 만들 수 없으면 돌려보내지 않고, 고치지 못한 것을 한계에 적은 글로 끝냄", () => inDir((file) => {
+  brokenIn(file);
+  const none = join(dirname(file), "none"), r = spawnSync(process.execPath, [script, "check", file], { cwd: WORK, env: { ...ENV, TMPDIR: none, TEMP: none, TMP: none }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(sent(r.stdout), /\n- 검사에서 걸린 채 남은 것: 계획 적용 항목/);
+}));
+
 test("고칠 것이 있으면 답 없이 종료 1, 인자나 파일이 잘못되면 2", () => inDir((file) => {
   writeFileSync(file, swap("| 조정 | 세 단계", "| 보류 | 세 단계"));
   const r = run("check", file);
   assert.equal(r.status, 1);
   assert.match(r.stdout, /^고칠 것 1개/);
   assert.ok(!r.stdout.includes("전문가 작업 방식:"));
+  rmSync(folderIn(r), { recursive: true });
   assert.equal(run("check", file + ".none").status, 2);
   assert.equal(run("check").status, 2);
   assert.equal(run("clean").status, 2);

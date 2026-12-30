@@ -178,11 +178,11 @@ function toldIn(dir) {
 const tell = (dir, more) => fs.writeFileSync(path.join(dir, TOLD), JSON.stringify({ ...toldIn(dir), ...more }));
 const together = (one, two) => [...new Set([...one, ...two])];
 
-// 아직 돌려보낼 수 있으면 횟수를 적고 true. dirs 는 이번 임시 폴더와, 같은 결과 파일에 쓴 앞의 폴더들
+// 아직 돌려보낼 수 있으면 횟수를 적고 true. 횟수를 적을 폴더가 없으면 돌려보내지 않는다. dirs 는 이번 임시 폴더와, 같은 결과 파일에 쓴 앞의 폴더들
 export function sendBack(dirs, kind, max = BACK_MAX) {
-  if (dirs.length && toldIn(dirs[0]).over) return false;
+  if (!dirs.length || toldIn(dirs[0]).over) return false;
   const times = Math.max(0, ...dirs.map((d) => toldIn(d).back[kind] ?? 0));
-  if (dirs.length && times < max) tell(dirs[0], { back: { ...toldIn(dirs[0]).back, [kind]: times + 1 }, kind: toldIn(dirs[0]).kind || kind });
+  if (times < max) tell(dirs[0], { back: { ...toldIn(dirs[0]).back, [kind]: times + 1 }, kind: toldIn(dirs[0]).kind || kind });
   return times < max;
 }
 

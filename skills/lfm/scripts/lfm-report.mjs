@@ -795,12 +795,43 @@ const readStart = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(d
 const note = (dir, more) => { const own = readStart(dir); if (own) fs.writeFileSync(path.join(dir, START), JSON.stringify({ ...own, ...more })); };
 const nextIn = (dir) => readStart(dir)?.next ?? '';
 
+// new 가 만든 이름의 폴더들. 임시 폴더를 읽지 못하면 없는 것으로 본다
+function ownDirs() {
+  try { return fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith(PREFIX)).map((n) => path.join(os.tmpdir(), n)); } catch { return []; }
+}
+
 // 같은 결과 파일로 검사한 다른 new 폴더들. 고칠 것이 나온 뒤 new 를 다시 불러 목록을 결과에 맞춘 세션이 있었다
 function earlierDirs(file, dir) {
-  return fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith(PREFIX)).map((n) => path.join(os.tmpdir(), n)).filter((d) => {
+  return ownDirs().filter((d) => {
     const start = real(d) === real(dir) ? null : readStart(d);
     return start?.file === file && Date.now() - start.at < KEEP_MS;
   });
+}
+
+const nameIn = (dir) => (readStart(dir)?.auto ? undefined : path.basename(dir)); // 세션 기록에서 조사가 시작된 자리를 찾을 이름. check 가 만든 폴더는 조사 뒤에 생겼으므로 기록을 처음부터 본다
+
+const writtenAt = (dir) => { try { return fs.statSync(path.join(dir, START)).mtimeMs; } catch { return 0; } }; // 그 사이 지워졌으면 0
+// check 가 쓸 임시 폴더. 받은 것이 new 가 만든 폴더가 아니면(빠뜨렸거나 이미 지워짐) 이 결과 파일로 검사했거나 --out 으로 받은 폴더 가운데 가장 새것. 없으면 받은 그대로
+// 폴더가 없으면 돌려보낸 횟수를 적을 곳이 없어 같은 글을 끝없이 낸다
+function folderFor(file, dir) {
+  if (dir && readStart(dir)) return dir;
+  if (readStart(path.dirname(file))) return undefined;
+  const mine = ownDirs().map((d) => ({ d, own: readStart(d) })).filter(({ own }) => own && [own.file, own.out].some((f) => f && real(f) === real(file)));
+  const [last] = mine.map(({ d }) => ({ d, at: writtenAt(d) })).filter(({ at }) => Date.now() - at < KEEP_MS).sort((a, b) => b.at - a.at);
+  return last ? last.d : dir;
+}
+
+// new 가 하는 일. 폴더를 만들고 시작할 때의 사정을 적는다
+function makeFolder(more) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
+  fs.writeFileSync(path.join(dir, START), JSON.stringify({ cwd: process.cwd(), names: shown(process.cwd()), ...more }));
+  return dir;
+}
+const nextOf = (by) => (by && by !== 'user' ? `${by} 의 다음 단계를 이어 감` : '');
+
+// 이 결과 파일의 폴더가 없는데 고칠 것이 있으면, 결과의 방법으로 만들어 이어 간다. 만들 수 없으면 null
+function folderFrom({ file, result }) {
+  try { return makeFolder({ methods: result.tables[METHODS].rows.map((r) => plain(r['방법'])).filter(Boolean), next: nextOf(lfmCaller(process.env)), out: path.resolve(file), auto: true }); } catch { return null; }
 }
 
 // 이 결과 파일로 검사했다고 폴더에 적고, 앞의 목록까지 합친 방법을 냄
@@ -847,7 +878,7 @@ function examine(file, dir, full) {
   const asked = askedMethods(real(file), where, earlier), home = [where].find(readStart), dirs = home ? [home, ...earlier] : [];
   const again = `${command('check', file)}${dir ? ` "${dir}"` : ''}${full ? ' --full' : ''}`;
   const hunt = searchesIn(process.env) ?? undefined, made = hunt?.words ?? null, book = seenAddresses(process.env, path.basename(file), bodiesIn(dirs)), unseen = (t) => unseenIn(t, book).filter((u) => !dirs.some((d) => received(d, u.url)));
-  const pages = openedPages(process.env, home && path.basename(home)), opened = [...(home ? fetched(home) : []), ...(pages ?? [])], keys = new Set(opened.map((o) => addressKey(o.url)));
+  const pages = openedPages(process.env, home && nameIn(home)), opened = [...(home ? fetched(home) : []), ...(pages ?? [])], keys = new Set(opened.map((o) => addressKey(o.url)));
   const closed = (u) => Boolean(book && pages) && !keys.has(addressKey(u)) && !dirs.some((d) => received(d, u)); // 연 것을 가릴 기록이 없으면 막지 않는다
   const log = { words: (method, own) => allWords(dirs, method, own), searches: () => made, hunt, unseen, opened: () => opened, closed, cited: (c) => citedIn(home, c), authors: (u) => authorsOf(dirs, u), got: (cell) => (cell.match(/https?:\/\/[^\s|)>]+/g) ?? ['']).every((u) => dirs.some((d) => received(d, u))) };
   const found = (t) => takenOut(dirs, evidenceRows(tablesIn(parse(t))));
@@ -1005,9 +1036,15 @@ function markOf(file, home, counts) {
 
 // 청한 것을 하지 않고 같은 명령만 되풀이하다가, 글 없이 "이어 갈지 알려 달라" 는 답으로 끝낸 세션이 있었다.
 // 바뀐 것 없이 다시 부르면 그 청함은 건너뛰고, 또 그러거나 돌려보낸 것이 모두 TURNS_MAX 번이면 풀리지 않은 것을 뺀 글로 끝낸다
-function check(file, dir, full) {
-  const seen = examine(file, dir, full), { home, dirs } = seen;
-  if (!home) return judged(seen, false);
+function check(file, given, full) {
+  const dir = folderFor(file, given), seen = examine(file, dir, full), { home, dirs } = seen;
+  if (home && dir !== given) console.error(`이 조사의 임시 폴더를 붙이지 않아 찾아서 씀. 다음부터 이 명령으로 실행함: ${seen.again}`);
+  if (!home) {
+    const made = seen.result.problems.length || sameNamedProblems(dirs, seen.rows).length || absentIn(seen).length ? folderFrom(seen) : null;
+    if (!made) return judged(seen, true);
+    console.error('이 결과 파일의 임시 폴더가 없어 새로 만듦');
+    return check(file, made, full);
+  }
   const own = readStart(home), mark = markOf(file, home, seen.counts), same = Boolean(own.mark) && own.mark === mark;
   const still = same ? (own.still ?? 0) + (own.free ? 0 : 1) : 0, turns = Math.max(...dirs.map((d) => readStart(d)?.turns ?? 0)), over = still >= STILL_MAX || turns >= TURNS_MAX;
   startAsking(dirs, { over, still: still > 0 && seen.rows.some(sourced) }); // 건너뛰어도 낼 줄이 없으면 한 번 더 보인다
@@ -1087,10 +1124,9 @@ function start(args) {
   const read = readNew(args), { methods, given } = read, next = given.next ?? '', out = given.out && path.resolve(given.out);
   if (read.bad.length) throw new Error(fixedNew(read));
   // 받지 않은 --next 를 지어내, 보낼 글이 넘길 글로 나온 세션이 있었다. 반대로 부른 스킬이 --next 를 빠뜨리면 그 스킬의 답을 lfm 의 글로 끝내게 된다
-  const by = lfmCaller(process.env), then = by === 'user' ? '' : next || (by && `${by} 의 다음 단계를 이어 감`);
+  const by = lfmCaller(process.env), then = by === 'user' ? '' : next || nextOf(by);
   if (next && !then) console.error('--next 를 쓰지 않음: 다른 스킬이 아니라 사용자가 lfm 을 직접 불렀고 --next 를 주지 않았음. check 가 낸 글을 그대로 답으로 보냄');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
-  fs.writeFileSync(path.join(dir, START), JSON.stringify({ cwd: process.cwd(), names: shown(process.cwd()), methods, next: then, out }));
+  const dir = makeFolder({ methods, next: then, out });
   console.log(dir);
   // 첫 출력은 경로뿐이어야 하므로 할 일과 받은 인자는 표준 오류로 보인다
   console.error(`셸로 쪽을 열 때는 curl 을 직접 쓰지 않고 이것으로 받음(여러 주소를 한 번에 줄 수 있고, 저장할 자리는 스크립트가 정함): ${command('fetch', dir)} "<주소>" --find "<찾을 말>"`);
@@ -1111,7 +1147,7 @@ function removeTree(dir) {
 
 // 연 주소와 결과. 세션 기록과 fetch 의 기록을 합친다
 function pagesOf(dir) {
-  const pages = new Map((openedPages(process.env, path.basename(dir)) ?? []).map((p) => [p.url, p]));
+  const pages = new Map((openedPages(process.env, nameIn(dir)) ?? []).map((p) => [p.url, p]));
   for (const p of fetched(dir)) pages.set(p.url.replace(/[?#].*$/, '').replace(/\/\/[^/@]*@/, '//'), { result: resultOf(p.result), ok: p.result === '본문을 받음' });
   return pages;
 }
@@ -1134,7 +1170,7 @@ function tooEarly(dir) {
 const gotReply = (dir) => fetched(dir).some((p) => /^(?:HTTP |본문을 받음)/.test(p.result)); // fetch 가 응답을 받은 적이 있음
 // 다시 받아 볼 쪽이 있는가. { lost: 저장하지 못한 까닭, urls: 응답이 왔거나 저장하지 못한 주소 }. 하나도 없으면 null
 function answeredIn(dir) {
-  const mark = path.basename(dir), { why } = unsavedIn(process.env, mark);
+  const mark = nameIn(dir), { why } = unsavedIn(process.env, mark);
   const lost = isUnsaved(why) || !fetched(dir).length ? why : ''; // 셸이 파일을 만들지 못한 것뿐이면, fetch 로 한 번 받아 본 뒤에는 그 결과를 따른다
   const urls = (openedPages(process.env, mark) ?? []).filter((p) => p.answered || (lost && lossOf(p.result))).map((p) => p.raw);
   return urls.length || lost ? { lost, urls } : null;
@@ -1166,7 +1202,7 @@ function toFetch(dir, got) {
 function notDone(dir) {
   const pages = pagesOf(dir), why = readStart(dir).why, results = [...pages.values()], read = results.some((p) => p.ok);
   const unread = !read && pages.size ? '연 쪽에서 본문을 받지 못함' : '결과를 검사한 기록이 없음';
-  const lost = !read && !gotReply(dir) && (!pages.size || results.some((p) => lossOf(p.result))) && unsavedIn(process.env, path.basename(dir)).why;
+  const lost = !read && !gotReply(dir) && (!pages.size || results.some((p) => lossOf(p.result))) && unsavedIn(process.env, nameIn(dir)).why;
   const reason = why ? `검사를 마치지 못함(${why})` : lost || unread;
   return [`전문가 작업 방식 조사 못 함: ${reason}`,
     ...(pages.size ? [...pages].map(([url, p]) => `- ${url}: ${p.result}`) : ['- 연 주소의 기록을 보지 못함. 이번에 실제로 연 주소와 받은 결과만 적음'])].join('\n');
@@ -1227,8 +1263,9 @@ function act(name, rest, args) {
 }
 
 function main([name, ...rest]) {
-  const args = rest.filter((a) => a !== '--full'), dir = name === 'check' ? args[1] ?? path.dirname(args[0] ?? '') : args[0];
-  const before = nextIn(dir); // clean 은 폴더를 지우고, check 는 앞의 폴더에서 물려받는다
+  const args = rest.filter((a) => a !== '--full'), where = () => (name === 'check' && args[0] ? folderFor(...args) ?? path.dirname(args[0]) : args[0]);
+  let dir = where();
+  const before = nextIn(dir ?? ''); // clean 은 폴더를 지우고, check 는 앞의 폴더에서 물려받는다
   let code;
   try {
     code = act(name, rest, args);
@@ -1236,7 +1273,8 @@ function main([name, ...rest]) {
   } catch (e) {
     console.error(`lfm-report: ${e.message}`);
   }
-  const next = name === 'new' ? '' : before || nextIn(dir);
+  if (name === 'check') dir = where(); // check 가 만든 폴더
+  const next = name === 'new' ? '' : before || nextIn(dir ?? '');
   if (next) console.log(lastLine(name === 'clean' && wasHeld(dir) ? 'check' : name, code === 0, next, dir));
   return code ?? 2;
 }
