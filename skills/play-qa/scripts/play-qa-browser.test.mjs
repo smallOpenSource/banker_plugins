@@ -113,6 +113,18 @@ setInterval(() => { if (!on) return; if (tick++ % 60 === 0) fruits.push({ x: [21
 })();
 </script>`;
 
+// 한자리에서 깜박이는 별 옆에서 받침이 좌우로 가는 게임(떨어지는 별은 느린 PC 에서 판마다 다르게 찍혀 가려진 줄이 됨). 왼쪽 키를 누르는 동안 한 번에 left 화소씩 감. 0 은 듣지 않음(결함), 아주 작으면 받침 가장자리의 색만 옅게 달라짐
+const paddle = (left) => `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#0d1322;display:grid;place-items:center}</style><canvas id="c" width="450" height="800"></canvas><script>
+const g = document.getElementById("c").getContext("2d"), held = {}; let on = false, x = 180, tick = 0;
+onkeydown = (e) => { if (e.code === "Space") on = true; if (!held[e.code] && e.code === "ArrowLeft") x -= ${left}; held[e.code] = true; }; onkeyup = (e) => { held[e.code] = false; };
+setInterval(() => { if (!on) return; tick++; if (held.ArrowRight) x = Math.min(350, x + 3); }, 16);
+(function draw() {
+  g.fillStyle = "#16203a"; g.fillRect(0, 0, 450, 800); g.fillStyle = "#e8ecf6"; g.font = "bold 24px sans-serif";
+  if (!on) g.fillText("Press Space to start", 90, 300); else { g.fillText("SCORE 0", 16, 36); g.fillStyle = tick % 24 < 12 ? "#ffd75e" : "#5a4a1e"; g.fillRect(400, 300, 20, 20); g.fillStyle = "#5aa9ff"; g.fillRect(x, 700, 96, 24); }
+  requestAnimationFrame(draw);
+})();
+</script>`;
+
 // 화면보다 긴 페이지에 놓인 게임. 캔버스 밖을 끌면 페이지만 밀리고, 안을 끌면 상자가 따라옴
 const long = `<!doctype html><meta charset="utf-8"><style>body{margin:0;height:1700px;background:#0d1322}canvas{touch-action:none;position:absolute;left:180px;top:320px}</style><canvas id="c" width="360" height="640"></canvas><script>
 const c = document.getElementById("c"), g = c.getContext("2d"); let on = false, y = 300, down = false;
@@ -187,7 +199,7 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   let server, base;
   const turns = {};
   before(async () => {
-    const pages = { "/good": boat({}), "/bad": (turn) => boat({ bugs: ["tap", "left", "score"], random: true }, turn), "/rain": (turn) => boat({ rain: true }, turn), "/rain-bad": (turn) => boat({ rain: true, bugs: ["left"] }, turn), "/stuck": stuck, "/tall": tall, "/star": star, "/fruit": fruit({}), "/fruit-bad": fruit({ bad: true }), "/coin": coins({}), "/coin-bad": coins({ bad: true }), "/coin-far": coins({ far: true }), "/long": long, "/half": half, "/pull": still(), "/pull-auto": still("overscroll-behavior:auto !important"), "/pull-frame": '<!doctype html><style>html,body{margin:0;height:2600px}iframe{border:0;display:block;width:720px;height:1280px}</style><iframe src="/pull"></iframe>', "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
+    const pages = { "/good": boat({}), "/bad": (turn) => boat({ bugs: ["tap", "left", "score"], random: true }, turn), "/rain": (turn) => boat({ rain: true }, turn), "/rain-bad": (turn) => boat({ rain: true, bugs: ["left"] }, turn), "/stuck": stuck, "/tall": tall, "/star": star, "/paddle-bad": paddle(0), "/paddle-faint": paddle(0.05), "/fruit": fruit({}), "/fruit-bad": fruit({ bad: true }), "/coin": coins({}), "/coin-bad": coins({ bad: true }), "/coin-far": coins({ far: true }), "/long": long, "/half": half, "/pull": still(), "/pull-auto": still("overscroll-behavior:auto !important"), "/pull-frame": '<!doctype html><style>html,body{margin:0;height:2600px}iframe{border:0;display:block;width:720px;height:1280px}</style><iframe src="/pull"></iframe>', "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
     server = createServer((q, s) => {
       const page = pages[q.url], turn = turns[q.url] = (turns[q.url] ?? -1) + 1;
       s.writeHead(page ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(typeof page === "function" ? page(turn) : page || "");
@@ -346,6 +358,25 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
       assert.deepEqual(await pull("/pull-frame", side), { moved: false, scrolled: false, mode: "none", inner: "auto" });
       assert.equal((await pull("/pull-frame", up)).scrolled, true);
     } finally { bw.close(); }
+  });
+
+  test("왼쪽 키가 어느 방법에서도 그대로이고 오른쪽 키는 움직이면, 움직인 것이 보였다는 판정을 두 번 돌려보낸 뒤 결함으로 실음. 문턱보다 작게 움직인 게임에는 끼어들지 않음", { timeout: 1_500_000 }, async () => {
+    const key = (n, kind, code, guide, more) => ({ n, device: "pc", kind, guide, do: { key: code, ms: kind === "start" ? 250 : 800 }, expect: "바뀜", ...more }), claim = "왼쪽으로 약 40 화소 옮겨 간 것이 그림에서 보임";
+    const plan = () => ({ guide: ["Press Space to start", "Left and right arrow keys to move"], skip: [{ guide: "score", why: "이 시험은 이동만 봄" }], rows: [key(1, "start", "Space", 1), key(2, "move", "ArrowLeft", 2, { more: [{ key: "ArrowLeft", ms: 1500 }] }), key(3, "move", "ArrowRight", 2)] });
+    const bad = await play("paddle-bad", `${base}/paddle-bad`, "pc", plan()), said = (verdict) => ({ 1: { verdict: "됨" }, 2: { verdict, because: claim }, 3: { verdict: "됨" } });
+    assert.match(bad.log, /볼 것: 잰 것은 결함을 가리킴: 해 본 방법 4가지 모두[^\n]*3번 줄 오른쪽 키/, bad.log);
+    for (const verdict of ["됨", "확인하지 못함"]) { const no = await reported(bad, said(verdict)); assert.equal(no.code, 1, no.text); assert.match(no.text, /고칠 것 1건[^]*2번 줄: 잰 것은 결함을 가리킴/); }
+    const last = await reported(bad, said("확인하지 못함"));
+    assert.equal(last.code, 0, last.text);
+    assert.match(last.text, /실제 결함: 1건[^]*왼쪽 키\(ArrowLeft\)로는 안내대로 되지 않음/);
+    assert.doesNotMatch(last.text, /40 화소/);
+    const faint = await play("paddle-faint", `${base}/paddle-faint`, "pc", plan());
+    assert.ok(faint.outs[2].ways[0].j.faint > 0, faint.log);
+    assert.equal(faint.outs[2].changed, false, faint.log);
+    assert.doesNotMatch(faint.log, /잰 것은 결함을 가리킴/);
+    const kept = await reported(faint, said("확인하지 못함"));
+    assert.equal(kept.code, 0, kept.text);
+    assert.match(kept.text, /실제 결함: 0건[^]*2번 줄 확인하지 못함/);
   });
 
   test("게임 화면 밖을 짚은 more 의 탭 때문에 멀쩡한 게임의 탭을 결함으로 받지 않음", { timeout: 1_500_000 }, async () => {
