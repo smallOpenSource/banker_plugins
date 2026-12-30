@@ -160,9 +160,17 @@ test("인터뷰: 덧붙인 말이 낸 글이나 기록과 다르면 다른 줄�
   assert.ok(interview(answer, [...sent, blockedBy(reason), word("마무리해 줘"), iv("final", printed(DECIDED))]), "새 턴");
 });
 
+// 274r: 표에는 근거 있는 가정으로 둔 번호를, 덧붙인 말은 추천으로 정한 것이라고 함
+test("인터뷰: 덧붙인 말이 정한 방법을 표와 다르게 부르면 막음", () => {
+  const said = (line) => interview([DECIDED, "", line].join("\n"), [ASK, begin(), iv("final", printed(DECIDED))])?.reason ?? "";
+  assert.match(said("#16 는 법에서 도출한 값이 아니라 추천으로 정한 것입니다. 근로기준법은 차감 여부는 정하지 않습니다."), /추천으로 정한 것은 #10, #17 이고 #16 은\(는\) 아님/);
+  assert.match(said("#10 은 추천이 아니라 근거로 정한 값입니다."), /그 글에서 #10 은\(는\) 추천으로 정한 것임/);
+});
+
 test("인터뷰: 덧붙인 말이 맞으면 줄이 많아도 막지 않음", () => {
   const sent = [ASK, begin(), fixed, iv("final", printed(DECIDED))], also = (...more) => interview([DECIDED, "---", ...more].join("\n"), sent);
   assert.equal(also("- 추천으로 정한 것은 #10(넘김 시한 2영업일)과 #17입니다. 바꾸고 싶으면 번호로 알려 주세요.", "- #16 은 추천값이나 추정치가 아니라 법이 정하는 값을 따릅니다.", "- 앞서 말한 #16(3년)은 쓰지 않았습니다.", "- 가정 #16 과 추천으로 정한 #10 을 훑어 주세요.", "- #8 은 2026년 11월 1일부터 적용합니다.", "- 항목 파일을 수정한 뒤 다시 셌습니다."), null);
+  assert.equal(also("- #10 은 법이 정한 값이 아니라 추천으로 정한 것입니다.", "- #8 은 추천이 아니라 답변대로 정한 것입니다.", "- #16 은 추천으로 정한 것이 아닙니다."), null);
   assert.equal(interview([DECIDED, MOVED].join("\n"), [ASK, begin(), iv("final", printed(DECIDED))]), null, "이 대화가 쓴 기록이 없으면 거짓이라고 할 수 없음");
   assert.equal(interview([DECIDED, "추천으로 정한 것은 #16입니다."].join("\n"), [ASK, begin(), iv("final --nested", `[넘길 글]\n${DECIDED}\n[넘길 글 끝]`)]), null, "부른 스킬에 넘긴 글");
 });
@@ -421,7 +429,10 @@ test("lfm: lfm 만 부른 턴에는 낸 글 앞뒤에 더한 글도 한 번 막�
   assert.match(stop(`${OTHER}\n\n${REPLY}\n\n실행 메모: 끝`, two), /다른 글이 더 있습니다[^]*게임 QA[^]*DB 이관/);
   assert.match(stop(OTHER, two), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*게임 QA[^]*DB 이관/);
   const chat = `${REPLY}\n\n이 결과로 계획을 이어 갑니다.`;
-  for (const items of [[typed("banker:ultra-interview"), skill("banker:lfm")], [typed("banker:lfm"), skill("my:plan")], [typed("banker:lfm"), word("한계를 더 풀어 줘")]]) assert.equal(stop(chat, items), "", JSON.stringify(items[0]));
+  for (const items of [[typed("banker:ultra-interview"), skill("banker:lfm")], [typed("banker:lfm"), skill("my:plan")], [typed("banker:lfm"), word("한계를 더 풀어 줘")]]) {
+    assert.equal(stop(chat, items), "", JSON.stringify(items[0]));
+    assert.match(stop("끝냈습니다.", items), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\. (?![^\n]*더할 말은)[^\n]*남겨도 되는 것은 사용자가 이 조사 말고 따로 청한 일의 답/, "빠졌다는 말도 SKILL.md 만큼만 허락함");
+  }
 });
 
 // ---------- 글을 내지 않고 끝낸 lfm ----------
@@ -457,6 +468,24 @@ test("lfm: 검사가 돌려보낸 채 끝내면 막고, 마지막 check 가 청�
   start({ sent: true });
   assert.ok(lfmStop([begun, tool({ command: `node "${LFM}" check "${file}" "${dir}"` }, printed("앞의 글")), first]), "글을 낸 뒤에 고쳐 다시 걸림");
   assert.equal(lfmStop([begun, first, tool({ command: `node "${LFM}" check "${file}" "${dir}" | tail -1` }, "[지금 할 일] clean 을 실행한 뒤 보냄")]), "", "지난 글을 잘라 봄");
+});
+
+// 2026-12-28 Rocky 8 의 Claude Code 세션(272r): 같은 일을 세 번 청하자 세 번 다 멈춰 글 없이 끝남. --out 은 new 에 넘기지 않았음
+test("lfm: 한 번 막은 뒤에도 멈추면 돌려보내지 않는 finish 하나만 청함. 모르던 --out 은 부른 말에서 찾음", () => {
+  const { dir, begun, check } = study("--no-questions"), first = [begun, check()], home = dirname(dir), told = blockedBy(lfmStop(first));
+  assert.doesNotMatch(lfmStop(first), /\bfinish\b/, "처음에는 알려 주지 않음");
+  for (const items of [[...first, told], [...first, told, check(), told]]) {
+    const reason = lfmStop(items, { stop_hook_active: true });
+    assert.match(reason, /^lfm 의 글이 아직 나오지 않았습니다\. [^\n]*이 명령 하나만 실행합니다: /);
+    assert.ok(reason.includes(`: node "${LFM}" finish "${dir}" --out "${join(home, "lfm.md")}"\n`), reason);
+    assert.doesNotMatch(reason, /마지막 check 가 청한 것|" check "/);
+  }
+  assert.equal(lfmStop([...first, told, tool({ command: `node "${LFM}" finish "${dir}"` }, printed(STOPPED))], { stop_hook_active: true }), "", "글이 나와 그대로 보냄");
+  assert.match(lfmStop([...first, told, tool({ command: `node "${LFM}" finish "${dir}"` }, printed("낸 글"))], { stop_hook_active: true }), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다/);
+  const known = study("--out 낸것.md"), ran = known.check();
+  assert.ok(lfmStop([known.begun, ran, told]).includes(` finish "${known.dir}"\n`), "new 가 --out 을 받음");
+  const none = study();
+  assert.doesNotMatch(lfmStop([none.begun, told]), /\bfinish\b/, "검사를 받은 적이 없음");
 });
 
 test("lfm: 시작하고 검사를 받지 않은 채 끝내면 막음. 웹이 막혔다는 답과 분야를 좁히는 물음은 둠", () => {
@@ -511,7 +540,31 @@ test("lfm: 막지 않음. 뒤에서 도는 일, 그만두라는 말, 하위 에�
   assert.equal(lfmStop(ended, {}, said.replace(/^[^\n]*/, "웹 조사 불가: getaddrinfo ENOTFOUND a.example")), "", "clean 이 첫 줄을 바꾸게 함");
   assert.ok(lfmStop(ended));
   assert.equal(lfmStop([...items, tool({ command: `node "${LFM}" clean "${dir}"` }, `임시 폴더를 지움: ${dir}`)]), "");
-  assert.equal(lfmStop(items), "", "폴더가 없음");
+});
+
+// 2026-12-28 Windows 의 세션(275w): clean 이 거절되자 rm -r 로 폴더를 지우고 "끝내지 못했다" 는 답으로 끝냄
+test("lfm: 검사가 돌려보낸 채 폴더를 직접 지우고 끝내면 한 턴에 한 번 막고, 새 폴더로 이어 갈 명령 하나를 냄", () => {
+  const { dir, file, begun, check, clean } = study("--out lfm.md --no-questions"), first = check(), active = { stop_hook_active: true };
+  const removed = tool({ command: `rm -r "${dir}" && echo removed` }, "removed"), items = [begun, first, removed];
+  rmSync(dir, { recursive: true });
+  const reason = lfmStop(items), told = blockedBy(reason);
+  assert.match(reason, /^lfm 의 글이 아직 나오지 않았습니다\. 검사가 남은 채 임시 폴더가 지워졌습니다\. /);
+  assert.ok(reason.includes(`결과 파일 ${file} 은 그대로 두고 실행합니다: node "${LFM}" check "${file}" "${dir}"\n`), reason);
+  assert.equal(lfmStop([...items, told], active), "", "한 번만");
+  for (const said of ["그만해", "stop"]) assert.equal(lfmStop([...items, word(said)]), "", said);
+  assert.equal(lfmStop([...items, word("이제 README 를 고쳐 줘")]), "", "스크립트를 부르지 않은 뒤 턴");
+  assert.equal(lfmStop([begun, removed]), "", "검사를 받은 적이 없음");
+  assert.equal(lfmStop([...items, tool({ skill: "my:plan", args: "" }, "Launching skill", "Skill")]), "", "다른 스킬도 부름");
+  // 청한 명령이 새 폴더를 만들고, 다시 멈추면 전처럼 막음
+  const on = check(), fresh = / check "[^"\n]+" "([^"\n]+)"/.exec(on[1].message.content[0].content)[1];
+  assert.notEqual(fresh, dir);
+  assert.match(lfmStop([...items, told, on], active), /마지막 check 가 청한 것/);
+  assert.match(lfmStop([...items, told, on, blockedBy(lfmStop([...items, told, on], active))], active), new RegExp(`이 명령 하나만 실행합니다: [^\\n]* finish "`));
+  rmSync(file);
+  rmSync(fresh, { recursive: true });
+  const lost = lfmStop(items);
+  assert.match(lost, /결과 파일도 없으므로 node "[^"\n]+" new "<중심 방법>" 을 다시 실행하고/);
+  assert.doesNotMatch(lost, / check "/);
 });
 
 // ---------- 보고서를 내지 않고 끝낸 deep-research ----------
@@ -620,7 +673,8 @@ test("deep-research: 낸 보고서가 답에 없거나 다른 글이 더 있으�
   }
   const later = [ASKED, begun, passed, word("한계를 더 풀어서 다시 내 줘"), passed];
   assert.equal(researchStop(later, {}, `${STUDY}\n\n한계는 이런 뜻입니다.`), "");
-  assert.match(researchStop(later), /보낼 글이 없습니다/);
+  assert.match(researchStop(later), /보낼 글이 없습니다[^\n]*앞뒤에 결론, 요약, 권장을 붙이지 않습니다\. 남겨도 되는 것은 사용자가 따로 묻거나 청한 것의 답뿐/);
+  assert.doesNotMatch(researchStop(later), /더할 말은/);
 });
 
 test("deep-research: SKILL.md 의 앞머리가 lfm 과 같은 꼴로 이 훅을 부름", () => {
@@ -631,7 +685,7 @@ test("deep-research: SKILL.md 의 앞머리가 lfm 과 같은 꼴로 이 훅을 
 // visual-ralph 가 보고 뒤에 덧붙인 말이 보고와 어긋난 세션이 있었다
 const VISUAL_REPORT = "visual-ralph: 완료\n판정: score 96\n이 보고의 파일: /p/report.md", ADDED = "색과 간격을 `:root` 변수로 옮겼고, 값은 바꾸지 않았습니다.";
 const typed = (name, args = "") => word(`<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`);
-const skill = (name) => tool({ skill: name }, `Launching skill: ${name}`, "Skill");
+const skill = (name, args) => tool({ skill: name, args }, `Launching skill: ${name}`, "Skill");
 const report = (text = VISUAL_REPORT) => tool({ command: "node '/플러그인/skills/visual-ralph/references/visual-loop.mjs' report '/p/today' --ralph '승인' --reviewer approved" }, printed(text));
 const VR = typed("banker:visual-ralph", "goal.png 처럼"), INNER = ["oh-my-claudecode:ralph", "oh-my-claudecode:ai-slop-cleaner", "oh-my-claudecode:cancel"].map(skill);
 const visual = (answer, items, more = {}) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "visual-loop.mjs", () => lines(...items))?.reason ?? "";
@@ -693,6 +747,7 @@ test("rfp-author: 막지 않음. 글만 보냄, 뒤 턴의 물음에 답하며 �
   const more = `${CHECKED}\n\n검수 지적은 위의 파일에 있습니다.`;
   for (const answer of [CHECKED, `[보낼 글]\n${CHECKED}\n[보낼 글 끝]`, `\`\`\`\n${CHECKED}\n\`\`\``]) assert.equal(vendor(answer, [RFP, final()]), "", answer);
   assert.equal(vendor(more, [RFP, final(), word("검수에서 뭐가 나왔지?"), final()]), "");
+  assert.match(vendor(BOAST, [RFP, final(), word("다시 내 줘"), final()]), /보낼 글이 없습니다\. (?![^\n]*더할 말은)[^\n]*남겨도 되는 것은 사용자가 따로 묻거나 청한 것의 답/, "뒤 턴에도 SKILL.md 만큼만 허락함");
   assert.equal(vendor(more, [RFP, final(), skill("banker:make-evidence")]), "");
   assert.equal(vendor(more, [typed("banker:all-in-one"), skill("banker:rfp-author"), final()]), "");
 });
@@ -703,6 +758,48 @@ test("rfp-author 가 deep-research 를 부른 턴: 낸 글은 rfp-author 의 것
   assert.equal(research(CHECKED, said), "");
   assert.equal(vendor(CHECKED, said), "");
   assert.match(vendor(`${CHECKED}\n\n${BOAST}`, said), /다른 글이 더/);
+});
+
+// ---------- 다른 스킬이 부른 조사 ----------
+// 2026-12-28 Rocky 8 의 세션(278r): Skill 의 args 에만 --next 가 있어 lfm 이 "조사 못 함" 을 보낼 글로 냄. 인터뷰의 글을 보낸 답을 훅이 돌려보내, 조사 표와 물음이 사라짐
+const NO_STUDY = "전문가 작업 방식 조사 못 함: 결과를 검사한 기록이 없음\n- https://a.example/std: 본문을 받음", TOLD = "## 조사 (질문을 내기 전에 연 것)\n\n| 1 | https://a.example | 읽음 |\n\n1. 승인은 누가 합니까?";
+const LS = "/플러그인/skills/lfm/scripts/lfm-report.mjs", asLfm = byScript("lfm-report.mjs"), asInterview = byScript("interview.mjs");
+const NEXT_ARG = ` --no-questions --next "ultra-interview 로 돌아가 실행함: node '${IVM}' ask '${ITEMS}'"`;
+const newLfm = tool({ command: `node "${LS}" new "휴가 신청 접수" "승인 흐름"` }, "/tmp/banker-lfm-coRGY3\n셸로 쪽을 열 때는 이것으로 받음");
+const endings = ['clean "$D" "$D/lfm.md"', 'finish "$D"'].map((end) => tool({ command: `D="/tmp/banker-lfm-coRGY3"; S="${LS}"; node "$S" ${end}; echo "exit=$?"` }, `임시 폴더를 지움: /tmp/banker-lfm-coRGY3\n${printed(NO_STUDY)}\nexit=0`));
+
+test("다른 스킬이 부른 lfm: --next 가 Skill 의 args 에만 있어도, 못 한 조사의 글을 부른 스킬의 답 뒤에 요구하지 않음", () => {
+  for (const end of endings) {
+    const said = [typed("banker:ultra-interview"), begin(), skill("banker:lfm", `휴가 신청 화면${NEXT_ARG}`), newLfm, end, iv("ask", printed(TOLD))];
+    assert.equal(asLfm(TOLD, said), "");
+    assert.equal(asLfm("이어서 묻겠습니다.", said.slice(0, -1)), "", "부른 스킬의 글이 나오기 전에도 --next 로 앎");
+    assert.equal(asInterview(TOLD, said), "");
+    assert.match(asInterview(NO_STUDY, said), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*승인은 누가/, "인터뷰의 글은 그대로 요구함");
+    assert.equal(asLfm("네", [...said, word("팀장이 함"), iv("ask", printed("확정"))]), "", "다음 턴");
+    // args 에도 --next 가 없음. 부른 스킬의 글이 뒤에 나온 것으로 앎. 앞 턴에 부른 인터뷰도 같음
+    const bare = [skill("banker:lfm", "휴가 신청 화면"), newLfm, end];
+    for (const before of [[typed("banker:ultra-interview"), begin()], [typed("banker:ultra-interview"), begin(), iv("ask", printed("첫 물음")), word("팀장이 함")]]) {
+      assert.equal(asLfm(TOLD, [...before, ...bare, iv("ask", printed(TOLD))]), "");
+      assert.match(asLfm("끝냈습니다.", [...before, ...bare]), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다/, "부른 스킬의 글이 아직 없음");
+    }
+  }
+});
+
+test("다른 스킬이 부른 lfm: 사용자가 부른 lfm 의 글은 그대로 요구함", () => {
+  for (const end of endings) {
+    const run = [newLfm, end], old = [typed("banker:ultra-interview"), skill("banker:lfm", `휴가${NEXT_ARG}`), ...run, iv("ask", printed(TOLD))];
+    for (const said of [[typed("banker:lfm"), ...run], [word("휴가 화면을 조사해 줘"), skill("banker:lfm", "휴가"), ...run], [...old, typed("banker:lfm"), ...run], [...old, typed("banker:lfm"), ...run, iv("ask", printed("다른 글"))], [word("조사해 줘"), skill("banker:lfm", "휴가"), ...run, iv("ask", printed("다른 글"))]]) {
+      assert.match(asLfm(TOLD, said), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*조사 못 함: 결과를 검사한 기록이 없음/);
+    }
+  }
+});
+
+test("다른 스킬이 부른 조사: rfp-author 안의 lfm 과, 뒤 턴에 인터뷰가 부른 deep-research 도 같음. 사용자가 부른 deep-research 는 그대로 요구함", () => {
+  assert.equal(asLfm(CHECKED, [RFP, skill("banker:lfm", "RFP"), newLfm, endings[0], final()]), "");
+  const study = tool({ command: 'node "/플러그인/skills/deep-research/scripts/research-report.mjs" check "/t/banker-research-a1/research.json"' }, printed("조사 보고서\n- 사실 하나")), asStudy = byScript("research-report.mjs");
+  const later = [typed("banker:ultra-interview"), iv("ask", printed("첫 물음")), word("팀장이 함")];
+  assert.equal(asStudy(TOLD, [...later, skill("banker:deep-research"), study, iv("ask", printed(TOLD))]), "");
+  assert.match(asStudy(TOLD, [...later, typed("banker:deep-research"), study, iv("ask", printed(TOLD))]), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*조사 보고서/);
 });
 
 const HANDED_OFF = "단일 HTML 과 넘길 파일을 만들었습니다.\n- 빌드 경고: design-small(디자인 CSS 1,039바이트)", RETOLD = "단일 HTML 을 만들었습니다. 디자인 CSS가 420바이트뿐이라 튜닝할 곳이 적습니다.";
@@ -852,6 +949,8 @@ test("play-qa: 나온 보고 글이 답에 없으면 한 번 막고, 있으면 �
   const one = game(), done = [PQ, one.opened, one.run(), one.report()], unsent = play(HAND, done);
   assert.match(unsent, /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\./);
   assert.ok(unsent.includes(`[보낼 글]\n${PLAY_REPORT}\n[보낼 글 끝]`), unsent);
+  assert.match(unsent, / 이 글만 보냅니다\. 앞이나 아래에 참고, 요약, 판의 수나 장 번호를 덧붙이지 않습니다\. /);
+  assert.doesNotMatch(unsent, /더할 말은|그 아래에/, "SKILL.md 는 덧붙이지 말라고 함");
   assert.equal(play(PLAY_REPORT, done), "");
   assert.equal(play(`${PLAY_REPORT}\n\n고친 파일은 없습니다.`, done), "", "덧붙인 글은 막지 않음");
   assert.equal(play(HAND, [...done, blockedBy(unsent)], { stop_hook_active: true }), "", "한 번만");
@@ -917,6 +1016,43 @@ test("play-qa: 막지 않음. 열지 못함, 그만두라는 말, 물음, 뒤에
 test("play-qa: SKILL.md 의 앞머리가 lfm 과 같은 꼴로 이 훅을 부름", () => {
   const front = (name) => readFileSync(join(here, "..", "skills", name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0].split("\nhooks:\n")[1];
   assert.equal(front("play-qa"), front("lfm").replace("lfm-report.mjs", "play-qa.mjs"));
+});
+
+// ---------- 파이썬으로 부르는 cinetic-studio ----------
+// 2026-12-28 macOS 의 세션(276m): 글을 요약으로 새로 써서 까닭 두 줄이 빠지고 고치기 전의 초 수가 실림
+const FILM = "cinetic-studio 완료. 승인받지 않은 관문: 이야기와 문구\n- 영상: /p/film/a-r2.mp4\n- 까닭을 적고 넘긴 것: 5.7초부터 8.6초까지 거의 멈춘 화면. 일부러 둔 것인가 까닭: 읽을 시간\n- 까닭을 적고 넘긴 것: 258번 장: 이 묶음과 다음 묶음을 잇는, 눈에 보이는 것은 무엇인가 까닭: 상표";
+const REWRITTEN = "영상이 완성되어 독립 검토에서 APPROVE를 받았습니다.\n\n**검사:** 4.5~8.6초의 거의 멈춘 화면은 일부러 둔 것입니다.", CREDITS = "\n\n음원 표기:\n- A Song, https://example.com/a";
+const studio = (answer, items, more = {}) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "studio.py", () => lines(ASK, ...items))?.reason ?? "";
+const STUDIO_RUNS = [
+  "S=/p/skills/cinetic-studio; python3 -B -X utf8 \"$S/banker/studio.py\" report --dir \"$PWD\" \"$PWD/a-r2.mp4\" --verdict 'APPROVE, 검사 e68efa2c, 확인 번호 9746, 못 본 항목: 없음'; echo \"exit=$?\"",
+  "/opt/py/bin/python3 -B -X utf8 '/내 폴더/skills/cinetic-studio/banker/studio.py' report --dir film",
+  "& 'C:/Program Files/Python312/python.exe' -B -X utf8 'C:/p/banker/studio.py' `\n  report --dir 'D:/내 영상'",
+  "ST=\"python3 -B -X utf8 /p/banker/studio.py\"; $ST report --dir film a.mp4",
+];
+
+test("cinetic-studio: 파이썬으로 부른 report 의 글이 답에 없거나 줄이 빠지면 막고, 음원 표기 목록은 그 아래에 둘 수 있음", () => {
+  for (const command of STUDIO_RUNS) {
+    const made = tool({ command }, printed(FILM), command.startsWith("&") ? "PowerShell" : "Bash");
+    const got = studio(REWRITTEN, [made]);
+    assert.ok(got.includes(`\n[보낼 글]\n${FILM}\n[보낼 글 끝]`), command);
+    assert.match(got, /남겨도 되는 것은 표기할 음원 목록과/);
+    assert.ok(studio(FILM.split("\n").slice(0, 3).join("\n") + CREDITS, [made]), "까닭 줄 하나가 빠짐");
+    assert.deepEqual([studio(FILM, [made]), studio(FILM + CREDITS, [made])], ["", ""], command);
+    const told = blockedBy(got), active = { stop_hook_active: true };
+    assert.ok(studio(REWRITTEN, [made, told], active) && !studio(REWRITTEN, [made, told, told], active) && !studio(FILM + CREDITS, [made, told], active), "두 번까지");
+    assert.equal(studio(REWRITTEN, [made, tool({ command }, "아직: 까닭이 바뀜\n지금 할 일: 다시 검사함")]), "", `다시 불러 돌려보냄: ${command}`);
+    assert.match(studio("보고를 마쳤습니다.", [tool({ command: `${command} | head -3` }, `[보낼 글]\n${FILM.split("\n")[0]}`)]), /잘려 일부만 보였습니다/);
+  }
+});
+
+test("cinetic-studio: 막지 않음. 글을 내지 않은 명령, 스크립트를 읽음, 다음 턴, 하위 에이전트. 앞머리가 lfm 과 같은 꼴로 이 훅을 부름", () => {
+  const made = tool({ command: STUDIO_RUNS[0] }, printed(FILM)), check = tool({ command: "python3 -B -X utf8 /p/banker/studio.py check --dir film report.mp4" }, "흠 없음\n지금 할 일: 확인하는 에이전트를 새로 띄움");
+  assert.equal(studio("확인하는 에이전트를 기다리는 중", [check]), "");
+  assert.ok(studio(REWRITTEN, [made, check]), "check 는 앞의 글을 거두지 않음");
+  assert.equal(studio("읽었습니다", [tool({ command: "sed -n 1,40p /p/banker/studio.py" }, 'print("[보낼 글]")')]), "");
+  assert.deepEqual([studio("네", [made, word("파일은 어디 있어")]), studio(REWRITTEN, [made], { agent_id: "a1" })], ["", ""]);
+  const front = (name) => readFileSync(join(here, "..", "skills", name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0].split("\nhooks:\n")[1];
+  assert.equal(front("cinetic-studio"), front("lfm").replace("lfm-report.mjs", "studio.py"));
 });
 
 test("뒤에서 돈 명령: 글을 내지 않는 실행의 결과도 읽음", () => {

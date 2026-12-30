@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { CLASSES } from "./gate-evidence.mjs";
 import { buildReport, reportPlaces, saveReport } from "./uqa-report.mjs";
-import { harnessText, touchesRepo } from "./uqa-touch.mjs";
+import { harnessText, touchesRepo, unseenWhy } from "./uqa-touch.mjs";
 import { MAX_CYCLES, endAllowed, goalGates, matrixCheck, runsOf, staleCheck, statusOf } from "./uqa-run.mjs";
 
 const RUN = fileURLToPath(new URL("./uqa-run.mjs", import.meta.url));
@@ -19,6 +19,9 @@ const HAS_GIT = spawnSync("git", ["--version"]).status === 0;
 const NODE = process.execPath;
 const q = (s) => (WIN ? `'${s.replaceAll("'", "''")}'` : `'${s.replaceAll("'", "'\\''")}'`);
 const nodeCmd = (...args) => `${WIN ? "& " : ""}${[NODE, ...args].map(q).join(" ")}`;
+
+// What a harness prints for a signal it measured (uqa-touch.mjs).
+const SEES = 'console.log("UQA-SEEN want=1 | got=" + 1);\n';
 
 // ---- pure checks
 
@@ -96,7 +99,7 @@ test("a passed row whose command and harness name nothing of the repo is marked,
   const run = (id, cmd) => call(w, GATE, ["run", "--dir", d, "--id", id, "--cmd", cmd, "--timeout", "30", "--iter", "1", "--cwd", w.repo]).json.seq;
   run("tests", nodeCmd("-e", "console.log('goal')"));
   const h = join(d, "h-hung.mjs");
-  writeFileSync(h, `const cwd = ${JSON.stringify(w.repo)}, gate = ${JSON.stringify(GATE)};\n// ["run", "--cmd", "sleep 30", "--timeout", "2", "--cwd", cwd]\n`);
+  writeFileSync(h, `const cwd = ${JSON.stringify(w.repo)}, gate = ${JSON.stringify(GATE)};\n// ["run", "--cmd", "sleep 30", "--timeout", "2", "--cwd", cwd]\n${SEES}`);
   const put = (extra) => call(w, RUN, ["row", "--dir", d], JSON.stringify({ id: "HUNG-1", class: "hung-command", status: "pass", ...extra })).json;
   const seq = run("scenario-1", nodeCmd(h));
   let r = put({ evidenceRef: seq });
@@ -107,9 +110,63 @@ test("a passed row whose command and harness name nothing of the repo is marked,
   assert.equal(put({ evidenceRef: seq, touches: "저장소를 돌림" }).row.untouched, true, "a word that names nothing of the repo");
   assert.equal("untouched" in put({ evidenceRef: seq, touches: "src/slugify.mjs" }).row, false);
   assert.equal("untouched" in put({ status: "excluded", excludeReason: "기다리는 명령이 없음" }).row, false);
-  writeFileSync(h, `await import(${JSON.stringify(join(w.repo, "src", "slugify.mjs"))}).catch(() => 0);\n`);
+  writeFileSync(h, `await import(${JSON.stringify(join(w.repo, "src", "slugify.mjs"))}).catch(() => 0);\n${SEES}`);
   r = put({ evidenceRef: run("scenario-1", nodeCmd(h)) });
   assert.deepEqual([r.row.untouched, r.todo], [undefined, undefined]);
+});
+
+test("the line of a signal seen: want and got the same, and got measured, never a word the harness holds as it is", () => {
+  const src = "console.log(`UQA-SEEN want=종료 2 | got=종료 ${r.status}`);";
+  assert.equal(unseenWhy("x\r\nUQA-SEEN want=종료 2 | got=종료 2\r\n", src), null);
+  assert.equal(unseenWhy("# UQA-SEEN want=a | got=a\n", null), null, "through node --test's TAP, a harness no longer there");
+  for (const out of ["", "exit=1 ranZero=false\n", "UQA-SEEN\n", "UQA-SEEN 신호를 봄\n"]) assert.match(unseenWhy(out, src), /줄이 없음$/, out);
+  for (const out of ["UQA-SEEN want=tests 0 | got=tests 1\n", "UQA-SEEN want= | got=\n", "UQA-SEEN want=1 | got=1\nUQA-SEEN want=2 | got=\n"]) assert.match(unseenWhy(out, src), /^기대와 잰 값이 다름: `UQA-SEEN /, out);
+  assert.match(unseenWhy("UQA-SEEN want=ok | got=ok\n", 'console.log("UQA-SEEN want=ok | got=ok");\nprocess.exit(0);'), /^got 이 잰 값이 아니라/);
+});
+
+// Session 272ra, ultraqa-unfixable: the harness failed only on "no tests ran and exit 0" and ended every other way with
+// exit 0; its inner command got a folder, which Node 22 and 24 cannot load. The row was one of the "통과 4".
+test("a misleading-output row on a harness that ends with exit 0 whatever happened is blocked with the reason, sent back twice, and passes once the signal is measured", { skip: !HAS_GIT && "no git" }, (t) => {
+  const w = world(t);
+  mkdirSync(join(w.repo, "test"));
+  writeFileSync(join(w.repo, "test", "slugify.test.mjs"), 'import { test } from "node:test";\ntest("a", () => {});\n');
+  const d = call(w, RUN, ["init", "--repo", w.repo, "--gates", "tests"]).json.dir, h = join(d, "h-misleading.mjs");
+  const run = (id, cmd) => call(w, GATE, ["run", "--dir", d, "--id", id, "--cmd", cmd, "--timeout", "60", "--iter", "1", "--cwd", w.repo]).json;
+  const goal = nodeCmd("-e", "console.log('goal')");
+  run("tests", goal);
+  const inner = (arg) => `import { spawnSync } from "node:child_process";
+const env = { ...process.env };
+delete env.NODE_TEST_CONTEXT;
+const r = spawnSync(process.execPath, ["--test", "--test-name-pattern=no-such-test-name-zzz", ${JSON.stringify(arg)}], { cwd: ${JSON.stringify(w.repo)}, env, encoding: "utf8", timeout: 60000 });
+const out = (r.stdout || "") + (r.stderr || "");
+`;
+  writeFileSync(h, `${inner("test/")}const ranZero = /# tests 0/.test(out);
+console.log("exit=" + r.status + " ranZero=" + ranZero);
+if (ranZero && r.status === 0) { console.error("zero tests ran but exit was 0 (misleading success)"); process.exit(1); }
+process.exit(0);
+`);
+  const put = (rec, extra = {}) => call(w, RUN, ["row", "--dir", d], JSON.stringify({ id: "ADV-4", class: "misleading-output", expected: "시험 0개 실행이면 0 아닌 종료", status: "pass", evidenceRef: rec.seq, touches: ["test/slugify.test.mjs"], ...extra })).json;
+  const rec = run("scenario-4", nodeCmd(h));
+  assert.equal(rec.verdict, "pass", "its exit code alone says pass");
+  let r = put(rec);
+  assert.deepEqual([r.row.status, r.row.unseen.times], ["blocked", 1]);
+  assert.match(r.todo, /^ADV-4: pass 로 세지 않고 blocked 로 적음\(출력에 `UQA-SEEN [^\n]*줄이 없음\)\. 하네스가 expected 의 신호를 재어/);
+  const st = call(w, RUN, ["status", "--dir", d]).json;
+  assert.deepEqual([st.complete, st.checks.matrix.open, st.todo], [false, ["ADV-4"], r.todo]);
+  assert.match(call(w, RUN, ["report", "--dir", d]).stdout, /통과 0, 실패 0, 막힘 1,/);
+  assert.match(put(rec).todo, /재어/);
+  r = put(rec);
+  assert.equal(r.row.unseen.times, 3);
+  assert.match(r.todo, /더 고치지 않음[^\n]*finish --end blocked/, "no third time round");
+  writeFileSync(h, `${inner("test/slugify.test.mjs")}const got = \`종료 \${r.status}, 불러오기 \${/Cannot find module/.test(out) ? "실패" : "됨"}\`;
+console.log(\`UQA-SEEN want=종료 0, 불러오기 됨 | got=\${got}\`);
+process.exitCode = got === "종료 0, 불러오기 됨" ? 0 : 1;
+`);
+  const mended = run("scenario-4", nodeCmd(h));
+  r = put(mended);
+  assert.deepEqual([mended.verdict, r.row.status, r.row.unseen, r.todo], ["pass", "pass", undefined, undefined]);
+  r = put(run("scenario-5", goal), { id: "ADV-5", class: "flaky-test" });
+  assert.deepEqual([r.row.status, r.todo], ["pass", undefined], "the goal's own command has no harness to print the line");
 });
 
 test("what counts as naming the repo: a file in any spelling, what a build made, the goal's command, a project runner", { skip: !HAS_GIT && "no git" }, (t) => {
@@ -342,7 +399,7 @@ test("a path in a command to run is written for the shells of each system: sh, o
 
 test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, then COMPLETE, report and cleanup", { skip: !HAS_GIT && "no git" }, (t) => {
   const w = world(t);
-  writeFileSync(join(w.repo, "a.mjs"), "0;\n");
+  writeFileSync(join(w.repo, "a.mjs"), SEES);
   const init = call(w, RUN, ["init", "--repo", w.repo, "--gates", "tests"]);
   assert.equal(init.code, 0, init.stderr);
   const d = init.json.dir;
@@ -421,7 +478,7 @@ test("the report: records and notes in their own sections, the run's changes apa
   writeFileSync(join(w.repo, "mine.txt"), "user\n");
   const init = call(w, RUN, ["init", "--repo", w.repo, "--gates", "tests"]).json, d = init.dir;
   assert.equal("files" in init, false);
-  const run = (id, iter, code) => call(w, GATE, ["run", "--dir", d, "--id", id, "--cmd", nodeCmd("-e", `process.exit(${code})`, join(w.repo, "a.mjs")), "--timeout", "30", "--iter", String(iter), "--cwd", w.repo]).json.seq;
+  const run = (id, iter, code) => call(w, GATE, ["run", "--dir", d, "--id", id, "--cmd", nodeCmd("-e", `console.log('UQA-SEEN want=1 | got=' + 1); process.exit(${code})`, join(w.repo, "a.mjs")), "--timeout", "30", "--iter", String(iter), "--cwd", w.repo]).json.seq;
   run("tests", 1, 1);
   writeFileSync(join(w.repo, "a.mjs"), "2\n");
   writeFileSync(join(w.repo, "new.txt"), "x\n");

@@ -16,10 +16,40 @@ const ELSEWHERE = [
 const ABOUT = /(?:file|name|path|url|uri|dir|id|type|ttl|length|expir\w*|tokens|encryption|tokenizer|existingsecret)$/i, OBJECT = /^[a-z]+(?:[_-][a-z]+)+$/;
 const literal = (v) => !ELSEWHERE.some((re) => re.test(v));
 
-// 설명하는 글(prose)에서는 숫자와 영문이 섞인 값만
-export function hasSecret(t, prose = false) {
+// 한글 이름 뒤의 값. 조사나 빈칸만으로도 이어지므로("비번 값", "암호는 값") 이름이 아니라 값의 꼴로 가림
+const SPOKEN = /(?:비밀 ?번호|비번|암호|패스 ?워드|(?<![\w.-])pw(?=\s?[:=])|토큰|시크릿|(?:접속|접근|인증|비밀|보안|개인|서비스|공유|암호화|액세스|엑세스|시크릿|API) ?키)(?: ?값)?(?: ?\([^()\n]{0,30}\))?(?:["'\u2019\u201d]*(?:은|는|이|가|을|를)?[ \t]*([:=])[ \t]*|(?:은|는|이|가|을|를)?[ \t]+| ?\()/gi;
+const FIRST_WORD = /^["'\u2018\u201c]*([!#-&(-;=?-_a-{}~]+)/, PASSWORD = /^(?:비밀 ?번호|비번|암호|패스|pw)/i;
+// 영문과 숫자가 섞여도 값이 아닌 것: 변수와 옵션, 부르는 꼴, 주소, 환경 변수 이름, 방식과 키 파일 이름, 가린 값, 오류 번호, 판
+const NOT_VALUE = [
+  /^[$%{*(/~\\.[@#-]/, /^[\w.]+[([]/, /^\w+:\/\//, /^[A-Za-z]:[\\/]/, /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/, /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/,
+  /(?:^|[-_])(?:sha|md|aes|rsa|hs|rs|es|ed|ecdsa|pbkdf|argon|hmac|base|oauth|http|tls|utf)[-_]?\d/i, /\*{3}|x{4}|\.{3}/i, /^[A-Z]{2,}-\d+$/, /^[a-z-]*\d+(?:\.\d+)+$/i,
+];
+const PLACE = /^[\w-]+(?:[./][\w-]+)+(?::\d+)?\/?$/, NICK = /^(?:[a-z]+[-_]?\d{1,2}|\w+@\w+)$/i;
+// 값 뒤에 글이 이어지면 "web01 관리자에게 받음" 처럼 서버나 계정의 이름일 수 있음
+const GOES_ON = /^["'\u2019\u201d]*\s*(?!입니다|이다|임|이에요|예요|이고|으?로(?:\s|$))[가-힣]/;
+
+function spokenValue(v, rest, { sure, password }) {
+  if (NOT_VALUE.some((re) => re.test(v)) || v.length < 32 && PLACE.test(v)) return false;
+  if (/^\d{4,}$/.test(v)) return sure && password && !GOES_ON.test(rest);
+  return v.length >= 6 && /[a-z]/i.test(v) && /[\d!@#$%^&*?~]/.test(v) && !(NICK.test(v) && GOES_ON.test(rest));
+}
+
+function spoken(t) {
+  const s = t.replace(/\*\*|`/g, '').replace(/\uff1a/g, ':');
+  return [...s.matchAll(SPOKEN)].some((m) => {
+    const at = m.index + m[0].length, line = s.slice(at, at + 300).split('\n', 1)[0];
+    // 아이디/비밀번호: 계정/값
+    const tail = /\/ ?$/.test(s.slice(Math.max(0, m.index - 2), m.index)) ? line.replace(/^[\w.@-]+ ?\/ ?/, '') : line;
+    const [all, v] = FIRST_WORD.exec(tail) ?? [];
+    return Boolean(v) && spokenValue(v.endsWith('...') ? v : v.replace(/[).,:;\]}]+$/, ''), tail.slice(all.length), { sure: Boolean(m[1]), password: PASSWORD.test(m[0]) });
+  });
+}
+
+// 설명하는 글(prose)에서는 숫자와 영문이 섞인 값만. 굵은 글씨와 백틱은 떼고 봄
+export function hasSecret(text, prose = false) {
+  const t = prose ? text.replace(/\*\*|`/g, '').replace(/\uff1a/g, ':') : text;
   const value = (v) => literal(v) && (!prose || /\d/.test(v) && /[a-z]/i.test(v));
-  if (TOKENS.some((re) => re.test(t))) return true;
+  if (TOKENS.some((re) => re.test(t)) || spoken(t)) return true;
   for (const [, asks, name, v] of t.matchAll(NAMED)) if (!asks && !ABOUT.test(name) && value(v)) return true;
   if ([...t.matchAll(CURL)].some((m) => value(m[1]))) return true;
   // --secret db-password 는 값이 아니라 저장해 둔 것의 이름

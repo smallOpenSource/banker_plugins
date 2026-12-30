@@ -3,10 +3,12 @@ import { has } from './common.mjs';
 import { resolveFlow } from './flow.mjs';
 import { nodes, textsOf } from './parse.mjs';
 import { bare, linksIn, proseFaults } from './prose.mjs';
-import { quoteStates, scan, withoutHere } from './quotes.mjs';
+import { quoteStates, reachesInner, scan, withoutHere } from './quotes.mjs';
 import { keyOf, readRuns } from './record.mjs';
 import { hasSecret } from './secrets.mjs';
-import { asWritten, defaults, expand, isBlank, REF, refAt, shownKeys } from './values.mjs';
+import { checkSeen } from './seen.mjs';
+import { flatUses, isHome } from './tilde.mjs';
+import { asWritten, expand, isBlank, REF, refAt, shownKeys } from './values.mjs';
 
 // 한 줄씩 봄. 줄 잇기는 먼저 이음
 const DANGER = [
@@ -34,20 +36,11 @@ function checkNames(doc, add) {
   }
 }
 
+// 표는 이름과 값이 다른 칸에 있음. 같은 줄의 옆 칸과, 머리와 그 아래 칸을 이어서 봄
+const pairsOf = (n) => (n.t === 'table' ? n.rows.flatMap((r) => [r.join(': '), ...r.map((c, i) => `${n.head[i] ?? ''}: ${c}`)]) : []);
+
 function checkSecret(doc, node, add) {
-  if (textsOf(node).some((t) => hasSecret(expand(doc, t), true)) || [node.body ?? '', node.where ?? ''].some((t) => hasSecret(expand(doc, t)))) add('error', node.line, '토큰이나 암호로 보이는 글자. 값 대신 입력하는 방법을 적음');
-}
-
-// 앞에 붙는 것(sudo -u 이름, 변수=값)과 컨테이너 안에서 셸을 부르는 꼴까지. 낱말 ssh 를 아무 데서나 찾으면 grep ssh 도 걸림
-const INNER = /^\s*(?:(?:sudo|nohup|time|exec|env)\s+(?:-[ugCDhpRTU]\s+\S+\s+|-\S+\s+)*|\w+=\S*\s+)*(?:(?:\S*\/)?ssh|(?:(?:docker|podman|nerdctl|kubectl|oc)\b.*?\s(?:exec|run)\s.*?\s)?(?:\S*\/)?(?:ba|z|da)?sh\s+-\w*c|su\b.*\s-c|cmd(?:\.exe)?\s+\/c|(?:powershell|pwsh)\b.*\s-c\w*)\s/i;
-
-// 바깥 큰따옴표의 글이 안쪽 셸로 넘어가는데, 값을 안에서 \" 로 한 번 더 감싸지 않음
-function reachesInner(body, { states, froms }, at) {
-  const from = froms[at], bareAt = (i) => states[i] === '' && froms[i] === from;
-  let outside = '', open = from;
-  for (let i = from; i < at; i++) if (bareAt(i)) { outside += body[i]; open = i; }
-  const command = outside.split(/;|&&|\|\|?|(?<!\\)\n/).at(-1);
-  return INNER.test(command) && (body.slice(open, at).match(/\\"/g) ?? []).length % 2 === 0;
+  if ([...textsOf(node), ...pairsOf(node)].some((t) => hasSecret(expand(doc, t), true)) || [node.body ?? '', node.where ?? ''].some((t) => hasSecret(expand(doc, t)))) add('error', node.line, '토큰이나 암호로 보이는 글자. 값 대신 입력하는 방법을 적음');
 }
 
 // text 종류의 값에는 빈칸이 들어가므로 큰따옴표 안에만 둠. 그 따옴표가 안쪽 셸로 넘어가면 ; 와 & 가 살아남
@@ -127,16 +120,21 @@ function checkSteps(doc, add) {
   if (silent.length) add('warn', '', `명령 뒤에 정상과 실패를 가르는 글이 없는 단계 ${silent.length}개: ${silent.join(', ')}`);
 }
 
+// PowerShell 의 명령(cmdlet)은 ~ 를 풀지만 git 같은 프로그램에는 글자 그대로 넘어가 알리기만 함
+function checkTilde(doc, add) {
+  for (const { key, node } of flatUses(doc)) if (isHome(doc.inputs[key].value)) add(node.shell === 'bash' ? 'error' : 'warn', node.line, `{{${key}}} 의 ~ 가 홈으로 안 풀리고 "~" 라는 폴더로 갈 수 있음. bash 는 따옴표 없이 낱말 맨 앞에 적음. 아니면 값을 / 부터 적음`);
+}
+
 function checkInputs(doc) {
   const shown = shownKeys(doc, nodes(doc));
   for (const [k, d] of Object.entries(doc.inputs)) {
     if (!shown.has(k) && !(d.from && shown.has(d.from[0])) && doc.used.has(k)) doc.report('warn', `inputs.${k}`, `글이나 다른 입력란에만 쓰여 고칠 곳이 화면에 없음: ${d.label}. 쓰기 전의 명령 칸 머리에 [+${k}]`);
   }
-  if (Object.values(defaults(doc)).some((v) => hasSecret(v))) doc.report('error', 'inputs', '기본값에 토큰이나 암호로 보이는 글자가 있음');
+  if (Object.values(doc.inputs).some((d) => hasSecret(d.value) || hasSecret(`${d.label}: ${d.value}`, true))) doc.report('error', 'inputs', '기본값에 토큰이나 암호로 보이는 글자가 있음');
 }
 
 const LEFT = ['틀의 예시. 제목, 자리, 단계, 명령을', '실제로 실행했는지, 어떤 OS 와 판에서 했는지 적음', '실행하지 못했으면 그렇다고 적음'];
-const RANGE = '확인 범위', NOT_YET = /확인 전/, SAYS_RAN = /(?:실행|확인)(?:함|했)|돌림|돌려 ?봄/;
+const RANGE = '확인 범위', NOT_YET = /^(?!실패).*확인 전/, SAYS_RAN = /(?:실행|확인)(?:함|했)|돌림|돌려 ?봄/;
 
 // 틀에 남은 글과, 무엇을 확인했는지 적는 곳
 function checkRange(doc, add) {
@@ -177,8 +175,10 @@ export function checkGuide(doc) {
   }
   checkSteps(doc, add);
   checkInputs(doc);
+  checkTilde(doc, add);
   checkRange(doc, add);
   checkRuns(doc, add);
+  checkSeen(doc, add);
   const flow = resolveFlow(doc);
   for (const p of doc.problems) p.text = asWritten(doc, p.text);
   const of = (lv) => doc.problems.filter((p) => p.level === lv);

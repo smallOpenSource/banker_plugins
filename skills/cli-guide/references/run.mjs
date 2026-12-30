@@ -1,13 +1,14 @@
 // 문서의 명령을 글자 그대로, 그 칸의 셸로 돌림. git 은 시험용 저장소로만 가게 하고, 갈 곳이 다르면 돌리기 전에 멈춤.
 // 도구 호출마다 새 셸이 떠서 환경 변수가 이어지지 않으므로, 설정과 확인과 실행을 이 프로세스 하나가 함께 함
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { listBlocks } from './blocks.mjs';
 import { Fail, readText, writeWhole } from './common.mjs';
-import { addRun } from './record.mjs';
+import { addRun, addSeen } from './record.mjs';
 import { scriptText } from './script.mjs';
+import { wipes } from './wipe.mjs';
 
 const WIN = process.platform === 'win32';
 
@@ -42,6 +43,25 @@ function start({ exe, args, input }, env, out) {
   try {
     return spawnSync(exe, args, { env: input ? cmdEnv(env) : env, windowsHide: true, windowsVerbatimArguments: Boolean(input), stdio: [stdin, ...out] });
   } finally { if (input) fs.closeSync(stdin); }
+}
+
+// 출력을 화면에 그대로 보이면서 파일에도 남김. 관으로 받으면 뒤에서 계속 도는 명령(서버)이 관을 잡아 끝나지 않으므로 파일로 받아 옮겨 찍음
+async function follow({ exe, args, input }, env, files) {
+  const outs = files.map((f) => fs.openSync(f, 'w+')), stdin = input ? fs.openSync(input, 'r') : 'ignore', at = files.map(() => 0), buf = Buffer.alloc(65536);
+  const pump = () => outs.forEach((fd, i) => {
+    for (let n; (n = fs.readSync(fd, buf, 0, buf.length, at[i])) > 0; at[i] += n) (i ? process.stderr : process.stdout).write(Buffer.from(buf.subarray(0, n)));
+  });
+  const timer = setInterval(pump, 100);
+  try {
+    return await new Promise((ok) => {
+      const c = spawn(exe, args, { env: input ? cmdEnv(env) : env, windowsHide: true, windowsVerbatimArguments: Boolean(input), stdio: [stdin, ...outs] });
+      c.on('error', (error) => ok({ error })).on('exit', (status, signal) => ok({ status, signal }));
+    });
+  } finally {
+    clearInterval(timer);
+    pump();
+    [...outs, ...(input ? [stdin] : [])].forEach((fd) => fs.closeSync(fd));
+  }
 }
 
 // ---------- 시험용 git 설정
@@ -142,17 +162,26 @@ const FAILED = '화면의 글이 문서에 적은 실패와 같은지 봄. 0 이
 // cmd 가 끝 줄(script.mjs)까지 읽었는지. 표준 입력을 읽는 명령(ssh, sort)이 뒤의 줄을 삼키면 안 돌고도 0 으로 끝남
 const CUT_SHORT = '앞의 명령이 표준 입력을 읽어 뒤의 줄이 안 돌았거나 문서의 exit 로 끝남. 돌린 것으로 적지 않음. 터미널에 붙여 넣어 확인한 뒤 note 로 적음';
 
-export function run(dir, { n, set, repo }) {
+const WIPE_NEXT = '지울 자리가 임시 폴더 안이거나 --set 으로 준 시험용 폴더 안의 절대 경로일 때만 돌림. 값을 바꿔 다시 돌리거나, 시험용 자리에서 직접 돌리고 note 로 적음';
+
+// 올린 다음에 거절을 보려고 손으로 push 하는 일이 있었음
+const PASSED = '화면의 글이 문서의 정상 줄과 같은지 봄. 종료 코드 0 은 마지막 명령의 것';
+const PUSHED = '. 같은 이름의 거절을 보려면 --set 의 작업 폴더만 새 시험용 폴더로 바꿔 1번부터 run 으로 다시 돌림. 손으로 commit, push 하지 않음';
+
+export async function run(dir, { n, set, repo }) {
   const [b] = listBlocks(dir, { set, only: n }), lab = path.join(dir, 'run');
   if (b.lang === 'text') throw new Fail(2, `${n} 번은 돌리는 명령이 아니라 넣을 내용(text)`, 'blocks --n 번호 --to <파일> 로 씀');
+  const wipe = wipes(b, set);
+  if (wipe) throw new Fail(2, `시험용이 아닌 자리를 지울 수 있는 명령이라 돌리지 않음: ${wipe}`, WIPE_NEXT);
   const env = testEnv(b, lab, writeLab(lab, repo)), file = path.join(lab, `${n}.${b.ext}`);
   const end = path.join(lab, 'end');
   if (fs.existsSync(end)) fs.unlinkSync(end);
   writeWhole(file, scriptText(b.lang, b.text, true));
-  const r = start(shellFor(b.lang, file), { ...env, CLI_GUIDE_END: end }, ['inherit', 'inherit']), data = { n: b.n, place: b.place, step: b.step, exit: r.status };
+  const outs = ['out', 'err'].map((x) => path.join(lab, `last.${x}`)), r = await follow(shellFor(b.lang, file), { ...env, CLI_GUIDE_END: end }, outs), data = { n: b.n, place: b.place, step: b.step, exit: r.status };
   if (r.error) throw new Fail(3, `셸을 못 띄움: ${r.error.message}`, `${b.shell} 이 있는 PC 에서 돌림`);
+  addSeen(dir, b.key, outs.map((f) => fs.readFileSync(f, 'utf8')).join('\n'));
   process.stdout.write('\n'); // 줄바꿈 없이 끝난 출력에 JSON 이 붙지 않게
   if (r.status !== 0) return { code: 1, reason: `명령이 ${r.status ?? r.signal} 로 끝남: ${b.place} / ${b.step}`, next: FAILED, ...data };
   if (b.ext === 'cmd' && !fs.existsSync(end)) return { code: 1, reason: `끝 줄까지 가지 않음: ${b.place} / ${b.step}`, next: CUT_SHORT, ...data };
-  return { reason: `돌림: ${b.place} / ${b.step}`, next: '화면의 글이 문서의 정상 줄과 같은지 봄. 종료 코드 0 은 마지막 명령의 것', ...data, record: addRun(dir, b) };
+  return { reason: `돌림: ${b.place} / ${b.step}`, next: PASSED + (/\bgit\b[^\n]*\bpush\b/.test(b.text) ? PUSHED : ''), ...data, record: addRun(dir, b, { seen: true }) };
 }

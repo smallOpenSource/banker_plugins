@@ -2,13 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { listBlocks } from './blocks.mjs';
-import { build } from './build.mjs';
+import { build, freshMd } from './build.mjs';
 import { checkGuide } from './check.mjs';
-import { Fail, needDir, parseArgs } from './common.mjs';
+import { Fail, HERE, needDir, parseArgs, readText } from './common.mjs';
 import { readGuide } from './guide.mjs';
 import { init } from './init.mjs';
 import { nodes } from './parse.mjs';
-import { addRun } from './record.mjs';
+import { addRun, addSeen } from './record.mjs';
 import { run } from './run.mjs';
 import { howTo, nameFault, scriptText } from './script.mjs';
 import { verify } from './verify.mjs';
@@ -33,7 +33,7 @@ export function buildRun(argv) {
   const a = parseArgs(argv, ['dir', 'out']);
   try {
     const r = build(needDir(a), a.out && path.resolve(a.out));
-    return { reason: '만듦', next: 'verify 로 화면을 확인', ...r };
+    return { reason: '만듦', next: 'verify 로 화면을 확인. 마지막 보고는 한글로', ...r };
   } catch (e) {
     if (e.data?.list) { print(e.data.list); delete e.data.list; }
     throw e;
@@ -73,11 +73,21 @@ export function runRun(argv) {
 
 // 다른 PC 나 서버에서 뽑은 그대로 돌린 명령을 기록에 넣음
 export function noteRun(argv) {
-  const a = oneOf(parseArgs(argv, ['dir', 'n', 'where', 'set']));
+  const a = oneOf(parseArgs(argv, ['dir', 'n', 'where', 'set', 'seen']));
   if (!a.where) throw new Fail(2, '--where 가 없음', '--where "<돌린 곳. OS 와 판>"');
   const dir = needDir(a), b = listBlocks(dir, { set: a.set }).find((x) => String(x.n) === a.n);
   if (!b) throw new Fail(2, `${a.n} 번 명령 칸이 없음`, '번호는 blocks 로 봄');
-  return { reason: `적음: ${b.place} / ${b.step}`, ...brief(b), record: addRun(dir, b, a.where) };
+  if (a.seen) addSeen(dir, b.key, readText(path.resolve(a.seen)));
+  const next = a.seen ? '' : '정상과 실패의 글을 출력과 견주려면, 화면에 나온 글을 파일에 담아 --seen <파일> 로 함께 줌';
+  return { reason: `적음: ${b.place} / ${b.step}`, next, ...brief(b), record: addRun(dir, b, { where: a.where, seen: Boolean(a.seen) }) };
+}
+
+// 검토자에게 줄 글을 경로까지 채워 냄. 부르는 쪽이 글을 덧붙여 검토 범위를 좁힌 일이 있었음
+export function reviewRun(argv) {
+  const a = parseArgs(argv, ['dir', 'out']), md = freshMd(needDir(a), a.out && path.resolve(a.out));
+  const [, text] = /^## 검토자에게 주는 글\n[^]*?```text\n([^]*?)\n```/m.exec(readText(path.join(HERE, 'review.md')));
+  console.log(text.replace('<경로>', () => md));
+  return { reason: '검토자에게 줄 글', next: '이 줄을 뺀 위의 글만 그대로 줌. 한 글자도 더하거나 빼지 않음. 다시 검토할 때도 새 검토자에게 같은 글', md };
 }
 
 export async function verifyRun(argv) {

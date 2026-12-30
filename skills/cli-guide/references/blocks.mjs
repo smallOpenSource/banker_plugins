@@ -14,6 +14,8 @@ function given(doc, sets) {
     if (!k || !has(doc.inputs, k)) throw new Fail(2, `모르는 입력란: ${s}`, `이름=값. 이름은 ${Object.keys(doc.inputs).join(', ')}`);
     const why = fault(doc.inputs[k].spec, v);
     if (why) throw new Fail(2, `${k} 의 값이 틀림(받은 값 "${v}"): ${why}`);
+    // Git Bash 는 / 로 시작하는 값을 C:/.../Git/... 으로 바꿔 넘김
+    if (process.env.MSYSTEM && !process.env.MSYS_NO_PATHCONV && doc.inputs[k].value.startsWith('/') && /^[A-Za-z]:\//.test(v)) throw new Fail(2, `${k} 의 값을 Git Bash 가 바꿨을 수 있음(받은 값 "${v}")`, '명령 앞에 MSYS_NO_PATHCONV=1 을 붙여 다시 돌림');
     out[k] = v;
   }
   return out;

@@ -182,8 +182,9 @@ test('md: 바꿀 값의 이름, 지금 값, 든 단계, 함께 볼 것이 표로
   const more = inputs({ file: { label: '묶음 이름', kind: 'file', value: 'a-1.zip' }, sha: { label: '해시', kind: 'sha256', value: '<해시>', pair: 'file' }, short: { label: '짧은 이름', kind: 'name', from: 'file|base' } });
   const r = cg('build', '--dir', make(step('```bash x [+sha]\nls {{file}} {{short}}\n```\n\n- 정상: `{{sha}}`'), more));
   assert.equal(r.status, 0, r.out);
+  assert.match(r.last.next, /마지막 보고는 한글로/);
   const md = fs.readFileSync(r.last.md, 'utf8');
-  assert.match(md, /^# 문서\n\n값을 바꾸면 적힌 단계의 명령/);
+  assert.match(md, /^# 문서\n\n이 파일에서는 값이 저절로 바뀌지 않음\. .*직접 모두 고침/);
   for (const row of ['| 폴더 | `/srv/app` | 상태 |  |', '| 묶음 이름 | `a-1.zip` | 다음 |  |', '| 해시 | `<해시>` | 다음 | "묶음 이름" 에 맞춰 바꿈 |', '| 짧은 이름 | `a-1.zip` | 다음 | "묶음 이름" 에서 따라옴 |']) assert.ok(md.includes(row), `${row}\n${md}`);
   const none = cg('build', '--dir', make('# 문서\n\n## 서버\n\n### 상태\n\n- 글\n', { id: 'none' }));
   assert.doesNotMatch(fs.readFileSync(none.last.md, 'utf8'), /바꿀 값/);
@@ -199,4 +200,18 @@ test('글꼴: 이름만 .woff2 인 파일을 막음', () => {
   const dir = make(MD, { ...BASE, font: 'a.woff2' });
   fs.writeFileSync(path.join(dir, 'a.woff2'), 'not a font');
   has(cg('check', '--dir', dir), 'woff2 글꼴이 아님');
+});
+
+test('review: 검토자에게 줄 글을 md 의 경로까지 채워 내고, 낡은 md 면 멈춤', () => {
+  const dir = make(step('- 글'));
+  assert.equal(cg('review', '--dir', dir).status, 1);
+  const { last: { md } } = cg('build', '--dir', dir), r = cg('review', '--dir', dir), lines = r.out.trimEnd().split('\n');
+  assert.equal(r.status, 0, r.out);
+  assert.ok(lines[0].includes(` ${md} 만 읽고`), lines[0]);
+  assert.equal(lines.at(-2), '마지막 줄은 APPROVE 나 REVISE 하나.');
+  assert.doesNotMatch(r.out, /<경로>|```/);
+  assert.match(r.last.next, /한 글자도 더하거나 빼지 않음/);
+  assert.equal(cg('review', '--dir', dir).out, r.out);
+  fs.appendFileSync(path.join(dir, 'guide.md'), '\n- 더함\n');
+  assert.equal(cg('review', '--dir', dir).status, 1);
 });

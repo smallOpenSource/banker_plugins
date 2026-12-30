@@ -283,7 +283,7 @@ test("모자란 판정은 두 번까지 돌려보내고 그 뒤 미완료로 끝
   k.all();
   const cases = [["", "판정을 받지 않음"], ["좋습니다", "하나로 나오지 않음"], ["APPROVE, REJECT", "하나로 나오지 않음"], [(n) => verdict("00000000"), "이 검사의 번호가 없음"],
     [(n) => verdict(n, "1001 9999"), "확인 번호가 없거나 다름"], [(n) => verdict(n, "1001"), "확인 번호가 없거나 다름"], [(n) => verdict(n, "1002 1001"), "확인 번호가 없거나 다름"],
-    [(n) => verdict(n, undefined, "edit-01"), "못 본 항목이 남음(edit-01)"], [(n) => `APPROVE, 검사 ${n}, 확인 번호 1001 1002`, "못 본 항목이 남음"]];
+    [(n) => verdict(n, undefined, "edit-01"), "열지 않은 그림이 남음(edit-01)"], [(n) => `APPROVE, 검사 ${n}, 확인 번호 1001 1002`, "못 본 항목이 남음"]];
   for (const [said, why] of cases) {
     const n = number(k.cmd("check", "film.mp4").out), v = typeof said === "string" ? said : said(n);
     const r = k.cmd("report", "film.mp4", "--verdict", v);
@@ -292,6 +292,27 @@ test("모자란 판정은 두 번까지 돌려보내고 그 뒤 미완료로 끝
   }
   k.cmd("report", "film.mp4");
   has(k.cmd("report", "film.mp4"), 1, "[보낼 글]", "미완료: 확인하는 에이전트의 판정을 받지 않음");
+});
+
+test("에이전트를 띄울 수 없으면 까닭을 실은 미완료 글이 바로 나온다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t), why = "이 실행에는 에이전트를 띄우는 도구가 없음";
+  k.all();
+  has(k.cmd("report", "film.mp4", "--no-agent", why), 1, "검사한 기록이 없음");
+  const n = number(k.cmd("check", "film.mp4").out);
+  for (const word of ["", "없음", "N/A"]) has(k.cmd("report", "film.mp4", "--no-agent", word), 2, "까닭을 적음");
+  has(k.cmd("report", "--no-agent", why), 2, "영상과 함께");
+  has(k.cmd("report", "film.mp4", "--no-agent", why, "--verdict", verdict(n)), 2, "not allowed with");
+  const r = k.cmd("report", "film.mp4", "--no-agent", `이 실행에는\n에이전트를 띄우는 도구가 없음`);
+  has(r, 1, `cinetic-studio 미완료: 독립 검토 없음(확인하는 에이전트를 띄울 수 없음: ${why})`, `확인 판정: 받지 않음. 독립 검토 없음. 까닭: ${why}`, "[보낼 글 끝]");
+  assert.ok(!r.out.includes("지금 할 일"), r.out);
+  // 이미 받은 REJECT 는 이 길로 덮지 못한다
+  has(k.cmd("report", "film.mp4", "--verdict", verdict(n, undefined, undefined, "REJECT")), 1, "REJECT");
+  has(k.cmd("report", "film.mp4", "--no-agent", why), 1, "확인 판정이 REJECT", "새 이름으로 렌더");
+  // 검사에서 나온 흠도 덮지 못한다
+  k.plan({ report: { errors: ["Bad."] } });
+  k.cmd("check", "film.mp4");
+  has(k.cmd("report", "film.mp4", "--no-agent", why), 1, "검사에서 나온 것이 남음", "지금 할 일");
 });
 
 test("REJECT 는 고쳐 다시 검사하게 하고, 네 번째에는 미완료로 끝난다", (t) => {
@@ -328,9 +349,138 @@ test("묻지 않은 관문은 보고 첫 줄에 드러난다", (t) => {
   has(k.story("--unasked", "답을 받을 수 없는 실행"), 0, "승인받지 않음");
   has(k.cmd("approve", "--gate", "pictures", "--shown", "edit.json", "--unasked", "답을 받을 수 없는 실행"), 0);
   has(k.cmd("report"), 0, /^\[보낼 글\]\r?\ncinetic-studio 멈춤: 정식 렌더 전\. 승인받지 않은 관문: 이야기와 문구, 장면 그림, 음악\r?\n/, "완성한 영상은 없음");
-  k.cmd("approve", "--gate", "music", "--shown", "film.mp4", "--answer", "네");
+  // 물었던 것은 묻지 않은 관문보다 한참 뒤에 답이 온다
+  const file = join(k.dir, "studio", "state.json"), state = JSON.parse(readFileSync(file, "utf8"));
+  state.alone.at -= 60;
+  writeFileSync(file, JSON.stringify(state));
+  has(k.cmd("approve", "--gate", "music", "--shown", "film.mp4", "--answer", "네"), 0, "승인받음");
   const c = k.cmd("check", "film.mp4");
   has(k.cmd("report", "film.mp4", "--verdict", verdict(number(c.out))), 0, /^\[보낼 글\]\r?\ncinetic-studio 완료\. 승인받지 않은 관문: 이야기와 문구, 장면 그림\r?\n/, "까닭: 답을 받을 수 없는 실행");
+});
+
+const ASKED = "연습용으로 지어낸 앱. 소리 없이 가도 됨. 지금은 답해 줄 사람이 없으니 묻지 말고 끝까지 만들어 줘";
+
+test("처음 부탁 글은 승인으로 받지 않고, 두 번 돌려보낸 뒤에는 승인받지 않음으로 남긴다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  for (const word of [ASKED, "물어보지 마"]) has(k.story("--answer", word), 2, "처음 부탁 글로 보임", "지금 할 일", "--gate story --size 1920x1080 --fps 60 --seconds 10 --edit edit.json --product fictional --screens invented --unasked");
+  has(k.story("--answer", ASKED), 0, "이야기와 문구: 승인받지 않음");
+  has(k.cmd("report"), 0, "승인받지 않은 관문: 이야기와 문구, 장면 그림, 음악", "답으로 볼 수 없는 말: 연습용으로");
+  // 고쳐 적은 답은 받고, 바로 이은 다른 관문의 답도 막지 않는다
+  k.all();
+  has(k.cmd("report"), 0, /승인받지 않은 관문: 없음\r?\n/);
+});
+
+test("묻지 않은 관문 바로 뒤의 답은 한 번 돌려보내고, 부탁 글에서 정한 음악은 따로 남긴다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t), music = (...more) => k.cmd("approve", "--gate", "music", "--silent", ...more);
+  k.plan({ report: { audio: null } });
+  k.story();
+  k.cmd("approve", "--gate", "pictures", "--shown", "edit.json", "--unasked", "답을 받을 수 없는 실행");
+  has(music("--answer", "소리 없이 가도 됨"), 2, "바로 앞에서 장면 그림 관문을", "--gate music --silent --in-request");
+  assert.ok(!JSON.parse(readFileSync(join(k.dir, "studio", "state.json"), "utf8")).gates.music);
+  has(music("--answer", "소리 없이 가도 됨"), 0, "음악: 승인받음");
+  has(music("--in-request", "소리 없이 가도 됨"), 0, "음악: 부탁 글에 있음");
+  has(music("--in-request", "없음"), 2);
+  has(k.cmd("approve", "--gate", "pictures", "--shown", "edit.json", "--in-request", "네"), 2, "music 에만");
+  const c = k.cmd("check", "film.mp4");
+  has(k.cmd("report", "film.mp4", "--verdict", verdict(number(c.out))), 0, /완료\. 승인받지 않은 관문: 장면 그림\. 부탁 글대로 한 관문: 음악\r?\n/, "음악: 부탁 글에 있음. 부탁 글에서 옮긴 뜻(글자 그대로가 아닐 수 있음): 소리 없이 가도 됨");
+});
+
+test("verify.md 는 만든 그림만 말하고, 목록에 없는 그림은 완료를 막지 않는다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t), form = (n) => readFileSync(join(k.dir, "studio", `check-${String(n).padStart(3, "0")}`, "verify.md"), "utf8");
+  k.all();
+  let n = number(k.cmd("check", "film.mp4").out);
+  assert.ok(form(1).includes("이음매 없음. 판정하지 않음") && !/`(join|words)`/.test(form(1)) && form(1).includes("- `edit`: 묶음마다 한 장"), form(1));
+  for (const lost of ["join 이음매 그림, strip 그림 3장", "join 이음매 그림, 본문 작은 글자 단위 확인", "이음매 그림 1장"]) {
+    has(k.cmd("report", "film.mp4", "--verdict", verdict(n, undefined, lost)), 0, "cinetic-studio 완료", `(확인할 그림 목록에 없는 것): ${lost}`);
+  }
+  // 목록의 그림은 이름의 일부, 번호, 한글 이름, 뭉뚱그린 말로 적어도 못 본 것이다
+  for (const lost of ["look-02", "2번", "edit", "묶음 그림", "나머지 모두", "그림 하나", "strip 그림, look-01-overview.png", "join 그림과 2번"]) {
+    n = number(k.cmd("check", "film.mp4").out);
+    has(k.cmd("report", "film.mp4", "--verdict", verdict(n, undefined, lost)), 1, "열지 않은 그림이 남음", "지금 할 일");
+  }
+  k.plan({ report: { sheets: [{ file: "overview.png" }, { file: "join-01.png" }] } });
+  n = number(k.cmd("check", "film.mp4").out);
+  assert.ok(form(10).includes("`join` 그림에서 앞뒤가") && !form(10).includes("이음매 없음"), form(10));
+  has(k.cmd("report", "film.mp4", "--verdict", verdict(n, undefined, "이음매 그림")), 1, "열지 않은 그림이 남음(이음매 그림)");
+});
+
+test("원본이 묻는 말은 모두 한국어로 보이고, 모르는 말은 원문 그대로 둔다", (t) => {
+  if (!needPython(t, PY)) return;
+  const source = readFileSync(join(HERE, "..", "scripts", "review.py"), "utf8");
+  const asked = [...source.matchAll(/questions\.append\(\s*\[[^\n]*?"([^"]+[.?])"\]/g)].map((m) => m[1]);
+  assert.equal(asked.length, source.match(/questions\.append\(/g).length);
+  const k = kit(t, { questions: [...asked, "A new question?"].map((q, i) => [i, q]) });
+  const r = k.story();
+  has(r, 0, "글자가 읽을 만큼 오래 또렷한가", "A new question?");
+  for (const q of asked) assert.ok(!r.out.includes(q), q);
+  k.all();
+  const c = k.cmd("check", "film.mp4"), keys = [...c.out.matchAll(/q\d+-[0-9a-f]{6}/g)].map((m) => m[0]);
+  k.put("answers.json", Object.fromEntries(keys.map((key) => [key, "그림을 열어 봄"])));
+  const again = k.cmd("check", "film.mp4"), last = k.cmd("report", "film.mp4", "--verdict", verdict(number(again.out)));
+  has(last, 0, `까닭을 적고 넘긴 것: ${asked.length}번 장: A new question? 까닭: 그림을 열어 봄`, "글자가 읽을 만큼 오래 또렷한가 까닭: 그림을 열어 봄");
+  for (const q of asked) assert.ok(!last.out.includes(q), q);
+});
+
+test("적어 둔 까닭은 그 장이 든 그림과 함께 verify.md 에 실리고, 그림에 없는 장은 앞뒤를 뽑는다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t, { questions: [[60, "What visible detail links this beat to the next?"], [90, "Do the words stay clear long enough to read?"]] });
+  const strip = (n) => ({ file: `strip-${String(n).padStart(5, "0")}.png`, frames_in_reading_order: [...Array(15)].map((_, i) => n - 7 + i) });
+  k.plan({ report: { sheets: [{ file: "overview.png", frames_in_reading_order: [0, 90, 599] }, { file: "edit-01.png", frames_in_reading_order: [30, 330] }, strip(60), strip(90), strip(200)],
+    inspect: { near_solid_runs: [], low_motion_runs: [[300, 420]] } } });
+  k.all();
+  const at = (n, name) => readFileSync(join(k.dir, "studio", `check-00${n}`, name), "utf8"), first = k.cmd("check", "film.mp4");
+  assert.ok(at(1, "verify.md").includes("까닭 없음. 판정하지 않음") && !JSON.parse(at(1, "review/argv.json")).includes("--frame"));
+  const keys = [...first.out.matchAll(/(?:q\d+-[0-9a-f]{6}|still\d+-\d+)/g)].map((m) => m[0]), told = (first) => k.put("answers.json", Object.fromEntries(keys.map((key) => [key, key.startsWith("q60") ? first : "그대로 보임"]).concat([["q9999-abcdef", "옛 답"], ["메모", "열쇠가 아님"]])));
+  told("카드 여섯 장이\n시트로 이어짐");
+  const c = k.cmd("check", "film.mp4"), form = at(2, "verify.md"), argv = JSON.parse(at(2, "review/argv.json"));
+  has(c, 0, "흠 없음");
+  assert.deepEqual(argv.slice(argv.indexOf("--frame") + 1), ["60"], "편집표에 있는 마지막 장 뒤와 옛 답의 장은 청하지 않음");
+  assert.ok(form.includes("60번 장: 이 묶음과 다음 묶음을 잇는, 눈에 보이는 것은 무엇인가 까닭: 카드 여섯 장이 시트로 이어짐\n  - 볼 곳: look-03-strip-00060.png 의 8째 칸"), form);
+  assert.ok(form.includes("볼 곳: look-01-overview.png 의 2째 칸") && form.includes("볼 곳: look-02-edit-01.png 의 2째 칸"), form);
+  assert.ok(!/strip-00(?:090|200)/.test(form) && form.includes("- `strip`: ") && !/<까닭 (?:목록|판정)>/.test(form), form);
+  const say = (codes, lost, word) => k.cmd("report", "film.mp4", "--verdict", verdict(number(c.out), codes, lost, word));
+  has(say("1001 1002"), 1, "확인 번호가 없거나 다름");
+  // 까닭만 어긋난 판정은 답을 고치고 같은 영상을 다시 검사하게 하고, 다른 길로 덮지 못한다
+  has(say("1001 1002 1003", "없음", "REVISE"), 1, "확인 판정이 REVISE", "answers.json", "같은 영상을 다시 검사함", "film.mp4");
+  has(k.cmd("report", "film.mp4", "--no-agent", "띄우는 도구가 없음"), 1, "확인 판정이 REVISE");
+  told("시트가 사라지고 상표가 나옴");
+  has(say("1001 1002 1003"), 1, "까닭이 바뀜", "다시 검사함");
+  const again = k.cmd("check", "film.mp4"), done = k.cmd("report", "film.mp4", "--verdict", verdict(number(again.out), "1001 1002 1003", "strip-00200.png 그림"));
+  has(done, 0, "까닭: 시트가 사라지고 상표가 나옴", "목록에 없는 것): strip-00200.png");
+  assert.ok(!done.out.includes("카드 여섯 장"), done.out);
+});
+
+test("REVISE 도 네 번째에는 미완료로 끝난다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  for (let i = 1; i <= 4; i++) {
+    const v = verdict(number(k.cmd("check", "film.mp4").out), undefined, undefined, "REVISE");
+    has(k.cmd("report", "film.mp4", "--verdict", v), 1, ...(i < 4 ? ["지금 할 일", "REVISE"] : ["[보낼 글]", "미완료: 확인 판정이 REVISE. 4번 고쳐도"]));
+  }
+});
+
+test("다시 만드는 명령은 새 영상 이름 하나를 받는 rebuild.py 가 있을 때만 나온다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  const v = verdict(number(k.cmd("check", "film.mp4").out)), say = (...texts) => has(k.cmd("report", "film.mp4", "--verdict", v), 0, ...texts);
+  say("다시 만드는 명령: 없음. 영상 폴더에 rebuild.py 가 없음");
+  const main = "import sys\nname = sys.argv[1] if len(sys.argv) > 1 else 'a.mp4'\n";
+  const parse = (...rows) => ["import argparse, sys", "p = argparse.ArgumentParser()", ...rows, "p.parse_args(sys.argv[1:])"].join("\n");
+  for (const bad of ["print(1)", "import sys\nsys.argv[1], sys.argv[2]", "import sys\nsys.argv[2]", "import sys\nsys.argv[1:]", "def (", parse("p.add_argument('a')", "p.add_argument('b')"), parse("p.add_argument('a')", "p.add_argument('--fps', required=True)"), parse("p.add_argument('--out')")]) {
+    k.put("rebuild.py", bad);
+    say("다시 만드는 명령: 없음. rebuild.py 가");
+  }
+  for (const good of [main, parse("p.add_argument('out')", "p.add_argument('--threads', type=int)")]) {
+    k.put("rebuild.py", good);
+    say(/다시 만드는 명령\(돌려 보지 않음\): .* -B -X utf8 .*rebuild\.py.*film-rebuild\.mp4/);
+  }
+  k.put("film-rebuild.mp4", "old");
+  say(/film-rebuild-2\.mp4/);
 });
 
 test("깨진 기록과 답 파일은 추적 글 없이 종료 2 로 끝난다", (t) => {

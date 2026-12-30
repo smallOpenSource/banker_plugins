@@ -1,9 +1,11 @@
 // 주장의 근거가 어디까지 받치는지 본다. 출처마다의 대목이 주장의 같은 이름을 말하는가, PR 이나 이슈의 상태를 말하는 출처가 둘인가, 소스를 기본 가지에서만 읽었는가. 의존성 없음, Node 16.7 이상.
 // 2026-12-28 macOS 세션(269mx)은 삭제를 한 번 더 부른다는 주장에 maxRetries 를 설명한 문서를 둘째 출처로 달아 "높음" 을 받았고, main 가지의 소스만 읽고 판을 밝히지 않았다.
+import { unbroken } from './page-text.mjs';
 import { isCode } from './source-code.mjs';
 
 const list = (v) => (Array.isArray(v) ? v : []);
 const bare = (url) => String(url ?? '').replace(/#.*$/, '').replace(/\/$/, '');
+const quoteOf = (s) => { const quote = String(s?.quote ?? ''); return `${quote} ${unbroken(quote)}`; };
 // 어느 글에나 나와 핵심이라 할 수 없는 말
 const COMMON = /^(?:node(?:\.?js)?|javascript|windows|win32|linux|posix|macos|unix|api|url|http|https|true|false|null|undefined|default|error|errors|main|master|the|and|not|for|with|from|option|options)$/;
 // 글에 든 이름과 두 자리 이상의 수. "fs.rmSync" 와 "rmSync" 는 같은 이름으로 본다
@@ -12,7 +14,7 @@ const namesIn = (s) => new Set((String(s ?? '').toLowerCase().match(/[a-z_$][\w$
 // 주장의 이름 하나를 쪽 둘 이상의 대목이 함께 말하는가. 물음에 있는 이름은 어느 대목에나 있으므로 뺀다. 견줄 이름이 없으면 알 수 없어 true
 export function isBackedTwice(claim, question) {
   const asked = namesIn(question), names = [...namesIn(claim.claim)].filter((n) => !asked.has(n)), pages = new Map();
-  for (const s of list(claim.sources)) pages.set(bare(s?.url), `${pages.get(bare(s?.url)) ?? ''} ${s?.quote ?? ''}`);
+  for (const s of list(claim.sources)) pages.set(bare(s?.url), `${pages.get(bare(s?.url)) ?? ''} ${quoteOf(s)}`);
   const told = [...pages.values()].map(namesIn);
   return !names.length || names.some((n) => told.filter((t) => t.has(n)).length > 1);
 }
@@ -31,7 +33,7 @@ const ticketOf = (url) => bare(url).toLowerCase().replace(/^https?:\/\/(?:api\.g
 export function stateSources(claim) {
   const lines = String(claim.claim ?? '').split(/[.!?]\s+|[;\n]/);
   if (!lines.some((s, i) => STATE.test(s) && TICKET.test(`${lines[i - 1] ?? ''} ${s}`))) return null; // "PR #1 은 ... 고친다. 병합되지 않고 닫혔다" 는 앞 문장까지 본다
-  return new Set(list(claim.sources).filter((s) => !isCode(String(s?.url ?? '')) && TELLS_STATE.test(String(s?.quote ?? ''))).map((s) => ticketOf(s.url))).size;
+  return new Set(list(claim.sources).filter((s) => !isCode(String(s?.url ?? '')) && TELLS_STATE.test(quoteOf(s))).map((s) => ticketOf(s.url))).size;
 }
 
 const BRANCH = /^https?:\/\/(?:raw\.githubusercontent\.com\/[^/]+\/[^/]+|github\.com\/[^/]+\/[^/]+\/(?:blob|raw))\/(?:refs\/heads\/)?(main|master|trunk|develop|HEAD)\//i;

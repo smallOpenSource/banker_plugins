@@ -26,7 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LOST, SHEET, allWords, askedKind, authorsOf, barredIn, bodiesIn, citedIn, doersIn, fetchInto, hasBody, looked, lostNow, namesIn, namesakes, noteCut, noteForeign, noteLimits, noNewPairs, noteUnmatched, noteUnread, outLines, pageOf, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, sourcesOf, startAsking, takenOut, vanished } from './lfm-quotes.mjs';
 import { fetched } from './open-log.mjs';
-import { LEAKED, NAMESAKE, SAW_NONE, UNMOVED, falseSearch, foreignRows, foreignSay, knownClaims, knownSay, lackingClaims, lackingLeft, lackingSay, leakProblem, measuredGaps, measuredLimits, measuredOwn, ownerOf, ownerless, readClaims, readSay, searchClaim, unbacked, unmarked, unmarkedSay, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
+import { LEAKED, NAMESAKE, SAW_NONE, UNMOVED, falseSearch, foreignRows, foreignSay, knownClaims, knownSay, lackingClaims, lackingLeft, lackingSay, leakProblem, looseGaps, measuredGaps, measuredKnown, measuredLimits, measuredOwn, ownerOf, ownerless, readClaims, readSay, searchClaim, unbacked, unmarked, unmarkedSay, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
 import { otherWords } from './lfm-pairs.mjs';
 import { toText } from './page-text.mjs';
 import { NO_RESULTS, addressKey, isUnsaved, lfmCaller, lossOf, lossSay, openedPages, resultOf, searchesIn, seenAddresses, unsavedIn, withoutResults } from './web-log.mjs';
@@ -691,7 +691,7 @@ export function review(text, asked = [], { opened = () => [], searches = () => n
   const cut = (doc.sections.get('한계') ?? '').split('\n').filter((l) => l.startsWith(OUT) || /^\s*- *뺀 관행/.test(l)).join('\n');
   const seen = new Set(names.flatMap((n) => tables[n].rows.flatMap((r) => viewsOf(n, r).map((v) => `${plain(r['그룹'] ?? '')}|${v}`))));
   const common = commonProblems(tables['공통 관행'].rows);
-  const told = [...(doc.sections.get('공통 관행') ?? '').matchAll(/^- *겹치는 관행 없음 *: *(.+)$/gm)].map((m) => plain(m[1])), unmoved = (doc.sections.get('공통 관행') ?? '').split('\n').filter((l) => [UNMOVED, NAMESAKE].some((s) => l.startsWith(`- ${s}`))), overlap = overlapProblem([...told, ...unmoved], tables);
+  const told = [...(doc.sections.get('공통 관행') ?? '').matchAll(/^- *겹치는 관행 없음 *: *(.+)$/gm)].map((m) => plain(m[1])), unmoved = (doc.sections.get('공통 관행') ?? '').split('\n').filter((l) => [UNMOVED, NAMESAKE].some((s) => l.startsWith(`- ${s}`))), overlap = overlapProblem([...told, ...unmoved, ...looseGaps(doc.sections.get('공통 관행') ?? '')], tables);
   const problems = [
     !doc.title && '첫 줄이 "# 전문가 작업 방식: <분야>" 가 아님',
     !doc.premise && '"- 적용 대상 전제:" 줄이 없음',
@@ -1013,7 +1013,7 @@ function examine(file, dir, full) {
   const linked = result.tables[METHODS].rows.map((r) => ({ method: plain(r['방법']), cell: plain(r['찾은 관행']) })).filter((m) => !NO_SOURCE.test(m.cell));
   const cited = result.tables[SHARED].rows.filter((r) => !counterDoubt(r['반대 근거'], log)).map((r) => citedBy(r['반대 근거'])).filter(Boolean), fetch = command('fetch', home);
   const unread = (t) => noteUnread(t, [...dirs.flatMap(fetched), ...(pages ?? []).filter((p) => p.ok).map((p) => ({ url: p.url, result: '본문을 받음' }))]);
-  return { file, full, raw, text, home, dirs, again, counts: [made?.length, pages?.length], judge, log, found, unseen, unread, made, hunt, unsearched: made?.length === 0 && !hunt.blocked.length, result, rows, foreign, goneFrom, lost: () => lostNow(dirs, ours, fetch), quotes: (last) => reviewQuotes(dirs, ours, { fetch, again, last, groups, twoIn, title: result.doc.title, lacking: lackingIn(result.tables[METHODS].rows), linked, cited, noted: notedIn(result.doc).map((n) => n.url) }) };
+  return { file, full, raw, text, home, dirs, again, counts: [made?.length, pages?.length], judge, log, found, unseen, unread, made, hunt, unsearched: made?.length === 0 && !hunt.blocked.length, result, rows, foreign, goneFrom, lost: () => lostNow(dirs, ours, fetch), quotes: (last, closing) => reviewQuotes(dirs, ours, { fetch, again, last, closing, groups, twoIn, title: result.doc.title, lacking: lackingIn(result.tables[METHODS].rows), linked, cited, noted: notedIn(result.doc).map((n) => n.url) }) };
 }
 
 // 고른 그룹이 낸 글로 확인되지 않은 줄과 "고른 그룹" 표의 주소 [{ row, url, owner }]. all: 아직 받아 보지 않은 쪽도 봄
@@ -1099,7 +1099,8 @@ ${list.map((c) => `- M-${c.at}: "${c.said}"`).join('\n')}
 // 겹치는 것이 없다는 말과 한 그룹에만 있다는 말을 견준 만큼으로 바꾼 글. same: 고유 관행에 같은 이름으로 남은 두 그룹의 줄. unlooked 가 없으면(짝을 찾아보지 않음) 고유 관행의 절은 그대로 둔다
 function asMeasured(text, tables, { apart, unlooked, ...pairs }, same) {
   const rows = evidenceRows(tables), groups = tables['고른 그룹'].rows.map((r) => plain(r['그룹'])), shared = rows.filter((r) => r.table === SHARED).flatMap((r) => r.views);
-  return text.split(/^(?=## )/m).map((p) => (inSection(p, SHARED) ? measuredGaps(p, VIEWS, rows, shared, apart, same) : inSection(p, OWN) && unlooked && tables[OWN].rows.length ? measuredOwn(p, { ...pairs, unlooked, same }) : inSection(p, '한계') ? measuredLimits(p, groups) : p)).join('');
+  const plan = tables[PLAN].rows.map((r) => ({ id: plain(r['번호']), verdict: plain(r['판정']) }));
+  return text.split(/^(?=## )/m).map((p) => (inSection(p, SHARED) ? measuredGaps(p, VIEWS, rows, shared, apart, same) : inSection(p, OWN) && unlooked && tables[OWN].rows.length ? measuredOwn(p, { ...pairs, unlooked, same }) : inSection(p, '한계') ? measuredKnown(measuredLimits(p, groups), plan) : p)).join('');
 }
 
 const inLimits = (text, change) => text.split(/^(?=## )/m).map((p) => (inSection(p, '한계') ? change(p) : p)).join('');
@@ -1214,13 +1215,28 @@ function check(file, given, full) {
     return check(file, made, full);
   }
   const own = readStart(home), mark = markOf(file, home, seen.counts), same = Boolean(own.mark) && own.mark === mark;
-  const still = same ? (own.still ?? 0) + (own.free ? 0 : 1) : 0, turns = Math.max(...dirs.map((d) => readStart(d)?.turns ?? 0)), over = still >= STILL_MAX || turns >= TURNS_MAX;
+  const still = same ? (own.still ?? 0) + (own.free ? 0 : 1) : 0, turns = Math.max(...dirs.map((d) => readStart(d)?.turns ?? 0)), over = still >= STILL_MAX || turns >= TURNS_MAX, closed = Boolean(own.closed) && same;
   startAsking(dirs, { over, still: still > 0 && seen.rows.some(sourced) }); // 건너뛰어도 낼 줄이 없으면 한 번 더 보인다
-  const code = judged(seen, over);
+  const code = judged({ ...seen, closing: closed }, over);
   // 더 묻지 않고 끝낸 글은 바뀐 것 없이 다시 불러도 그대로 낸다
-  note(home, code ? { mark, still, turns: turns + 1, free: !askedKind(dirs) } : { mark: over ? markOf(file, home, seen.counts) : '', still: over ? STILL_MAX : 0, turns: 0, free: false });
+  note(home, { closed, tried: Boolean(own.tried || (own.mark && !same)), ...(code ? { mark, still, turns: turns + 1, free: !askedKind(dirs) } : { mark: over ? markOf(file, home, seen.counts) : '', still: over ? STILL_MAX : 0, turns: 0, free: false }) });
   if (code && still) console.log(`앞에서 청한 뒤로 바뀐 것 없이 다시 실행함. 위의 것을 하지 않고 또 실행하면 더 묻지 않음. 가리지 않은 줄을 모두 빼고, 못 한 것을 한계에 적은 글로 끝냄`);
   return code;
+}
+
+// 더 고치지 않겠다는 조사를 한 번에 끝낸다. 하나도 돌려보내지 않고, 풀리지 않은 것을 빼거나 한계에 적은 글과 결과 파일(--out)을 낸다.
+// 검사가 끝없이 이어질 것으로 보고 세 번 멈춰 글 없이 끝난 세션이 있었다(272r). 지름길이 되지 않게 쓰는 법에는 싣지 않고, 되풀이해 멈춘 뒤에 Stop 훅과 clean 만 알려 준다
+function finish(dir, out) {
+  const own = readStart(dir);
+  if (!own) throw new Error(`new 가 만든 폴더가 아님: ${dir}`);
+  if (!own.file || !fs.existsSync(own.file)) throw new Error(`검사한 결과 파일이 없음. 먼저 실행함: ${command('check', own.out ?? path.join(dir, 'lfm.md'))} "${dir}"`);
+  const file = out ?? own.out ?? own.file, seen = examine(own.file, dir, / --full$/.test(own.again ?? '')), moved = real(file) !== real(own.file);
+  if (moved) fs.mkdirSync(path.dirname(file), { recursive: true });
+  startAsking(seen.dirs, { over: true, still: false });
+  judged({ ...seen, file, raw: moved ? null : seen.raw, closing: true }, true);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, `${notDone(dir)}\n`); // 낼 줄이 하나도 없었음. 받기로 한 파일에는 그 사정을 적음
+  if (!moved || passOf(file)?.mark === digest(fs.readFileSync(file))) note(dir, { file: real(file), mark: markOf(file, dir, seen.counts), still: STILL_MAX, turns: 0, free: false, closed: true }); // 다시 불러도 같은 글을 낸다
+  return 0;
 }
 
 function judged(seen, last) {
@@ -1233,7 +1249,7 @@ function judged(seen, last) {
   const lacks = absentIn(seen).filter((c) => !c.inTable).map(lackingSay);
   const marks = unmarkedSay(result.doc.premise);
   if (look.length || (early.length && sendBack(dirs, 'form')) || (lacks.length && sendBack(dirs, 'lacks', LACKS_MAX)) || (marks.length && sendBack(dirs, 'premise', 1))) return askForm([...look, ...early, ...lacks, ...marks, ...seen.lost()]);
-  const quotes = seen.quotes(last);
+  const quotes = seen.quotes(last, seen.closing);
   if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], again, quotes.todo, quotes.brief);
   if (result.overlap && sendBack(dirs, 'form')) return askForm([result.overlap]);
   if (home && askPlan(seen, quotes)) return 1;
@@ -1245,7 +1261,7 @@ function judged(seen, last) {
     return 0;
   }
   console.log([
-    '구절만 읽어서 왼쪽 관행이 나오는지 한 번 견줌. 나오지 않는 줄은 빼고, 한계에 "- 뺀 관행: <이름> (<그룹>): <까닭>" 을 적은 뒤 check 를 다시 돌림. 사람 이름을 적었으면 그 글에 적힌 필자인지도 봄', ...pairs(done.tables), '',
+    ...(seen.closing ? [] : ['구절만 읽어서 왼쪽 관행이 나오는지 한 번 견줌. 나오지 않는 줄은 빼고, 한계에 "- 뺀 관행: <이름> (<그룹>): <까닭>" 을 적은 뒤 check 를 다시 돌림. 사람 이름을 적었으면 그 글에 적힌 필자인지도 봄', ...pairs(done.tables), '']),
     `"관점별 자료" 절은 이 스크립트가 채움. 파일이 바뀌었다는 알림이 떠도 사용자가 고친 것이 아님: ${file}`, '',
     ...handOver(file, home, done.body),
   ].join('\n'));
@@ -1326,16 +1342,22 @@ function pagesOf(dir) {
 
 // 검사가 묻는 것에 답하지 않고 그만둔 세션이 있었다. 본문을 받은 쪽이 있으면 지우지 않고 돌려보낸다.
 // 부른 스킬이 있으면 한 번. 직접 부른 실행은 check 를 다시 돌리지 않는 동안 두 번까지, 모두 합쳐 네 번까지
+// 고친 뒤에도 걸린 조사에는 처음부터 finish 를 보인다. 거절된 뒤 폴더를 직접 지우고 글 없이 끝낸 세션이 있었다(275w)
+const KEEP_DIR = '임시 폴더를 직접 지우지 않음. 지우면 받은 원문과 가린 것이 없어져 글이 나오지 않음';
 function tooEarly(dir) {
-  const { next, sent, why, again, brief, held = 0, idle = 0 } = readStart(dir), hold = !sent && again && (next ? !held : idle < IDLE_MAX && held < HELD_MAX);
+  const { next, sent, why, again, brief, tried, held = 0, idle = 0 } = readStart(dir), hold = !sent && again && (next ? !held : idle < IDLE_MAX && held < HELD_MAX);
   const read = hold ? [...pagesOf(dir).values()].filter((p) => p.ok).length : 0;
   if (!read) return false;
   note(dir, { held: held + 1, idle: idle + 1 });
+  if (held && !next) {
+    console.log(`폴더를 아직 지우지 않음. 검사가 남아 있음(${why}). 본문을 받은 쪽이 ${read}곳 있어 결과를 낼 수 있음\n\n[다음 할 일] 청한 것을 더 하지 않을 것이면 이 명령 하나만 실행함: ${command('finish', dir)}\n다시 돌려보내지 않고, 확인하지 못한 줄을 빼고 남은 것을 한계에 적은 글을 냄\n${KEEP_DIR}`);
+    return true;
+  }
   const lost = next && why.startsWith(LOST);
   if (lost) passLost(dir);
   console.log(`폴더를 아직 지우지 않음. 검사가 남아 있음(${why}). 본문을 받은 쪽이 ${read}곳 있어 결과를 낼 수 있음${next
-    ? `\n\n[다음 할 일] ${lost ? '구절은 더 고치지 않아도 됨. 원문에 없는 구절의 줄만 빼고 이어 가므로 그대로 실행함' : '앞의 check 가 청한 것을 하고 실행함'}: ${again}\n정말 이어 갈 수 없을 때만 clean 을 한 번 더 실행함. 그러면 가린 것이나 "조사 못 함" 이 넘길 글로 나오고, 부른 스킬은 그것으로 이어 감. 부른 스킬까지 멈추지 않음`
-    : `\n지금 그만두면 아래의 것이 빠진 글이 나감. 도구가 막혀 더 할 수 없을 때만 clean 을 다시 실행함\n\n마지막 check 가 청한 것(이미 했거나 할 수 없으면 맨 끝의 명령만 실행함. 못 한 것만 빼고 이어 감):\n${brief}`}`);
+    ? `\n\n[다음 할 일] ${lost ? '구절은 더 고치지 않아도 됨. 원문에 없는 구절의 줄만 빼고 이어 가므로 그대로 실행함' : '앞의 check 가 청한 것을 하고 실행함'}: ${again}\n정말 이어 갈 수 없을 때만 clean 을 한 번 더 실행함. 그러면 가린 것이나 "조사 못 함" 이 넘길 글로 나오고, 부른 스킬은 그것으로 이어 감. 부른 스킬까지 멈추지 않음\n${KEEP_DIR}`
+    : `\n지금 그만두면 아래의 것이 빠진 글이 나감${tried ? `\n더 할 수 없으면 이 명령 하나를 그대로 실행함(다시 돌려보내지 않고 글을 냄): ${command('finish', dir)}` : '. 도구가 막혀 더 할 수 없을 때만 clean 을 다시 실행함'}\n${KEEP_DIR}\n\n마지막 check 가 청한 것(이미 했거나 할 수 없으면 맨 끝의 명령만 실행함. 못 한 것만 빼고 이어 감):\n${brief}`}`);
   return true;
 }
 
@@ -1446,10 +1468,11 @@ function clean(dir, result) {
 }
 
 // 종료 코드. 인자가 틀리면 undefined
-function act(name, rest, args) {
+function act(name, rest, { args, out }) {
   const flags = args.some((a) => a.startsWith('--'));
   if (name === 'new') return start(args);
   if (args.some((a) => !a.trim())) return undefined; // new 가 실패해 폴더 이름이 빈 것. 그대로 두면 check 가 원문 대조 없이 지난다
+  if (name === 'finish' && args.length === 1 && !flags) return finish(args[0], out);
   if (name === 'check' && [1, 2].includes(args.length) && !flags) return check(...args.concat(undefined).slice(0, 2), rest.includes('--full'));
   if (name === 'fetch' && rest.length > 1) return get(...rest);
   if (name === 'read' && rest.length === 1) return read(rest[0]);
@@ -1457,13 +1480,21 @@ function act(name, rest, args) {
   return undefined;
 }
 
+// 스킬이 받은 --out 과 --no-questions 를 new 가 아니라 check 에 붙인 세션이 있었다(272r). 거절하자 결과를 둘 파일을 끝까지 알지 못했다
+function flagsOf(name, rest) {
+  const args = rest.filter((a) => a !== '--full'), at = ['check', 'finish'].includes(name) ? args.indexOf('--out') : -1, value = at < 0 ? '' : (args[at + 1] ?? '').trim();
+  const taken = value && !value.startsWith('--') ? args.filter((_, i) => i !== at && i !== at + 1) : args;
+  return { args: name === 'check' ? taken.filter((a) => a !== '--no-questions') : taken, out: taken === args ? undefined : path.resolve(value) };
+}
+
 function main([name, ...rest]) {
-  const args = rest.filter((a) => a !== '--full'), where = () => (name === 'check' && args[0] ? folderFor(...args) ?? path.dirname(args[0]) : args[0]);
+  const { args, out } = flagsOf(name, rest), where = () => (name === 'check' && args[0] ? folderFor(...args) ?? path.dirname(args[0]) : args[0]);
   let dir = where();
+  if (out && name === 'check' && dir) note(dir, { out });
   const before = nextIn(dir ?? ''); // clean 은 폴더를 지우고, check 는 앞의 폴더에서 물려받는다
   let code;
   try {
-    code = act(name, rest, args);
+    code = act(name, rest, { args, out });
     if (code === undefined) console.error(USAGE);
   } catch (e) {
     console.error(`lfm-report: ${e.message}`);

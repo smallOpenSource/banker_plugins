@@ -772,13 +772,13 @@ class Cli(unittest.TestCase):
         self.assertEqual(set(comp.VERSIONS), {"Pillow", "numpy"})
         tools = {"ffmpeg": "8.1", **comp.VERSIONS}
         with mock.patch.object(emg, "HERE", code):
-            before = emg._output_key(project, plan, tools)
+            before = emg._parts(project, plan, tools)
             for name in tools:
-                other = emg._output_key(project, plan, {**tools, name: "0"})
+                other = emg._parts(project, plan, {**tools, name: "0"})
                 self.assertNotEqual(before, other, name)
             for path in sorted(code.glob("emg*.py")):
                 path.write_bytes(path.read_bytes() + b"#")
-                after = emg._output_key(project, plan, tools)
+                after = emg._parts(project, plan, tools)
                 same = path.name == "emg_blend.py"
                 self.assertEqual(before == after, same, path.name)
                 before = after
@@ -1580,6 +1580,7 @@ class Cli(unittest.TestCase):
         self.assertRegex(section(skill, "런타임"), "request_user_input")
         self.assertIn("`run_in_background: false`", section(skill, "절차"))
         self.assertRegex(section(skill, "절차"), "화면의 글자를 바꾸면 .*`alt`")
+        self.assertRegex(section(skill, "절차"), "요청한 것만 고친다.*요청 밖의 것을 짚으면.*고치지 않고 끝 보고에 적어 사용자가 정하게")
         self.assertRegex(section(skill, "보고"), "`report <폴더> --verdict .*전부를 마지막 답에 그대로.*`마지막 답:` 줄만")
         self.assertTrue(emg.COPY.startswith("마지막 답:"))
         self.assertRegex(section(skill, "런타임"), "확인하는 에이전트 .*`general-purpose`.*읽기만 하는 유형은 쓰지 않음")
@@ -3728,7 +3729,7 @@ class Result(Cutting, unittest.TestCase):
             self.assertEqual((next(iter(report)), report["number"]), ("number", number))
             form = (root / "cache/check.md").read_text("utf-8")
             self.assertIn(f"\nAPPROVE, 결과 {number}, 재생 확인 <네 자리>, 대체 확인 <네 자리>, 못 본 항목: ", form)
-            for word in ("<폴더>", "<확인 폴더>", "<S>", "<결과 번호>", "```"):
+            for word in ("<폴더>", "<확인 폴더>", "<S>", "<결과 번호>", "<앞의 승인>", "```"):
                 self.assertNotIn(word, form)
             place = root.resolve().as_posix()
             room = json.loads((root / "cache/check-dir.json").read_text("utf-8"))["dir"]
@@ -4194,6 +4195,49 @@ class Hyper(unittest.TestCase):
                 self.assertIn("멈춤(3)", self.runs(3, "build", self.root))
                 self.assertEqual(before, hashes(self.root / "out"))
                 page.write_text(good, "utf-8")
+
+    def test_scope_after_approval(self):
+        """emg: 승인된 뒤 화면 글만 바뀐 build 는 판정의 범위를 check.md 에 적고, 처음과 장면이 바뀐 build 는 적지 않음"""
+        # 2026-12-30 세션: 요일 글자만 바꿔 달라는데, 확인자가 앞에서 승인된 상자의 자리로 REJECT 해 입체 층을 다시 그림
+        page, form = self.root / "screens/main/index.html", self.root / "cache/check.md"
+
+        def judged(word, unseen="없음"):
+            """새로 build 하고 판정을 준다. (check.md 의 범위, 결과 번호, report 의 글)."""
+            text = self.runs(0, "build", self.root)
+            number = re.search(r"비어 있음\. 결과 (\w{8}) ", text)[1]
+            told = re.search(r"\n앞의 결과 (\w{8}) .*이번에 바뀐 것: (.*)\.\n그래서 REJECT 의 까닭은", form.read_text("utf-8"))
+            line = Result.said(word, number, unseen)
+            return told and told.groups(), number, inside("report", self.root, "--verdict", line)[1].splitlines()
+
+        def words(old, new):
+            text = page.read_text("utf-8")
+            self.assertIn(old, text)
+            page.write_text(text.replace(old, new), "utf-8")
+
+        scope, _, said = judged("REJECT")
+        self.assertEqual((scope, said[-1]), (None, emg.CHECK_LEFT), "처음 build")
+        words("이번 주", "지난 주")
+        self.assertIsNone(judged("APPROVE", "재생")[0], "승인된 적이 없음")
+        words("지난 주", "다음 주")
+        scope, first, said = judged("APPROVE")
+        self.assertEqual((scope, said[-1]), (None, emg.COPY), "못 본 것이 남은 승인은 세지 않음")
+        words("다음 주", "이번 달")
+        self.called("blender")
+        scope, _, said = judged("REJECT")
+        self.assertEqual(scope, (first, "화면 main"))
+        self.assertNotIn("render", " ".join(self.called("blender")))
+        self.assertEqual((said[0], said[-1]), (f"editable-motion-graphic 미완료: {emg.REJECTED}", emg.KEPT_REJECT))
+        scope, second, said = judged("APPROVE")
+        self.assertEqual((scope, said[-1]), ((first, "화면 main"), emg.COPY + emg.KEPT_COPY))
+        self.edit(alt="다른 글")
+        scope, third, _ = judged("APPROVE")
+        self.assertEqual(scope, (second, "없거나 페이지의 대체 글과 재생 코드"))
+        self.assertNotEqual(second, third)
+        words("이번 달", "올해")
+        params = json.loads((self.root / "project.json").read_text("utf-8"))["params"]
+        self.edit(params={**params, "ball": "#00ff00"})
+        scope, _, said = judged("REJECT")
+        self.assertEqual((scope, said[-1]), (None, emg.CHECK_LEFT), "장면이 바뀜")
 
     def test_png_screens_need_no_hyperframes(self):
         """화면이 모두 PNG 이면 HyperFrames, node, ffprobe 가 없어도 된다."""

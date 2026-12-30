@@ -15,6 +15,7 @@ import { matchWhy, sayWhy, splitWhy, whyWrong } from "./quoted-notes.mjs";
 import { hasRun, saysRan } from "./ran-it.mjs";
 import { isSameClaim } from "./refuted-before.mjs";
 import { enclosing, isCode } from "./source-code.mjs";
+import { settled, staleWhys } from "./stale-why.mjs";
 import { parseVotes, render, renderOffline, reviewClaims, reviewFinish, reviewOffline } from "./research-report.mjs";
 
 for (const k of ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]) delete process.env[k]; // 시험을 돌리는 세션의 기록이 섞이지 않게
@@ -1994,4 +1995,86 @@ test("PR 이나 이슈의 상태를 말하는 주장인지: 다른 것이 닫히
   const isState = (claim) => stateSources({ claim, sources: [] }) !== null;
   for (const s of [TIED, "이슈 #64016 은 PR #64698 로 고쳐져 닫혔다", "nodejs/node#64698 은 2026-08-20 에 머지됐다", "The pull request was closed without being merged", "Issue 64016 is closed", "PR #64017 은 대기 계산을 고친다. 병합되지 않고 닫혔다", "이슈는 닫힘"]) assert.equal(isState(s), true, s);
   for (const s of ["파일 핸들이 닫힌 뒤에만 지워진다", "rmSync on a closed file throws EBADF", "이슈 #64016 은 파일 핸들이 닫힌 뒤에도 실패한다는 보고다", "이슈 #64016 은 닫힌 파일 핸들에서 난다", "PR #5 는 closed file 에서 던지는 오류를 바꿨다", "The issue says the handle is closed too late", "PR #5 는 두 목록을 병합하는 함수를 더했다", "PR #5 는 나머지 오류도 다시 시도하게 한다", "PR #64698 이 대기 계산을 고쳤다", "두 가지가 병합됐다"]) assert.equal(isState(s), false, s);
+});
+
+// ---------- 글자 \n 으로 적은 줄바꿈 ----------
+
+// 2026-12-30 macOS Codex 세션(272mx)의 값. 검증자가 줄바꿈을 글자 \n 으로 적은 대목이 모두 "받은 원문에 없는 대목임" 이 되었다
+const LOOP = "    while (maxRetries >= 0) {\n      if (recursive) {\n        std::filesystem::remove_all(file_path, error);\n      } else {\n        std::filesystem::remove(file_path, error);\n      }";
+const TYPED = String.raw`while (maxRetries >= 0) {\n if (recursive) {\n std::filesystem::remove_all(file_path, error);\n } else {\n std::filesystem::remove(file_path, error);\n }`;
+const IGNORED = String.raw`This option is ignored if the recursive\noption is not true. Default: 0.`;
+test("대목의 대조: 줄바꿈을 글자 \\n 으로 적어도 받은 쪽에 있으면 같음. 없는 말은 그대로 없음", () => session((s) => {
+  const code = `${LONG}\nstatic void RmSync() {\n${LOOP}\n  printf("done\\n");\n  return;\n}\n`;
+  keep(s.dir, FS, `${LONG}\n${FS_TEXT}`); keep(s.dir, NODE_FILE, code);
+  const judge = (tail) => { const { why, quotes } = splitWhy(`다름. 원문: ${tail}`), dirs = { dir: s.dir, others: [] }; return { said: sayWhy({ why, quotes: matchWhy(dirs, quotes) }), wrong: whyWrong(dirs, { id: "C-1", quotes }) }; };
+  const own = String.raw`printf(done\n);`, both = String.raw`printf(done\n);\n return;`, joined = `"${IGNORED}" 와 "${String.raw`EPERM error is encountered, Node.js will retry the operation with a linear\nbackoff wait`}" ${FS}`;
+  for (const tail of [`"${IGNORED}" ${FS} / "${TYPED}" ${NODE_FILE}`, joined, `"${own}" ${NODE_FILE}`, `"${both}" ${NODE_FILE}`]) assert.deepEqual(judge(tail), { said: `다름. 원문 대목: ${tail}`, wrong: [] }, tail);
+  assert.match(judge(`"${IGNORED.replace("Default: 0", "Default: 7")}" ${FS}`).said, /\(받은 원문에 없는 대목임\)$/);
+  assert.match(judge(`"${TYPED.replace("remove_all", "remove_tree")}" ${NODE_FILE}`).wrong.join(), /^C-1: 받은 원문에 없는 대목임: /);
+  // 검증자에게 보일 둘러싼 함수도 찾음
+  assert.match(enclosing(code, TYPED)?.text ?? "", /^static void RmSync\(\) \{\n[^]*remove_all/);
+}));
+test("확신의 상한: 글자 \\n 뒤에 붙은 이름과 상태도 대목의 말로 셈", () => {
+  const claim = { claim: "retryDelay 만큼 기다린다", sources: [{ url: FS, quote: String.raw`linear\nretryDelay milliseconds` }, { url: NODE_FILE, quote: "Sleep(i * retryDelay);" }] };
+  assert.equal(isBackedTwice(claim, ""), true);
+  assert.equal(stateSources({ claim: "PR #64017 은 닫혔다", sources: [{ url: "https://github.com/nodejs/node/pull/64017", quote: String.raw`#64017\nclosed` }] }), 1);
+});
+
+// ---------- 표를 받기 전에 적은 까닭 ----------
+
+// 2026-12-31 Windows 세션(274w)의 값. 폐기된 C-5 와 같은 말이 "확인하지 못한 것" 의 까닭으로 보고서에 실렸다
+const V20 = "https://raw.githubusercontent.com/nodejs/node/v20.x/lib/internal/fs/rimraf.js", C5 = { id: "C-5", claim: "Node 20.x 의 `lib/internal/fs/rimraf.js` 도 동기 삭제(`_rmdirSync`)에서 EBUSY 를 재시도 대상으로 넣고, 재시도 사이에 `retryDelay` 에 비례해 잠시 기다린다.", sources: [{ url: V20, quote: "retryErrorCodes" }] };
+const RMDIR = "Node 20 의 rmdirSync 가 EBUSY 를 재시도하지 않아 디렉터리에는 maxRetries 가 안 먹는다는 보고", CLASH = "v20.x 의 rimraf.js 를 열어 보니 EBUSY 를 재시도 대상에 넣어 이 보고와 어긋남";
+test("확인하지 못한 까닭: 폐기된 주장의 출처를 두고 한 판정만 짚음. 읽지 못한 까닭과 다른 자료의 말은 두고, 남으면 그 주장의 번호로 바꿈", () => {
+  const of = (why, text = RMDIR) => staleWhys([{ text, why }], [C5], {});
+  assert.deepEqual(of(`검색 요약에서만 봄. ${CLASH}. 이 보고의 원문은 찾지 못함`).map((r) => [r.at, r.ids]), [[0, ["C-5"]]]);
+  assert.ok(of(CLASH)[0].say.startsWith(`unverified 1번째: 폐기된 주장 C-5 의 출처를 두고 판정을 적음: "${CLASH}"`));
+  for (const why of [`${V20} 의 말과 다름`, "rimraf.js 는 EBUSY 를 다시 시도함"]) assert.equal(of(why).length, 1, why);
+  assert.equal(of("그 파일과 어긋남", "rimraf.js 가 EBUSY 를 다시 시도하는지").length, 1, "주장의 글이 그 파일을 말함");
+  for (const why of [`${V20} 이 잘려 그 대목이 없음`, `본문이 잘림. ${V20}`, "rimraf.js 를 열었으나 EBUSY 의 동작은 확인하지 못함", "rimraf.js 의 말과 일치하는지 확인하지 못함", "인용은 rimraf.js 의 머리 부분임", "문서와 어긋남", "old-rimraf.js 와 어긋남", "검색 요약에서만 봄"]) assert.deepEqual(of(why), [], why);
+  assert.deepEqual(staleWhys([{ text: RMDIR, why: CLASH }], [], {}), [], "폐기된 주장이 없음");
+  const all = [{ text: "가", why: "잘림" }, { text: RMDIR, why: CLASH }];
+  assert.deepEqual(settled(all, staleWhys(all, [C5], {})), [all[0], { text: RMDIR, why: "폐기된 주장 C-5 참조" }]);
+});
+// 같은 날 Rocky 8 세션(274r)의 값. 넣은 검색은 "Node.js fs.rmSync ..." 하나뿐이었다
+test("확인하지 못한 까닭: 따옴표로 적은 검색어가 기록에 없으면 짚음. 넣은 검색, 결과의 제목, 읽지 못한 기록은 두고, 남으면 기록이 없다고 덧붙임", () => {
+  const home = mkdtempSync(join(tmpdir(), "stale-why-")), log = join(home, "projects", "p", "s1.jsonl"), env = { CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: "s1" };
+  const write = (...rows) => writeFileSync(log, rows.map(([id, name, input, content]) => [{ type: "tool_use", id, name, input }, { type: "tool_result", tool_use_id: id, content }].map((c) => JSON.stringify({ message: { content: [c] } })).join("\n")).join("\n"));
+  const of = (why, e = env) => staleWhys([{ text: "Node 24 에서 대기가 없다는 보고", why }], [], e), MADE_UP = "검색 요약 'Node 24 rmSync maxRetries Windows' 에서만 나온 주장";
+  const asked = ["t1", "WebSearch", { query: "Node.js fs.rmSync maxRetries retryDelay Windows EBUSY EPERM" }, "Title: Fix rmSync backoff on Windows"];
+  try {
+    mkdirSync(dirname(log), { recursive: true });
+    write(asked, ["t2", "Bash", { command: "node research-report.mjs check /t/research.json" }, `unverified 1번째: 열지 않은 자료임 (${MADE_UP})`]);
+    const rows = of(MADE_UP);
+    assert.deepEqual(rows.map((r) => r.queries), [["Node 24 rmSync maxRetries Windows"]], "이 세션이 적은 글을 되비춘 출력은 기록이 아님");
+    assert.match(rows[0].say, /이 세션의 기록에 없는 검색어를 적음: "Node 24 rmSync maxRetries Windows"/);
+    assert.equal(settled([{ text: "가", why: `${MADE_UP}.` }], rows)[0].why, `${MADE_UP} (이 세션의 기록에서 "Node 24 rmSync maxRetries Windows" 검색을 찾지 못함)`);
+    for (const why of ['"rmSync retryDelay Windows" 로 검색했으나 없음', "검색 결과 'Fix rmSync backoff on Windows' 를 열지 못함", "`maxRetries` 검색에서만 봄", "'Node 24 rmSync' 로 검색하지 않음"]) assert.deepEqual(of(why), [], why);
+    assert.deepEqual(of(MADE_UP, {}), [], "기록을 읽지 못함");
+    write(["t1", "Read", { file_path: "/a" }, "x"]);
+    assert.deepEqual(of(MADE_UP), [], "기록에 검색이 하나도 없음");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+test("확인하지 못한 까닭: 표를 센 뒤 마무리와 함께 한 번만 고치게 함. 고치면 그대로 싣고, 그대로 두면 스크립트가 바꿈", () => {
+  const CLASHED = "검색 요약을 보고 연 node_file.cc 는 maxRetries 를 보므로 이 보고와 어긋남", after = (why) => {
+    let out;
+    session((s) => {
+      askRound(s, { "C-2": WITH_N, "C-1": BUNDLED }, [kept3("C-2"), refuted12("C-1")]);
+      const put = (w) => s.put("research.json", { ...JSON.parse(readFileSync(s.file, "utf8")), unverified: [{ text: RMDIR, why: w }] });
+      put(CLASHED);
+      const first = s.check();
+      assert.equal(first.status, 1);
+      assert.ok(first.out.includes(`unverified 1번째: 폐기된 주장 C-1 의 출처를 두고 판정을 적음: "${CLASHED}"`) && /finish\.json 에 아래 꼴로/.test(first.out) && first.out.includes(`${s.file} 에서 "why" 만 고침`), first.out);
+      put(why);
+      s.put("finish.json", finish22(["C-2"]));
+      const done = s.check();
+      assert.equal(done.status, 0, done.out);
+      out = done.out;
+    });
+    return out;
+  };
+  const left = after(CLASHED), fixed = after("그 보고의 원문을 찾지 못함");
+  assert.ok(left.includes(`\n- ${RMDIR}: 폐기된 주장 C-1 참조\n`) && !left.includes("이 보고와 어긋남"), left);
+  assert.match(left, /스크립트가 정함: "unverified" 의 까닭 1줄\./);
+  assert.ok(fixed.includes(`\n- ${RMDIR}: 그 보고의 원문을 찾지 못함\n`) && !fixed.includes("스크립트가 정함"), fixed);
 });

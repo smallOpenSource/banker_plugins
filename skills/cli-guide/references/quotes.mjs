@@ -99,3 +99,15 @@ export function scan(body, shell) {
 }
 
 export const quoteStates = (body, shell) => scan(body, shell).states;
+
+// 앞에 붙는 것(sudo -u 이름, 변수=값)과 컨테이너 안에서 셸을 부르는 꼴까지. 낱말 ssh 를 아무 데서나 찾으면 grep ssh 도 걸림
+const INNER = /^\s*(?:(?:sudo|nohup|time|exec|env)\s+(?:-[ugCDhpRTU]\s+\S+\s+|-\S+\s+)*|\w+=\S*\s+)*(?:(?:\S*\/)?ssh|(?:(?:docker|podman|nerdctl|kubectl|oc)\b.*?\s(?:exec|run)\s.*?\s)?(?:\S*\/)?(?:ba|z|da)?sh\s+-\w*c|su\b.*\s-c|cmd(?:\.exe)?\s+\/c|(?:powershell|pwsh)\b.*\s-c\w*)\s/i;
+
+// 바깥 큰따옴표의 글이 안쪽 셸로 넘어가는데, 값을 안에서 \" 로 한 번 더 감싸지 않음
+export function reachesInner(body, { states, froms }, at) {
+  const from = froms[at], bareAt = (i) => states[i] === '' && froms[i] === from;
+  let outside = '', open = from;
+  for (let i = from; i < at; i++) if (bareAt(i)) { outside += body[i]; open = i; }
+  const command = outside.split(/;|&&|\|\|?|(?<!\\)\n/).at(-1);
+  return INNER.test(command) && (body.slice(open, at).match(/\\"/g) ?? []).length % 2 === 0;
+}

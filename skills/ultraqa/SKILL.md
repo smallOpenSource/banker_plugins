@@ -57,6 +57,9 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - `status` 는 `pass`, `fail`, `blocked`, `excluded` 가운데 하나다. `excluded` 는 `excludeReason` 을 둔다.
 - `pass` 는 `evidenceRef` 에 이번 순환에 그 행을 돌린 `scenario-<번호>` 기록 가운데 `pass` 인 것의 번호(`seq`)를 둔다. 그 기록은 그 시나리오의 이번 순환 마지막 기록이어야 한다(다시 돌려 실패했으면 앞선 통과는 근거가 아님).
 - 행의 하네스는 대상 저장소의 코드나 목표 명령을 실제로 실행한다. `sleep` 이나 이 스킬의 실행기만 재는 하네스는 어떤 저장소에서도 통과하므로 근거가 아니다. 저장소에 해당하는 것이 없는 분류는 까닭을 적어 `excluded` 로 둔다. 명령과 하네스에 저장소의 파일도 목표 명령도 없으면 `row` 가 `untouched` 로 표시하고 COMPLETE 를 막는다. 실제로 실행하는데도 표시되면 실행하는 파일의 경로를 `touches` 에 적는다.
+- 하네스는 `expected` 의 신호를 직접 재어 `UQA-SEEN want=<기대 신호> | got=<잰 값>` 한 줄로 찍고, 두 값이 같을 때만 0 으로 끝낸다(아래 "하네스의 꼴"). 전제(예: 시험 0개 실행)가 일어나지 않았거나 안쪽 명령이 불러오기에 실패하면 0 이 아닌 값으로 끝낸다. 마지막에 조건 없는 `exit 0` 을 두지 않는다.
+- `row` 는 `pass` 행의 기록 출력에서 그 줄을 읽는다. 줄이 없거나, 두 값이 다르거나, `got` 이 하네스에 적힌 글자 그대로면 그 행을 `blocked` 로 적고 `todo` 로 까닭을 알린다. 하네스를 고쳐 다시 돌리고 행을 다시 쓴다. 두 번 고쳐도 같으면 `blocked` 로 둔다. 목표 명령을 글자 그대로 돌린 기록에는 이 줄이 없어도 된다.
+- `node --test` 에는 폴더(`test/`)가 아니라 시험 파일의 경로를 준다. Node 22 와 24 는 폴더를 모듈로 불러 실패하고, Node 20 은 glob 을 펼치지 않는다.
 - 행마다 자기 시나리오를 돌린다. 한 기록을 두 행 이상이 근거로 들 수 없다(시나리오 하나로 여러 분류를 덮지 않음).
 - 목표 게이트의 기록, 실패한 기록, 지난 순환의 기록, 다른 행과 함께 든 기록은 근거가 아니다(`status` 의 `matrix` 가 `bad` 로 셈).
 - `class` 는 아래 9분류의 id, 또는 정상 경로 행의 `normal` 이다. 9분류마다 행이 하나 이상 있거나 까닭 있는 `excluded` 가 있어야 한다.
@@ -79,6 +82,16 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 - 임시 시험, 스크립트, 자료는 `<d>` 안에 만든다. 저장소 코드는 저장소 루트의 절대 경로로 불러온다(`<d>` 기준 상대 경로 금지).
 - 본문에 백틱, `${...}`, 셸 기호, 주입 문자열이 든 하네스는 셸 치환 없는 방법으로 쓴다(Write 도구, 따옴표 친 here-document 뒤 내용 확인).
+- 하네스의 꼴. 다른 언어로 써도 같은 줄을 찍는다.
+
+```js
+import { spawnSync } from "node:child_process";
+const r = spawnSync("node", ["bin/cli.mjs", "broken.json"], { cwd: "<저장소>", encoding: "utf8", timeout: 60000 });
+const want = "종료 2", got = `종료 ${r.status}`;
+console.log(`UQA-SEEN want=${want} | got=${got}`);
+process.exitCode = got === want ? 0 : 1;
+```
+
 - 하네스 준비 실패(불러오기 경로, 셸 치환, 환경 누수, 자료 구성)는 제품 결함으로 세지 않는다. 하네스 잔해로 따로 적고(`notes.md` 의 `harness`) 고친 뒤 다시 돌린다.
 - 하네스 안에서 `gate-evidence.mjs run` 을 `<d>` 로 다시 부르지 않는다. 그 기록이 이 실행의 증거에 섞인다. 시간 제한은 하네스 언어의 것(예: `spawnSync` 의 `timeout`)으로 건다.
 - 시작과 순환마다 `node '<R>/gate-evidence.mjs' fingerprint --cwd '<저장소>'` 로 작업 트리를 찍는다. 기준선보다 늘어난 추적하지 않는 파일은 하네스 잔해다.
@@ -128,7 +141,7 @@ node '<R>/uqa-run.mjs' cleanup --dir '<d>'
 |---|---|
 | `sameFailure` | 같은 실패 서명이 서로 다른 순환 3번 |
 | `maxCycles` | 5번째 순환을 넘음(`spent`). 앞 순환의 흔들림 재실행만 한 순환은 세지 않음 |
-| `matrix` | 9분류 가운데 행도 까닭 있는 제외도 없는 분류, 뺄 수 없는 네 분류의 행 없음(`missing`), 3번이 안 된 흔들림 행(`repeat`), 그 시나리오의 이번 순환 마지막 통과 기록을 근거로 들지 않은 `pass`, 다른 `pass` 행과 같은 기록을 든 `pass`, 저장소를 실행하지 않는 `pass`(`untouched`), 남은 `fail`, `blocked` |
+| `matrix` | 9분류 가운데 행도 까닭 있는 제외도 없는 분류, 뺄 수 없는 네 분류의 행 없음(`missing`), 3번이 안 된 흔들림 행(`repeat`), 그 시나리오의 이번 순환 마지막 통과 기록을 근거로 들지 않은 `pass`, 다른 `pass` 행과 같은 기록을 든 `pass`, 저장소를 실행하지 않는 `pass`(`untouched`), 남은 `fail`, `blocked`(신호를 보지 못한 행도) |
 | `staleEvidence` | 목표 게이트의 마지막 기록이나 행이 근거로 든 기록의 작업 트리 지문이 지금과 다름, 돌리지 않은 목표 게이트 |
 | `gates` | 이번 순환 목표 게이트의 연언항 거짓(실패, 시간 초과, 흔들림, 기록 없음, git 없는 폴더의 기록 `unverifiable`). `interactive` 는 몰기 시나리오 기록 모두 |
 

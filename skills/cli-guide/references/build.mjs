@@ -50,7 +50,7 @@ function valueRows(doc) {
   const rows = Object.entries(doc.inputs).map(([k, d]) => [d.label, `\`${d.value}\``, [...new Set(all.filter((x) => usedIn(doc, k, x)).map((x) => expand(doc, bare(at(x)))))].join(', '), alongside(doc, d)]);
   if (!rows.length) return [];
   const table = [['바꿀 값', '지금 값', '값이 든 단계', '함께 볼 것'], ['---', '---', '---', '---'], ...rows].map((r) => `| ${r.map(cell).join(' | ')} |`);
-  return ['', '값을 바꾸면 적힌 단계의 명령과 정상 글을 모두 고침. `<이름>` 은 채워야 하는 값. HTML 판에서는 입력란 한 곳만 고침', '', ...table];
+  return ['', '이 파일에서는 값이 저절로 바뀌지 않음. 다른 값을 쓰려면 적힌 단계의 명령과 정상 글을 읽는 사람이 직접 모두 고침. `<이름>` 은 채워야 하는 값. HTML 판에서는 입력란 한 곳만 고치면 됨', '', ...table];
 }
 
 export function plainText(doc) {
@@ -64,6 +64,14 @@ export function plainText(doc) {
   });
   lines.splice(lines.findIndex((s) => s.startsWith('# ')) + 1, 0, ...valueRows(doc));
   return `${expand(doc, lines.join('\n')).replace(/\n+$/, '')}\n\n<!-- ${MARK} -->\n`;
+}
+
+// 검토자에게 줄 md. 고친 뒤 다시 만들지 않은 것을 읽히지 않게 함
+export function freshMd(dir, out) {
+  const doc = readGuide(dir), { errors } = checkGuide(doc), file = path.join(out ?? path.join(dir, 'out'), `${doc.id}.md`);
+  if (errors.length) throw new Fail(1, `원고에 고칠 것 ${errors.length}개`, 'check 로 목록을 보고 고침');
+  if (!fs.existsSync(file) || readText(file) !== plainText(doc)) throw new Fail(1, `md 가 없거나 지금 원고로 만든 것과 다름: ${file}`, 'build 를 다시 하고 review. build 에 --out 을 줬으면 같은 --out 을 줌');
+  return file;
 }
 
 export function build(dir, out) {

@@ -6,7 +6,7 @@ var CG_CHARS = '한글, 영문, 숫자, . _ + - @ 만';
 var CG_KINDS = {
   name: { re: '(?!\\.{1,2}$)(?![-@])' + CG_NAME, hint: CG_CHARS + '. - 나 @ 로 시작 안 됨', sample: 'sample-name' },
   file: { re: '(?![-@.])' + CG_NAME + '\\.[A-Za-z0-9]+', hint: '확장자가 있는 파일 이름. ' + CG_CHARS, sample: 'sample_1.zip' },
-  path: { re: '(?:\\/(?!\\.{1,2}(?:\\/|$))' + CG_NAME + ')+', hint: '/ 로 시작하는 경로. ' + CG_CHARS, sample: '/srv/sample' },
+  path: { re: '(?:~|[A-Za-z]:)?(?:\\/(?!\\.{1,2}(?:\\/|$))' + CG_NAME + ')+', hint: '/ 나 ~/ 나 C:/ 로 시작하는 경로. ' + CG_CHARS, sample: '/srv/sample' },
   win: { re: '[A-Za-z]:(?:\\\\(?!\\.{1,2}(?:\\\\|$))' + CG_NAME + ')+', hint: 'D:\\폴더 형식. ' + CG_CHARS, sample: 'E:\\sample' },
   url: { re: 'https?:\\/\\/[\\w.-]+(?::\\d{1,5})?(?:\\/[\\w.~+-]+)*\\/?', hint: 'http 로 시작하는 주소. 계정, 토큰, ? 뒤의 값은 넣지 않음', sample: 'https://sample.example.com:8443/app' },
   origin: { re: 'https?:\\/\\/[\\w.-]+(?::\\d{1,5})?', hint: 'http 로 시작하는 주소와 포트까지만', sample: 'https://sample.example.com:8443' },
@@ -39,13 +39,14 @@ function cgPortOk(v) {
   return !m || (+m[1] > 0 && +m[1] < 65536);
 }
 
-// spec: { kind } 또는 { re, hint }. 맞으면 빈 글, 틀리면 까닭
+// spec: { kind } 또는 { re, hint }. 맞으면 빈 글, 틀리면 까닭. flat 은 ~ 가 홈으로 안 풀리는 자리에 쓰인 path(tilde.mjs)
 function cgFault(spec, v) {
   var k = spec.kind ? CG_KINDS[spec.kind] : spec, ok = new RegExp('^(?:' + k.re + ')$').test(v);
   if (ok && !spec.kind) ok = !CG_UNSAFE.test(v);
   if (ok && spec.kind === 'port') ok = +v < 65536;
   if (ok) ok = cgPortOk(v);
   if (ok && spec.kind === 'repo') ok = !/^\.{0,2}$/.test(cgBase(v));
+  if (ok && spec.flat && v.charAt(0) === '~') return '이 문서의 명령에서는 ~ 가 홈으로 안 풀림. / 부터 적음';
   return ok ? '' : k.hint;
 }
 

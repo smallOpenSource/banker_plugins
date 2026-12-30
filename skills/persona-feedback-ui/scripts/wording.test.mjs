@@ -11,7 +11,7 @@ import { hashPath, nextPhase, readJson, readRun, sha256, updateRun, writeFileAto
 import { noteSlides, slidesLeft, slidesSeen } from './lib/look.mjs';
 import { linkPreviews } from './lib/preview.mjs';
 import { agreedTexts, cappedLines, insideWords, lateTexts, openWording, unagreedScreenTexts } from './lib/wording.mjs';
-import { removeTree } from './remove-tree.mjs';
+import { removeFile, removeTree } from './remove-tree.mjs';
 import { answer, change, item, lookAtSlides, pf, proposalRun } from './checkpoint-fixtures.mjs';
 
 const CONSENSUS = fileURLToPath(new URL('consensus.mjs', import.meta.url));
@@ -33,6 +33,21 @@ function round(dir, n, edits, { pass = 'wording', vote = 'accept', apply = true 
 }
 const slide = (more = {}) => ({ state: 'a', opinion: '', items: [], who: '', when: '', now: '단추에 저장이라고만 적음', head: '단추에 저장할 것을 적음', body: '나머지는 그대로 둠', cur: [], aft: [], aftBy: '', curSteps: [], aftSteps: [], ...more });
 const said = (more = {}) => slide({ opinion: 'O01', who: '사무원', when: '급하게 봄', now: '', ...more });
+test('three voters with the very same reasons go back once, then the round is taken as it is', async (t) => {
+  const dir = start(t, (f) => { f['items.json'].items[0].problem = ['무엇을 저장하는지에 대하여 알 수 없음']; }), at = (n) => join(dir, 'wording/round-01', n);
+  await fine(dir, 'extract');
+  round(dir, 1, [['저장하는지에 대하여', '저장하는지']], { apply: false }); // gives the candidates
+  removeFile(at('round.json'));
+  const [c] = readJson(at('candidates.json')).candidates, votes = (...whys) => whys.forEach((reason, i) => writeFileAtomic(at(`v${i + 1}.md`), `${JSON.stringify([{ id: c.id, vote: 'accept', preferredTo: c.to[0], reason }])}\nMODEL: claude-sonnet-4-5`));
+  votes('짧아짐', '짧아짐', '짧아지고 뜻이 같음');
+  assert.equal((await pf(dir, 'wording', 'tally', '--dry-run')).code, 0);
+  votes('짧아짐', '짧아짐', '짧아짐');
+  const back = await pf(dir, 'wording', 'tally', '--dry-run');
+  assert.equal(back.code, 1, back.out);
+  assert.match(back.err, /투표 좌석 3개의 까닭이 글자까지 같음: [^\n]*v1\.md, [^\n]*v3\.md\. 집계하지 않음\n할 일: [^\n]*글자 그대로 옮겨[^\n]*같은 명령을 다시 실행/);
+  assert.match(await fine(dir, 'tally', '--dry-run'), /dry run/);
+  assert.match(await fine(dir, 'tally'), /round 1: 1 new consensus/);
+});
 /** The slides of S01, looked at, which step 14 asks for. Their texts count as agreed unless `agreed` is false. */
 function withSlides(dir, slides = [slide()], agreed = true) {
   writeJson(join(dir, 'briefing/S01.json'), { schemaVersion: 1, slides });
@@ -116,7 +131,7 @@ test('on Codex the name that a seat gives is not shown, and only a model that th
   models('gpt-6.3-astra', { userModels: ['gpt-6.3-astra'] });
   assert.match(await fine(dir, 'merge'), /^proposer p1 \(gpt-6-luna, low\): 1 items\nproposer p2 \(gpt-6\.3-astra, low\)/);
   for (const name of ['gpt-6-terra', 'gpt-6.1-luna', 'session']) { models(name); await fine(dir, 'merge'); }
-  for (const v of ['v1', 'v2', 'v3']) writeFileAtomic(at('round-01', `${v}.md`), '[{"id":1,"vote":"accept","reason":"자연스러움"}]\n');
+  for (const v of ['v1', 'v2', 'v3']) writeFileAtomic(at('round-01', `${v}.md`), `[{"id":1,"vote":"accept","reason":"${v} 가 보기에 자연스러움"}]\n`);
   assert.match(await fine(dir, 'tally', '--dry-run'), /1 new consensus .*dry run/);
   assert.doesNotMatch(await fine(dir, 'tally'), /다음 단계|astra/);
   const again = await pf(dir, 'wording', 'merge');

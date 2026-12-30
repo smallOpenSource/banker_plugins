@@ -6,6 +6,11 @@
  *   touchesRepo(text, { repo, goals })     the text names a file of the repo, a goal gate's command or a project's runner
  *   harnessText(cmd, d)                    the command with the files of run folder d it leads to; null when it names d
  *                                          but no file is there any more (nothing to judge)
+ *
+ * And whether it saw what it was to see: a misleading-output row passed on a harness that failed on one sight only and
+ * ended every other way, its inner command not even loaded, with exit 0. So a harness prints what it measured,
+ *   UQA-SEEN want=<the signal expected> | got=<the value measured>
+ *   unseenWhy(output, source)              why the output shows no signal seen, or null; source is harnessText's
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -76,4 +81,14 @@ export function harnessText(cmd, d) {
     }
   }
   return !read.size && flat(cmd).includes(flat(d).trimEnd()) ? null : text;
+}
+
+const SEEN = /^[# \t]*UQA-SEEN want=(.*?) \| got=(.*)$/gm; // node:test's TAP puts "# " before what a test prints
+
+export function unseenWhy(output, source) {
+  const lines = [...String(output).matchAll(SEEN)].map(([line, want, got]) => ({ line: line.slice(line.indexOf("UQA-SEEN")).trim(), want: want.trim(), got: got.trim() }));
+  if (!lines.length) return "출력에 `UQA-SEEN want=<기대 신호> | got=<잰 값>` 줄이 없음";
+  const off = lines.find((l) => !l.want || l.want !== l.got);
+  if (off) return `기대와 잰 값이 다름: \`${off.line.slice(0, 200)}\``;
+  return lines.every((l) => source?.includes(l.line)) ? `got 이 잰 값이 아니라 하네스에 적힌 글자임: \`${lines[0].line.slice(0, 200)}\`` : null;
 }
