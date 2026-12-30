@@ -17,40 +17,19 @@ symbol/type/reference 기반 코드 탐색(grep 대체)을 위해 언어별 lang
 - **Claude Code (OMC)** - 네이티브 `lsp_*` MCP 도구(`lsp_servers`·`lsp_goto_definition`·`lsp_find_references`·`lsp_hover`·`lsp_document_symbols` 등) 또는 `typescript-lsp@claude-plugins-official` 플러그인이 **PATH 의 서버 바이너리를 직접 구동**한다. **브리지 불필요** → §6·§7-Codex 는 건너뛰고 §2~§5 설치 후 §7-Claude 만 수행.
 - **Codex (OMX)** - `codex-lsp-bridge` 를 `$CODEX_HOME/config.toml`(기본 `~/.codex/config.toml`)의 `[mcp_servers.lsp_bridge]` 에 등록해 `lsp_bridge` tool 로 노출. §2~§7 전부 수행.
 
-먼저 §0 에서 **어느 런타임인지 감지**하고 해당 경로만 실행한다(둘 다 있으면 둘 다).
+먼저 §0 에서 **어느 런타임인지 감지**하고 거기 나온 `할 일:` 의 절을 모두 한다(둘 다 있으면 둘 다).
 
 ## 0. 감지 (먼저, 추정 금지)
+프로젝트 폴더에서 이 한 줄을 그대로 돌린다. 볼 것을 골라 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다.
 ```bash
-[ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"; uname -m
-# 런타임
-command -v claude >/dev/null && echo "runtime: claude(OMC)" || echo "claude 없음"
-command -v codex  >/dev/null && echo "runtime: codex(OMX)"  || echo "codex 없음"
-# 선행 런타임 (§1 preflight 대상)
-command -v npm  >/dev/null && echo "npm=$(npm -v)"           || echo "npm 없음 → setup-node"
-command -v pipx >/dev/null && echo "pipx=$(pipx --version)"  || echo "pipx 없음 → setup-python"
-command -v java >/dev/null && java -version 2>&1 | head -1   || echo "java 없음 → setup-java"
-# 이미 설치된 서버
-for c in vtsls basedpyright-langserver ruff bash-language-server jdtls codex-lsp-bridge; do
-  command -v $c >/dev/null && echo "✓ $c" || echo "✗ $c"
-done
-# 프로젝트 언어 (--lang 미지정 시 이 결과로 선택). 표시 파일이 하나만 있어도 그 언어다
-has() { [ -n "$(find "$@" 2>/dev/null)" ]; }     # `ls a b` 는 하나라도 없으면 실패하므로 쓰지 않음
-has tsconfig.json package.json -maxdepth 0 && echo "lang: ts"
-{ has pyproject.toml setup.py -maxdepth 0 || has . -maxdepth 1 -name '*.py'; } && echo "lang: py"
-has . -maxdepth 1 -name '*.sh' && echo "lang: bash"
-has pom.xml build.gradle build.gradle.kts -maxdepth 0 && echo "lang: java"
-has src/main/resources -maxdepth 1 -name 'application.*' && echo "lang: spring"
+bash "<S>/scripts/detect.sh"
 ```
-> Windows(PowerShell): 명령은 `Get-Command claude,codex,npm,pipx,java -ErrorAction SilentlyContinue` 로 본다. jdtls 는 `jdtls.bat`. 언어는 아래 블록으로 본다(`Test-Path a, b` 는 참과 거짓의 목록을 내므로 `if` 에 그대로 넣으면 늘 참이다):
-
+Windows PowerShell 은 이 한 줄이다.
 ```powershell
-# 프로젝트 언어
-if ((Test-Path tsconfig.json, package.json) -contains $true) { 'lang: ts' }
-if ((Test-Path pyproject.toml, setup.py, *.py) -contains $true) { 'lang: py' }
-if (Test-Path *.sh) { 'lang: bash' }
-if ((Test-Path pom.xml, build.gradle, build.gradle.kts) -contains $true) { 'lang: java' }
-if (Test-Path src/main/resources/application.*) { 'lang: spring' }
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/detect.ps1"
 ```
+- 마지막의 `할 일:` 이 이번에 할 절이다. 다른 스킬(`setup-python` 등)을 부르고 돌아와도 남은 절을 이어서 한다.
+- 서버가 있었는지는 `답에 그대로 옮길 줄:` 의 글로만 답한다. 보지 않은 것을 없다고 적지 않는다.
 
 ### 네트워크 확인 (내려받기 전)
 
@@ -92,7 +71,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 ## 1. 사전요구(preflight)
 
-각 서버는 선행 런타임이 필요하다 - **없으면 먼저 해당 setup 스킬을 실행**(추정·강행 금지):
+2절에서 고른 서버와 브리지(Codex)에 필요한 런타임만 본다. **없으면 먼저 해당 setup 스킬을 실행**(추정·강행 금지). 고르지 않은 서버의 런타임은 갖추지 않는다. `uv` 는 pipx 를 깔 다른 길이 없을 때만 깐다:
 
 | 대상 | 필요 런타임 | 없을 때 |
 |---|---|---|
@@ -100,40 +79,50 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 | basedpyright·ruff (+ lsp-mcp 브리지도 pipx) | **Python/pipx** (3.8+) | `setup-python` 먼저 |
 | jdtls·Spring Boot LS | **JDK 21** (jdtls 는 21 필수) | `setup-java` 먼저 |
 
+npm, pipx, java 가 있는지는 0절이 이미 냈다. jdtls 나 Spring Boot LS 를 고른 때만 Java 의 판을 본다(21 미만이면 조용히 실패):
 ```bash
-command -v npm  >/dev/null || echo "npm 필요 → setup-node 실행 후 재시도"
-command -v pipx >/dev/null || echo "pipx 필요 → setup-python 실행 후 재시도"
-# jdtls 는 Java 21+ 필수 - 미만이면 조용히 실패
 java -version 2>&1 | grep -qE '"(2[1-9]|[3-9][0-9])' || echo "Java 21+ 아님 → setup-java 먼저(java/spring 스킵 가능)"
 ```
 
-## 2. 언어 선택
+## 2. 깔 서버 고르기
 
-`--lang ts,py,bash,java,spring` 로 명시. 없으면 §0 감지(프로젝트 언어), 그것도 없으면 **전체**.
-매핑: `ts`→§3(npm), `bash`→§3(npm), `py`→§4(pipx), `java`→§5(jdtls), `spring`→§5(jdtls+Spring LS).
-서버를 골라 말한 것(예: "ruff 와 bash 서버만")은 언어를 고른 것이다. Codex 에서 브리지(§6, §7-Codex)를 빼라는 뜻이 아니므로 그대로 한다. 브리지를 빼라고 직접 말했을 때만 뺀다.
+| 사용자의 말 | 깔 서버 |
+|---|---|
+| 서버 이름(예: "ruff 와 bash 서버만") | 말한 그 서버만. 같은 언어의 다른 서버로 넓히지 않는다 |
+| 언어(`--lang ts,py,bash,java,spring`) | 아래 표에서 그 언어의 서버 모두 |
+| 둘 다 없음 | 0절이 찾은 프로젝트 언어의 서버 모두. 찾은 언어가 없으면 **전체** |
+
+| 언어 | 서버 |
+|---|---|
+| `ts` | `vtsls`, `vscode-langservers-extracted`(§3) |
+| `bash` | `bash-language-server`(§3) |
+| `py` | `basedpyright`, `ruff`(§4) |
+| `java` | `jdtls`(§5) |
+| `spring` | `jdtls`, Spring Boot LS(§5) |
+
+서버를 골라 말한 것은 Codex 에서 브리지(§6, §7-Codex)를 빼라는 뜻이 아니므로 그대로 한다. 브리지를 빼라고 직접 말했을 때만 뺀다. 고르지 않은 서버가 없어 브리지에 닿지 않는 파일 종류가 있어도 더 깔지 않는다. 검증 절의 `bridge-check` 가 낸 줄로 알리기만 한다.
 
 ## 3. npm 서버 (ts·bash - Node 필요)
+2절에서 고른 서버의 줄만 친다.
 ```bash
-npm install -g \
-  @vtsls/language-server \
-  vscode-langservers-extracted \
-  bash-language-server
-for c in vtsls bash-language-server; do command -v $c >/dev/null && echo "✓ $c" || echo "✗ $c"; done
+npm install -g bash-language-server
+npm install -g @vtsls/language-server
+npm install -g vscode-langservers-extracted
 ```
 - `@vtsls/language-server`→`vtsls`(TS/JS), `vscode-langservers-extracted`→JSON/CSS/HTML/ESLint 서버, `bash-language-server`→shell.
 - 전역 설치 권한 필요 - **`sudo npm -g` 금지**(nvm/prefix 는 `setup-node` 참조).
 
 ## 4. pipx 서버 (py - Python 필요)
+2절에서 고른 서버의 줄만 친다.
 ```bash
-pipx install basedpyright     # → basedpyright-langserver (타입체커 LSP)
 pipx install ruff             # → ruff (formatter/linter + `ruff server` LSP)
-for c in basedpyright-langserver ruff; do command -v $c >/dev/null && echo "✓ $c" || echo "✗ $c"; done
+pipx install basedpyright     # → basedpyright-langserver (타입체커 LSP)
 ```
 - pipx 격리 설치 → shebang 고정이라 시스템 Python 변경에 영향 없음.
-- pipx 가 없거나 설치를 거부하는데(예: 홈이나 그 위 폴더가 그룹 쓰기 가능) `uv` 가 있으면 `uv tool install basedpyright`, `uv tool install ruff` 로 설치한다. 같은 격리 설치이고 자리도 `~/.local/bin` 이다. pipx 를 맞추려고 폴더 권한을 바꾸지 않는다.
+- pipx 가 없거나 설치를 거부하는데(예: 홈이나 그 위 폴더가 그룹 쓰기 가능) `uv` 가 있으면 고른 서버를 `uv tool install ruff`, `uv tool install basedpyright` 로 설치한다. 같은 격리 설치이고 자리도 `~/.local/bin` 이다. pipx 를 맞추려고 폴더 권한을 바꾸지 않는다.
 
 ## 5. jdtls + Spring Boot LS (java·spring - JDK 21 필요)
+둘 가운데 2절에서 고른 것만 깐다.
 
 **jdtls (Java LSP)** - Java 21 로 뜨는 가장 새 판 1.61.0. 1.62.0 부터와 최신 스냅샷은 Java 25 가 있어야 뜬다(2026-12-25 Java 21 로 실측: 1.60.0, 1.61.0 은 심볼을 답하고 1.62.0, 1.63.0, 1.64.0, 스냅샷 1.65.0 은 시작하다 끝남). `bin/jdtls` 의 Java 판 확인은 21 까지만 봐서 까닭을 말해 주지 않는다:
 ```bash
@@ -191,7 +180,7 @@ pipx install --editable ~/.local/src/lsp-mcp     # → ~/.local/bin/codex-lsp-br
 which codex-lsp-bridge && codex-lsp-bridge --help | head -5
 ```
 
-**브리지에 Java/Spring 서버 등록** - `config/default.toml` 에 `[servers.java]`/`[servers.spring-boot-properties]` append. **idempotent guard 필수**: 두 번 실행하면 중복 선언 → TOML 파싱 실패 → `codex-lsp-bridge` 즉사 → `MCP client for 'lsp_bridge' failed to start`. 기본 default.toml 에 이미 있는 서버(py/ts 등)는 그대로 두고 java/spring 만 추가(ts 와 bash 는 아래 '브리지 고침'):
+**브리지에 Java/Spring 서버 등록**(jdtls 나 Spring Boot LS 를 고른 때만) - `config/default.toml` 에 `[servers.java]`/`[servers.spring-boot-properties]` append. **idempotent guard 필수**: 두 번 실행하면 중복 선언 → TOML 파싱 실패 → `codex-lsp-bridge` 즉사 → `MCP client for 'lsp_bridge' failed to start`. 기본 default.toml 에 이미 있는 서버(py/ts 등)는 그대로 두고 java/spring 만 추가(ts 와 bash 는 아래 '브리지 고침'):
 ```bash
 cd ~/.local/src/lsp-mcp
 cp -n config/default.toml config/default.toml.bak    # 최초 1회만 백업
@@ -333,15 +322,17 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   #
 
 ## 검증 (보고 의무)
 
-**존재 ≠ 동작** - 각 서버가 실제 응답하는지까지 확인:
+**존재 ≠ 동작** - 고른 서버마다 판과 실제 응답을 확인한다. 판은 고른 서버의 줄만 친다:
 ```bash
+ruff --version
 basedpyright --version                               # CLI 로 버전 확인(langserver 는 stdio 서버라 --version 없음)
-command -v basedpyright-langserver >/dev/null && echo "✓ basedpyright-langserver"
 vtsls --version
 bash-language-server --version
-ruff --version
+npm ls -g vscode-langservers-extracted
 which jdtls && ls ~/.local/jdtls/plugins | grep '^org.eclipse.jdt.ls.core_'   # 판은 파일 이름으로 봄. jdtls 에 --version 을 주면 서버가 떠서 끝나지 않음(실측)
-bash "<S>/scripts/server-check.sh"     # 깔린 서버를 하나씩 띄워 initialize 에 답하는지 봄(두 런타임 모두)
+```
+```bash
+bash "<S>/scripts/server-check.sh" <고른 서버들>     # 하나씩 띄워 initialize 에 답하는지 봄(두 런타임 모두). 이름: ruff basedpyright-langserver vtsls bash-language-server jdtls
 # Codex 만:
 codex-lsp-bridge --help | head -3
 grep -q 'lsp_bridge' "${CODEX_HOME:-$HOME/.codex}/config.toml" && echo "✓ config.toml lsp_bridge" || echo "✗ 미등록"
@@ -350,21 +341,21 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   #
 # Claude 만: lsp_servers 도구로 인식 서버 나열
 ```
 
-`<S>` 는 이 스킬 폴더의 절대 경로다. Windows PowerShell 에서는 `--version` 네 줄과 아래 줄을 친다(Git Bash 는 위의 `server-check.sh` 가 같은 파일을 부른다):
+`<S>` 는 이 스킬 폴더의 절대 경로다. Windows PowerShell 에서는 위의 고른 `--version` 줄과 아래 줄을 친다(Git Bash 는 위의 `server-check.sh` 가 같은 파일을 부른다):
 ```powershell
-[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/server-check.ps1"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/server-check.ps1" <고른 서버들>
 ```
-- 이번에 깐 서버의 이름을 뒤에 붙이면(예: `vtsls ruff`) 그것만 보고, PATH 에 없으면 실패로 끝난다. 답을 받으면 바로 끝낸다. 답이 없을 때의 제한은 서버마다 30초, jdtls 는 120초다. 도구의 시간 제한을 300초로 준다.
+- 준 이름이 PATH 에 없으면 실패로 끝난다. `vscode-langservers-extracted` 와 Spring Boot LS 는 보지 못하므로 이름을 주지 않는다(Spring 은 아래 `bridge-check` 로만 봄). 답을 받으면 바로 끝낸다. 답이 없을 때의 제한은 서버마다 30초, jdtls 는 120초다. 도구의 시간 제한을 300초로 준다.
 - `✗` 인 서버는 깔렸다고만 적고 된다고 적지 않는다. 그 줄의 까닭을 보고에 옮긴다.
 
-Codex 는 브리지가 서버를 실제로 띄워 답을 받는지까지 본다. 깐 서버마다 그 언어의 파일 하나씩을 절대 경로로 준다(파일을 바꾸지 않음, 파이썬 3.11 이상). 도구의 시간 제한을 600초로 준다.
+Codex 는 브리지가 서버를 실제로 띄워 답을 받는지까지 본다. 브리지가 부르는 깐 서버마다 그 언어의 파일 하나씩을 절대 경로로 준다(`ruff` 만 골랐으면 `.py` 는 주지 않음)(파일을 바꾸지 않음, 파이썬 3.11 이상). 도구의 시간 제한을 600초로 준다.
 ```bash
 PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
 "$PY" -B "<S>/scripts/bridge-check.py" <절대 경로의 파일들>     # 예: .../app.py .../run.sh .../a.ts .../Foo.java .../application.yml
 ```
 Windows PowerShell 은 `[Console]::OutputEncoding = [Text.Encoding]::UTF8; python -B "<S>/scripts/bridge-check.py" <절대 경로의 파일들>` 이다.
 - 브리지에 연결됐는지는 이 명령이 낸 `답에 그대로 옮길 줄:` 대로만 적는다. "두 서버를 연결함" 처럼 묶지 않는다. 뒤의 물음에 답할 때도 같다. 위의 `server-check` 는 서버를 직접 띄운 것이라 브리지 연결의 근거가 아니다.
-- 브리지의 `[servers.python]` 은 `basedpyright-langserver` 를 부른다. `ruff` 만 깔면 `.py` 는 `lsp_bridge` 에 연결되지 않는다.
+- 브리지의 `[servers.python]` 은 `basedpyright-langserver` 를 부른다. `ruff` 만 깔면 `.py` 는 `lsp_bridge` 에 연결되지 않는다. 실패가 아니라 고른 대로 된 것이므로 `basedpyright` 를 더 깔지 않고, 위 명령이 낸 줄(원하면 칠 명령이 들어 있음)만 답에 옮긴다.
 - Spring 은 `application.yml` 의 심볼이 늘 `list(len=0)` 이다(실측). 문법이 틀린 yml 을 브리지의 `wait_for_diagnostics` 로 물어 `YAML_SYNTAX_ERROR` 가 나오면 서버가 실제로 읽은 것이다. 브리지는 Java 클래스패스를 넘기지 않으므로 속성 이름의 완성과 설명은 나오지 않는다.
 4-field 보고: **변경**(설치 서버·브리지·config 배선) / **Evidence**(위 --version·valid 출력) / **검증**(각 서버 응답 + 브리지·config TOML valid + 런타임 인식) / **Unknown**(네트워크 차단으로 미설치·JDK 21 부재로 java/spring 스킵, Claude Code 의 서버 인식 미확인, Codex 의 lsp_bridge 미등록, 지우지 못해 남은 임시 폴더의 경로 등).
 
@@ -379,4 +370,4 @@ Windows PowerShell 은 `[Console]::OutputEncoding = [Text.Encoding]::UTF8; pytho
 - **PATH 미반영** - `~/.local/bin`·`~/.local/jdtls/bin` 이 PATH 에 없으면 서버 미인식 → 새 셸/`source ~/.bashrc` 또는 절대경로(Claude 는 `lsp_servers` 로 재확인).
 - **config 전체 덮어쓰기 금지** - Codex `config.toml` 은 반드시 replace-or-append(§7-Codex)로 patch - OMX 가 배포한 다른 MCP/agents 엔트리를 보존.
 
-ARGUMENTS: [--lang ts,py,bash,java,spring] (없으면 프로젝트 언어 감지 또는 전체)
+ARGUMENTS: [--lang ts,py,bash,java,spring] 또는 서버 이름 (없으면 프로젝트 언어 감지 또는 전체)

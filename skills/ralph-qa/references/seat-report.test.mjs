@@ -118,6 +118,25 @@ test("a weak test keeps its own code marks, however its label is marked", (t) =>
   assert.deepEqual(said, forms.map(([, what]) => `알림: 시험 약점(참고), 반복 1 ${INNER[2]}: ${what}`));
 });
 
+// The round that ended a run INCONCLUSIVE (seat-files.test.mjs) as the seats are now told to answer it.
+test("two rules that cannot both be kept are the user's to decide: the report says so, and nothing else in it changes", (t) => {
+  const w = world(t);
+  const line = "두 기준이 부딪침. 사용자가 정할 것: README 대로 A-Z 만 바꿈 또는 전처럼 ΟΣ 도 바꿈";
+  const answers = [[`${line}\n`, "- **두 기준이 부딪침.** 사용자가 정할 것: `ΟΣ` 를 둠 또는 바꿈\n", "`두 기준이 부딪침. 사용자가 정할 것: <이쪽> 또는 <저쪽>` 으로 적을 것이 없다\n두 기준이 부딪침. 사용자가 정할 것: 없음.\n"], ["좋다\n", `참고: \`${line}\`\n`, "좋다\n"]];
+  let dir = null;
+  const reports = answers.map((said, k) => {
+    const p = w.prepare(dir ? ["--verdicts", dir] : [], { id: `a1b2c3d${k}` });
+    p.json.seats.forEach((s, i) => w.claude(`it${k}seat${i}`, s.prompt, [`${said[i]}VERDICT: ${A}`]));
+    dir = w.run(["verdicts", ...(dir ? ["--dir", dir] : []), "--iter", String(k + 1), "--from", p.d]).json.dir;
+    return w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x"]).json;
+  });
+  const told = (r) => r.text.filter((l) => l.includes("사용자가 정할 것"));
+  const what = line.slice(line.indexOf(": ") + 2);
+  assert.deepEqual(told(reports[0]), [`알림: 사용자가 정할 것(두 기준이 부딪침), 반복 1 ${INNER[0]}: ${what}`, `알림: 사용자가 정할 것(두 기준이 부딪침), 반복 1 ${INNER[1]}: \`ΟΣ\` 를 둠 또는 바꿈`]);
+  assert.deepEqual(told(reports[1]), [`알림: 사용자가 정할 것(두 기준이 부딪침), 반복 2 ${INNER[1]}: ${what}`, `알림: 사용자가 정할 것(두 기준이 부딪침), 반복 1 ${INNER[1]}(마지막 반복의 답에 없음. 풀렸는지 확인하지 않음): \`ΟΣ\` 를 둠 또는 바꿈`]);
+  for (const r of reports) assert.equal(r.end, "APPROVE(모델축 미커버 — 저자 요청)", "a note is no blocker");
+});
+
 test("a seat told something other than prepare's line is named, and the source-independent one costs the framing mark", (t) => {
   const w = world(t);
   const text = w.run(["report", "--dir", judged(w, [[A, A, A]], [undefined, undefined, "이 diff 를 보라"]), "--runtime", "claude", "--no-gates", "x"]).json.text.join("\n");

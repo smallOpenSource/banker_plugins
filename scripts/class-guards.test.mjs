@@ -765,6 +765,27 @@ test("the scripts that take a reason hold one list of the words that are no reas
   for (const s of ["외부 요청 없음을 확인", "상태 파일이 없음", "답 없음", "점수가 없는 게임", "no server", "x"]) assert.ok(!word.test(s), s);
 });
 
+// detect-secrets verifies by default: it sends each key it finds to that key's service, and drops a key the service
+// refuses. audit-security ran it that way under "egress 0" until 0.35.0.
+const DS_RUN = /detect-secrets(?:-hook\b|["'`]?[\s,[]+(?:-C\s+\S+\s+)?["'`]?scan\b)/, DS_LOCAL = /--no-verify(?![\w-])/;
+test("every detect-secrets command in the repository turns verification off", () => {
+  const files = repoFiles().filter((f) => /\.(md|m?js|cjs|py|sh|ps1|ya?ml|json|toml|cmd|html)$/.test(f) && f !== "CHANGELOG.md" && f !== "scripts/class-guards.test.mjs");
+  const runs = files.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((l, i) => (DS_RUN.test(l) ? [{ at: `${f}:${i + 1}: ${l.trim().slice(0, 160)}`, local: DS_LOCAL.test(l) }] : [])));
+  assert.ok(runs.some((r) => r.at.startsWith("skills/audit-security/SKILL.md:")), "the command audit-security runs was not found");
+  assert.deepEqual(runs.filter((r) => !r.local).map((r) => r.at), []);
+  for (const l of ["(cd $ROOT && detect-secrets scan)", 'detect-secrets -C "$ROOT" scan', 'spawnSync("detect-secrets", ["scan"])', "detect-secrets-hook --baseline b", "detect-secrets scan --no-verify-x"]) assert.ok(DS_RUN.test(l) && !DS_LOCAL.test(l), l);
+  for (const l of ["pip install 'detect-secrets>=1.5'", "detect-secrets scans a temp file"]) assert.ok(!DS_RUN.test(l), l);
+});
+
+// Without --redact gitleaks writes each key it finds into its JSON and on the screen (8.30.1, 2026-12-30).
+const GL_RUN = /gitleaks["'`]?[\s,[]+["'`]?(?:git|dir|stdin|detect|protect)\b(?!-)/;
+test("every gitleaks command in the repository hides the keys it finds", () => {
+  const files = repoFiles().filter((f) => /\.(md|m?js|cjs|py|sh|ps1|ya?ml|json|toml|cmd|html)$/.test(f) && f !== "CHANGELOG.md" && !/^scripts\/(?:class-guards|install-lines)\.test\.mjs$/.test(f));
+  const runs = files.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((l, i) => (GL_RUN.test(l) ? [{ at: `${f}:${i + 1}: ${l.trim().slice(0, 160)}`, hidden: /--redact(?![\w-])/.test(l) }] : [])));
+  assert.ok(runs.some((r) => r.at.startsWith("skills/audit-security/SKILL.md:")), "the command audit-security runs was not found");
+  assert.deepEqual(runs.filter((r) => !r.hidden).map((r) => r.at), []);
+});
+
 // A test left out where its shell or tool is missing leaves no name behind, so nobody sees that no box ran it: the pwsh
 // tests were missing on Linux and macOS that way. It stays in the list and is skipped with a reason (lacks() in
 // setup-check-kit.mjs, t.skip()).
@@ -781,4 +802,14 @@ test("a test whose shell or tool is missing is skipped by name, not left out", (
   assert.deepEqual(tests.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((l, i) => (LEFT_OUT.some((re) => re.test(l)) ? [`${f}:${i + 1}: ${l.trim().slice(0, 160)}`] : []))), []);
   for (const l of ['["/bin/bash", "/bin/zsh"].filter(existsSync)', "['/bin/sh'].filter((f) => existsSync(f))", '["bash", PS && "powershell"].filter(Boolean)', "  if (!PS) return;", 'if (PS) test("x", () => {', 'if (spawnSync("mkfifo", [f]).status !== 0) return;']) assert.ok(LEFT_OUT.some((re) => re.test(l)), l);
   for (const l of ["RELS.filter((rel) => existsSync(join(root, rel)))", "[env.A, env.B].filter(Boolean)", 'if (spawnSync("mkfifo", [f]).status !== 0) return t.skip("no mkfifo");', "if (!needPython(t, python)) return;"]) assert.ok(!LEFT_OUT.some((re) => re.test(l)), l);
+});
+
+// "merge into `settings.json`" named no folder, and Codex made a new one in Claude Desktop's folder and called the
+// Claude Code setting done (2026-12-28). A line that has a settings file written says which one.
+const WRITES_SETTINGS = /`(?:settings|settings\.local)\.json`[^\n|.]*(?:병합|더한다|더하고|추가한다|추가하|넣는다|기록한다)/;
+const NAMES_FOLDER = /<설정 폴더>|CLAUDE_CONFIG_DIR|~\/\.claude\/|USERPROFILE|그 파일|\.claude\/settings/;
+test("no skill doc has a settings.json written without saying in which folder", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
+  assert.deepEqual(docs.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((l, i) => (WRITES_SETTINGS.test(l) && !NAMES_FOLDER.test(l) ? [`${f}:${i + 1}: ${l.trim().slice(0, 160)}`] : []))), []);
+  for (const l of ["**Claude Code** - `settings.json` 에 기존 키를 보존하며 병합:", "사용자가 원할 때만 `settings.json` 의 `env` 에 병합한다:"]) assert.ok(WRITES_SETTINGS.test(l) && !NAMES_FOLDER.test(l), l);
 });

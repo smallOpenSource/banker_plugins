@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ownerless, soleClaims, unbacked } from "./lfm-claims.mjs";
-import { findPairs, findTitles, findWords, otherWords, passages, underTitle } from "./lfm-pairs.mjs";
+import * as claims from "./lfm-claims.mjs";
+import * as pairing from "./lfm-pairs.mjs";
 import * as quotes from "./lfm-quotes.mjs";
 import * as report from "./lfm-report.mjs";
 import { decide } from "../../../hooks/reply-check.mjs";
 import { keep } from "./page-text.mjs";
 
-const { authorsIn, sameNamed } = quotes, { fill, review, twoIn } = report;
+const { authorsIn, sameNamed } = quotes, { fill, review, twoIn } = report, { ownerless, soleClaims, unbacked } = claims, { findPairs, findTitles, findWords, otherWords, passages, underTitle } = pairing;
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "lfm-report.mjs");
 // 시험을 돌리는 세션의 기록을 읽지 않게 함
@@ -103,9 +103,9 @@ test("관점 표를 아래 표에서 다시 계산하고, 그 절 말고는 그�
   const r = run("check", file);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const text = readFileSync(file, "utf8");
-  assert.ok(text.includes("| GitHub | 자료 없음 | 자료 없음 | 자료 없음 | 있음 | 자료 없음 | 자료 없음 |"));
-  assert.ok(text.includes("| GitLab | 자료 없음 | 자료 없음 | 있음 | 있음 | 자료 없음 | 자료 없음 |"));
-  assert.ok(text.includes("| Stripe | 있음 | 자료 없음 | 자료 없음 | 자료 없음 | 자료 없음 | 있음 |"));
+  assert.ok(text.includes("| GitHub | 옮긴 구절 없음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 있음 | 옮긴 구절 없음 | 옮긴 구절 없음 |"));
+  assert.ok(text.includes("| GitLab | 옮긴 구절 없음 | 옮긴 구절 없음 | 있음 | 있음 | 옮긴 구절 없음 | 옮긴 구절 없음 |"));
+  assert.ok(text.includes("| Stripe | 있음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 있음 |"));
   const rest = (t) => t.replace(/## 관점별 자료[^]*?(?=## 공통)/, "").replace(/^- 원문과 대조하지 못함: [^\n]*\(임시 폴더를 받지 않음\)\n/m, "").replace("; 받은 글이 없어 세지 못함)", ")");
   assert.equal(rest(text), rest(GOOD).replace("까닭(전제 1):", "까닭(전제: 5명):"));
   assert.equal(run("check", file).stdout, r.stdout);
@@ -470,6 +470,7 @@ function withPages(text, fn, pages = PAGES, ...more) {
 const idOf = (out, name) => new RegExp(`^([0-9a-f]{6}) \\| [^|]+ \\| ${name}`, "m").exec(out)?.[1];
 const idsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| /gm)].map((m) => m[1]);
 const sheet = (dir, lines) => writeFileSync(join(dir, "read.md"), lines.map((l) => l.join(" | ")).join("\n"));
+const touched = (dir) => appendFileSync(join(dir, "read.md"), "\n"); // 파일은 바꾸었으나 청한 것은 풀리지 않음. 바뀐 것 없이 다시 부르면 그 청함은 건너뜀
 const more = (dir, line) => appendFileSync(join(dir, "read.md"), `\n${line.join(" | ")}`);
 // 짝 [{ id, one, two }]. 두 쪽의 그룹과 구절
 const pairsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| 짝\n {2}1번 (.*)\n {5}구절: (.*)\n {2}2번 (.*)\n {5}구절: (.*)$/gm)].map(([, id, a, q, b, r]) => ({ id, one: `${a} ${q}`, two: `${b} ${r}`, quotes: [q, r] }));
@@ -696,6 +697,7 @@ test("고치지 않고 되풀이하면 열세 번 안에 끝나고, 남은 것�
   withPages(GOOD.replace(/복제본에서 먼저 시험/g, two), ({ dir, file, check }) => {
     const outs = [];
     do {
+      touched(dir);
       outs.push(check());
       if (outs.length === 6) sheet(dir, idsIn(outs[5].stdout).map(plainRow));
     } while (outs[outs.length - 1].status === 1 && outs.length < 20);
@@ -760,13 +762,13 @@ function onlyTheStuckIsGone(text, file) {
   const kept = readFileSync(file, "utf8");
   assert.doesNotMatch(kept, /\| 잔여량 확인 \|/);
   assert.match(kept, /\| 리허설 \| 자료 못 찾음\(찾은 구절을 확인하지 못해 뺌\) \|/);
-  assert.match(kept, /\| GitLab \| 자료 없음 \| 자료 없음 \| 자료 없음 \| 찾았으나 뺌 \| 자료 없음 \| 자료 없음 \|/, "본 자료를 없다고 적지 않음");
+  assert.match(kept, /\| GitLab \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 찾았으나 뺌 \| 옮긴 구절 없음 \| 옮긴 구절 없음 \|/, "본 자료를 없다고 적지 않음");
 }
 
 test("풀리지 않은 줄 하나 때문에 가린 줄까지 버리지 않음: 돌려보내기가 끝나면 그 줄만 빼고 한계에 적음", () => withPages(HOLIDAY, ({ dir, file, check }) => {
   oneStuck(dir, check);
   let r = checkApart(dir, check), times = 1;
-  for (; r.status === 1 && times < 20; times += 1) r = checkApart(dir, check);
+  for (; r.status === 1 && times < 20; times += 1) { touched(dir); r = checkApart(dir, check); }
   assert.ok(r.status === 0 && times <= 6, `${times}\n${r.stdout}`);
   onlyTheStuckIsGone(sent(r.stdout), file);
   assert.equal(sent(check().stdout), sent(r.stdout), "다시 검사해도 뺀 사실이 남음");
@@ -856,19 +858,20 @@ test("직접 부른 lfm: 고칠 것이 나온 뒤 곧바로 clean 을 부르면 
   assert.ok(!existsSync(dir));
 }, ONLINE));
 
-test("직접 부른 lfm: 진전 없이 세 번째 clean 이면 끝나고, check 를 사이에 돌려도 다섯 번째에는 끝남. 받은 본문이 없으면 바로 끝남", () => {
+test("직접 부른 lfm: 진전 없이 세 번째 clean 이면 끝나고, 바뀐 것 없는 check 를 사이에 돌려도 같음. 고친 자취가 있는 check 가 사이에 있으면 다섯 번째에 끝남. 받은 본문이 없으면 바로 끝남", () => {
   const tries = (between) => withPages(SCHEMA, ({ dir, file, check }) => {
     reached(dir);
-    check();
+    let shown = check().stdout;
     for (let n = 1; n < 10; n += 1) {
       const { status, stdout } = run("clean", dir, file);
-      if (!status) return [n, existsSync(dir), stdout];
+      if (!status) return [n, existsSync(dir), /\[보낼 글\]\n/.test(stdout) ? stdout : shown]; // check 가 이미 글을 냈으면 clean 은 다시 내지 않음
       assert.match(stdout, HELD);
-      if (between) check();
+      if (between === "고침") touched(dir);
+      if (between) shown = check().stdout;
     }
     return [];
   }, ONLINE);
-  for (const [between, at] of [[false, 3], [true, 5]]) {
+  for (const [between, at] of [["", 3], ["그대로", 3], ["고침", 5]]) {
     const [n, left, out] = tries(between);
     assert.deepEqual([n, left], [at, false]);
     assert.match(sent(out), /^전문가 작업 방식 조사 못 함: /);
@@ -998,7 +1001,7 @@ test("뜻을 가린 줄이 표에서 사라지면 넣을 줄을 보여 되돌리
   edit("\n## 그룹 고유 관행", `${NONE}\n\n## 그룹 고유 관행`);
   const done = check();
   assert.equal(done.status, 0, done.stdout);
-  assert.match(readFileSync(file, "utf8"), /\| GitLab \| 자료 없음 \| 자료 없음 \| 있음 \| 있음 \|/);
+  assert.match(readFileSync(file, "utf8"), /\| GitLab \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 있음 \| 있음 \|/);
 }, VERIFY));
 
 test("사라진 줄을 되돌리지 않으면 두 번 뒤에 스크립트가 되돌리고, 판정이 없는 것과 견주지 않은 것을 한계에 적음", () => withPages(MATCHED, ({ dir, file, check, edit }) => {
@@ -1012,7 +1015,7 @@ test("사라진 줄을 되돌리지 않으면 두 번 뒤에 스크립트가 되
   assert.equal(own.match(/^\| 읽기와 복제 결과를 비교 \| 검토와 검증 \|/gm).length, 2);
   assert.match(answer, /\n- 적용 판정이 없는 관행: 읽기와 복제 결과를 비교 \(GitHub\)\n- 적용 판정이 없는 관행: 읽기와 복제 결과를 비교 \(GitLab\)\n/);
   assert.match(answer, /- 검사에서 걸린 채 남은 것: 공통 관행: 0건인데 겹치는 것이 정말 없는지 적지 않음(?:\n|$)/);
-  assert.doesNotMatch(answer, /자료 없음: [^\n]*검토와 검증[^\n]*GitLab|GitLab\([^)]*검토와 검증/);
+  assert.doesNotMatch(answer, /옮긴 구절이 없는 [^\n]*검토와 검증[^\n]*GitLab|GitLab\([^)]*검토와 검증/);
   assert.equal(sent(check().stdout), answer, "되풀이해도 같음");
   edit("| M-1 | 네 단계 이관", "| M-1 | 읽기와 복제 결과를 비교 | 적용 | 전환 전에 견줌 |\n| M-2 | 네 단계 이관");
   assert.doesNotMatch(sent(check().stdout), /적용 판정이 없는/);
@@ -1044,7 +1047,7 @@ test("까닭을 적거나 다름으로 고친 줄은 뺄 수 있고, 그 관점�
   assert.equal(done.status, 0, done.stdout);
   const answer = sent(done.stdout);
   assert.match(answer, /\n- 찾았으나 뺌\(까닭은 한계\): GitHub\(검토와 검증\), GitLab\(검토와 검증\)\n/);
-  assert.doesNotMatch(/^- 자료 없음: .*$/m.exec(answer)[0], /검토와 검증[^S]*Stripe/);
+  assert.doesNotMatch(/^- 표에 옮긴 구절이 없는 관점\(그 글에 없다는 뜻이 아님\): .*$/m.exec(answer)[0], /검토와 검증[^S]*Stripe/);
   for (const [line] of readFileSync(file, "utf8").matchAll(/^- 뺀 관행: .*\n/gm)) edit(line, "");
   ids.slice(0, 2).forEach((i) => more(dir, [i, "적혀 있지 않음", "단계", "늘", "다름"]));
   assert.doesNotMatch(check().stdout, /표에서 사라짐/, "다름은 되돌리라고 하지 않음");
@@ -1204,6 +1207,43 @@ test("같음이면 옮길 줄을 그대로 보이고, 옮긴 뒤에는 이름도
   assert.match(sent(done.stdout), new RegExp(`\\| M-1 \\| ${NAME} \\| 적용 \\|`));
   assert.doesNotMatch(sent(done.stdout), /걸린 채 남은 것|확인 못 함|뺀 것/);
   assert.equal(readFileSync(file, "utf8").match(new RegExp(`^\\| ${NAME} \\|`, "gm")).length, 2);
+}, TRIAL.pages));
+
+// 255r(Rocky 8, Claude Code)과 255mx(macOS, Codex): 이름은 맞고 구절만 잘못 옮긴 공통 관행을 버린 뒤, 연 글에 있는 것을 "겹치는 관행 없음", "PlanetScale 에만 있음", "자료 없음" 이라 답함. 구절은 그 글들의 것
+const REPLACES = "Finally, at the right time, they replace your original table with the ghost table.", MOVES_AWAY = "When the copy is complete, it moves away the original table and replaces it with the new one.", TAILS_LOG = "It intercepts changes to table data by tailing the binary logs.";
+const HOLDS_OFF = "When it is safer to make the change, you can click a button to swap the tables, so you can hold off on the cutover.", POSTPONES = "Optionally, the user may request to postpone the migration's completion until an explicit COMPLETE command is given.";
+
+test("짝을 낼 때 원본을 바꿔치기하는 문장과 전환을 미루는 문장을 다른 그룹의 받은 글에서 찾음", () => {
+  const found = (row, text) => findPairs([row], [{ group: "B", url: "u", text: `${PAD} Before cut-over takes place, replication is stopped. ${text} You switched accounts on another tab or window. ${PAD}` }], [], true).map((p) => p[1].quote);
+  assert.ok(found({ name: "그림자 테이블에 복사한 뒤 원본과 교체", group: "A", quote: MOVES_AWAY, views: ["작업 순서"] }, REPLACES).includes(REPLACES));
+  assert.ok(found({ name: "컷오버를 보류하고 사람이 시점을 결정", group: "A", quote: HOLDS_OFF, views: ["역할과 결정"] }, POSTPONES).includes(POSTPONES));
+});
+
+test("공통 관행의 구절이 다른 일을 말한다고 적으면, 줄을 빼기 전에 그 그룹의 받은 글에서 그 일을 말하는 문장을 보임", () => {
+  const GH = "https://github.example/gh-ost", PT = "https://percona.example/pt-osc", name = "복사한 뒤 원본과 교체", line = (g, u, q) => `| ${name} | 작업 순서 | ${g} | ${u} | "${q}" | 찾지 않음(검색이 막힘) |`;
+  const text = zero([["GitHub", GH], ["Percona", PT], ["Stripe", STRIPE]], ["빈"], [["새 저장소에 이중 쓰기를 한다", "작업 순서", "Stripe", "All new writes should update both stores."]])
+    .replace("- 겹치는 관행 없음: 빈", `| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |\n|---|---|---|---|---|---|\n${line("GitHub", GH, TAILS_LOG)}\n${line("Percona", PT, MOVES_AWAY)}`);
+  withPages(text, ({ dir, check }) => {
+    const ask = check().stdout, id = idsIn(ask).find((i) => ask.includes(`${i} | 공통 관행 | ${name} | GitHub`));
+    more(dir, [id, "적혀 있지 않음", "로그를 읽음", "늘", "다름"]);
+    const again = check().stdout;
+    assert.match(again, /글과 다르다고 적은 줄임[^\n]*\n {2}줄을 빼기 전에 봄\. 이 그룹의 받은 글에서 "복사한 뒤 원본과 교체" 을 말할 만한 다른 문장[^\n]*\n {4}"Finally, at the right time, they replace your original table with the ghost table\." https:/);
+  }, { [GH]: `${PAD} ${TAILS_LOG} ${PAD} ${REPLACES} ${PAD}`, [PT]: `${PAD} ${MOVES_AWAY} ${PAD}`, [STRIPE]: `${PAD} All new writes should update both stores. ${PAD}` });
+});
+
+test("겹치는 것이 없다는 말과 한 그룹에만 있다는 말은 옮긴 구절을 견준 만큼으로 바꿔 적음. 다시 검사해도 같음", () => withPages(TRIAL.text.replace(/^- 겹치는 관행 없음: 검토와 검증.*$/m, "- 겹치는 관행 없음: 검토와 검증, 시험을 명시한 자료는 AWS에만 있음.\n- 겹치는 관행 없음: 되돌리기. Stripe 만 말함").replace(/^## 한계\n/m, '## 한계\n- 일치 기준은 Stripe 한 그룹에서만 찾음\n- 읽지 못한 1차 자료: https://a.example/x (301). 대신 읽은 것은 "다른 글" 이라고 적음\n'), ({ dir, file, check }) => {
+  pairsIn(toPairs(dir, check).stdout).forEach((p) => more(dir, differ(p)));
+  const done = check(), text = readFileSync(file, "utf8");
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(text, /^- 겹치는 관행 없음: 검토와 검증, 표에 옮긴 구절끼리만 견줌\([^()]*AWS \d개[^()]*\)\. 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음$/m);
+  assert.doesNotMatch(text, /에만 있음|Stripe 만 말함|되돌리기\./);
+  for (const t of [text, sent(done.stdout)]) {
+    assert.match(t, /^- 일치 기준은 Stripe 한 그룹에서만 찾음 \(표에 옮긴 구절에서 본 것까지만임\)$/m);
+    assert.doesNotMatch(t, /다른 글" 이라고 적음|자료 없음/);
+  }
+  assert.match(sent(done.stdout), /^- 표에 옮긴 구절이 없는 관점\(그 글에 없다는 뜻이 아님\): /m);
+  check();
+  assert.equal(readFileSync(file, "utf8"), text);
 }, TRIAL.pages));
 
 test("원문에서 찾은 구절을 옮기면 그 줄만 앞뒤 문장을 읽게 하고, 거기서 다름이면 옮기라고 되풀이하지 않음", () => withPages(COPY.text, ({ dir, file, check, edit }) => {
@@ -1412,6 +1452,77 @@ test("본문에서 확인 안 됨이라고만 적은 방법은 다른 영어 말
   assert.doesNotMatch(answer, DENIED);
 }, LACK.pages));
 
+// 2026-12-29 Windows 의 Claude Code 세션(255w): 방법의 줄을 "같음" 으로 가린 뒤 근거 표에 옮기라는 청함을 하지 않고 clean 과 check 만 되풀이함. 같은 글로만 돌려보내 글 없이 끝남
+const TAKE = /^받은 글이 말한다고 적은 방법 1개가 아직 근거 표나 그 방법의 칸에 없음/, NEVER = "https://github.example/gh-ost/cut-over.md";
+const STILL = /\n앞에서 청한 뒤로 바뀐 것 없이 다시 실행함\. [^\n]*글로 끝냄\n$/;
+// 두 런타임의 기록에 앞의 명령이 쌓이는 check. 명령을 부른 것만으로는 바뀐 것이 아님
+function logging(dir, file, runtime) {
+  const log = [], at = runtime === "codex" ? join(dir, "home", "sessions", "2026", "12", "29") : join(dir, "home", "projects", "p"), codex = { CODEX_HOME: join(dir, "home"), CODEX_THREAD_ID: "t-1" };
+  mkdirSync(at, { recursive: true });
+  return (name = "check") => {
+    const args = name === "check" ? ["check", file, dir] : ["clean", dir, file], command = `node "${script}" ${args.map((a) => `"${a}"`).join(" ")}`;
+    log.push(JSON.stringify(runtime === "codex" ? { payload: { type: "function_call", name: "exec_command", call_id: `c${log.length}`, arguments: JSON.stringify({ cmd: command }) } } : { message: { content: [{ type: "tool_use", id: `c${log.length}`, name: "Bash", input: { command } }] } }));
+    writeFileSync(join(at, runtime === "codex" ? "rollout-x-t-1.jsonl" : "s-1.jsonl"), log.join("\n"));
+    return spawnSync(process.execPath, [script, ...args], { env: { ...ENV, ...(runtime === "codex" ? codex : { CLAUDE_CONFIG_DIR: join(dir, "home"), CLAUDE_CODE_SESSION_ID: "s-1" }) }, encoding: "utf8" });
+  };
+}
+// 방법의 줄을 "같음" 으로 가려, 근거 표에 옮기라는 청함까지 감
+function markSame(dir, check) {
+  hitsAll(check().stdout).forEach((h) => more(dir, [h.id, h.quote.split(" ").slice(0, 3).join(" "), "같음"]));
+  let r = check();
+  for (let i = 0; i < 5 && r.status && !TAKE.test(r.stdout); i += 1) { hitsAll(r.stdout).forEach((h) => more(dir, [h.id, h.quote.split(" ").slice(0, 3).join(" "), "같음"])); r = check(); }
+  assert.match(r.stdout, TAKE);
+}
+const ONE = wordy(LACK.text).replace(/^\| 이중 쓰기\(dual.*\n/m, "");
+
+test("청한 것을 하지 않고 같은 명령만 되풀이하면 그 청함은 한 번 만에 건너뛰고, 또 그러면 글이 나옴. 두 런타임 모두", () => {
+  for (const runtime of ["claude", "codex"]) withPages(ONE, ({ dir, file }) => {
+    const go = logging(dir, file, runtime);
+    reached(dir);
+    markSame(dir, go);
+    assert.equal(go("clean").status, 1);
+    const next = go(), last = go();
+    assert.match(next.stdout, /^관행 3줄이 글의 뜻과 같은지/, `${runtime}: 같은 글을 되풀이하지 않고 다음 차례로 감`);
+    assert.match(next.stdout, STILL);
+    assert.equal(last.status, 0, last.stdout);
+    assert.match(sent(last.stdout), /^전문가 작업 방식 조사 못 함: 검사를 마치지 못함/, "뜻을 가린 줄이 없으면 관행을 내지 않음");
+    assert.equal(go("clean").status, 0);
+  }, LACK.pages);
+});
+
+test("건너뛴 청함은 뒤에 다시 묻지 않고, 못 옮긴 방법과 뺀 줄을 한계에 적음. 구절 없는 줄과 그 주소는 이 길에서도 빠짐. 두 런타임 모두", () => {
+  const made = `| 지어낸 관행 | 작업 순서 | GitHub | ${NEVER} | |`;
+  for (const runtime of ["claude", "codex"]) withPages(ONE.replace("\n\n## 품질 기준 후보", () => `\n${made}\n\n## 품질 기준 후보`), ({ dir, file }) => {
+    const go = logging(dir, file, runtime);
+    for (let n = 0; n < 2; n += 1) { assert.match(go().stdout, /^고칠 것 [^]*지어낸 관행/); touched(dir); }
+    assert.match(go().stdout, /^고칠 것 [^]*지어낸 관행/);
+    markSame(dir, go);
+    readRows(dir, go().stdout);
+    let r = go();
+    for (let i = 0; i < 6 && r.status; i += 1) { assert.doesNotMatch(r.stdout, TAKE); pairsIn(r.stdout).forEach((p) => more(dir, differ(p))); r = go(); }
+    assert.equal(r.status, 0, r.stdout);
+    const answer = sent(r.stdout), text = readFileSync(file, "utf8");
+    assert.match(answer, /\n- 검사에서 걸린 채 남은 것: 백필\(batch backfill\): 받은 글이 말한다고 적고 근거 표로 옮기지 않음\(https:/);
+    assert.match(answer, /\n- 확인하지 못해 뺀 것: 지어낸 관행 \(GitHub\): 출처 URL 이나 원문 구절이 없음/);
+    for (const t of [answer, text]) assert.doesNotMatch(t, /cut-over\.md|<이름>|<반대 근거>/);
+  }, LACK.pages);
+});
+
+test("바꾸면 청함의 횟수가 그대로 남고, 까닭이 무엇이든 모두 서른 번을 돌려보내면 끝남", () => withPages(ONE, ({ dir, file, check }) => {
+  markSame(dir, check);
+  touched(dir);
+  assert.match(check().stdout, TAKE, "무엇이든 바꾸었으면 다시 청함");
+  const at = join(dir, ".start.json"), own = JSON.parse(readFileSync(at, "utf8"));
+  assert.ok(own.turns > 2, String(own.turns));
+  writeFileSync(at, JSON.stringify({ ...own, turns: 30 }));
+  touched(dir);
+  assert.equal(check().status, 0);
+  assert.equal(JSON.parse(readFileSync(at, "utf8")).turns, 0, "글을 낸 뒤에는 처음부터 셈");
+  const twice = check();
+  assert.ok(twice.status === 0 && sent(twice.stdout), `글을 낸 뒤 그대로 다시 불러도 글이 나옴: ${twice.stdout}`);
+  assert.ok(existsSync(file));
+}, LACK.pages));
+
 // 2026-12-28 Windows 의 Claude Code 세션(223w): 걸린 다섯 줄을 "다름" 으로만 적고, pgroll 의 기능 목록에 있는 되돌리기를 "자료 못 찾음" 으로 냄. 기능 목록의 줄은 한 번도 보이지 않았음
 const PGROLL = "https://github.example/pgroll", FEATURES = "Zero-downtime migrations (no database locking, no breaking changes).\n\nKeep old and new schema versions working simultaneously.\n\nAutomatic columns backfilling when needed.\n\nInstant rollback in case of issues during migration.\n\nWorks against existing schemas, no need to start from scratch.";
 const NAMED_METHOD = {
@@ -1473,6 +1584,7 @@ test("기능 목록의 줄을 같음으로 고치면 근거 표에 넣을 줄을
   }, NAMED_METHOD.pages);
   withPages(NAMED_METHOD.text, ({ dir, check }) => {
     assert.match(setNamed({ dir, check }).stdout, NAMED_ASK);
+    touched(dir);
     assert.match(check().stdout, NAMED_ASK);
     toPairs(dir, check);
     let r = check();
@@ -1518,6 +1630,7 @@ test("근거 표의 구절이 절 제목이면 그 아래의 문장을 보여 �
   }, HEADED);
   withPages(titled, ({ dir, file, check }) => {
     assert.match(check().stdout, ASKS);
+    touched(dir);
     assert.match(check().stdout, ASKS);
     const { r, seen } = toEnd(dir, check);
     assert.ok(!seen.some((s) => ASKS.test(s)));
@@ -1559,6 +1672,7 @@ test("적용 항목에서 도구를 두고 그것에만 있다고 단정하면 �
 
 test("단정을 고치지 않아도 두 번 뒤에 끝나고, 한계가 모델 지식(미확인)으로 봄을 알림", () => withPages(SOLE_TEXT, ({ dir, check }) => {
   assert.match(toSole({ dir, check }).stdout, SOLE_ASK);
+  touched(dir);
   assert.match(check().stdout, SOLE_ASK);
   const r = check();
   assert.equal(r.status, 0, r.stdout);
@@ -1742,6 +1856,7 @@ function recorded(dir, file, ...made) {
 function toEnd(dir, check, hit = (q) => [q.split(" ").slice(0, 3).join(" "), "다름"]) {
   const seen = [];
   for (let i = 0; i < 25; i += 1) {
+    touched(dir);
     const r = check(), out = r.stdout;
     seen.push(out);
     if (r.status === 0) return { r, seen };
@@ -1789,7 +1904,7 @@ test("구절을 다른 관점의 줄로 옮긴 것은 뺀 것이 아니고, 까�
   toEnd(dir, check);
   writeFileSync(file, joined(RAILS.text));
   const { r } = toEnd(dir, check);
-  assert.match(readFileSync(file, "utf8"), /\| GitHub \(gh-ost\) \| 있음 \| 자료 없음 \| 자료 없음 \| 자료 없음 \| 있음 \| 자료 없음 \|/);
+  assert.match(readFileSync(file, "utf8"), /\| GitHub \(gh-ost\) \| 있음 \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 있음 \| 옮긴 구절 없음 \|/);
   assert.doesNotMatch(sent(r.stdout), /찾았으나 뺌/);
   const drop = { group: OST, first: PAUSE, views: ["검토와 검증"] }, end = (line) => review(joined(RAILS.text).replace(IDLE_LINE, `${IDLE_LINE}\n${line}`), [], {}, [drop]);
   assert.deepEqual([end("").dropped, end("").bare], [[], [[OST, ["검토와 검증"]]]]);
@@ -1940,6 +2055,7 @@ test("같은 이름의 줄을 끝내 옮기지 않아도 끝나고, 그 사실�
   let r = check(), times = 1;
   for (; r.status === 1 && times < 20; times += 1) {
     if (/^관행 \d+줄이/.test(r.stdout)) readRows(dir, r.stdout);
+    touched(dir);
     r = check();
   }
   assert.ok(r.status === 0 && times <= 14, String(times));
@@ -2151,6 +2267,7 @@ test("원문에 없는 구절에는 바꿔 넣을 글을 보이고, 그대로 �
 
 test("원문에 없는 구절은 두 번만 청하고, 그 줄만 빼고 글을 냄", () => withPages(cited(["지어낸 관행", "GitHub", SEMVER, '"Always bump every version on Friday"']), ({ dir, file, check }) => {
   assert.match(check().stdout, LOST_ONE);
+  touched(dir);
   assert.match(check().stdout, LOST_ONE);
   const next = check();
   assert.match(next.stdout, /^관행 \d+줄이 글의 뜻과/);

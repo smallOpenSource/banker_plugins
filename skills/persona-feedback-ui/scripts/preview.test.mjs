@@ -936,9 +936,10 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
     const first = await again();
     assert.ok(told(first).length < spaced.length && /모양이 같은 요소 \d+개도 같음/.test(told(first)[0]), first.err);
     const groups = [...new Set(list.map((c) => c.like + c.items))];
-    change(dir, 'previews/review.json', (r) => { for (const g of groups) Object.assign(r.candidates.find((c) => c.like + c.items === g), { verdict: 'intended', why: '시험 판정' }); });
+    change(dir, 'previews/review.json', (r) => { for (const g of groups) Object.assign(r.candidates.find((c) => c.like + c.items === g), { verdict: 'intended', why: '시험 판정' }); for (const c of r.candidates) for (const k of ['key', 'like', 'spots']) delete c[k]; });
     const done = await again();
     assert.equal(done.code, 0, done.err);
+    assert.doesNotMatch(done.out, /비운 답/, 'every row was found without its key');
     const { conflicts } = read(dir, 'previews.json');
     assert.ok(conflicts.length === list.length && conflicts.every((c) => c.verdict === 'intended' && c.why === '시험 판정'), 'the record still names every element');
     // Two different verdicts in one group: nothing is guessed for the rest.

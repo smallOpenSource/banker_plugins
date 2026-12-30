@@ -20,6 +20,7 @@
  *   raw.md     the diff and the parts alone (the source-independent seat's input)
  *   unsent.md  the new files left out, one per line as git lists them
  *   seat-<i>.md, si-seat.md  the whole instruction of each internal seat (seat-files.mjs)
+ *   asked.md   the answers of the rounds before that asked for a change; none in the first round
  *   seen.md    what the seats are shown, for the report (seat-seen.mjs)
  *   run.md     the id, base, repo and short part's byte length of this prepare (send refuses a folder without
  *              it; split cuts only after the short part)
@@ -43,7 +44,7 @@ import { scan } from "./payload-scan.mjs";
 import { Stop as RunStop, isFile, spawnFiles } from "./run-folder.mjs";
 import { sessionStart } from "./seat-answers.mjs";
 import { citedLines } from "./seat-cited.mjs";
-import { MIN_AGENTS, SI_WHY, headOf, isSeatFile, layout, partsOf, promptOf, rawOf, seatText, withDocOnly } from "./seat-files.mjs";
+import { ASKED, MIN_AGENTS, SI_WHY, askedText, headOf, isSeatFile, layout, partsOf, promptOf, rawOf, seatText, withDocOnly } from "./seat-files.mjs";
 import { SEEN, authorIn, authorParts, authorTodo, treeOf, withoutNotes, writtenBy } from "./seat-seen.mjs";
 import { which } from "./seat-spawn.mjs";
 import { removeFile } from "./remove-tree.mjs";
@@ -53,7 +54,7 @@ const GIT_TIMEOUT_MS = 120000;
 const FILE_CAP = 64 * 1024 * 1024;
 const FOLD_PAST = 100;
 const WIN = process.platform === "win32";
-const OUTPUTS = ["prompt.md", "raw.md", "unsent.md", SEEN, "run.md"];
+const OUTPUTS = ["prompt.md", "raw.md", "unsent.md", ASKED, SEEN, "run.md"];
 
 export class Stop extends RunStop {
   constructor(code, message, detail = []) {
@@ -671,15 +672,22 @@ function seatsFor(o) {
   return seats;
 }
 
+// What the rounds before leave in <d>: the diff each seat saw last, and ASKED. A marker of this run in an answer would
+// close its block early.
+function writePrior({ answers, asked }, { dir, id, top }) {
+  for (const answer of answers.values()) answer.cited = answer.verdict === "APPROVE" ? null : citedLines(answer.text, top, repoRel);
+  for (const { seat, text, cited } of [...answers.values(), ...asked]) {
+    if (markerCount(Buffer.from(`${text}\n${cited || ""}`), id)) throw new Stop("markers", `${seat} 의 앞 반복 답에 이번 id 의 표지가 있다. 새 id 로 prepare 를 다시 한다`);
+  }
+  if (asked.length) writeFileSync(join(dir, ASKED), askedText(asked, id), { mode: 0o600 });
+  for (const { iter, raw } of answers.values()) if (raw) writeFileSync(join(dir, rawOf(iter)), readFileSync(raw), { mode: 0o600 });
+}
+
 function writeSeats(o, { dir, id, top, short, rules, gated, docOnly }) {
   const seats = seatsFor(o);
   const { body, request } = partsOf(short, id);
   if (!request) return { seats: [], siSeat: null, siSeatWhy: SI_WHY };
-  for (const [seat, answer] of o.prior?.answers || []) {
-    answer.cited = answer.verdict === "APPROVE" ? null : citedLines(answer.text, top, repoRel);
-    if (markerCount(Buffer.from(`${answer.text}\n${answer.cited || ""}`), id)) throw new Stop("markers", `${seat} 의 앞 반복 답에 이번 id 의 표지가 있다. 새 id 로 prepare 를 다시 한다`);
-  }
-  for (const { iter, raw } of o.prior?.answers.values() || []) if (raw) writeFileSync(join(dir, rawOf(iter)), readFileSync(raw), { mode: 0o600 });
+  if (o.prior) writePrior(o.prior, { dir, id, top });
   const x = { dir, id, top, rules, body, request, adversarial: o.adversarial, authorFiles: authorPaths(top, o.authorFiles || []), prior: o.prior, docOnly,
     gateLine: gated ? null : o.noGates ? `게이트: 선언 없음(${o.noGates})` : "게이트: 이 입력에 게이트 출력이 없고, 없는 까닭도 받지 않았다" };
   for (const s of seats) writeFileSync(join(dir, s.file), seatText(s, x), { mode: 0o600 });

@@ -2,7 +2,7 @@
 // 실행: node --test skills/setup-pwsh/setup-pwsh.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -260,10 +260,133 @@ for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) 
   });
 }
 
+// 263wx: Codex 가 %APPDATA%\Claude(Claude Desktop 의 폴더)에 settings.json 을 만들고 "Claude Code Git Bash 경로 설정 완료" 라고 했다
+const GIT_BASH = readFileSync(fileURLToPath(new URL("scripts/git-bash-path.ps1", import.meta.url)), "utf8").replace(/^\ufeff/, "").replace(/\r\n/g, "\n");
+/** git-bash-path.ps1 의 사본을 임시 홈에서 돌림. 레지스트리와 Program Files 만 시험의 것 */
+class GitBash {
+  constructor(exe) {
+    const made = pwshEnv(), env = made.env, home = realpathSync.native(made.home); // 5.1 은 짧은 이름(KAYDAS~1)을 긴 이름으로 폄
+    after(() => rmSync(home, { recursive: true, force: true }));
+    Object.assign(this, { exe, home, dir: join(home, ".claude"), bash: join(home, "Git 한글", "bin", "bash.exe") });
+    this.file = join(this.dir, "settings.json");
+    const tools = join(home, "tools"), name = join(tools, WIN ? "git.cmd" : "git"), code = "process.stdout.write(process.env.T_EXEC)";
+    for (const d of [tools, dirname(this.bash)]) mkdirSync(d, { recursive: true });
+    writeFileSync(name, WIN ? `@"%T_NODE%" -e "${code}"\r\n` : `#!/bin/sh\n"$T_NODE" -e '${code}'\n`, { mode: 0o755 });
+    writeFileSync(this.bash, "");
+    this.env = { ...env, USERPROFILE: home, CLAUDE_CONFIG_DIR: "", T_NODE: process.execPath, T_EXEC: join(home, "Git 한글", "mingw64", "libexec", "git-core").replaceAll("\\", "/"), T_TOOLS: tools + (WIN ? delimiter + join(process.env.SystemRoot, "System32") : "") };
+    this.text = "$env:PATH = $env:T_TOOLS; $env:ProgramFiles = $env:LOCALAPPDATA = $env:T_NONE\n" + GIT_BASH.replaceAll(":\\Software\\GitForWindows", ":\\Software\\BankerNone");
+  }
+  go(more = {}) {
+    const file = join(mkdtempSync(join(root, "g-")), "git-bash-path.ps1");
+    writeFileSync(file, BOM + this.text);
+    const r = spawnSync(this.exe, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env: { ...this.env, T_NONE: join(this.home, "none"), ...more } });
+    assert.equal(r.stderr.trim(), "", r.stdout);
+    const said = /^답에 그대로 옮길 줄: Claude Code 의 Git Bash 경로\((.*?settings\.json)\): ([^\r\n]*)\r?\n$/.exec(r.stdout) ?? assert.fail(r.stdout);
+    return { status: r.status, file: said[1], said: said[2] };
+  }
+  /** 그 글로 두고 돌린 뒤의 글 */
+  merge(body) {
+    mkdirSync(this.dir, { recursive: true });
+    writeFileSync(this.file, body);
+    const r = this.go();
+    assert.deepEqual(readdirSync(this.dir), ["settings.json"], "임시 파일을 남기지 않음");
+    return { ...r, now: readFileSync(this.file) };
+  }
+}
+const KEY = "CLAUDE_CODE_GIT_BASH_PATH";
+for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) {
+  const on = { skip: exe ? false : name + " 이 없음" };
+  test("Git Bash 경로: 그 키만 끼워 넣고 있던 글은 한 글자도 바꾸지 않으며, 두 번째는 바꾸지 않음(" + name + ")", on, () => {
+    const g = new GitBash(exe), at = JSON.stringify(g.bash);
+    const deep = '"a<&\'>": {"b": {"c": {"d": {"e": [1.0, 1e3, "\\u003c\\/", []]}}}}, "PATH": 1,\r\n\t"path": "한글 {,}"';
+    for (const [had, want] of [
+      ["", `{\n  "env": {\n    "${KEY}": ${at}\n  }\n}\n`],
+      ["{}\r\n", `{\r\n  "env": {\r\n    "${KEY}": ${at}\r\n  }\r\n}\r\n`],
+      [`${BOM}{\r\n\t${deep}\r\n}`, `${BOM}{\r\n\t${deep},\r\n\t"env": {\r\n\t\t"${KEY}": ${at}\r\n\t}\r\n}`],
+      [`{\n    "env": {},\n    "z": [\n        1\n    ]\n}\n`, `{\n    "env": {\n        "${KEY}": ${at}\n    },\n    "z": [\n        1\n    ]\n}\n`],
+      [`{\n  "env": {\n    "A": "1",\n    "B": "}"\n  },\n  "Env": 1\n}`, `{\n  "env": {\n    "A": "1",\n    "B": "}",\n    "${KEY}": ${at}\n  },\n  "Env": 1\n}`],
+      [`{"model":"x"}`, `{"model":"x", "env": { "${KEY}": ${at} }}`],
+      [`{"\\u0065nv":{"A":"1"}}`, `{"\\u0065nv":{"A":"1", "${KEY}": ${at}}}`],
+    ]) {
+      const r = g.merge(had);
+      assert.equal(r.now.toString(), want);
+      assert.equal(JSON.parse(want.replace(BOM, "")).env[KEY], g.bash);
+      assert.deepEqual([r.status, r.file], [0, g.file]);
+      assert.ok(r.said.startsWith(`env.${KEY} = ${g.bash} 를 이번에 더함. 다시 읽어 값을 확인함. `), r.said);
+      assert.equal(g.go().said, `이 명령 전에 이미 같은 값(${g.bash})이 있어 바꾸지 않음`);
+      assert.equal(readFileSync(g.file, "utf8"), want);
+    }
+  });
+
+  test("Git Bash 경로: 다른 값은 덮지 않고, 깨진 JSON 과 UTF-8 이 아닌 글은 한 바이트도 바꾸지 않고 알림(" + name + ")", on, () => {
+    const g = new GitBash(exe);
+    const kept = (body) => { const r = g.merge(body); assert.deepEqual(r.now, Buffer.from(body), r.said); return r; };
+    for (const [value, said] of [['"D:\\\\Git\\\\bin\\\\bash.exe"', /^이 명령 전에 이미 다른 값\(D:\\Git\\bin\\bash\.exe, 그 파일은 없음\)이 있어 덮지 않음\. .*바꿀지는 사용자가 정함$/], ['""', /다른 값\(/], ["3", /다른 값\(글이 아닌 값/]]) {
+      const r = kept(`{"env": {"${KEY}": ${value}}}`);
+      assert.equal(r.status, 0);
+      assert.match(r.said, said);
+    }
+    for (const [body, line] of [["{\n  // 주석\n}", 2], ['{\n"a": 1,\n}', 3], ['{"a": [1,]}', 1], ["{'a': 1}", 1], ['{"a": 1', 1], ['{"a": 01}', 1], ['{"a": True}', 1], ['{"a" 1}', 1], ['{"a": 1}\n{}', 2], ['{"a": "\t"}', 1], ['{"a": 1} x', 1], ["{,}", 1]]) {
+      const r = kept(body);
+      assert.equal(r.status, 1, body);
+      assert.ok(r.said.startsWith(`고치지 않고 그대로 둠. 올바른 JSON 이 아님(${line}번째 줄. `), body + r.said);
+      assert.throws(() => JSON.parse(body));
+    }
+    for (const [body, said] of [["[]", "맨 위가 JSON 객체가 아님"], ['"env"', "맨 위가"], ['{"env": "x"}', "env 가 객체가 아님"], [Buffer.from([0x7b, 0x22, 0xb0, 0xa1, 0x22, 0x3a, 0x31, 0x7d]), "UTF-8 이 아님"], [Buffer.from("\ufeff{}", "utf16le"), "UTF-8 이 아님"]]) {
+      const r = kept(body);
+      assert.equal(r.status, 1);
+      assert.ok(r.said.startsWith("고치지 않고 그대로 둠. " + said), r.said);
+    }
+  });
+
+  test("Git Bash 경로: 자리는 CLAUDE_CONFIG_DIR, 없으면 홈의 .claude 이고, Claude Code 도 bash.exe 도 없으면 만들지 않음(" + name + ")", on, () => {
+    const g = new GitBash(exe), none = g.go();
+    assert.deepEqual([none.status, none.file, existsSync(g.dir)], [0, g.file, false]);
+    assert.match(none.said, /^설정하지 않음\(이 폴더도 claude 명령도 없어/);
+    writeFileSync(join(g.home, "tools", WIN ? "claude.cmd" : "claude"), "", { mode: 0o755 });
+    const made = g.go();
+    assert.deepEqual([made.status, JSON.parse(readFileSync(g.file, "utf8"))], [0, { env: { [KEY]: g.bash } }]);
+    assert.match(made.said, /^파일이 없어 새로 만들고 .* 되돌리려면 그 파일을 지움$/);
+    const other = join(g.home, "설정 폴더"), moved = g.go({ CLAUDE_CONFIG_DIR: other });
+    assert.deepEqual([moved.status, moved.file, existsSync(moved.file)], [0, join(other, "settings.json"), true]);
+    rmSync(g.bash);
+    rmSync(g.file);
+    const lost = g.go();
+    assert.deepEqual([lost.status, existsSync(g.file)], [1, false]);
+    assert.match(lost.said, /^설정하지 못함\. Git for Windows 의 bash\.exe 를 찾지 못함/);
+    mkdirSync(g.file); // 쓸 자리에 폴더가 있음
+    writeFileSync(g.bash, "");
+    const stuck = g.go();
+    assert.equal(stuck.status, 1);
+    assert.match(stuck.said, /^쓰지 못함\. 오류: /);
+    assert.deepEqual(readdirSync(g.dir), ["settings.json"]);
+  });
+}
+
+// 5.1 은 Windows 의 오류 글 끝에 붙은 줄바꿈을 그대로 줘, 답에 옮길 줄이 둘로 갈라졌다
+for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) test("오류 글에 줄바꿈이 있어도 답에 옮길 줄은 하나임(" + name + ")", { skip: exe ? false : name + " 이 없음" }, () => {
+  const fail = 'throw [IO.IOException]"못 씀.`r`n 까닭`r`n"', want = /오류: 못 씀\. 까닭$/;
+  const g = new GitBash(exe);
+  mkdirSync(g.dir);
+  g.text = swap(g.text, "[IO.File]::Move($new, $File)", fail);
+  const bash = g.go(); // 두 줄이면 여기서 실패함
+  assert.equal(bash.status, 1);
+  assert.match(bash.said, want);
+  const p = new Profile(exe), r = p.go({ text: swap(swap(p.text, FROM_PWSH, "$file = $env:T_PROFILE"), "[IO.File]::WriteAllText($File, $new.Text, $utf8)", fail) });
+  assert.deepEqual([r.status, r.lines.length], [1, 1], r.lines.join("\n"));
+  assert.match(r.did, want);
+});
+
+test("SKILL.md 는 Git Bash 경로를 스크립트 한 줄로만 쓰게 하고, Windows Terminal 이 실패했을 때 적을 줄을 정해 둠", () => {
+  assert.equal(blocks("## 3. 런타임 배선 적용")[0].trim(), '[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/git-bash-path.ps1"');
+  assert.doesNotMatch(SKILL, /```json/);
+  assert.match(SKILL, /^ *\| `0x80073d19`[^\n]*\| `[^`\n]*Windows 화면에 로그인해[^\n]*\n *\| 그 밖의 오류 \| `[^`\n]*다시 칠 명령은 없음[^`\n]*` \|$/m);
+});
+
 // 그 셸이 말하는 진짜 $PROFILE 의 자리. 아무것도 쓰지 않음
 const placeOf = (p) => p.go({ text: swap(p.text, FROM_PWSH, FROM_PWSH + "\n$file; exit 0") }).lines[0];
 const missing = [!PWSH && "pwsh 7", !PS51 && "Windows PowerShell 5.1"].filter((x) => x).join(", ");
-test("Windows PowerShell 5.1 과 pwsh 7 이 같은 프로필 자리를 냄", { skip: missing && missing + " 이 없음" }, () => {
+test("Windows PowerShell 5.1 과 pwsh 7 이 같은 프로필 자리를 냄", { skip: missing ? missing + " 이 없음" : false }, () => {
   const p = new Profile(PS51), five = placeOf(p); // 자리는 홈 아래라 한 홈에서 견줌
   p.exe = PWSH;
   const seven = placeOf(p);

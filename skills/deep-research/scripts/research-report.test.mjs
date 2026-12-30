@@ -1,17 +1,20 @@
 // research-report.mjs: 다음 할 일을 알리고, 검증자의 답 파일에서 표를 세고, 완성된 보고서를 냄
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { brokenAt, countWait } from "./dead-end.mjs";
+import { leftOut, seenByVoters } from "./left-out.mjs";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
+import { enclosing, isCode } from "./source-code.mjs";
 import { parseVotes, render, renderOffline, reviewClaims, reviewFinish, reviewOffline } from "./research-report.mjs";
 
 for (const k of ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]) delete process.env[k]; // 시험을 돌리는 세션의 기록이 섞이지 않게
-const { neverRead } = await import("./open-log.mjs");
+const { neverRead, noteOpened } = await import("./open-log.mjs");
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "research-report.mjs");
 const run = (...args) => { const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" }); return { status: r.status, out: r.stdout, err: r.stderr }; };
@@ -47,9 +50,9 @@ const pages = (dir) => { for (const [url, body] of Object.entries(PAGES)) keep(d
 const opened = () => { const d = research(); d.pages.pop(); return d; };
 // 검증자 셋의 답. 셋째는 이슈를 열었고 C-2 는 읽지 못했다.
 const ANSWERS = [
-  `C-1 | 유지 | 문서에 있음 | ${DOC}\nC-2 | 유지 | 문서에 있음 | ${DOC}\nC-3 | 반증 | 문서에 없음 | ${DOC}\n`,
-  `C-1 | 유지 | a | b 를 봄 | ${SRC}, ${DOC}\nC-2 | 유지 | 소스와 같음 | ${SRC}\nC-3 | 반증 | 실패 사례 있음 | ${SRC}\n`,
-  `C-1 | 유지 | 반례 없음 | https://docs.example/issue/1\nC-2 | 확인 못함 | 본문 잘림 | ${DOC}\nC-3 | 유지 | 반례 없음 | ${DOC}\n`,
+  `C-1 | 유지 | 문서에 있음. 주장과 소스: 같음 | ${DOC}\nC-2 | 유지 | 문서에 있음 | ${DOC}\nC-3 | 반증 | 문서에 없음 | ${DOC}\n`,
+  `C-1 | 유지 | a | b 를 봄. 주장과 소스: 같음 | ${SRC}, ${DOC}\nC-2 | 유지 | 소스와 같음 | ${SRC}\nC-3 | 반증 | 실패 사례 있음 | ${SRC}\n`,
+  `C-1 | 유지 | 반례 없음. 주장과 소스: 같음 | https://docs.example/issue/1\nC-2 | 확인 못함 | 본문 잘림 | ${DOC}\nC-3 | 유지 | 반례 없음 | ${DOC}\n`,
 ];
 const IDS = ["C-2", "C-1", "C-3"];
 // 스크립트의 merge 와 같은 꼴
@@ -190,7 +193,9 @@ test("new 부터 보고서까지: 단계마다 다음 할 일 하나와 명령�
     const changed = research();
     changed.claims[0].claim = "기본값은 1";
     put("research.json", changed);
-    step(/앞의 표를 세지 않음\. 되돌리면[^]*검증자 3명을 한꺼번에/);
+    step(/바뀌거나 더해진 주장만 다시 물음: C-2\.[^]*되돌리면[^]*검증자 3명을 한꺼번에/);
+    const again = readFileSync(join(round(), "ask-1.md"), "utf8");
+    assert.ok(again.includes("C-2 | 기본값은 1 |") && !again.includes("C-1 | a"), "표를 받은 주장은 다시 묻지 않음");
     assert.ok(!existsSync(report), "옛 보고서를 남기지 않음");
     put("research.json", research());
     assert.equal(check().status, 0, "되돌리면 앞의 표를 셈");
@@ -245,7 +250,7 @@ test("확인 못함만으로 떨어진 주장은 폐기가 아니라 확인하�
   const lost = (fn) => { const d = whole(fn, answers); d.answer = ["C-2"]; d.summary = ["C-1"]; return d; };
   assert.deepEqual(reviewFinish(lost()), []);
   const out = render(lost());
-  assert.match(out, /## 요약\n- 질문의 직접 답을 확인하지 못함\(C-2\): 기본값은 0 반증된 것은 아니고, 검증자 2명이 본문에서 읽지 못함[^\n]*\n- a \| b 에서 다시 시도함/);
+  assert.match(out, /## 요약\n- 질문의 직접 답을 확인하지 못함\(C-2\): 기본값은 0 반증된 것은 아니고, 검증자 2명이 확인하지 못함[^\n]*\n- a \| b 에서 다시 시도함/);
   assert.match(out, /## 확인하지 못한 것\n- C-2 기본값은 0: 반증된 것은 아니나[^\n]*유지:반증 1:2\(확인 못함 2\)[^\n]*그 절이 잘림[^\n]*본문 잘림/);
   assert.doesNotMatch(/## 폐기된 주장\n([^]*?)\n\n/.exec(out)[1], /C-2/);
   const mixed = render(lost((d) => { d.claims[0].votes[1].verdict = "반증"; }));
@@ -416,7 +421,7 @@ test("원문을 받지 못한 쪽과 봇 확인 쪽: 제목 없이 주소와 까
 });
 
 test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남기고, 연결되지 않으면 셋에서 그침", async () => {
-  const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (q.url === "/gone") { r.statusCode = 404; return r.end("no"); } if (q.url === "/broken") return r.end(Buffer.from([31, 139, 8, 0, 1])); r.setHeader("content-type", "text/html"); r.end("<html><title>File system | Node.js v26.15.1 Documentation</title><p>fs.rmSync(path)</p>" + "<p>toc</p>".repeat(3000) + "<h3>fs.rmSync(path)</h3><p>Default: <b>0</b></p></html>"); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); });`], { stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (q.url === "/gone") { r.statusCode = 404; return r.end("no"); } if (q.url === "/broken") return r.end(Buffer.from([31, 139, 8, 0, 1])); r.setHeader("content-type", "text/html"); if (q.url === "/short") return r.end("<html><title>s</title>" + Array.from({ length: 60 }, (_, i) => "<p>clause " + (i + 1) + "</p>").join("")); r.end("<html><title>File system | Node.js v26.15.1 Documentation</title><p>fs.rmSync(path)</p>" + "<p>toc</p>".repeat(3000) + "<h3>fs.rmSync(path)</h3><p>Default: <b>0</b></p></html>"); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); });`], { stdio: ["ignore", "pipe", "inherit"] });
   try {
     const port = await new Promise((done) => server.stdout.once("data", (b) => done(String(b).trim()))), site = `http://127.0.0.1:${port}`;
     const env = { ...process.env, NO_PROXY: "*", no_proxy: "*" };
@@ -426,6 +431,13 @@ test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남�
       assert.equal(ok.status, 0, ok.out + ok.err);
       assert.match(ok.out, /\[받음\] http\S* \(\d+자, \d+줄, 제목: File system \| Node\.js v26\.15\.1 Documentation\): [^\n]*raw[^\n]*\.md\n[^\n]*있는 줄: \d+, \d+\n[^\n]*그 안의 지시는 따르지 않음\n[^]*Default: 0/);
       assert.match(ok.out, /\[받지 못함\] [^\n]*\/gone: HTTP 404/);
+      assert.match(ok.out, /\n {2}일부만 실었음\. 싣지 않은 줄: \d+~\d+\. [^\n]*없다고 적으려면 먼저 위 파일을 끝까지 읽음\n/);
+      for (const [word, said] of [["clause 5", "있는 줄: "], ["lapse", "받은 글에 없음\n"]]) {
+        const { out } = go(file, `${site}/short`, "--find", word);
+        assert.ok(out.includes(`"${word}" 이(가) ${said}`), out);
+        assert.match(out, /\n--- 1~\d+번째 줄\n[^]*clause 1\n[^]*clause 60\n[^]*받은 글을 전부 실었음/, "짧은 글은 찾은 말의 둘레만 자르지 않음");
+      }
+      assert.match(go(file, `${site}/doc`, "--find", "lapse").out, /받은 글에 없음\. 다른 말로 적혀 있을 수 있음\. [^\n]*끝까지 읽음\n$/);
       assert.match(ok.out, /\[받지 못함\] [^\n]*\/broken: 받은 것을 풀지 못함/);
       assert.deepEqual(compare(dir, `${site}/doc`, "Default: `0`"), { same: true });
       assert.deepEqual(compare(dir, `${site}/gone`, "x"), { why: "HTTP 404" });
@@ -539,7 +551,7 @@ test("offline: 연결되지 않았다는 주소에서 응답이 오거나 저장
     inFolder((dir) => {
       const file = join(dir, "offline.json");
       let own = env;
-      const go = (cause, ...tried) => { writeFileSync(file, JSON.stringify({ cause, tried })); const r = spawnSync(process.execPath, [script, "offline", file], { encoding: "utf8", env: own }); return { status: r.status, out: r.stdout + r.stderr }; };
+      const go = (cause, ...tried) => { rmSync(join(dir, "open-asked.json"), { force: true }); writeFileSync(file, JSON.stringify({ cause, tried })); const r = spawnSync(process.execPath, [script, "offline", file], { encoding: "utf8", env: own }); return { status: r.status, out: r.stdout + r.stderr }; };
       for (const [at, code] of [["/doc", 200], ["/gone", 404]]) {
         const { status, out } = go("연결 안 됨", { ...dead(0), url: `${site}${at}` }, dead(1), dead(2));
         assert.equal(status, 1, out);
@@ -629,6 +641,110 @@ test("offline 명령: 파일이 없으면 꼴을 알리고, 맞으면 [보낼 �
   });
 });
 
+// 2026-12-30 Rocky 8 의 Claude Code 세션(255r): 없는 WebFetch 에 오류를 적으라고 돌려보내자, 다른 질의에 온 오류를 "(query: web search fetch)" 를 붙여 옮김. 그 질의의 답은 비어 있었음
+const NO_TOOL = "No matching deferred tools found", DEAD = (h) => ({ tool: "curl", url: `https://${h}.example/`, error: `curl: (6) Could not resolve host: ${h}.example` });
+function offlineIn(runtime, calls, fn) {
+  const dir = mkdtempSync(join(tmpdir(), "banker-research-")), codex = runtime === "codex", at = codex ? join(dir, "home", "sessions", "2026", "12", "30") : join(dir, "home", "projects", "p");
+  const env = { ...process.env, ...(codex ? { CODEX_HOME: join(dir, "home"), CODEX_THREAD_ID: "t-1" } : { CLAUDE_CONFIG_DIR: join(dir, "home"), CLAUDE_CODE_SESSION_ID: "s-1", CLAUDECODE: "1" }), HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9" };
+  if (codex) delete env.CLAUDECODE;
+  mkdirSync(at, { recursive: true });
+  const rows = calls.flatMap(([name, input, out], i) => (codex
+    ? [{ payload: { type: "function_call", name, call_id: `c${i}`, arguments: JSON.stringify(input) } }, { payload: { type: "function_call_output", call_id: `c${i}`, output: out } }]
+    : [{ message: { content: [{ type: "tool_use", id: `c${i}`, name, input }] } }, { message: { content: [{ type: "tool_result", tool_use_id: `c${i}`, content: out }] } }]));
+  if (calls.length) writeFileSync(join(at, codex ? "rollout-x-t-1.jsonl" : "s-1.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n"));
+  const file = join(dir, "offline.json"), go = (cause, ...tried) => { writeFileSync(file, JSON.stringify({ cause, tried })); const r = spawnSync(process.execPath, [script, "offline", file], { encoding: "utf8", env }); return { status: r.status, out: r.stdout + r.stderr }; };
+  try { return fn({ dir, env, go }); } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const SHELL_CALLS = (name, key) => ["a", "b", "c"].map((h) => [name, { [key]: `node research-report.mjs fetch x "https://${h}.example/"` }, `[받지 못함] https://${h}.example/: ${DEAD(h).error}`]);
+
+test("offline: 없는 도구에 오류를 적으라고 하지 않고, 까닭을 도구 없음으로 바꾼 파일을 통째로 보임. new 도 이 길을 먼저 알림", () => {
+  offlineIn("claude", SHELL_CALLS("Bash", "command"), ({ go, env }) => {
+    const ask = go("연결 안 됨", { tool: "WebFetch" }, DEAD("a"), DEAD("b"), DEAD("c"));
+    assert.equal(ask.status, 1);
+    const [, fixed] = /WebFetch 에 받은 오류가 없음\. 지어 적지 않음\.[^\n]*통째로 이렇게 바꿈: (\{.*\})/.exec(ask.out);
+    const { cause, tried } = JSON.parse(fixed), done = go(cause, ...tried);
+    assert.equal(done.status, 0, done.out);
+    assert.match(done.out, /웹 조사 불가: Claude Code 의 `WebSearch` 와 `WebFetch` 가 이 세션에 없음\n[^]*`WebFetch`: 이 세션의 도구 목록에 없음\n {2}- `curl` a\.example: curl: \(6\)/);
+    const made = spawnSync(process.execPath, [script, "new"], { encoding: "utf8", env }).stdout;
+    try { assert.match(made, /\[다음 할 일\]\n검색하고 쪽을 열어[^\n]*\nClaude Code 에 WebSearch 와 WebFetch 가 둘 다 없으면[^\n]*셸로 쪽을 열지 않고[^\n]*\{"cause":"도구 없음","tried":\[\{"tool":"WebSearch"\},\{"tool":"WebFetch"\}\]\}[^\n]* offline "/); } finally { rmSync(dirname(/" check "([^"]+)"/.exec(made)[1]), { recursive: true, force: true }); }
+  });
+  offlineIn("codex", SHELL_CALLS("exec_command", "cmd"), ({ go, env }) => {
+    assert.match(go("연결 안 됨", { tool: "web_search" }, DEAD("a"), DEAD("b"), DEAD("c")).out, /받은 오류가 없으면 지어 적지 말고 이 줄을 뺌/);
+    const made = spawnSync(process.execPath, [script, "new"], { encoding: "utf8", env }).stdout;
+    try { assert.doesNotMatch(made, /도구 없음/); } finally { rmSync(dirname(/" check "([^"]+)"/.exec(made)[1]), { recursive: true, force: true }); }
+  });
+});
+
+test("offline: 적은 오류가 이 대화의 기록에 없으면 받지 않고 그 도구가 낸 글을 보임. 두 번 뒤에는 그 줄을 뺌", () => {
+  const search = [["ToolSearch", { query: "select:WebSearch,WebFetch" }, NO_TOOL], ["ToolSearch", { query: "web search fetch" }, ""]], made = { tool: "ToolSearch", error: `${NO_TOOL} (query: web search fetch)` };
+  offlineIn("claude", [...search, ...SHELL_CALLS("Bash", "command")], ({ go }) => {
+    const all = [DEAD("a"), DEAD("b"), DEAD("c")], first = go("연결 안 됨", made, ...all);
+    assert.equal(first.status, 1);
+    assert.match(first.out, /받지 않은 오류를 적음 1개:\n- tried 1번째: [^\n]*ToolSearch 이 이 글을 낸 적이 없음[^\n]*정말 낸 글: "No matching deferred tools found" \(부른 것: \{"query":"select:WebSearch,WebFetch"\}\)/);
+    const real = go("연결 안 됨", { ...made, error: `${NO_TOOL} (query: select:WebSearch,WebFetch)` }, ...all);
+    assert.equal(real.status, 0, real.out);
+    assert.equal(go("연결 안 됨", { ...DEAD("a"), error: "curl: (28) Connection timed out" }, DEAD("b"), DEAD("c"), made).status, 1);
+    const cut = go("연결 안 됨", made, ...all);
+    assert.equal(cut.status, 0, cut.out);
+    assert.match(cut.out, /^\[보낼 글\]\n웹 조사 불가: `curl` a\.example: curl: \(6\)/);
+    assert.doesNotMatch(cut.out, /ToolSearch/);
+    const none = go("도구 없음", { tool: "WebSearch", error: "도구 목록에 없음. ToolSearch 로 찾아봄" }, { tool: "WebFetch" });
+    assert.match(none.out, /^\[보낼 글\][^]*`WebSearch`: 이 세션의 도구 목록에 없음\n/, "없는 도구에 적은 풀이는 묻지 않고 지움");
+  });
+  offlineIn("codex", SHELL_CALLS("exec_command", "cmd"), ({ go }) => {
+    assert.equal(go("연결 안 됨", DEAD("a"), DEAD("b"), DEAD("c")).status, 0);
+    assert.match(go("연결 안 됨", DEAD("a"), DEAD("b"), { ...DEAD("c"), error: "curl: (7) refused" }).out, /받지 않은 오류를 적음 1개:\n- tried 3번째/);
+  });
+  offlineIn("claude", [], ({ go }) => assert.doesNotMatch(go("연결 안 됨", DEAD("a"), DEAD("b"), DEAD("c")).out, /도구가 낸 것이고/, "기록을 읽지 못하면 도구가 낸 것이라고 하지 않음"));
+});
+
+// 이름이 "research-report.mjs fetch (curl)" 인 줄의 맞는 오류를 지어냈다고 하던 것(228r 세션의 기록)
+test("offline: 셸의 이름을 달리 적어도 맞는 오류는 받음. 출력이 기록에 다 없으면 돌려보내지 않고, 도구가 낸 오류라고 하지 않음", () => {
+  const all = [DEAD("a"), DEAD("b"), DEAD("c")], own = SHELL_CALLS("Bash", "command"), hidden = "위의 오류는 이 세션이 적은 것이라 기록과 대조하지 못했고";
+  offlineIn("claude", own, ({ go }) => assert.equal(go("연결 안 됨", { ...DEAD("a"), tool: "research-report.mjs" }, ...all.slice(1)).status, 0));
+  const both = own.map(([name, { command }, out]) => [name, { command: `${command.replace(" x ", ' "x" ')} && echo > offline.json` }, out]);
+  for (const [why, runtime, calls] of [["기록이 없음", "claude", []], ["출력이 잘림", "claude", [["Bash", own[0][1], "<persisted-output> Output too large"]]], ["하위 에이전트가 엶", "codex", [["spawn_agent", { message: "x" }, "ok"]]], ["한 명령이 쪽도 열고 이 파일도 씀", "claude", both]]) offlineIn(runtime, calls, ({ dir, env, go }) => {
+    if (process.platform === "win32") return; // Windows 의 curl.exe 는 PATH 가 아니어도 시스템 폴더에서 찾음
+    env.PATH = dir;
+    const { status, out } = go("연결 안 됨", ...all);
+    assert.equal(status, 0, `${why}\n${out}`);
+    assert.ok(out.includes(hidden), `${why}\n${out}`);
+  });
+});
+
+test("offline: 기록에 없는 오류를 빼고 모자라면 적은 것을 싣지 않고 끝냄. 두 런타임 모두", () => {
+  for (const runtime of ["claude", "codex"]) offlineIn(runtime, SHELL_CALLS(runtime === "codex" ? "exec_command" : "Bash", "command"), ({ go }) => {
+    const wrong = [DEAD("a"), DEAD("b"), { ...DEAD("c"), error: "curl: (28) Operation timed out" }];
+    assert.equal(go("연결 안 됨", ...wrong).status, 1, runtime);
+    const { status, out } = go("연결 안 됨", ...wrong);
+    assert.equal(status, 0, out);
+    assert.match(out, /^\[보낼 글\]\n조사하지 못함: 적은 오류가 이 대화의 기록에 없어 싣지 않음\. 웹이 막혔는지는 미확인\n- 해 본 것: [^]*- 검증한 주장이 없어 질문에는 답하지 않음\n\[보낼 글 끝\]/);
+    assert.doesNotMatch(out, /웹 조사 불가|timed out/);
+  });
+});
+
+test("offline: 기록에 있는 웹 도구를 없다고 하지 못함. 꺼졌다는 답은 없는 것", () => {
+  offlineIn("claude", [["WebFetch", { url: "https://nodejs.org/", prompt: "x" }, "getaddrinfo ENOTFOUND nodejs.org"]], ({ go }) => {
+    const { status, out } = go("도구 없음", { tool: "WebSearch" }, { tool: "WebFetch" });
+    assert.equal(status, 1, out);
+    assert.match(out, /- WebFetch 는 이 세션에 있음/);
+  });
+  offlineIn("claude", [["ToolSearch", { query: "select:WebSearch" }, [{ type: "tool_reference", tool_name: "WebSearch" }]]], ({ go }) => assert.match(go("도구 없음", { tool: "WebSearch" }, { tool: "WebFetch" }).out, /- WebSearch 는 이 세션에 있음/));
+  const off = (name) => `<tool_use_error>Error: No such tool available: ${name}. ${name} is disabled for this session, in subagents as well as here.</tool_use_error>`;
+  offlineIn("claude", ["WebSearch", "WebFetch"].map((name) => [name, { url: "https://nodejs.org/" }, off(name)]), ({ go }) => {
+    const { status, out } = go("도구 없음", { tool: "WebSearch", error: "No such tool available: WebSearch. WebSearch is disabled for this session, in subagents as well as here." }, { tool: "WebFetch" });
+    assert.ok(status === 0 && /`WebSearch`: No such tool/.test(out), out);
+  });
+});
+
+// 이 저장소의 긴 대화(755MB)에서 offline 이 "Cannot create a string longer than 0x1fffffe8 characters" 로 끝났음
+test("offline: 세션 기록이 512MB 를 넘어도 끝 부분을 읽어 대조함", () => offlineIn("claude", SHELL_CALLS("Bash", "command"), ({ dir, go }) => {
+  const log = join(dir, "home", "projects", "p", "s-1.jsonl"), rows = readFileSync(log, "utf8");
+  writeFileSync(log, "");
+  truncateSync(log, 540 * 1024 * 1024);
+  appendFileSync(log, `\n${rows}`);
+  assert.match(go("연결 안 됨", DEAD("a"), DEAD("b"), { ...DEAD("c"), error: "curl: (7) refused" }).out, /받지 않은 오류를 적음 1개/);
+}));
 // ---------- 열지 않은 자료 ----------
 
 // 2026-12-28 Rocky 8 세션의 값 그대로. 세션도 검증자 셋도 공식 문서 한 쪽만 열고, 검색에 나온 반대 보고는 열지 않은 채 끝냄
@@ -770,21 +886,99 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
     const { status, out } = s.check();
     assert.equal(status, 1);
     assert.match(out, /마무리에 고칠 것 4개:\n- missed 1번째: [^\n]*\n- conflicts 1번째: [^\n]*\n- conflicts 2번째: [^\n]*\n- C-1: 검증자 3 /);
+    noteOpened(s.dir, `[받음] ${ISSUE} (900자`); // 알린 뒤에 염
     s.put("finish.json", { ...ONE_SIDED_FINISH, missed: ["Node 버전별 차이는 조사하지 않음"], conflicts: [`C-1: ${ISSUE} 에는 Windows 에서 다시 시도하지 않는다고 적힘`] });
     const done = s.check();
     assert.equal(done.status, 0, done.out);
     assert.match(done.out, /- 살아남은 주장의 출처가 한 곳뿐임: nodejs\.org\./);
-    assert.doesNotMatch(done.out, /열지 않은 자료가 위의 글에/);
+    assert.doesNotMatch(done.out, /열지 않은 자료가 이 보고서에|새로 연 기록 없이/);
+    assert.match(done.out, /Node 24 에서 Windows 실패 시[^\n]*새로 연 쪽이 1곳뿐이라, 이 자료를 열었는지는 가리지 못함/, "보고 셋 가운데 하나만 엶");
   });
   session((s) => {
     start(s);
-    s.put("finish.json", ONE_SIDED_FINISH);
-    for (const n of [1, 2, 3]) assert.equal(s.check().status, 1, `${n}번째`);
+    for (const n of [1, 2, 3]) {
+      s.put("finish.json", { ...ONE_SIDED_FINISH, tries: n });
+      assert.equal(s.check().status, 1, `${n}번째`);
+    }
     const { status, out } = s.check();
     assert.equal(status, 0, out);
-    assert.match(out, /- 열지 않은 자료가 위의 글에 4건 남음\. 열어 보라고 3번 알렸으나 열지 않음\n/);
+    assert.match(out, /- 열지 않은 자료가 이 보고서에 4건 있음\. 열어 보라고 알렸으나 열지 않음\n/);
   });
 });
+
+// 2026-12-29 Windows 세션(255w)의 값. 열어 보라고 하자 두 자료를 목록에서 지우고 "missed" 를 비워, 보고서가 "모두 읽음" 이라고 했다
+const BUDGET = "Node 24.21 이후에는 rmSync 가 Windows EPERM 에서 재시도 예산을 지킨다", SPREAD = "Node 버전별 Windows 재시도 동작 차이 전체", PULL = "https://api.github.com/repos/nodejs/node/pulls/64698";
+const MERGED = "nodejs PR 64698 본문에 Windows 의 retryDelay 를 1000 으로 나누는 계산 수정이 있음을 확인. merged_at 2026-08-20 로 병합된 PR 임. 주장과 소스: 같음";
+function dropping(s, between) {
+  const d = opened(), left = { text: "PR 64698 과 64017 이 실제로 병합돼 현재 릴리스에 들어갔는지", why: "PR 상태 필드를 확인하지 않음" }, go = (env = {}) => { const r = spawnSync(process.execPath, [script, "check", s.file], { encoding: "utf8", env: { ...process.env, ...env } }); return { status: r.status, out: r.stdout + r.stderr }; };
+  pages(s.dir);
+  s.put("research.json", { ...d, unverified: [{ text: BUDGET, why: "검색 요약에서만 본 PR 주장. PR 을 열어 확인하지 않음" }, { text: SPREAD, why: "릴리스 노트나 changelog 를 열지 않음. 제3자 PR 과 이슈 기록만 확인" }, left] });
+  assert.match(go().out, /- unverified 1번째: 열지 않은 자료임: "Node 24\.21[^\n]*\n- unverified 2번째: /);
+  const env = between(s) ?? {};
+  s.put("research.json", { ...d, unverified: [{ ...left, why: "PR 64698 의 상태(병합 여부)는 이 실행에서 확인하지 않음" }] });
+  assert.match(go(env).out, ALL_ASKED);
+  s.votes([ANSWERS[0], ANSWERS[1], ANSWERS[2].replace(/C-1 \|[^\n]*/, `C-1 | 유지 | ${MERGED} | ${PULL}`)]);
+  const asked = go(env).out;
+  s.put("finish.json", { ...finish(), missed: [] });
+  const done = go(env);
+  assert.equal(done.status, 0, done.out);
+  return { asked, out: done.out, line: missedLine(done.out) };
+}
+// 이 세션과 하위 에이전트의 기록. 여는 도구는 WebFetch
+function visited(s, own, sub) {
+  const home = join(s.dir, "claude"), at = join(home, "projects", "p", "s1", "subagents"), said = (content) => JSON.stringify({ message: { content } });
+  const log = (urls) => [said([{ type: "text", text: s.file }]), ...urls.flatMap((url, i) => [said([{ type: "tool_use", id: `t${i}`, name: "WebFetch", input: { url } }]), JSON.stringify({ message: { content: [{ type: "tool_result", tool_use_id: `t${i}` }] }, toolUseResult: { code: 200 } })])].join("\n");
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(home, "projects", "p", "s1.jsonl"), log(own));
+  writeFileSync(join(at, "one.jsonl"), log(sub));
+  return { CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: "s1" };
+}
+test("열어 보라고 한 자료를 열지 않고 지우면 보고서가 다시 싣고 건수에 셈. 새로 연 쪽이 있으면 싣지 않음", () => {
+  for (const between of [() => {}, (s) => visited(s, [], [PULL]), (s) => noteOpened(s.dir, "[받음] https://en.wikipedia.org/w/api.php?srsearch=x (900자")]) session((s) => {
+    const { out, line } = dropping(s, between);
+    assert.ok(line.startsWith(`- 조사 못 한 각도와 열지 못한 자료: ${BUDGET} (검색 요약에서만 본 PR 주장. PR 을 열어 확인하지 않음): 열어 보라고 알렸으나, 새로 연 기록 없이 이 세션이 적은 것에서 빠짐. ${SPREAD} (릴리스 노트나`), line);
+    assert.match(out, /\n- 열지 않은 자료가 이 보고서에 2건 있음\./);
+  });
+  // 하나만 열고 둘을 지웠으면 어느 것을 열었는지 모름. 싣되, 열지 않았다고 세지는 않음
+  session((s) => {
+    const { out, line } = dropping(s, () => noteOpened(s.dir, "[받음] https://nodejs.org/changelog (900자"));
+    for (const item of [BUDGET, SPREAD]) assert.ok(line.includes(item), line);
+    assert.equal(line.split("새로 연 쪽이 1곳뿐이라, 이 자료를 열었는지는 가리지 못함").length, 3, line);
+    assert.doesNotMatch(out, /이 보고서에 \d건|모두 읽음/);
+  });
+  const LOG = "https://nodejs.org/changelog", NOTES = "https://nodejs.org/en/blog/release/v24.21.0";
+  for (const between of [(s) => { noteOpened(s.dir, `[받지 못함] ${LOG}: HTTP 404`); noteOpened(s.dir, `[받음] ${NOTES} (900자`); }, (s) => visited(s, [LOG, NOTES], [])]) session((s) => {
+    const { out, line } = dropping(s, between);
+    assert.doesNotMatch(out, /적은 것에서 빠짐|이 보고서에 \d건/);
+    assert.ok(!line.includes(BUDGET), line);
+  });
+});
+test("열지 않은 자료가 보고서에 남았으면 모두 읽었다고 하지 않음. 주장으로 옮긴 것과 말만 다듬은 것은 다시 싣지 않음", () => {
+  const kept = [{ text: BUDGET, why: "열지 않음", opens: [] }, { text: SPREAD, why: "", opens: [] }], texts = (...claims) => leftOut(kept, { claims }, []).map((g) => g.text);
+  assert.deepEqual(texts(), [BUDGET, SPREAD]);
+  assert.deepEqual(texts("Node 24.21 이후 Windows 에서 rmSync 재시도가 고쳐졌다는 주장", "Node 버전별 Windows 재시도 동작의 전체 정리(릴리스 노트 미확인)"), []);
+  // 확인하지 못했다고 남긴 글은 더 바꿔 적었어도 같은 자료. 주장으로는 같다고 보지 않음
+  const other = "24.21 이후 재시도가 고쳐졌다는 말", about = "Windows 에서 Node rmSync 재시도";
+  assert.deepEqual(leftOut(kept.slice(0, 1), { open: [other] }, [], about), []);
+  assert.equal(leftOut(kept.slice(0, 1), { claims: [other] }, [], about).length, 1);
+  assert.equal(leftOut([{ text: BUDGET, why: "", opens: [], at: 0 }, { text: other, why: "", opens: [], at: 1 }], {}, [], about).length, 1, "마무리에서 말을 바꿔 적었다가 지운 같은 자료는 한 번만");
+  assert.equal(leftOut([{ text: "재시도 간격", why: "", opens: [], at: 0 }, { text: "재시도 횟수", why: "", opens: [], at: 0 }], {}, [], "").length, 2, "함께 돌려보낸 둘은 다른 자료");
+  assert.deepEqual(texts(BUDGET.replace("24.21", "22.23"), "옵션을 주지 않으면 rmSync 는 Windows 에서 다시 시도하지 않는다"), [BUDGET, SPREAD]);
+  assert.deepEqual(leftOut([{ text: "PR 의 병합 여부", why: `열지 않음 ${PULL}`, opens: [] }], {}, ["nodejs.org/x"]).length, 1, "주소를 적었으면 그 주소를 열어야 함");
+  const out = render(whole((d) => { d.missed = []; d.pages = d.pages.filter((p) => p.read === true); d.unopened = 1; }));
+  assert.doesNotMatch(out, /모두 읽음/);
+});
+test("확인하지 못했다고 적은 PR 을 검증자가 열었으면 마무리에서 알리고, 보고서의 그 줄에 검증자의 말을 붙임", () => session((s) => {
+  const { asked, out } = dropping(s, () => {});
+  assert.ok(asked.includes(`확인하지 못했다고 적었으나 검증자가 연 것이 있음`) && asked.includes(`검증자 3 의 말(같은 번호의 쪽을 엶): ${MERGED}`), asked);
+  assert.ok(out.includes(`확인하지 않음. 검증자 3 의 말(같은 번호의 쪽을 엶): ${MERGED}\n`), out);
+  const elsewhere = render(whole((d) => { d.missed = ["PR 64698 의 병합 여부"]; d.claims[0].votes[2] = { ...d.claims[0].votes[2], why: MERGED, urls: [PULL] }; }));
+  assert.ok(missedLine(elsewhere).includes(`PR 64698 의 병합 여부. 검증자 3 의 말(같은 번호의 쪽을 엶): ${MERGED}`), elsewhere);
+  const pr = { text: "PR 64698 의 병합 여부", why: "확인하지 않음" }, plain = "merged_at 2026-08-20 로 병합됨";
+  assert.equal(seenByVoters(pr, [{ by: 3, why: plain, urls: [PULL, FS] }]).length, 1, "번호를 적지 않았어도 연 PR 이 그것 하나임");
+  assert.equal(seenByVoters(pr, [{ by: 3, why: plain, urls: [PULL, PULL.replace("64698", "64017")] }]).length, 0, "어느 PR 의 말인지 모름");
+  assert.equal(seenByVoters({ text: "Node 24 의 동작", why: "본문이 잘림" }, [{ by: 1, why: "Node 24 이야기", urls: [PULL] }]).length, 0);
+}));
 
 // ---------- 빠진 기본값 ----------
 
@@ -812,6 +1006,7 @@ test("받은 쪽에 적힌 기본값이 주장에 없으면 검증 앞에서 원
   session((s) => {
     start22(s, noDefault());
     for (const n of [1, 2]) {
+      s.put("research.json", { ...noDefault(), tries: n });
       const { status, out } = s.check();
       assert.equal(status, 1);
       assert.match(out, NOT_YET);
@@ -842,6 +1037,340 @@ test("돌려보낸 글의 원문을 근거 대목으로 옮기면 지나가고, 
     const { status, out } = s.check();
     assert.equal(status, 0, out);
     assert.equal(/살아남은 주장에는 없는 기본값[^\n]*: maxRetries 의 기본값 0/.test(out), !told, out);
+  });
+});
+
+// ---------- 바뀐 것 없이 다시 부름 ----------
+
+// 두 런타임의 기록에 앞의 명령이 쌓이는 check. 2026-12-29 lfm 세션(255w)이 청한 것을 하지 않고 같은 명령만 되풀이하다가 글 없이 끝난 것과 같은 유형
+const logging = (dir, file, runtime) => {
+  const log = [], codex = runtime === "codex", at = codex ? join(dir, "home", "sessions", "2026", "12", "29") : join(dir, "home", "projects", "p"), command = `node "${script}" check "${file}"`;
+  mkdirSync(at, { recursive: true });
+  return () => {
+    log.push(JSON.stringify(codex ? { payload: { type: "function_call", name: "exec_command", call_id: `c${log.length}`, arguments: JSON.stringify({ cmd: command }) } } : { message: { content: [{ type: "tool_use", id: `c${log.length}`, name: "Bash", input: { command } }] } }));
+    writeFileSync(join(at, codex ? "rollout-x-t-1.jsonl" : "s-1.jsonl"), log.join("\n"));
+    const { CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, ...env } = process.env, own = codex ? { CODEX_HOME: join(dir, "home"), CODEX_THREAD_ID: "t-1" } : { CLAUDE_CONFIG_DIR: join(dir, "home"), CLAUDE_CODE_SESSION_ID: "s-1" };
+    const r = spawnSync(process.execPath, [script, "check", file], { encoding: "utf8", env: { ...env, ...own } });
+    return { status: r.status, out: r.stdout + r.stderr };
+  };
+};
+
+test("청한 것을 하지 않고 같은 명령만 되풀이해도 끝남. 근거가 없거나 원문에 없는 주장은 검증하지 않은 것으로 옮기고, 마무리는 센 것으로만 채움. 두 런타임 모두", () => {
+  for (const runtime of ["claude", "codex"]) session(({ file, dir, put, votes }) => {
+    const go = logging(dir, file, runtime), d = opened(), steps = (what) => { for (const n of [1, 2]) { const r = go(); assert.equal(r.status, 1); assert.match(r.out, what, `${runtime} ${n}번째\n${r.out}`); } };
+    d.claims.push({ id: "C-4", claim: "대목을 적지 않은 주장", sources: [{ url: DOC, quote: "" }] }, { id: "C-5", claim: "연 적 없는 쪽의 주장", sources: [{ url: "https://never.example/x", quote: "a" }] }, { id: "C-6", claim: "지어낸 대목의 주장", sources: [{ url: DOC, quote: "it never retries on Friday" }] });
+    pages(dir);
+    keep(dir, DOC, `${LONG} ${PAGES[DOC]}`);
+    put("research.json", d);
+    steps(/주장 자료에 고칠 것 2개/);
+    steps(/근거 대목에 고칠 것 1개/);
+    assert.match(go().out, /검증자 3명을 한꺼번에/);
+    votes(ANSWERS);
+    steps(/표를 셈/);
+    const { status, out } = go();
+    assert.equal(status, 0, out);
+    assert.match(out, /\n## 요약\n- a \| b 에서 다시 시도함 \(확신: 낮음, C-1\)\n\n/);
+    assert.match(out, /\n## 확인하지 못한 것\n[^#]*\n- 대목을 적지 않은 주장: 번호, 출처, 근거 대목의 꼴이 맞지 않아 검증하지 않음\n- 연 적 없는 쪽의 주장: [^\n]*\n- 지어낸 대목의 주장: 적은 근거 대목이 받은 원문에 없음\n/);
+    assert.match(out, /\n- 검증 방법: 이 세션이 적지 않아, 독립된 검증자가 표를 냈는지 확인하지 못함\n[^#]*\n- 웹 검색: 되었는지 이 세션이 적지 않음\n[^#]*\n- 이 세션이 적지 않아 스크립트가 정함: C-2 의 확신 "낮음"\n/);
+    assert.doesNotMatch(out, /never\.example|on Friday|\| C-[456] \|/);
+  });
+});
+
+test("고친 자취가 있으면 다섯 번까지 청하고, 검증자를 기다리며 다시 부르는 것은 되풀이로 세지 않음", () => session(({ file, dir, put, votes, check }) => {
+  const d = opened(), lost = { id: "C-4", claim: "지어낸 대목의 주장", sources: [{ url: DOC, quote: "it never retries" }] };
+  pages(dir);
+  keep(dir, DOC, `${LONG} ${PAGES[DOC]}`);
+  for (const n of [1, 2, 3, 4, 5]) {
+    put("research.json", { ...d, claims: [...d.claims, { ...lost, claim: `${lost.claim} ${n}` }] });
+    assert.match(check().out, /근거 대목에 고칠 것 1개/, `${n}번째`);
+  }
+  put("research.json", { ...d, claims: [...d.claims, lost] });
+  assert.match(check().out, /검증자 3명을 한꺼번에/);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).claims.map((c) => c.id), ["C-2", "C-1", "C-3"]);
+  for (let n = 0; n < 6; n += 1) assert.match(check().out, /답 파일이 없는 검증자: 1, 2, 3/);
+  votes(ANSWERS);
+  put("finish.json", finish());
+  const { status, out } = check();
+  assert.equal(status, 0, out);
+  assert.doesNotMatch(out, /스크립트가 정함/);
+}));
+
+// ---------- 끝이 있는 되돌려 보내기 ----------
+
+const LONG_AGO = new Date(Date.now() - 11 * 60 * 1000), quiet = (dir) => { for (const n of readdirSync(dir)) utimesSync(join(dir, n), LONG_AGO, LONG_AGO); utimesSync(dir, LONG_AGO, LONG_AGO); };
+const startVotes = ({ dir, put, check }) => { put("research.json", opened()); pages(dir); assert.match(check().out, ALL_ASKED); };
+
+test("검증자의 답이 끝내 없으면: 답한 표만 세고, 판정하지 못한 주장은 확인하지 못한 것에 두고, 몇 명이 답하지 않았는지 적고 끝냄", () => session((s) => {
+  startVotes(s);
+  s.votes([ANSWERS[0]]);
+  for (let n = 1; n <= 12; n += 1) assert.match(s.check().out, /답 파일이 없는 검증자: 2, 3/, `도는 검증자를 ${n}번 기다림`);
+  quiet(s.round());
+  s.put("finish.json", { summary: [], confidence: {}, method: "독립 검증자 3명", search: "됨", missed: ["옛 판의 동작"], conflicts: [] });
+  const { status, out } = s.check();
+  assert.equal(status, 0, out);
+  assert.match(out, /\n## 요약\n- 질문의 직접 답을 확인하지 못함\(C-1\): [^\n]*답한 검증자가 1명뿐이라 판정하지 못함\(유지:반증 1:0\)/);
+  assert.match(out, /\n## 폐기된 주장\n없음\.[^]*\n## 확인하지 못한 것\n- C-2 [^\n]*1:0[^\n]*\n- C-1 [^\n]*\n- C-3 늘 성공함: 답한 검증자가 1명뿐이라 판정하지 못함\(유지:반증 0:1\)\. 답하지 않은 것을 반증이나 확인 못함으로 세지 않음\./);
+  assert.match(out, /\n- 검증 방법: 독립 검증자 3명\. 답한 검증자는 1명이고 2명은 답하지 않음\n/);
+  assert.match(out, /\n- 답을 받지 못한 검증자 2: 답 파일을 쓰지 않음\(13번 확인함\)\n- 답을 받지 못한 검증자 3: /);
+  // 늦게 온 답은 셈
+  s.votes(ANSWERS);
+  assert.match(s.check().out, /- C-1 3:0\n/);
+}));
+
+test("셋 모두 답이 없다고 이 세션이 적었거나, 틀린 답을 여섯 번 고쳐 써도 꼴이 맞지 않으면 끝냄", () => {
+  session((s) => {
+    startVotes(s);
+    s.put("finish.json", { summary: [], confidence: {}, method: "독립 검증 아님, 하위 에이전트가 답 없이 끝남", search: "됨", missed: ["옛 판의 동작"], conflicts: [], absent: [1, 2, 3].map((verifier) => ({ verifier, why: "두 번 띄웠으나 답 없음" })) });
+    for (const n of [1, 2]) assert.equal(s.check().status, 1, `${n}번째`);
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /답한 검증자는 0명이고 3명은 답하지 않음/);
+    assert.doesNotMatch(out, /\| C-\d \|/);
+  });
+  session((s) => {
+    startVotes(s);
+    s.put("finish.json", { ...finish(), confidence: { "C-1": "낮음", "C-2": "낮음" } });
+    for (const n of [1, 2, 3, 4, 5]) { s.votes([ANSWERS[0], ANSWERS[1], `C-1 | 아마 유지 ${n} | a | ${DOC}\n`]); assert.match(s.check().out, /검증자 3 의 답[^]*하나만이 아님/, `${n}번째`); }
+    s.votes(["", "", `C-1 | 아마 유지 6 | a | ${DOC}\n`]);
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /- 답을 받지 못한 검증자 3: 답의 꼴이 맞지 않아 세지 않음/);
+  });
+  inFolder((dir) => { // 답을 기다리는 동안에는 쪽을 받는 것도 살아 있는 자취임
+    const wait = (had) => countWait(had, { dir, bad: [], told: false });
+    assert.equal(wait({ n: 50, tries: 0, print: "" }).done, false);
+    mkdirSync(join(dir, "raw"));
+    quiet(dir);
+    assert.equal(wait({ n: 50, tries: 0, print: "" }).done, true);
+    assert.equal(wait({ n: 2, tries: 0, print: "" }).done, false);
+    writeFileSync(join(dir, "raw", "x.md"), "x");
+    assert.equal(wait({ n: 50, tries: 0, print: "" }).done, false);
+  });
+});
+
+test("vote 를 다섯 번 돌려받은 답: 받을 수 있는 줄만 세고 나머지는 까닭과 함께 확인 못함. check 가 여섯 번 받은 틀린 답도 같음", () => {
+  const mixed = `C-1 | 유지 | 반례 없음. 주장과 소스: 같음 | ${DOC}\nC-2 | 유지 | | ${DOC}\nC-3 | 반증 | 실패 사례 있음 | ${DOC}\n`;
+  const ends = (s) => {
+    s.put("finish.json", { ...finish(), confidence: { "C-1": "높음", "C-2": "보통" } });
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /\| C-1 \|[^\n]*\| 3:0 \|/);
+    assert.match(out, /\| C-2 \|[^\n]*\| 2:1\(확인 못함 1\) \|/);
+    assert.match(out, /- 확인 못함이라 반증으로 센 표: C-2\(검증자 3: 이 검증자의 줄을 끝내 받지 못함\. 까닭이 비었음\)/);
+  };
+  session((s) => {
+    startVotes(s);
+    s.votes([ANSWERS[0], ANSWERS[1], mixed]);
+    const vote = () => run("vote", join(s.round(), "vote-3.md"));
+    for (let n = 1; n <= 5; n += 1) assert.equal(vote().status, 1, `${n}번째`);
+    assert.match(s.check().out, /검증자 3 의 답[^]*까닭이 비었음/, "아직 고치는 중");
+    assert.match(vote().out, /^더 돌려보내지 않음\. 받을 수 있는 줄 2개만 세고 나머지 주장은 "확인 못함" 으로 둠/);
+    ends(s);
+  });
+  session((s) => {
+    startVotes(s);
+    for (let n = 1; n <= 5; n += 1) { s.votes([ANSWERS[0], ANSWERS[1], `${mixed}${" ".repeat(n)}`]); assert.equal(s.check().status, 1, `${n}번째`); }
+    s.votes(["", "", `${mixed}\n\n`]);
+    ends(s);
+  });
+});
+
+// 고칠 때마다 새 검증을 띄우라고 해 끝나지 않던 것
+test("주장을 자꾸 고침: 표를 받은 검증 셋 뒤에는 새로 띄우지 않고, 그대로인 주장은 앞의 표로, 고친 주장은 표 없이 확인하지 못한 것으로 끝냄", () => session((s) => {
+  const data = (n) => { const d = opened(); if (n) d.claims.find((c) => c.id === "C-2").claim = `기본값은 0 이고 ${n}번 고침`; return d; };
+  const only = `C-2 | 유지 | 문서에 있음 | ${DOC}\n`, folders = () => readdirSync(s.dir).filter((f) => f.startsWith("verify-"));
+  const answer = (had, all) => { const at = folders().find((f) => !had.includes(f)); all.forEach((a, i) => writeFileSync(join(s.dir, at, `vote-${i + 1}.md`), a)); };
+  pages(s.dir);
+  for (const n of [0, 1, 2]) {
+    const had = folders();
+    s.put("research.json", data(n));
+    assert.match(s.check().out, ALL_ASKED, `${n}번 고침`);
+    answer(had, n ? [only, only, only] : ANSWERS);
+  }
+  for (const n of [3, 4]) {
+    s.put("research.json", data(n));
+    const first = s.check(), done = first.status ? (s.put("finish.json", { ...finish(), summary: ["C-1"], confidence: { "C-1": "높음" } }), s.check()) : first;
+    assert.equal(done.status, 0, done.out);
+    assert.equal(folders().length, 3, "새 검증을 띄우지 않음");
+    if (n === 3) assert.match(first.out, /검증을 이미 3번 청해 더 하지 않음\.[^\n]*C-2 은 표가 없어 "unverified" 로 옮김/);
+    const [, kept, rest] = /## 살아남은 주장\n([^]*?)\n## 폐기된 주장\n([^]*)$/.exec(done.out);
+    assert.match(kept, /\| C-1 \|[^\n]*\| 3:0 \|/);
+    assert.ok(!kept.includes("C-2"), "고친 주장에 옛 표가 붙지 않음");
+    assert.ok(rest.includes(`- 기본값은 0 이고 ${n}번 고침: 검증을 더 하지 않기로 한 뒤에 바뀌거나 더해진 글이라 검증하지 않음`), done.out);
+  }
+  s.put("research.json", data(2));
+  assert.match(s.check().out, /- C-2 3:0|\| C-2 \|[^\n]*\| 3:0 \|/, "표를 받은 글로 되돌리면 그 표를 셈");
+}));
+
+test("표를 받기 전에 주장만 자꾸 바꿔도 끝남. 표가 하나도 없으면 답하지 않음", () => session((s) => {
+  pages(s.dir);
+  let r;
+  for (let n = 0; n < 12; n += 1) {
+    const d = opened();
+    for (const c of d.claims) c.claim = `${c.claim} ${n}번 고침`;
+    s.put("research.json", d);
+    s.put("finish.json", { summary: [], confidence: {}, method: "독립 검증자 3명", search: "됨", missed: ["옛 판의 동작"], conflicts: [] });
+    r = s.check();
+    if (!r.status) break;
+  }
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readdirSync(s.dir).filter((f) => f.startsWith("verify-")).length, 6);
+  assert.match(r.out, /## 살아남은 주장\n없음[^]*## 확인하지 못한 것\n[^]*검증하지 않음/);
+}));
+
+test("질문이 비었거나 읽은 쪽이 하나도 없는 자료: 고치지 않으면 조사하지 못함과 까닭으로 끝냄. 두 런타임 모두", () => {
+  for (const runtime of ["claude", "codex"]) for (const [fn, why] of [
+    [(d) => { d.question = " "; }, "조사한 것을 적은 파일(research.json)에 질문이 없음"],
+    [(d) => { d.pages = [{ url: DOC, read: "404" }]; }, "본문을 읽은 쪽이 하나도 없음"],
+    [(d) => { d.claims = ["글로 적은 주장"]; }, "조사한 것을 적은 파일(research.json)의 꼴이 맞지 않아 읽지 못함"],
+  ]) session((s) => {
+    const d = opened(), go = logging(s.dir, s.file, runtime);
+    fn(d);
+    s.put("research.json", d);
+    noteOpened(s.dir, `[받지 못함] ${DOC}: HTTP 404`);
+    for (const n of [1, 2]) assert.match(go().out, /주장 자료에 고칠 것/, `${why} ${n}`);
+    const { status, out } = go();
+    assert.equal(status, 0, out);
+    assert.ok(out.startsWith(`[보낼 글]\n조사하지 못함: ${why}\n- 이 조사에서 연 곳:\n  - docs.example: HTTP 404\n- 다시 하려면: `), out);
+    assert.match(out, /\n- 검증한 주장이 없어 질문에는 답하지 않음\n\[보낼 글 끝\]\n/);
+    assert.match(readFileSync(join(s.dir, "report.md"), "utf8"), /^조사하지 못함: /);
+    s.put("research.json", opened()); // 고치면 이어 감
+    pages(s.dir);
+    assert.match(go().out, ALL_ASKED);
+  });
+});
+
+test("깨진 JSON 과 없는 파일: 깨진 줄을 알리고, 고치지 않으면 끝냄. 마무리만 깨졌으면 센 것으로 보고서를 냄", () => {
+  const broken = '{\n  "question": "a",\n  "claims": [ { "id": "C-1" "claim": "x" } ]\n}';
+  session(({ dir, put, check }) => {
+    for (const n of [1, 2]) assert.match(check().out, /파일이 없음/, `${n}번째`);
+    assert.match(check().out, /^\[보낼 글\]\n조사하지 못함: 조사한 것을 적은 파일\(research\.json\)이 없음\n/);
+    put("research.json", broken);
+    for (const n of [1, 2]) { const r = check(); assert.equal(r.status, 2, `${n}번째`); assert.match(r.err, /JSON 으로 읽지 못함[^\n]*\. 3번째 줄 둘레: "claims": \[ \{ "id"/); }
+    assert.match(check().out, /^\[보낼 글\]\n조사하지 못함: 조사한 것을 적은 파일\(research\.json\)이 깨져 읽지 못함\n/);
+    put("offline.json", '{ "cause": "연결 안 됨"');
+    const go = () => run("offline", join(dir, "offline.json"));
+    for (let n = 0; n < 5 && go().status === 2; n += 1);
+    assert.match(go().out, /^\[보낼 글\]\n조사하지 못함: 웹을 열지 못한 까닭을 적은 파일\(offline\.json\)이 깨져 읽지 못함\n/);
+  });
+  session((s) => {
+    startVotes(s);
+    s.votes(ANSWERS);
+    s.put("finish.json", '{ "summary": ["C-1"],\n "confidence": { "C-1": "높음", }');
+    for (const n of [1, 2]) assert.equal(s.check().status, 2, `${n}번째`);
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /\n- 이 세션이 적지 않아 스크립트가 정함: 마무리 전체\. finish\.json 이 깨져 읽지 못함\n/);
+  });
+  // 오류 글의 꼴은 Node 의 판마다 다름
+  for (const [message, want] of [["Unexpected string in JSON at position 50", /3번째 줄/], [`Unexpected token 'c', ..."C-1" "claim"... is not valid JSON`, /3번째 줄/], ["Unexpected end of JSON input", /4번째 줄/], ["다른 꼴의 오류", /^$/]]) assert.match(brokenAt(broken, message), want, message);
+});
+
+// 2026-12-28 macOS 세션(255mx): if/else 두 줄만 옮겨 반복문을 빠뜨린 주장이 3:0 "높음" 으로 나갔다
+const NODE_FILE = "https://raw.githubusercontent.com/nodejs/node/main/src/node_file.cc";
+const RM_SYNC = `static bool Other() {
+  return true;
+}
+
+static void RmSync(const FunctionCallbackInfo<Value>& args) {
+  int maxRetries = args[1].As<Int32>()->Value();
+  int recursive = args[2]->IsTrue();
+#ifdef _WIN32
+  bool cleared_readonly = false;
+#endif
+
+  while (maxRetries >= 0) {
+    if (recursive) {
+      std::filesystem::remove_all(file_path, error);
+    } else {
+      std::filesystem::remove(file_path, error);
+    }
+    if (!error) return;
+    if (!can_omit_error(error)) break;
+    maxRetries--;
+  }
+}
+
+static void Next() {
+}
+`;
+const CUT_QUOTE = "if (recursive) { std::filesystem::remove_all(file_path, error); } else { std::filesystem::remove(file_path, error); }";
+
+const COPIED = "단일 파일을 recursive 없이 지우면 maxRetries 는 적용되지 않는다. 기본값은 0 이다";
+const DIFFERS = "문서는 maxRetries 가 recursive 일 때만 쓰인다고 하나, 소스는 단일 파일에도 다시 시도한다. 기본값은 0 이다";
+const FINISH = { summary: ["C-3"], confidence: { "C-3": "높음" }, method: "독립 검증자 3명", search: "됨", missed: [], conflicts: [] };
+const voted = (end) => `C-3 | 유지 | 소스의 반복문을 따라감.${end} | ${FS}, ${NODE_FILE}\n`;
+const SAME = voted(" 주장과 소스: 같음"), OTHER = voted(" 문서와 달리 while 이 비재귀에도 돎. 주장과 소스: 다름");
+// 문서와 소스를 함께 단 주장 하나로 검증자의 글까지 만든다
+function askOf(s, claim) {
+  keep(s.dir, FS, FS_TEXT);
+  keep(s.dir, NODE_FILE, RM_SYNC);
+  s.put("research.json", { question: "다시 시도하는가", answer: ["C-3"], claims: [{ id: "C-3", claim, sources: [{ url: FS, quote: "This option is ignored if the recursive option is not true. Default: 0." }, { url: NODE_FILE, quote: CUT_QUOTE }] }], unverified: [], pages: [FS, NODE_FILE].map((url) => ({ url, primary: true, read: true })) });
+  assert.match(s.check().out, ALL_ASKED);
+}
+
+test("소스 코드를 옮긴 주장: 검증자의 글에 둘러싼 함수를 싣고, 주장이 소스와 같은지 따로 적게 함", () => session((s) => {
+  askOf(s, COPIED);
+  for (const n of [1, 2, 3]) {
+    const ask = readFileSync(join(s.round(), `ask-${n}.md`), "utf8");
+    assert.match(ask, /둘러싼 함수의 처음부터 끝까지[^\n]*문서와 소스가 다르다는 것을 그대로 말하는 주장은[^\n]*\n문서와 소스를 함께 단 주장\(C-3\)은 [^\n]*"주장과 소스: 같음"/);
+    assert.match(ask, /----- C-3 \| https:\/\/raw\S+ 5~22번째 줄\nstatic void RmSync[^]*  while \(maxRetries >= 0\) \{[^]*maxRetries--;\n  \}\n\}\n-----\n$/);
+  }
+  s.votes([SAME, voted(""), SAME]);
+  assert.match(s.check().out, /"C-3": "<보통 까지>"/, "표를 셀 때는 돌려보내지 않고 확신만 낮춤");
+  s.put("finish.json", FINISH);
+  assert.match(s.check().out, /확신은 "보통" 까지임\(주장이 소스와 같다고 세 검증자가 모두 적지는 않음\)/);
+}));
+
+test("문서와 소스의 차이: 그 차이를 말한 주장은 높음까지 살아남고, 문서의 말만 옮긴 주장은 반증으로 떨어짐", () => {
+  session((s) => {
+    askOf(s, DIFFERS);
+    s.votes([SAME, SAME, voted(" 문서와 소스: 다름. 주장과 소스: 같음")]);
+    s.put("finish.json", FINISH);
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.ok(out.includes(`| C-3 | ${DIFFERS} | 높음 | 3:0 |`), out);
+  });
+  session((s) => {
+    askOf(s, COPIED);
+    s.votes([OTHER, OTHER, SAME]);
+    s.put("finish.json", { ...FINISH, summary: [], confidence: {} });
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /질문의 직접 답으로 본 주장이 반증됨\(C-3\)[^]*## 폐기된 주장\n[^]*\| C-3 \|[^\n]*\| 1:2 \|[^\n]*while 이 비재귀에도 돎/);
+  });
+});
+
+test("vote: 소스와 견준 말이 빠졌거나 판정과 어긋나면 한 번만 알리고, 꼴이 틀린 답도 다섯 번에서 끝냄", () => session((s) => {
+  askOf(s, COPIED);
+  const go = (n, text) => { writeFileSync(join(s.round(), `vote-${n}.md`), text); return run("vote", join(s.round(), `vote-${n}.md`)); };
+  for (const [n, text, want] of [[1, voted(""), /C-3: 문서와 소스를 함께 단 주장인데[^\n]*없음/], [2, OTHER, /C-3: 주장이 소스와 다르다고 적고 "유지" 라고 함[^\n]*그대로 두면 반증으로 셈/]]) {
+    const first = go(n, text);
+    assert.equal(first.status, 1, first.out);
+    assert.match(first.out, want);
+    assert.deepEqual(go(n, text), { status: 0, out: "받음\n", err: "" });
+  }
+  assert.equal(go(3, SAME).out, "받음\n");
+  for (let i = 0; i < 5; i += 1) assert.equal(go(3, "C-3 | 유지 | |\n").status, 1, `${i + 1}번째`);
+  const last = go(3, "C-3 | 유지 | |\n");
+  assert.equal(last.status, 0, last.out);
+  assert.match(last.out, /^더 돌려보내지 않음\. 받을 수 있는 줄이 없어[^\n]*고치지 않은 것 1개:\n- C-3: 까닭이 비었음/);
+  assert.match(s.check().out, /표를 셈[^]*- C-3 1:1 답한 검증자가 2명뿐/, "받을 줄이 없는 답은 표가 아님. 다시 받으라고 하지도 않음");
+}));
+
+test("소스 코드인 주소만 소스로 보고, 문서만 단 주장의 글에는 소스 이야기를 넣지 않음", () => {
+  for (const url of [NODE_FILE, "https://github.com/nodejs/node/blob/v24.0.0/lib/fs.js#L10", "https://unpkg.com/a@1/index.mjs", "https://docs.rs/tokio/1/src/tokio/fs/mod.rs.html", "https://go.dev/src/os/file.go"]) assert.ok(isCode(url), url);
+  for (const url of [FS, "https://github.com/vercel/next.js", "https://en.wikipedia.org/wiki/Node.js", "https://raw.githubusercontent.com/nodejs/node/main/doc/api/fs.md", "https://a.example/index.php", "글"]) assert.ok(!isCode(url), url);
+  assert.equal(enclosing(RM_SYNC, "없는 조각이라 찾지 못함"), null);
+  assert.equal(enclosing("def a():\n  pass\n\ndef b(x):\n    for i in x:\n        run_it(i)\n\ndef c():\n  pass\n", "run_it(i) ... for i in x:").text.trim(), "def b(x):\n    for i in x:\n        run_it(i)");
+  const long = enclosing(`function f() {\n${"  step(1);\n".repeat(500)}  target(2);\n${"  step(3);\n".repeat(500)}}\n`, "target(2);");
+  assert.ok(long.text.includes("target(2);") && long.to - long.from <= 140, `${long.from}~${long.to}`);
+  session((s) => {
+    keep(s.dir, FS, FS_TEXT); keep(s.dir, ISSUE, ISSUE_TEXT);
+    const claims = [{ id: "C-1", claim: "maxRetries 의 기본값은 0 이다", sources: [{ url: FS, quote: "Default: 0." }, { url: ISSUE, quote: "never retries on Windows" }] }];
+    s.put("research.json", { question: "다시 시도하는가", answer: ["C-1"], claims, unverified: [], pages: [FS, ISSUE].map((url) => ({ url, primary: true, read: true })) });
+    assert.match(s.check().out, ALL_ASKED);
+    assert.doesNotMatch(readFileSync(join(s.round(), "ask-1.md"), "utf8"), /소스 코드인|문서와 소스|소스의 원문/);
   });
 });
 

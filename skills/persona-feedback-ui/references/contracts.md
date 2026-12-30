@@ -38,7 +38,7 @@
 
 아래는 읽기만 한다. 고치면 해시 검사가 실패한다.
 
-- `run.json`, `turn.json`, `to-send.json`, `status.json`, `preflight.json`, `base.html`, `elements.json`, `agents/screens/`, `agents/writers.json`, `agents/brief-*.md`, `shots/`(`shots/look.json` 은 제외), `spec/`
+- `run.json`, `turn.json`, `look-made.json`, `to-send.json`, `status.json`, `preflight.json`, `base.html`, `elements.json`, `agents/screens/`, `agents/writers.json`, `agents/brief-*.md`, `shots/`(`shots/look.json` 은 제외), `spec/`
 - `panel-candidates.json`, `approval-1.json`, `approval-2.json`
 - `previews.json`, `previews/img/`, `previews/elements/`, `checkpoint-2/`
 - `modify/approved-*`, `out/`, `diff-catalog.json`, `preview-compare.json`, `recheck.json`, `report.json`
@@ -398,6 +398,7 @@
 | `why` | 판정의 근거. 제시본과 보고서에 그대로 나오므로 화면의 말로 적음 |
 | `resolution` | 충돌일 때만. 고쳤으면 비워 두고 다시 실행하면 프로그램이 채움. 더 고치지 못하면 `remaining` |
 
+- 채울 칸만 고친다. 파일을 다시 쓰다 `key` 를 빠뜨리면 나머지 칸으로 차이를 찾는다. 어느 차이인지 하나로 정해지지 않거나 차이가 바뀌었으면 그 답을 비우고 까닭을 한 번 알린다. 사용자에게 묻지 않고 다시 답한다.
 - `like` 의 값이 같은 후보는 모양이 같은 요소의 같은 차이다. 하나에만 적으면 비어 있는 나머지에 같은 판정이 들어간다.
 - `why` 에 선택자, CSS 속성 이름(예: `color`, `font-size`), 확인 조작 번호, `fix`, `pixels` 를 적으면 `preview combine` 과 `modify compose` 가 거부한다. "글자색", "글자 크기", "제안" 처럼 풀어 쓴다. 화면에 있는 낱말은 따옴표로 묶으면 적을 수 있다.
 
@@ -411,7 +412,8 @@
 
 - 그림마다 그 그림에서만 보이는 것을 적는다. 빈 칸과 여러 그림에 똑같이 적은 글(예: `이상 없음`)은 보지 않은 것으로 센다.
 - `fix` 에는 고칠 점을 적고, 없으면 `없음` 이라고 적는다. 확인 2의 글과 결과 보고에 고치지 않은 점으로 나온다.
-- 그림이 바뀌면 그 줄의 `saw` 와 `fix` 가 비워진다. 그 그림만 다시 본다.
+- 채울 칸만 고친다. 파일을 통째로 다시 쓰다 `sha256` 같은 칸을 빠뜨려도, 그림이 그대로면 프로그램이 되살린다.
+- 그림이 바뀌면 그 줄의 `saw` 와 `fix` 가 비워지고, 까닭이 그 줄의 `cleared` 와 다음 명령들의 출력에 나온다. 사용자에게 묻지 않고 그 그림만 다시 본다. 전 그림에 적은 글을 똑같이 옮기면 보지 않은 것으로 센다.
 - 브리핑은 `agents/briefing-look-<화면>.json` 에 장마다 한 줄이 있다. `saw`, `fits`, `fix` 를 채운다. `slide` 는 프로그램이 적은 장의 글, 결과 표시, 바뀐 값이다. `fits` 는 그것이 그림과 맞으면 `맞음`, 아니면 `다름: <까닭>` 이다. 장이나 그림이 바뀌면 비워진다. 문안 합의로 바뀐 글은 비우지 않는다. 장마다 어떤 모습에서 `다름` 이었는지는 프로그램이 `agents/briefing-wrong.json` 에 센다.
 
 ## 11단계: 보완 기록
@@ -465,6 +467,8 @@
 | `accepted` | 필요한 변화면 `true`, 아니면 `false` |
 | `evidence` | 근거. 측정값이 있으면 값으로(예: `대비 3.1에서 4.6`). 보고서에 그대로 나오므로 사용자가 읽을 글로 적음. `review.json` 의 `why` 처럼 내부 말을 적으면 `compare` 가 거부함 |
 | `reviewer` | 검토자의 이름. 그 기록의 `author` 와 달라야 함 |
+
+`key` 를 빠뜨린 답은 위의 `review.json` 과 같이 다룬다.
 
 ## 13단계: recheck.json
 

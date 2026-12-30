@@ -85,7 +85,7 @@ const stoppedWhy = (s, events) => (["stopped", "failed"].includes(s.status) ? ev
 
 function leftOver(sum, events, bad) {
   const os = untestedOs(events);
-  const why = (s) => (stoppedWhy(s, events) ? `. 까닭: ${clip(stoppedWhy(s, events), 1000)}` : "");
+  const why = (s) => (stoppedWhy(s, events) ? `. 까닭: ${clip(stoppedWhy(s, events), 1000)}${s.spawned ? `. ${s.spawned}` : ""}` : "");
   return [
     ...sum.stages.filter((s) => !["done", "skipped"].includes(s.status)).map((s) => `${s.label}: ${word(s.status)}${why(s)}`),
     ...sum.stages.filter((s) => !["APPROVE", "PASS"].includes(s.lastVerdict?.result) && !s.lastVerdict?.onlyOutside)

@@ -3,7 +3,7 @@
 // its run folder as the session id: they found nothing, ralph stayed on, and the report never came. Pure Node.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { ralphCallAt } from "./chain-facts.mjs";
+import { gateWords, ralphCallAt } from "./chain-facts.mjs";
 import { clearCall, modesOn as modesIn, ralphOn, reviewStanding } from "./ralph-signoff.mjs";
 import { approved, ralphCalled, readReviews } from "./review-records.mjs";
 
@@ -46,6 +46,32 @@ const reviewText = (why, { run }) => `${why}\`Agent\` 로 subagent_type \`oh-my-
 function storyText(open, file) {
   const [{ id, title }] = open;
   return `이야기 ${id}(${String(title ?? "").slice(0, 80)}) 하나를 끝냄: 수용 기준마다 지금 코드에서 확인하고, 모자라면 구현하고, 모두 확인했으면 \`${file}\` 에서 이 이야기의 passes 만 true 로 바꿈. 남은 이야기 ${open.length}개`;
+}
+
+/** Whether ralph's own baseline (`omc ralph verify --write-baseline`) is there since `since` (ms); null where its state cannot be seen. */
+export function ralphBaselined(meta, since, env = process.env) {
+  const session = sessionOf(meta, env);
+  return session && meta.repo && !env.OMC_STATE_DIR ? changedAt(fileOf(meta.repo, session, "feedback-baseline.json")) >= since : null;
+}
+
+/**
+ * What to do with code written before ralph took its baseline. One run had measured the tree before the change, wrote the code,
+ * called ralph, and stopped there three times because ralph's baseline would now hold the change: nobody told it that the
+ * one of stage 5 answers that. `stands`: baselineStands. `texts`: { files, copy (how to measure a clean copy), note }.
+ */
+export function draftText({ how, gates }, { files, copy, note }, session) {
+  const has = `구현 전 기준선은 05-baseline.md 에 이미 있음(반복 0: ${gateWords(gates)})`;
+  const base = {
+    early: has,
+    apart: `05-baseline.md 의 반복 0 은 저장소 밖 폴더에서 잰 것임(${gateWords(gates)}). 그 폴더가 시작 커밋의 깨끗한 사본이면 그것이 구현 전 기준선임`,
+    unknown: `05-baseline.md 의 반복 0 이 구현 전에 돈 것인지 장부가 확인하지 못함. 구현 전에 돌렸으면 그것이 기준선이고, 아니면 먼저 ${copy}`,
+    late: `05-baseline.md 의 반복 0 은 구현 뒤에 돌아 구현 전 기준선이 아님. 먼저 ${copy}`,
+    none: `구현 전 기준선(반복 0 기록)이 없음. 먼저 ${copy}`,
+  }[how];
+  const named = `${files.slice(0, 3).join(", ")}${files.length > 3 ? ` 등 ${files.length}개` : ""}`;
+  return `. 제품 파일이 ralph 의 기준선보다 먼저 바뀐 것(${named})은 멈출 까닭도 사용자가 정할 일도 아님. ${base}. 코드는 그대로 두고(되돌리기, git stash, git reset 금지) prd.json 을 쓴 뒤 `
+    + `지금 트리에서 \`omc ralph verify --write-baseline --session ${session ?? "<세션 id>"}\` 를 한 번 기록하고 이어 감. 피드백 명령이 지금 트리에서 떨어지고 반복 0 에는 없던 실패면 이번 변경의 실패이니, 먼저 고치고 기록함. `
+    + `새 실패의 판정은 05-baseline.md 기준임. 이 사실을 ${note} --summary "ralph 의 기준선은 구현 뒤 트리에서 기록함. 새 실패의 판정은 05-baseline.md 기준"\` 로 적음`;
 }
 
 // The approval into the ledger. With ralph gone before the sign-off there is no closeout any more: the report says so.

@@ -132,7 +132,7 @@ function Write-Profile([string]$File) {
     $label = if ($said -match '덮지 않음') { '새로 쓰면 넣을 것' } else { '넣은 것' }
   } catch {
     $script:Failed = $true
-    $why = if ($_.Exception.InnerException -is [Text.DecoderFallbackException]) { '있던 글이 UTF-8 이 아님(CP949 등). 다시 쓰면 깨지므로 그대로 둠. UTF-8 로 저장한 뒤 다시 돌림' } else { "오류: $($_.Exception.Message)" }
+    $why = if ($_.Exception.InnerException -is [Text.DecoderFallbackException]) { '있던 글이 UTF-8 이 아님(CP949 등). 다시 쓰면 깨지므로 그대로 둠. UTF-8 로 저장한 뒤 다시 돌림' } else { "오류: $(($_.Exception.Message -replace '\s+', ' ').Trim())" }   # 5.1 의 오류 글은 줄바꿈으로 끝나기도 함
     "답에 그대로 옮길 줄: ${File}: 블록을 쓰지 못함. $why"; return
   }
   "답에 그대로 옮길 줄: ${File}: $said"

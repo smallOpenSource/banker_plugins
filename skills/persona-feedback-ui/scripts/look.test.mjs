@@ -42,6 +42,9 @@ test('checkpoint 2 does not open before every preview has words of its own, and 
   assert.equal(requireApproval(dir, 2).look.unseen, 0);
 });
 
+/** A preview that another change set gave another picture. */
+const redrawn = (dir, id, text = 'made again') => change(dir, 'previews.json', (v) => { const e = v.entries.find((x) => x.id === id); e.preview.sha256 = sha256(text); e.changesSha256 = [sha256(text)]; });
+
 test('checkpoint 2 does not open before the look says what to mend, and tells what was not mended', async (t) => {
   const dir = proposalRun(t), fix = (id, text) => change(dir, PREVIEWS, (v) => { v.pictures.find((p) => p.id === id).fix = text; });
   fix('V001', '');
@@ -56,7 +59,7 @@ test('checkpoint 2 does not open before the look says what to mend, and tells wh
   assert.match(shown.out.split('\n물을 것\n')[0], /그림 검토에서 나왔으나 고치지 않은 점 1건\n {4}V001\(S01-1\) 층 고르개의 높이가 옆 칸과 어긋남\n/);
   // made again: the note is of a picture that is gone
   writeFileAtomic(join(dir, 'previews/img/V001.png'), 'made again');
-  change(dir, 'previews.json', (v) => { v.entries.find((e) => e.id === 'V001').preview.sha256 = sha256('made again'); });
+  redrawn(dir, 'V001');
   lookAt(dir, PREVIEWS);
   assert.deepEqual(fixesOf(dir), { left: [], untold: [] });
 });
@@ -65,6 +68,7 @@ test('a proposal shown before there was a place for what to mend is shown again,
   const dir = proposalRun(t);
   assert.equal((await open2(dir)).code, 0);
   change(dir, PREVIEWS, (v) => { for (const p of v.pictures) delete p.fix; });
+  removeTree(join(dir, 'look-made.json')); // an older version had neither
   const r = await open2(dir);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /본 것만 적고 고칠 점이 있는지는 적지 않은 시안 그림 7장: V001, /);
@@ -73,7 +77,7 @@ test('a proposal shown before there was a place for what to mend is shown again,
 test('a preview made again loses its words; the others keep theirs', async (t) => {
   const dir = proposalRun(t);
   writeFileAtomic(join(dir, 'previews/img/V002.png'), 'made again');
-  change(dir, 'previews.json', (v) => { v.entries.find((e) => e.id === 'V002').preview.sha256 = sha256('made again'); });
+  redrawn(dir, 'V002');
   const kept = readJson(join(dir, PREVIEWS)).pictures.find((p) => p.id === 'V001').saw, look = lookAt(dir, PREVIEWS);
   assert.deepEqual([look.pictures, look.left, look.unseen], [7, 1, ['V002']]);
   assert.equal(readJson(join(dir, PREVIEWS)).pictures.find((p) => p.id === 'V001').saw, kept);
@@ -153,4 +157,95 @@ test('checkpoint 1 tells how many captures were opened, and opens either way', a
   assert.deepEqual(readJson(join(dir, SHOTS)).pictures.map((p) => [p.id, p.file]), [['S01:a', 'shots/cur/S01-a.png'], ['S01:b', 'shots/cur/S01-b.png'], ['S01:b', 'shots/cur/S01-b-2.png']]);
   change(dir, SHOTS, (v) => { v.pictures[1].saw = '빈 목록과 안내 글'; });
   assert.match(await said(), /캡처 3장 가운데 열어 보고 본 것을 적은 그림 1장\n/);
+});
+
+// A session wrote shots/look.json again without the sha256 of five pictures, called `shoot cur` with its output thrown
+// away and then another command. The five texts were gone, and it stopped to ask the user who had done that.
+const STATES = ['a', 'floor2', 'floor4', 'dialog', 'full'];
+const shotsRun = (t) => {
+  const dir = proposalRun(t, () => {}, { until: 1 }), page = readJson(join(dir, 'elements.json')), index = (over = {}) => writeJson(join(dir, 'shots/cur/index.json'), { states: STATES.map((key) => ({ screen: 'S01', key, error: null, tiles: [{ file: `shots/cur/S01-${key}.png`, sha256: sha256(over[key] ?? key), yCss: 0, hCss: 10 }] })) });
+  writeJson(join(dir, 'elements.json'), { ...page, items: STATES.flatMap((state) => page.items.map((e) => ({ ...e, state }))) });
+  index();
+  lookAt(dir, SHOTS);
+  const text = (key) => `${key} 화면에서 본 것`, measure = (key, words) => change(dir, 'elements.json', (d) => { d.items.find((e) => e.state === key).text = words; });
+  return { dir, index, measure, text, rows: () => readJson(join(dir, SHOTS)).pictures, write: (more = () => ({})) => writeJson(join(dir, SHOTS), { schemaVersion: 1, pictures: STATES.map((key, i) => ({ id: `S01:${key}`, file: `shots/cur/S01-${key}.png`, saw: text(key), ...more(key, i) })) }) };
+};
+const next = async (dir) => { const r = await pf(dir, 'panel', 'candidates'); assert.notEqual(r.code, 0); return r.out; };
+
+test('words stay with a picture that is the same, whatever else of its row was lost', async (t) => {
+  const { dir, index, rows, write, text } = shotsRun(t), sums = rows().map((r) => r.sha256);
+  const whole = (why) => { assert.deepEqual(rows().map((r) => [r.saw, r.sha256]), STATES.map((key, i) => [text(key), sums[i]]), why); assert.deepEqual(Object.keys(rows()[1]), ['id', 'file', 'sha256', 'saw']); };
+  for (const [why, more] of [['five without sha256', (_, i) => (i ? {} : { sha256: sums[0] })], ['a wrong sha256', () => ({ sha256: 'abc' })], ['only the number', () => ({ file: undefined })], ['only the file, as a full path', (key) => ({ id: undefined, file: join(dir, `shots/cur/S01-${key}.png`) })]]) {
+    write(more);
+    assert.deepEqual([lookAt(dir, SHOTS).left, lookAt(dir, SHOTS).left], [0, 0], why);
+    whole(why);
+  }
+  change(dir, SHOTS, (v) => { v.pictures = v.pictures.slice(0, 2); });
+  lookAt(dir, SHOTS);
+  whole('rows left out');
+  index({ floor2: 'the same screen drawn a little differently' });
+  assert.equal(lookAt(dir, SHOTS).left, 0, 'the way there and what was measured are the same');
+  assert.deepEqual([rows()[1].saw, rows()[1].sha256 !== sums[1]], [text('floor2'), true]);
+  assert.doesNotMatch(await next(dir), /비운 칸/);
+  change(dir, SHOTS, (v) => { v.pictures[0].saw = ''; });
+  assert.deepEqual(lookAt(dir, SHOTS).unseen, ['S01:a'], 'who empties a text means it');
+});
+
+test('a picture that changed loses its words, with the reason in the row and after the next commands', async (t) => {
+  const { dir, index, measure, rows, write, text } = shotsRun(t), WHY = /shots\/look\.json 에서 비운 칸: S01:floor2\. 까닭: 다시 찍은 그림이 전과 다름\n이 프로그램이 한 일이라 사용자에게 묻지 않고 이어 감\./;
+  write();
+  index({ floor2: 'other' });
+  measure('floor2', '다른 글자');
+  const old = readJson(join(dir, 'look-made.json')).records[SHOTS].rows[1].sha256, look = lookAt(dir, SHOTS);
+  assert.deepEqual([look.unseen, rows()[1].saw, rows()[1].cleared, rows()[0].saw], [['S01:floor2'], '', '다시 찍은 그림이 전과 다름', text('a')]);
+  assert.match(await next(dir), WHY, 'the output of the command that did it may be lost');
+  assert.equal(readJson(join(dir, 'look-made.json')).records[SHOTS].rows[1].past.at(-1).saw, text('floor2'));
+
+  write((key) => (key === 'floor2' ? { sha256: old } : {}));
+  assert.deepEqual([lookAt(dir, SHOTS).unseen, rows()[1].saw], [['S01:floor2'], ''], 'a row of the picture before');
+  assert.match(await next(dir), /비운 칸: S01:floor2\. 까닭: 바뀌기 전 그림의 sha256 이 적힌 줄이라/);
+  write();
+  assert.deepEqual([lookAt(dir, SHOTS).copied, lookAt(dir, SHOTS).left], [['S01:floor2'], 1], 'the old words are no look at the new picture');
+  change(dir, SHOTS, (v) => { v.pictures[1].saw = '새 그림에서 본 것'; });
+  assert.equal(lookAt(dir, SHOTS).left, 0);
+  assert.equal('cleared' in rows()[1], false);
+  assert.doesNotMatch(await next(dir), /비운 칸/);
+
+  index();
+  measure('floor2', '저장');
+  assert.deepEqual([lookAt(dir, SHOTS).left, rows()[1].saw], [0, text('floor2')], 'the picture is again what it was');
+});
+
+test('a reason is said three times at most, and rows of no picture are named', async (t) => {
+  const { dir, index, measure, write } = shotsRun(t);
+  write();
+  index({ full: 'other' });
+  measure('full', '다른 글자');
+  lookAt(dir, SHOTS);
+  for (const expected of [true, true, true, false]) assert.equal((await next(dir)).includes('비운 칸: S01:full'), expected);
+  change(dir, SHOTS, (v) => { v.pictures.push({ id: 'S09:a', file: 'shots/cur/S09-a.png', saw: '어딘가에서 본 것' }); });
+  lookAt(dir, SHOTS);
+  assert.match(await next(dir), /shots\/look\.json 에서 뺀 줄: S09:a\. 까닭: 어느 그림의 줄인지 알 수 없어 뺌/);
+  assert.match(readFileSync(join(dir, 'look-made.json'), 'utf8'), /어딘가에서 본 것/);
+});
+
+test('a record of an older version keeps what fits and says what it cannot tell', async (t) => {
+  const { dir, rows, write, text } = shotsRun(t), sums = rows().map((r) => r.sha256);
+  removeTree(join(dir, 'look-made.json'));
+  write((_, i) => (i ? {} : { sha256: sums[0] }));
+  assert.deepEqual([lookAt(dir, SHOTS).left, rows()[0].saw, rows()[1].saw], [4, text('a'), '']);
+  assert.match(await next(dir), /비운 칸: S01:floor2, S01:floor4, S01:dialog, S01:full\. 까닭: sha256 이 지금 그림의 것이 아니고, 전 그림의 기록도 없음/);
+});
+
+test('a preview keeps its words when its record is written again, and when it is away for a while', (t) => {
+  const dir = proposalRun(t), status = (to) => change(dir, 'previews.json', (v) => { v.entries.find((e) => e.id === 'V002').status = to; }), row = () => readJson(join(dir, PREVIEWS)).pictures.find((p) => p.id === 'V002');
+  const { saw, fix } = row();
+  writeJson(join(dir, PREVIEWS), { pictures: readJson(join(dir, PREVIEWS)).pictures.map((p) => ({ id: p.id, saw: p.saw, fix: p.fix })) });
+  assert.equal(lookAt(dir, PREVIEWS).left, 0);
+  status('missing');
+  lookAt(dir, PREVIEWS);
+  assert.equal(row(), undefined);
+  status('ready');
+  assert.equal(lookAt(dir, PREVIEWS).left, 0);
+  assert.deepEqual([row().saw, row().fix], [saw, fix]);
 });

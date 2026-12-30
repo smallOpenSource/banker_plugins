@@ -26,6 +26,10 @@ export function openRalph(meta, env = process.env) {
 const command = (open, name, rest = "") => `\`node "${slashed(SCRIPT)}" ${name} --dir "${slashed(open.dir)}"${rest}\``;
 const said = ({ dir, state }) => `이 세션이 시작한 banker ralph 가 아직 active 임(게이트 폴더 ${slashed(dir)}, 반복 ${state.iter}/${state.max})`;
 
+/** The first commands of a ralph that was called and has no open run. Its gate folder is its own: ralph removes it when it ends. */
+export const beginRalph = ({ repo }, plan) => (SCRIPT ? `이 세션이 시작한 실행이 없음. 지금 \`node "${slashed(join(dirname(SCRIPT), "gate-evidence.mjs"))}" init --cwd "${slashed(repo ?? ".")}"\` 를 돌리고, 출력의 dir 을 <g> 로 하여 `
+  + `\`node "${slashed(SCRIPT)}" start --dir "<g>" --cwd "${slashed(repo ?? ".")}" --task "<한 줄 요약>" --gates <게이트 id 를 쉼표로> --plan "${plan}"\` 을 돌림. 그 출력의 baseline 을 따름` : "그 절차의 1절(시작)을 지금 함");
+
 /** What is left of it, with the commands. */
 export function finishRalph(open) {
   const cwd = ` --cwd "${slashed(open.root)}"`;

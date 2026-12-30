@@ -210,20 +210,21 @@ function keepGiven(from, dir, iter) {
   }
 }
 
-// For prepare: the last iteration on record, its internal seats, the last answer each seat gave, and the seats whose
-// last verdict is ERROR (there is no answer to ask for).
+// For prepare: the last iteration on record, its internal seats, the last answer each seat gave, every answer that asked
+// for a change (`asked`), and the seats whose last verdict is ERROR (there is no answer to ask for).
 export function priorOf(dir, ctx) {
   const { d } = runFolder(dir, ctx, [VERDICTS_KIND]);
   const values = readRecord(d).values;
   const iter = lastIter(values);
   const seats = [...new Set(values.filter((v) => v.seat.startsWith("backbone")).map((v) => v.seat))].sort(bySeat);
-  const answers = new Map();
-  for (const a of readAnswers(d).sort((x, y) => x.iter - y.iter)) {
+  const all = readAnswers(d).sort((x, y) => x.iter - y.iter).map((a) => {
     const raw = join(d, rawOf(a.iter));
-    answers.set(a.seat, { iter: a.iter, verdict: values.filter((v) => v.iter === a.iter && v.seat === a.seat).pop()?.verdict, text: readFileSync(join(d, a.file), "utf8"), raw: isFile(raw) ? raw : null });
-  }
+    return { seat: a.seat, iter: a.iter, verdict: values.filter((v) => v.iter === a.iter && v.seat === a.seat).pop()?.verdict, text: readFileSync(join(d, a.file), "utf8"), raw: isFile(raw) ? raw : null };
+  });
+  const answers = new Map(all.map((a) => [a.seat, a]));
+  const asked = all.filter((a) => ["ITERATE", "REJECT"].includes(a.verdict));
   const lost = new Set(seats.filter((s) => values.filter((v) => v.seat === s).pop().verdict === "ERROR"));
-  return { dir: d, iter, seats, answers, lost };
+  return { dir: d, iter, seats, answers, asked, lost };
 }
 
 // ---- the seats' ids, out of the session's own records

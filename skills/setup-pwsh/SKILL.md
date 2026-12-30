@@ -13,8 +13,8 @@ banker 의 Windows 워크플로 - Claude Code 의 Git Bash 배선, Codex/OMX 의
 **멱등**. 답변은 한글(기술 토큰 영문).
 
 ## 런타임 배선
-- **Claude Code**: Bash 도구가 Git Bash 를 쓰도록 `settings.json` 의 `env.CLAUDE_CODE_GIT_BASH_PATH`
-  를 설정한다(예: `C:\Program Files\Git\bin\bash.exe`). 네이티브 Windows 는 1급 지원이며 **WSL 은
+- **Claude Code**: Bash 도구가 Git Bash 를 쓰도록 `$CLAUDE_CONFIG_DIR\settings.json`(없으면 `%USERPROFILE%\.claude\settings.json`)의
+  `env.CLAUDE_CODE_GIT_BASH_PATH` 를 3절의 스크립트로 정한다. 네이티브 Windows 는 1급 지원이며 **WSL 은
   필요 없다**(현재 공식 문서 기준 - WSL 은 샌드박싱·Linux 툴체인이 필요할 때만 선택 사항).
 - **Codex**: 네이티브 PowerShell 셸에서 그대로 동작한다(별도 배선 불필요). AOAI 키 등 환경변수는
   **User-scope** 로 저장하고, Process/User/Machine **3-scope 동기화**에 유의한다 - 저장 직후 현재
@@ -60,7 +60,13 @@ winget install --id Git.Git -e
 ```
 - PowerShell 이 받기와 해시 확인은 되고 설치 단계에서 실패하면, 오류 번호와 상관없이 `winget install --id Microsoft.PowerShell -e --installer-type wix` 로 한 번 다시 한다. winget 은 7.6.0 부터 MSIX 를 깔고, 이 줄은 MSI 를 깐다. MSI 는 `Program Files` 에 깔려 관리자 권한이 필요하다. 7.7.0 부터는 MSI 가 없다.
 - MSI 도 실패하면 두 번의 오류와 종료 코드를 모두 보고한다. 권한 때문이면 칠 명령으로 MSI 줄을 "관리자 PowerShell 에서" 와 함께 적는다. 다른 까닭이면 칠 명령을 짓지 않는다. 처음 실패한 줄을 다시 치라고 하지 않는다.
-- winget 의 Windows Terminal 은 MSIX 뿐이라 바꿔 볼 형식이 없다. 실패하면 오류를 적고, 같은 명령을 그대로 다시 치라고 하지 않는다. `0x80073d19`(로그온 세션이 없음. SSH 에서 남)일 때만 Windows 화면에 로그인해 연 터미널에서 치라고 적는다. 확인하지 않은 다른 설치 길을 된다고 적지 않는다. 없어도 pwsh 는 기본 콘솔 창에서 돈다.
+- winget 의 Windows Terminal 은 MSIX 뿐이라 바꿔 볼 형식이 없다. 실패하면 같은 명령을 그대로 다시 치라고 하지 않는다. 뒤의 물음과 할 일 목록에도 아래 줄만 적고, 관리자 PowerShell 이나 Microsoft Store 처럼 확인하지 않은 길을 권하지 않는다.
+
+  | 오류 | 답에 그대로 옮길 줄(`<오류>` 만 채움) |
+  |---|---|
+  | `0x80073d19`(로그온 세션이 없음. SSH 에서 남) | `Windows Terminal: 깔지 못함(0x80073d19). Windows 화면에 로그인해 연 터미널에서 칠 명령: winget install --id Microsoft.WindowsTerminal -e` |
+  | 그 밖의 오류 | `Windows Terminal: 깔지 못함(<오류>). 다시 칠 명령은 없음. 없어도 pwsh 는 기본 콘솔 창에서 돎` |
+
 - 실패한 시도는 다시 해서 성공해도 오류와 종료 코드를 보고에 적는다.
 
 방금 설치한 `pwsh`, `git` 은 지금 셸의 `PATH` 에 아직 없다. 새 터미널을 열고 나서 다음으로 간다.
@@ -88,9 +94,9 @@ Java 21 이나 Python 이 없어도 돌린다. 프로필은 이 한 줄로만 �
 - 종료 1 은 쓰지 못한 것이다. 까닭은 `답에 그대로 옮길 줄:` 에 있다.
 
 ## 3. 런타임 배선 적용
-**Claude Code** - `settings.json` 에 기존 키를 보존하며 병합:
-```json
-{ "env": { "CLAUDE_CODE_GIT_BASH_PATH": "C:\\Program Files\\Git\\bin\\bash.exe" } }
+**Claude Code** - Codex 에서 돌려도 이 한 줄로만 쓴다. 자리와 `bash.exe` 를 스스로 찾고, 있던 설정과 이미 있는 다른 값은 그대로 둔다. `%APPDATA%\Claude` 는 Claude Desktop 의 폴더라 Claude Code 가 읽지 않는다.
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/git-bash-path.ps1"
 ```
 **Codex/OMX 환경변수** - User-scope 로 저장(예: AOAI 키):
 ```powershell
@@ -115,7 +121,7 @@ git config --get core.autocrlf                                     # input 기�
 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/profile.ps1" -Check   # 무BOM 인지, 새 pwsh 가 오류 없이 읽는지. 바꾸지 않음. 프로필이 없으면 "프로필 없음"
 ```
-4-field 보고: 변경(설치 패키지·2절이 낸 `답에 그대로 옮길 줄:` 뒤의 글 모두·settings.json 병합 여부) / Evidence(위 출력) /
+4-field 보고: 변경(설치 패키지·2절과 3절이 낸 `답에 그대로 옮길 줄:` 뒤의 글 모두) / Evidence(위 출력) /
 검증(무BOM·`profile-load-ok`·autocrlf=input) / Unknown(관리자 권한이 필요한 항목 등).
 
 ## 함정
