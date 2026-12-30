@@ -5,6 +5,8 @@
 //   baselineStands  the same of the baseline while the build still goes on
 //   settled       the events with the entries of the build those facts have overtaken written again
 //   settledWords  a stage's words without a sentence that denies a baseline the runner took before the change
+//   caughtUp      the events without the words that a later work is not done yet, once the record has it done
+//   notYet        the works such words name, for the ledger to send back when they are written
 // The events themselves stay as they were written. What cannot be told is null, and then nothing is said. Pure Node.
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -174,6 +176,58 @@ function trimmed(text) {
 
 /** A stage's words, without what the baseline of the gates proves wrong. */
 export const settledWords = (text, events) => (text && baselineIn(events)?.early === true ? trimmed(text) : text);
+
+// ── work whose turn had not come ─────────────────────────────────────────────
+
+// One run wrote "ralph-qa 계획 검토는 미실행" and "목업과 구현, 수용 시험 미실행" while the plan was agreed on. All of it was done
+// later, and its last answer still said so. A text counts as such words only when nothing else stands in it: the works below, one
+// word that they are not done, and fillers. With one word more (OS, 승인, 단위, 외부 좌석) it may be true for good, and it stays.
+const WORKS = [["planQa", /ralph-qa\s*(?:의\s*)?계획\s*(?:검토|검증|판정)/gi], ["qa", /ralph-qa(?:\s*(?:의\s*)?(?:검토|검증|판정|APPROVE))?/gi], ["critic", /critic\s*좌석(?:\s*(?:검토|판정))?/gi],
+  ["visual", /시각\s*(?:검토|비교|판정)/g], ["tests", /(?:수용\s*)?시험/g], ["mock", /목업/g], ["build", /구현/g]];
+const UNDONE = /미실행|미수행|미완료|미착수|(?:(?:실행|수행|진행|시작|착수|완료)?하|시작되|끝나|도달하)지\s*않(?:음|았음)|안\s*함|남아\s*있음|남음|예정|아직\s*없음/g;
+const FILLED = /^(?:W(?:\s*단계)?\s*(?:와|과|은|는|이|가|을|를|도)?|N|\d\s*단계(?:\s*\d+)?(?:의|에서)?|및|아직|모두|전부|\((?:\d+명(?:\s*이상)?|\d\s*단계|(?:다음|뒤)\s*단계)\)(?:은|는|이|가|을|를|도)?|[\s,·/:.])+$/;
+// { works, undone } of a text made of nothing else, or null.
+function namedIn(text) {
+  const works = [], bare = String(text ?? "").replace(/[`"'*]/g, "");
+  if (/[WN]/.test(bare)) return null;
+  const named = WORKS.reduce((s, [work, re]) => s.replace(re, () => { works.push(work); return "W"; }), bare), left = named.replace(UNDONE, "N");
+  return works.length && FILLED.test(left) ? { works, undone: left.includes("N") } : null;
+}
+const undoneIn = (text) => { const named = namedIn(text); return named?.undone ? named.works : []; };
+// The reason has to say that the turn had not come, in every sentence, and give no other cause.
+const WAITS = /아직|남아\s*있|남음|이번\s*턴|(?:다음|뒤|이후|\d)\s*(?:단계|차례)|예정/, CAUSE = /없|못|불가|실패|오류|거부|한도|생략|건너|멈|중단|취소|제외|않기로|--\w/;
+const undoneItem = ({ item, why }) => (sentences(why).every((s) => WAITS.test(s) && !CAUSE.test(s)) ? undoneIn(item) : []);
+
+// The words of a text one by one; a list ("목업, 구현, 시험 미실행") is never cut in two.
+const partsOf = (sentence) => { const parts = sentence.split(/(?<=[,;])\s+/); return parts.some((p) => namedIn(p)?.undone === false) ? [sentence] : parts; };
+/** The works an event says are not done yet, in its checklist and in the note of its verdict. */
+export const notYet = (event) => [...new Set([...(event.checklist ?? []).flatMap(undoneItem), ...sentences(event.verdict?.note).flatMap((s) => [undoneIn(s), ...partsOf(s).map(undoneIn)].flat())])];
+
+const ended = (stage) => (e) => e.stage === stage && e.status === "done";
+const judged = (stage, by) => (e) => e.stage === stage && e.verdict?.by === by && ["APPROVE", "ITERATE", "REJECT"].includes(e.verdict.result);
+const ranHere = (e) => ["build", "qa"].includes(e.stage) && (e.tests ?? []).some((t) => t.where.startsWith("local:") && t.status !== "unverified");
+const seen = (e) => (e.visual ?? []).some((v) => ["pass", "revise", "fail"].includes(v.verdict));
+const PROOF = { planQa: [judged("plan", "ralph-qa")], critic: [judged("build", "critic")], visual: [ended("visual"), seen], tests: [ended("qa"), ranHere], mock: [ended("mock")], build: [ended("build")] };
+const proofOf = (work, stage) => PROOF[work] ?? [judged(["preflight", "research", "interview", "plan"].includes(stage) ? "plan" : "qa", "ralph-qa")];
+
+function without(text, gone) {
+  const all = sentences(text), kept = all.map((s) => {
+    if (gone(s)) return "";
+    const parts = partsOf(s), left = parts.filter((p) => !gone(p));
+    return left.length === parts.length ? s : `${left.join(" ").trim().replace(/[,;]$/, "")}${/[.。]$/.test(s) ? "." : ""}`;
+  });
+  return kept.every((s, i) => s === all[i]) ? text : kept.filter(Boolean).join(" ");
+}
+
+/** The events as the last answer and the page tell them: no word that a work is not done yet when a later record has it done. */
+export function caughtUp(events) {
+  return events.map((e, i) => {
+    const done = (works) => works.length > 0 && works.every((w) => proofOf(w, e.stage).every((proves) => events.slice(i + 1).some(proves)));
+    const gone = (text) => done(undoneIn(text));
+    return { ...e, ...(e.summary ? { summary: without(e.summary, gone) } : {}), ...(e.verdict?.note ? { verdict: { ...e.verdict, note: without(e.verdict.note, gone) } } : {}),
+      ...(e.checklist ? { checklist: e.checklist.filter((c) => !done(undoneItem(c))) } : {}) };
+  });
+}
 
 const VERDICT = { pass: "통과", fail: "실패", timeout: "시간 초과" };
 const WHEN = { true: "구현 전에 돌림", false: "첫 변경 뒤에 돌아 구현 전 상태가 아님", null: "구현 전에 돌았는지는 확인하지 못함" };
