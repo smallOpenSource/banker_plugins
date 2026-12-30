@@ -40,6 +40,9 @@
   - 글을 복사하고 받은 파일을 올리는 작업 페이지를 내 PC 에 띄운다. 도구는 Node 내장 모듈만 쓰고 네트워크를 쓰지 않는다.
   - Node 16.7 이상(macOS 는 22.23 이상)이 필요하다. 재기, 편집, 합치기에는 ffmpeg 도 필요하다(Linux 4.4 이상, Windows 와 macOS 6.1 이상). 지원하는 PC 는 Windows x64, Intel Mac, Apple Silicon Mac, Linux x64 다. 시험한 Mac 은 모두 가상 Mac 이고, 실제 Mac 에서는 아직 시험하지 않았다.
   - 서비스 규격은 공식 문서의 값이다. 앱의 상한은 쓰는 사람이 서비스 화면에서 본다.
+- 새 스킬 `cli-guide`: 명령어를 따라 하는 절차(배포, 설치, 이관, 장애 대응)를 오프라인 단일 HTML 과 같은 내용의 md 로 만든다. 순서도를 누르면 그 단계로 가고, 명령마다 복사 단추가 있고, 입력란의 값을 고치면 관계된 명령이 모두 바뀐다. 빈 값이 든 명령은 복사를 막는다.
+  - 문서의 명령을 글자 그대로 돌려 확인한다(`run`). git 은 시험용 bare 저장소로만 가고, 갈 주소가 다르면 돌리기 전에 멈춘다. `ssh`, `scp`, `curl` 이 닿는 곳은 막지 않는다. 돌린 뒤 고친 명령은 `check` 가 알린다.
+  - 도구는 Node 내장 모듈만 쓰고 내려받지 않는다. Node 18 이상이 필요하고, 화면 확인(`verify`)에는 playwright 와 Chromium 이 필요하다. Rocky Linux 8 에서만 시험했다. Windows, macOS, Codex 에서는 아직 시험하지 않았다.
 - `video-gen`: 영상 목록에 `3d-scene`(3차원 장면 영상), `transparent-3d`(투명한 입체 그래픽), `ai-service`(바깥 AI 서비스 영상)를 더하고 각각 `codebase-video`, `editable-motion-graphic`, `video-build-guide` 로 넘긴다.
 - `motion-graphic-make`: 맡지 않는 요청을 넘길 스킬을 설명과 본문에 적었다. 영상 스킬 다섯이 나눠 맡는 표는 README 의 미디어 절에 있다.
 - 라이선스 표기: `package.json` 과 Codex 플러그인의 `license` 가 `MIT` 에서 `MIT AND GPL-3.0-or-later` 로 바뀐다. Blender 의 파이썬 기능을 부르는 파일만 GPL-3.0-or-later 이고 나머지는 그대로 MIT 다. 파일의 목록은 README 의 라이선스 절에, 전문은 그 스킬 폴더의 `COPYING-GPL-3.0.md` 에 있다. 만든 영상과 그림에는 걸리지 않는다.
