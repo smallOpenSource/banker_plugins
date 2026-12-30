@@ -10,3 +10,7 @@ f6691e642de8fec5def12afbe85e1eccfd5c47c6:skills/3d-intro-build/references/video-
 a05a141df2a830c146ac4ad9200317a96d52419a:skills/3d-intro-build/references/azure-adapter.test.mjs:curl-auth-header:78
 a05a141df2a830c146ac4ad9200317a96d52419a:skills/3d-intro-build/references/azure-adapter.test.mjs:generic-api-key:82
 a05a141df2a830c146ac4ad9200317a96d52419a:skills/3d-intro-build/references/azure-adapter.test.mjs:generic-api-key:89
+# cli-guide: made-up values the password check test must catch
+dbaf6244894572790de1308ff58a6f32ffc74085:skills/cli-guide/references/faults.test.mjs:curl-auth-user:79
+dbaf6244894572790de1308ff58a6f32ffc74085:skills/cli-guide/references/faults.test.mjs:generic-api-key:79
+dbaf6244894572790de1308ff58a6f32ffc74085:skills/cli-guide/references/faults.test.mjs:generic-api-key:157
