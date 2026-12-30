@@ -226,3 +226,19 @@ test("a verdict's note and a summary lose only the words that were overtaken", (
   assert.equal(cut(list, some), list, "a list is not cut in two");
   for (const s of ["줄 하나\n줄 둘  그대로. 끝", "프로브(관측): 미실행 (외부 플래그 없음)", "Architect(2회차 APPROVE, 3회차 미실행)"]) assert.equal(cut(s), s);
 });
+
+test("a search said not to be made is told as the record of the session has it, once; what may be true stays", () => {
+  const told = (item, why, did, more = []) => caughtUp([{ stage: "preflight", status: "done", checklist: [{ item, ...(why ? { why } : {}) }, ...more] }, { stage: "interview", status: "done", ...(did ? { searched: did } : {}) }])[0].checklist.map((c) => c.item);
+  const both = { lfm: true, web: true }, DID = "하지 않는다고 적었으나 나중에 한 조사: ";
+  for (const [item, why, did, now] of [["웹 조사와 lfm 을 하지 않음", "--skip=research", both, "lfm, 웹 조사"], ["`lfm` 과 웹 조사를 하지 않음", "", { web: true }, "웹 조사. 하지 않은 것: lfm"],
+    ["웹과 lfm 조사 안 함", "", { lfm: true }, "lfm. 하지 않은 것: 웹 조사"], ["전문가 작업 방식 조사 안 함", "`lfm` 을 건너뜀", both, "lfm"], ["웹 조사 생략", "deep-research 와 lfm 은 하지 않고 저장소만 봄", both, "lfm, 웹 조사. 하지 않은 것: deep-research"]]) {
+    assert.deepEqual(told(item, why, did), [`${DID}${now}`], item);
+    assert.deepEqual(told(item, why, null), [item], "no fact, no change");
+  }
+  assert.deepEqual(told("lfm 을 부르지 않음", "", both, [{ item: "lfm 미실행" }, { item: "다른 일" }]), [`${DID}lfm`, "다른 일"]);
+  for (const [item, why] of [["웹 조사 건너뜀 (--skip=research)", "2단계 ultra-interview 가 자기 조사를 함"], ["자료 조사 생략"], ["lfm 결과 검사 미완"], ["lfm 그룹 3곳 미달"], ["lfm 을 다시 부르지 않음"], ["lfm 결과를 검사하지 않음"], ["CLI 목업만 만듦(웹 화면 없음)"], ["전문가 작업 방식 조사 못 함"]]) {
+    assert.deepEqual(told(item, why, both), [item], item);
+  }
+  const after = caughtUp([{ stage: "interview", status: "done", searched: both }, { stage: "build", status: "note", checklist: [{ item: "lfm 을 부르지 않음" }] }]);
+  assert.equal(after[1].checklist[0].item, "lfm 을 부르지 않음", "written after it: something else is meant");
+});

@@ -996,3 +996,38 @@ test("the call for the Architect comes with it; asked after the Critic counts, a
   assert.equal(consent(reviewed(chain("plan"), ["critic", ITERATE, 1, 3], ["architect", CLEAR, 2, 5], ["critic", APPROVE, 8, 9])).code, 2, "an Architect that was at work already saw the plan of before");
   assert.equal(consent(chain("plan")).code, 0, "no reviewer on record: nothing can be told");
 });
+
+// The run of 2026-12-30 on Windows (271w): stage 0 said that lfm and the web were left out, and the interview used both.
+test("the interview's end keeps what the session's record holds of lfm and the web, in both runtimes", () => {
+  const ended = (c) => {
+    writeFileSync(join(c.dir, "02-spec.md"), "# 명세\n\n- 마감일을 받음\n");
+    let r;
+    for (let i = 0; i < 4 && r?.code !== 0; i++) r = c.ledger("event", c.dir, "--stage", "interview", "--status", "done");
+    assert.equal(r.code, 0, r.err);
+    return readFileSync(join(c.dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).findLast((e) => e.stage === "interview" && e.status === "done").searched;
+  };
+  const fetched = (c, out) => told(c, "Bash", { command: `node "${LFM}" fetch "/t/banker-lfm-x" "https://example.com/a"` }, out);
+  for (const codex of [false, true]) {
+    const c = chain("interview", { codex, skip: true });
+    runs(c, LFM, "new", "입력 검증");
+    fetched(c, "[받음] https://example.com/a (120자, 이름)");
+    assert.deepEqual(ended(c), { lfm: true, web: true }, `codex ${codex}`);
+    const none = chain("interview", { codex, skip: true });
+    fetched(none, "[받지 못함] https://example.com/a curl: (6)");
+    assert.equal(ended(none), undefined, "a page that was not reached is no search");
+  }
+  const claude = chain("interview", { skip: true });
+  told(claude, "WebSearch", { query: "x" }, "결과");
+  assert.deepEqual(ended(claude), { web: true });
+  const codex = chain("interview", { codex: true, skip: true });
+  add(codex, { type: "response_item", payload: { type: "web_search_call", status: "completed" } });
+  assert.deepEqual(ended(codex), { web: true });
+});
+
+test("the last stage's next step names the command that removes the folder of the gate records, while there is one", () => {
+  const c = chain("share"), gates = join(c.temp, "ralph-qa-gates.a1");
+  assert.doesNotMatch(c.now(), /cleanup/);
+  mkdirSync(gates);
+  writeFileSync(join(c.dir, "05-baseline.md"), `\`${gates}\`\n`);
+  assert.match(c.now(), /미리보기 서버를 띄우고 게이트 기록 폴더를 `node "[^"]*ralph-qa\/references\/gate-evidence\.mjs" cleanup --dir "[^"]*ralph-qa-gates\.a1"` 로 지운 뒤 /);
+});

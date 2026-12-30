@@ -53,11 +53,29 @@ export function runOf(session, cwd, { home, project }) {
 const bare = (s) => s.replace(/[`*\s]/g, "").replace(/\.$/, "");
 const linesOf = (text) => text.split(/\r?\n/).filter((line) => bare(line) && !/^[|\s:-]+$/.test(line));
 
+const GATES = "- 게이트 기록 폴더: ", GONE = `${GATES}남아 있지 않음`;
+// final.md as it holds now. One run made it before the folder of the gate records was removed; its answer said so rightly and was
+// sent back for the line that had become false. The line is put right in the file too.
+function finalNow(dir) {
+  const file = join(dir, "final.md"), text = readFileSync(file, "utf8");
+  const [line, at] = /^- 게이트 기록 폴더: 남아 있음\((.+)\)$/m.exec(text) ?? [];
+  if (!line || existsSync(at)) return text;
+  const now = text.replace(line, () => GONE);
+  try {
+    writeFileSync(file, now);
+  } catch {
+    // the answer is still held against the line as it is now
+  }
+  return now;
+}
+// Said in other words, that the folder is gone is no other value.
+const toldGone = (said) => (/게이트 기록 폴더:[^\n]+/.exec(said) ?? ["남아 있음"]).every((s) => !s.includes("남아 있음"));
+
 // { final: whether `said` is that text, by its first line and its headings, wrong: its lines that `said` has otherwise }.
 function against(said, text) {
   const [got, lines] = [bare(said), linesOf(text)];
   const has = (line) => got.includes(bare(line));
-  return { final: got.startsWith(bare(lines[0] ?? "")) && lines.filter((line) => line.startsWith("## ")).every(has), wrong: lines.filter((line) => !has(line)) };
+  return { final: got.startsWith(bare(lines[0] ?? "")) && lines.filter((line) => line.startsWith("## ")).every(has), wrong: lines.filter((line) => !has(line) && !(line === GONE && toldGone(said))) };
 }
 
 /**
@@ -66,7 +84,7 @@ function against(said, text) {
  */
 export function askAgain({ dir, turn }, t, said, made) {
   if (typeof said !== "string" || turn.answered === t || !(Date.now() - Date.parse(t) < ANSWER_DUE)) return null;
-  const { final, wrong } = made ? against(said, readFileSync(join(dir, "final.md"), "utf8")) : { final: false, wrong: [] };
+  const { final, wrong } = made ? against(said, finalNow(dir)) : { final: false, wrong: [] };
   const { nth = 0, lines = 0 } = turn.asked?.t === t ? turn.asked : {};
   const over = (final && !wrong.length) || nth >= ANSWER_BACKS || (final && lines >= LINE_BACKS);
   writeTurn(dir, { ...turn, ...(over ? { answered: t } : { asked: { t, nth: nth + 1, lines: lines + (final ? 1 : 0) } }) });
