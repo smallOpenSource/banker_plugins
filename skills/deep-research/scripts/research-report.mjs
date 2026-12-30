@@ -4,7 +4,8 @@
 //   node research-report.mjs new             임시 폴더를 만들고, 주장을 쓸 research.json 의 경로와 꼴을 냄
 //   node research-report.mjs check <파일>     주장, 검증자의 표, 마무리(finish.json)를 차례로 봄. 모두 되면 "[보낼 글]" 과 "[보낼 글 끝]" 사이에
 //                                            보고서를 내고, 옆의 report.md 에도 씀. 주장이 한 호스트에만 기대거나 열지 않은 자료가 글에 남으면 열어 보게 함.
-//                                            받은 쪽에 적힌 옵션의 기본값이 주장에 없으면 그 원문을 보이고 적게 함. 받은 쪽을 두고 적은 "unverified" 는 다시 보게 함
+//                                            받은 쪽에 적힌 옵션의 기본값이 주장에 없으면 그 원문을 보이고 적게 함. 받은 쪽을 두고 적은 "unverified" 는 다시 보게 함.
+//                                            표를 센 뒤 그 까닭에 폐기된 주장의 판정이나 넣지 않은 검색어가 남았으면 한 번 고치게 하고, 그래도 남으면 스크립트가 바꿈
 //   node research-report.mjs offline <파일>   웹 조사를 못 할 때의 글을 냄. 파일(offline.json)에는 해 본 것과 받은 오류만 적음. 다시 하는 방법은 고정된 말임.
 //                                            연결되지 않았다고 적었으면 그 주소들을 직접 열어 보고, 응답이 오면 받지 않음. 적은 오류는 세션 기록과 대조함
 //   node research-report.mjs vote <표 파일>   검증자가 자기 답의 꼴과, 반증의 까닭에 붙인 원문 대목을 스스로 봄
@@ -33,6 +34,7 @@ import { aboutRead, foundText, sayReread, toReread } from './read-again.mjs';
 import { hasRun, saysRan } from './ran-it.mjs';
 import { askedRounds, refutedBefore } from './refuted-before.mjs';
 import { isCode, isMixed, sameSaid, sourceBlocks } from './source-code.mjs';
+import { settled, staleWhys } from './stale-why.mjs';
 import { toolOutputs, webFetched } from './web-log.mjs';
 
 const USAGE = '쓰기: node research-report.mjs new | check <research.json> | offline <offline.json> | vote <표 파일> | fetch <파일> <주소>... [--find <찾을 말>]';
@@ -618,13 +620,13 @@ function merge(data, votes, finish) {
 // 받지 않은 쪽을 한 번에 받는 명령. 대목을 단 글과 읽었다고 적은 쪽에 쓴다
 const fetchLine = (file, wrong) => { const get = [...new Set(wrong.map((w) => w.fetch).filter(Boolean))]; return get.length ? `받지 않은 쪽을 한 번에 받음: ${command('fetch', file)} ${get.map((u) => `"${u}"`).join(' ')} --find "<찾을 말>"\n받은 글에 그 말이 없으면 적은 줄을 뺌.\n` : ''; };
 
-function askForFinish(whole, problems, { left, notes, pages }, { file, end, again }) {
-  const all = [...(fs.existsSync(end) ? problems : []), ...[...notes, ...pages, ...left].map((l) => l.say)], wrong = all.length ? `\n마무리에 고칠 것 ${all.length}개:\n${listOf(all)}` : '';
+function askForFinish(whole, problems, { left, notes, pages, stale }, { file, end, again }) {
+  const all = [...(fs.existsSync(end) ? problems : []), ...[...notes, ...pages, ...left, ...stale].map((l) => l.say)], wrong = all.length ? `\n마무리에 고칠 것 ${all.length}개:\n${listOf(all)}` : '';
   const open = left.length ? `먼저 열지 않은 자료를 엶: ${command('fetch', file)} "<주소>" --find "<찾을 말>"\n${searchLine(file)}\n${AFTER_OPEN}\n연 쪽은 ${file} 의 "pages" 에도 적음("pages" 만 고치면 표는 그대로임).\n` : '';
   const judged = judgedPages(whole), known = whole.unverified.filter((u) => voterLines(whole, u)).map((u) => `- "${short(text(u.text))}" (${short(text(u.why))}).${voterLines(whole, u)}`);
   const theirs = [...whole.opened].filter(([url]) => judged.has(url) && !whole.mine.has(url)).map(([url, by]) => `${url} (검증자 ${[...by].join(', ')})`);
   return todo(`표를 셈(유지:반증. ${UNSURE} 은 반증으로 셈. 그것만으로 떨어진 주장은 "확인하지 못한 것" 에 실림):\n${whole.claims.map(tally).join('\n') || '- 검증할 주장이 없음'}${whole.late ? `\n${whole.late}` : ''}${wrong}`,
-    `${open}${fetchLine(file, notes)}${end} 에 아래 꼴로 적은 뒤 실행함: ${again}\n"summary" 에는 살아남은 주장의 번호만 읽을 차례로 적음(직접 답부터, 3~5개). 글은 스크립트가 주장 그대로 냄.\n${known.length ? `확인하지 못했다고 적었으나 검증자가 연 것이 있음. 이 세션이 그 쪽을 fetch 로 열어 확인되면 ${file} 의 "unverified" 에서 빼거나 고쳐 적음(표는 그대로임). 열지 않으면 그대로 둠(검증자의 말은 스크립트가 그 줄 뒤에 붙임):\n${known.join('\n')}\n` : ''}${theirs.length ? `이 세션은 읽지 않았으나 검증자가 열어 판정한 쪽: ${theirs.join(', ')}. 한계에 이 쪽을 아무도 열지 않은 것처럼 적지 않고, "pages" 에 더하지도 않음.\n` : ''}반증의 까닭과 표 수는 스크립트가 실으므로 옮기지 않음. 엇갈리는 자료를 더 알릴 것이 있을 때만, 이 세션이 그 쪽을 fetch 로 받아 읽은 대목을 "conflicts" 에 아래 꼴로 적음: ${JSON.stringify(noteShape('C-1', ['<받아 읽은 주소>']))}\n받은 글에 없는 대목은 받지 않음. 확신 "높음" 은 서로 독립인 출처가 둘 이상일 때만임. "conflicts" 에 적은 주장은 "보통" 까지임.\n${finishShape(whole, [...new Set(left.map((l) => l.id).filter(Boolean))])}`);
+    `${open}${stale.length ? `위의 unverified 는 ${file} 에서 "why" 만 고침(표는 그대로임).\n` : ''}${fetchLine(file, notes)}${end} 에 아래 꼴로 적은 뒤 실행함: ${again}\n"summary" 에는 살아남은 주장의 번호만 읽을 차례로 적음(직접 답부터, 3~5개). 글은 스크립트가 주장 그대로 냄.\n${known.length ? `확인하지 못했다고 적었으나 검증자가 연 것이 있음. 이 세션이 그 쪽을 fetch 로 열어 확인되면 ${file} 의 "unverified" 에서 빼거나 고쳐 적음(표는 그대로임). 열지 않으면 그대로 둠(검증자의 말은 스크립트가 그 줄 뒤에 붙임):\n${known.join('\n')}\n` : ''}${theirs.length ? `이 세션은 읽지 않았으나 검증자가 열어 판정한 쪽: ${theirs.join(', ')}. 한계에 이 쪽을 아무도 열지 않은 것처럼 적지 않고, "pages" 에 더하지도 않음.\n` : ''}반증의 까닭과 표 수는 스크립트가 실으므로 옮기지 않음. 엇갈리는 자료를 더 알릴 것이 있을 때만, 이 세션이 그 쪽을 fetch 로 받아 읽은 대목을 "conflicts" 에 아래 꼴로 적음: ${JSON.stringify(noteShape('C-1', ['<받아 읽은 주소>']))}\n받은 글에 없는 대목은 받지 않음. 확신 "높음" 은 서로 독립인 출처가 둘 이상일 때만임. "conflicts" 에 적은 주장은 "보통" 까지임.\n${finishShape(whole, [...new Set(left.map((l) => l.id).filter(Boolean))])}`);
 }
 
 // 근거 대목마다 받은 원문과 견준다. 원문을 받으라는 말은 주소마다 한 번만 하고, 그래도 없으면 대조하지 못했다고 적는다
@@ -866,16 +868,24 @@ function finalOf(whole, side, { problems, notes, pages }) {
   return problems.length + notes.length ? fillFinish(whole, (key, item) => /^(?:missed|conflicts)$/.test(key) && noteWrong(side, key, item).length > 0) : whole;
 }
 
+// 표를 받기 전에 적은 "unverified" 의 까닭에 남은, 폐기된 주장의 판정과 넣지 않은 검색어
+const staleIn = (dir, data) => staleWhys(data.unverified, data.claims.filter(isRefuted), path.basename(dir).startsWith(PREFIX) ? process.env : {});
+function settleWhys(dir, data) {
+  const rows = staleIn(dir, data);
+  return rows.length ? { unverified: settled(data.unverified, rows), filled: [...list(data.filled), `"unverified" 의 까닭 ${rows.length}줄. 폐기된 주장의 판정이 남은 것은 그 주장의 번호로 바꾸고, 넣지 않은 검색어에는 기록이 없다고 덧붙임`] } : {};
+}
+
 // 표를 센 뒤: 마무리를 보고, 모두 되면 보고서를 낸다
 function close(whole, dir, at) {
   whole.ran = path.basename(dir).startsWith(PREFIX) ? hasRun(process.env) : null;
   const side = ownSide(whole, dir), wrong = { problems: reviewFinish(whole), notes: notesWrong(side, whole), pages: pagesWrong(side.own, whole, whole.opened) };
   const left = leftUnopened(dir, whole), ask = left.length && mayAsk(dir, 'finish') ? left : [];
+  const stale = staleIn(dir, whole), fix = stale.length && mayAsk(dir, 'stale', 1) ? stale : [];
   noteItems(dir, ask);
-  if ((Object.values(wrong).some((w) => w.length) && mayAsk(dir, 'close', FIXES)) || ask.length) return askForFinish(whole, wrong.problems, { ...wrong, left: ask }, at);
+  if ((Object.values(wrong).some((w) => w.length) && mayAsk(dir, 'close', FIXES)) || ask.length || fix.length) return askForFinish(whole, wrong.problems, { ...wrong, left: ask, stale: fix }, at);
   const gone = goneFrom(dir, whole), data = finalOf(whole, side, wrong), opens = opensIn(dir), items = list(askedIn(dir).items);
   const shut = [...leftUnopened(dir, data), ...unopenedClaims(dir, data)].filter((l) => !isOpened(l.refs ?? `${l.text} ${l.why ?? ''}`, opens) && !items.some((k) => k.text === l.text && isNamedOpen(k, opens)));
-  const report = render({ ...data, gone, denied: aboutRead(dir, data).filter((r) => r.isSure && r.found.length), unread: unreadIn(dir, data), unopened: shut.length + gone.filter((g) => g.shut.length).length, defaults: missingDefaults(dir, data, data.claims.filter(isKept)).missing, before: beforeOf(dir, data.claims, text(data.question)) });
+  const report = render({ ...data, ...settleWhys(dir, data), gone, denied: aboutRead(dir, data).filter((r) => r.isSure && r.found.length), unread: unreadIn(dir, data), unopened: shut.length + gone.filter((g) => g.shut.length).length, defaults: missingDefaults(dir, data, data.claims.filter(isKept)).missing, before: beforeOf(dir, data.claims, text(data.question)) });
   fs.writeFileSync(at.out, `${report}\n`);
   console.log(`같은 글이 ${at.out} 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음\n\n[보낼 글]\n${report}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 결론, 요약, 참고 사항, 권장을 붙이지 않음. 줄이거나 다시 쓰면 폐기된 주장과 출처 목록이 빠짐\n${wholeText(report)}`);
   return 0;
