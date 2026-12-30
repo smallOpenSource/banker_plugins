@@ -810,6 +810,10 @@ try {
   }
   // PRIVACY.md (0.8.0) is the telemetry privacy notice; files[] must ship it beside LICENSE/README/CHANGELOG.
   ok(fs.existsSync(path.join(pkgRoot, 'PRIVACY.md')), 'PRIVACY.md is npm-packaged (files[] ships it alongside LICENSE/README/CHANGELOG)');
+  ok(fs.existsSync(path.join(pkgRoot, 'SETTINGS.md')), 'SETTINGS.md is npm-packaged (the README links to it for the settings each part changes)');
+  // The npm registry cuts a readme at 64 * 1024 characters (readmeTrim in npm-registry-couchapp), so the npm page would lose the license section at the end.
+  const readmeChars = fs.readFileSync(path.join(pkgRoot, 'README.md'), 'utf8').length;
+  ok(readmeChars <= 64 * 1024, `README.md is short enough for the npm page to show all of it (${readmeChars} of ${64 * 1024} characters)`);
   // Tests are repo-only. obsidize.test.mjs sits INSIDE skills/obsidizer/, so shipping it
   // lets a runtime scanning the skill dir surface a test double as skill content.
   for (const f of [path.join('skills', 'obsidizer', 'obsidize.test.mjs'), path.join('hooks', 'obsidize-hook.test.mjs'),

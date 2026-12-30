@@ -933,7 +933,7 @@ test("직접 부른 lfm: 진전 없이 세 번째 clean 이면 끝나고, 바뀐
   }, ONLINE);
 });
 
-test("직접 부른 lfm: 표의 꼴이 걸린 채 clean 을 부르면 고칠 것을 그대로 다시 보임", () => withPages(SCHEMA.replace("| M-2 |", "| M-9 |"), ({ dir, file, check }) => {
+test("직접 부른 lfm: 표의 꼴이 걸린 채 clean 을 부르면 고칠 것을 그대로 다시 보임", () => withPages(SCHEMA.replace(/(\| M-2 \|[^|]*\|)[^|]*\|/, "$1 보류 |"), ({ dir, file, check }) => {
   reached(dir);
   const form = check().stdout.trim(), { status, stdout } = run("clean", dir, file);
   assert.equal(status, 1);
@@ -2727,6 +2727,36 @@ test("모델 지식이나 읽지 못한 자료로 적은 것이 근거 표나 �
   withPages(GOOD.replace("- 웹 검색: 됨", "- 웹 검색: 됨\n- 읽지 못한 1차 자료: https://a.example/gh (404)"), ({ check }) => assert.match(check().stdout, /- 한계: "읽지 못한 1차 자료" 에 읽은 것이 있음: https:\/\/a\.example\/gh \(본문을 받았음\)/));
 });
 
+// 2026-12-28 macOS 의 Codex 세션(271mx): 받기가 HTTP 404 로 끝난 두 주소를 "읽은 것이 있음(본문을 받았음)" 으로 돌려보내, 틀에 없는 줄 이름으로 바꾸어 지나감
+test("받기에 실패한 주소를 읽지 못했다고 적으면 두고, 본문을 받았거나 가져오기 도구로 읽은 주소면 돌려보냄", () => {
+  const GONE = "https://docs.example/gone", READ = /"읽지 못한 1차 자료" 에 읽은 것이 있음: (\S+) \(본문을 받았음\)/;
+  const saying = (url) => GOOD.replace("- 웹 검색: 됨", `- 웹 검색: 됨\n- 읽지 못한 1차 자료: ${url} (HTTP 404)`);
+  const fail = (dir) => {
+    const fake = join(dir, "fake-curl.cjs");
+    writeFileSync(fake, `const cp = require("child_process"), real = cp.spawnSync;
+cp.spawnSync = (name, args, o) => { if (name !== "curl") return real(name, args, o); require("fs").writeFileSync(args[args.indexOf("-o") + 1], "<p>Not Found</p>"); return { status: 0, stdout: "404\\ntext/html; charset=utf-8", stderr: "" }; };
+require("module").syncBuiltinESMExports();`);
+    const got = spawnSync(process.execPath, ["-r", fake, script, "fetch", dir, GONE], { env: ENV, encoding: "utf8" });
+    assert.match(got.stdout, /^\[받지 못함\] https:\/\/docs\.example\/gone: HTTP 404/, got.stderr);
+  };
+  // Claude Code 의 가져오기 도구가 받은 응답 코드를 세션 기록에 둔 채 검사함
+  const withClaude = (dir, file, code) => {
+    const project = join(dir, "config", "projects", "p");
+    mkdirSync(project, { recursive: true });
+    const rows = [{ message: { content: [{ type: "tool_use", id: "p", name: "WebFetch", input: { url: GONE, prompt: "p" } }] } }, { toolUseResult: { code }, message: { content: [{ type: "tool_result", tool_use_id: "p", content: "text" }] } }];
+    writeFileSync(join(project, "s-1.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n"));
+    return spawnSync(process.execPath, [script, "check", file, dir], { env: { ...ENV, CLAUDE_CONFIG_DIR: join(dir, "config"), CLAUDE_CODE_SESSION_ID: "s-1" }, encoding: "utf8" });
+  };
+  withPages(saying(GONE), ({ dir, file, check }) => {
+    fail(dir);
+    assert.doesNotMatch(check().stdout, READ, "404 만 받음");
+    assert.doesNotMatch(withClaude(dir, file, 404).stdout, READ, "가져오기 도구도 404 를 받음");
+    assert.equal(READ.exec(withClaude(dir, file, 200).stdout)?.[1], GONE, "원문은 못 받았으나 가져오기 도구로 읽음");
+  });
+  withPages(saying("https://a.example/gh"), ({ check }) => assert.equal(READ.exec(check().stdout)?.[1], "https://a.example/gh"));
+  withPages(saying(GONE), ({ check }) => assert.doesNotMatch(check().stdout, READ, "봇 확인 쪽일 수 있는 짧은 글"), { ...PAGES, [GONE]: "Checking your browser" });
+});
+
 // 2026-12-28 Windows 세션(207w): 따옴표 뒤에 "(항목 7)" 을 붙인 구절이 원문대로 고쳐도 두 번 걸리고 clean 도 거절되어, 부른 연쇄가 통째로 멈춤. 구절과 원문의 줄바꿈은 그 세션의 것
 const SEMVER = "https://a.example/gh", RFC = "https://b.example/gl";
 const SPECS = {
@@ -3369,4 +3399,90 @@ test("SKILL.md 의 틀에 스크립트가 보는 절과 칸이 모두 있음", (
   const heads = (t) => [...t.matchAll(/^## (.+)\n(\|.+\|)$/gm)].map((m) => m[1] + m[2]).filter((h) => !h.startsWith("관점별"));
   assert.deepEqual(heads(form), heads(GOOD));
   assert.ok(/^## 관점별 자료$/m.test(form) && /^## 한계$/m.test(form));
+});
+
+// ---- 2026-12-28 의 세션 271r(Rocky 8), 271w(Windows) ----
+
+const FAILS_TABLE = /(?<=## 흔한 실패와 대응\n)[^]*?(?=\n## 계획)/, NOT_THERE = "- 실패 사례: 찾지 못함(세 쪽 모두 실패 구절 없이 대응만 적음)";
+test("실패 표의 밖에 찾지 못했다고 적으면 돌려보내고, 끝내 두면 빼고 머리를 둔 뒤 뺐다고 알림", () => {
+  const said = (body) => review(GOOD.replace(FAILS_TABLE, () => body)).problems.filter((p) => p.startsWith("흔한 실패와 대응: 표 밖에"));
+  const table = FAILS_TABLE.exec(GOOD)[0];
+  assert.match(said(`${NOT_THERE}\n`)[0], /표의 머리만 둠[^\n]*: - 실패 사례: 찾지 못함\(세 쪽/);
+  assert.equal(said(`${table}\n(찾지 못함: 세 그룹의 글에서 실패 사례를 확인하지 못함)\n`).length, 1);
+  for (const ok of [table, `${table.split("\n").slice(0, 2).join("\n")}\n`, `${table}\n- 두 줄 모두 같은 글에서 옮김\n`, table.replace("속도 제한", "글에 대응 없음")]) assert.deepEqual(said(ok), [], ok);
+  for (const nl of ["\n", "\r\n"]) withPages(GOOD.replace(FAILS_TABLE, () => `${NOT_THERE}\n`).replace(/\n/g, nl), ({ dir, file, check }) => {
+    const { r } = toEnd(dir, check), text = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+    assert.equal(FAILS_TABLE.exec(text)[0], "| 실패 | 대응 | 그룹 | 출처 URL | 원문 구절 |\n|---|---|---|---|---|\n");
+    assert.match(sent(r.stdout), /\n- 스크립트가 지운 말: "흔한 실패와 대응" 의 표 밖에 자료가 없다고 적은 1줄\. 표에 옮긴 구절이 없다는 것이지 그 글에 없다는 뜻이 아님/);
+    assert.doesNotMatch(sent(r.stdout), /걸린 채 남은 것: 흔한/);
+    assert.equal(sent(check().stdout), sent(r.stdout), "되풀이해도 같음");
+  });
+});
+
+test("실패 표의 줄을 가리게 할 때만, 뺀 자리에 찾지 못함을 적지 말라고 함", () => {
+  const SAY = '- "흔한 실패와 대응" 의 줄을 빼면 그 자리에 "찾지 못함" 을 적지 않고 표의 머리만 둠';
+  withPages(GOOD, ({ check }) => assert.ok(check().stdout.includes(SAY)));
+  withPages(GOOD.replace(/\| 지연 급증 .*\n/, ""), ({ check }) => assert.ok(!check().stdout.includes(SAY)));
+});
+
+test("오류가 없었다는 칸을 도구의 오류로 읽지 않고, 있지도 않은 시간 제한은 끝내 남기지 않음", () => {
+  const CELL = "찾지 않음(도구 오류 없음, 검색 생략: 시간 제한)", put = (cell) => GOOD.replace("찾지 못함(gh-ost replica test incident)", cell);
+  const said = (cell, hunt = {}) => review(put(cell), [], { searches: () => hunt.words ?? ["a failure"], hunt: { words: ["a failure"], counter: ["a failure"], vague: [], blocked: [], unread: [], ...hunt } }).problems.filter((p) => /시간 제한은 없음/.test(p)).length;
+  for (const bad of [CELL, "찾지 않음(도구가 낸 오류 없음, 검색은 하지 않음)", "찾지 않음(no errors, skipped)", "찾지 않음(time limit)"]) assert.equal(said(bad), 1, bad);
+  for (const ok of ["찾지 않음(도구 오류: 429)", "찾지 않음(검색 시간 제한 초과)", "찾지 않음(검색이 timeout 으로 끝남)", "찾지 않음(봇 확인 쪽)"]) assert.equal(said(ok), 0, ok);
+  const shut = { words: ["zero downtime blog"], counter: [], blocked: ["a failure"] };
+  assert.deepEqual([said(CELL, shut), said("찾지 않음(범위 밖)", shut)], [1, 0], "막힌 검색이 있어도 시간 제한은 까닭이 아님");
+  withPages(put(CELL), ({ dir, file, check }) => {
+    const { r } = toEnd(dir, check);
+    assert.match(readFileSync(file, "utf8"), /\| 찾지 않음\(이 관행의 실패 사례를 검색하지 않음\) \|/);
+    assert.match(sent(r.stdout), /공통 관행 1줄의 반대 근거: 검색하지 않은 까닭으로 적은 시간 제한은 없던 것이라/);
+    assert.equal(sent(check().stdout), sent(r.stdout), "되풀이해도 같음");
+  });
+});
+
+test("공통 관행의 줄 수를 표와 견줌. 일부를 말하는 적은 수는 둠", () => {
+  const said = (s) => review(GOOD.replace("- 웹 검색: 됨", `- 웹 검색: 됨. ${s}`)).problems.filter((p) => /줄 수가 표와 다름/.test(p)).length;
+  for (const bad of ["공통 관행 여섯 줄의 반대 근거는 찾지 않음", "공통 관행 3줄", "공통 관행은 모두 한 줄임"]) assert.equal(said(bad), 1, bad);
+  for (const ok of ["공통 관행 두 줄의 반대 근거를 찾음", "공통 관행 2줄", "공통 관행 한 줄의 반대 근거는 찾지 않음", "공통 관행 2줄 가운데 1줄", "공통 관행 3번째 줄"]) assert.equal(said(ok), 0, ok);
+});
+
+const PLAN_OF = (rows, limits = "") => GOOD.replace(/\| M-1 [^]*?(?=\n\n## 한계)/, () => rows.map(([n, name, say]) => `| ${n} | ${name} | 적용 | ${say} |`).join("\n")).replace("- 웹 검색: 됨", () => `- 웹 검색: 됨${limits}`);
+test("적용 항목의 차례가 바뀐 줄은 옮기고, 비거나 겹친 번호는 다시 매기며 가리키는 말도 바꿈. 가릴 수 없으면 두고 알림", () => {
+  const { numbered } = report, A = "복제본에서 먼저 시험", B = "네 단계 이관", C = "잠금 100ms 이하";
+  const plan = (text) => [...text.matchAll(/^\| (M-\d+) \| ([^|]+) \| 적용 \| ([^|]*) \|$/gm)].map((m) => m.slice(1));
+  const swapped = PLAN_OF([["M-1", A, "먼저"], ["M-3", B, "M-2 뒤에"], ["M-2", C, "M-1 과 함께"]], "\n- M-3 은 미정");
+  assert.deepEqual(plan(numbered(swapped)), [["M-1", A, "먼저"], ["M-2", C, "M-1 과 함께"], ["M-3", B, "M-2 뒤에"]], "가리키는 말은 그대로");
+  assert.ok(numbered(swapped).includes("- M-3 은 미정"));
+  const gap = numbered(PLAN_OF([["M-1", A, "https://x.example/M-4"], ["M-4", B, "M-6 이 되면"], ["M-6", C, "M-4 다음"]], "\n- M-6 은 미정"));
+  assert.deepEqual(plan(gap), [["M-1", A, "https://x.example/M-4"], ["M-2", B, "M-3 이 되면"], ["M-3", C, "M-2 다음"]]);
+  assert.ok(gap.includes("- M-3 은 미정"));
+  assert.deepEqual(plan(numbered(PLAN_OF([["M-1", A, "가"], ["M-1", B, "나"]]))).map(([n]) => n), ["M-1", "M-2"], "겹쳤으나 가리키는 말이 없음");
+  for (const [rows, limits] of [[[["M-1", A, "가"], ["M-1", B, "나"]], "\n- M-1 은 미정"], [[["M-1", A, "가"], ["M-3", B, "나"]], "\n- M-2 는 미정"], [[["M-1", A, "가"], ["M-3", B, "나"]], "\n- M-1~M-3 은 미정"], [[["M-1", A, "가"], ["M-3", B, "나"]], "\n- M-1, 3 은 미정"]]) assert.equal(numbered(PLAN_OF(rows, limits)), null, limits);
+  assert.equal(numbered(GOOD), GOOD);
+  withPages(GOOD.replace(/(\| M-1 .*\n)(\| M-2 .*\n)/, "$2$1"), ({ dir, file, check }) => {
+    readRows(dir, check().stdout);
+    const done = shared(dir, check);
+    assert.equal(done.status, 0, done.stdout);
+    assert.doesNotMatch(done.stdout, /번호가 M-/);
+    assert.match(readFileSync(file, "utf8"), /\| M-1 \| 복제본에서[^\n]*\n\| M-2 \| 네 단계/);
+  });
+  withPages(PLAN_OF([["M-1", A, "가"], ["M-1", B, "나"]], "\n- M-1 은 미정"), ({ check }) => assert.match(check().stdout, /계획 적용 항목 2번째 줄: 번호가 M-2 이 아님/));
+});
+
+test("참고 줄에 적은 이름을 받은 쪽의 필자와 견주고, 받지 않은 쪽이면 원문을 청함", () => {
+  const noted = (line) => GOOD.replace("\n## 관점별 자료", () => `\n${line}\n\n## 관점별 자료`), LINE = `참고(그룹 아님, 중심 방법 설명용): Martin Fowler, Parallel Change — ${PARALLEL}`;
+  const said = (line, by = ["Danilo Sato"], title = "Parallel Change") => review(noted(line), [], { authors: () => by, titleOf: () => title }).problems.filter((p) => p.startsWith("참고 줄"));
+  assert.match(said(LINE)[0], /^참고 줄: "Martin Fowler" 의 글로 적은 쪽의 필자는 Danilo Sato 임\(https:\/\/martinfowler\.com\/bliki\/ParallelChange\.html\)\. 이름을 그 필자로 고침$/);
+  for (const [line, ...more] of [[LINE, []], [LINE.replace("Martin Fowler", "Danilo Sato")], [`참고: Parallel Change ${PARALLEL}`], ["참고: Zero Downtime Moves https://x.example/a", ["Jane Roe"], "Zero Downtime Moves"], ["참고: Mercari Engineering 블로그 https://engineering.mercari.com/en/blog/a", ["Jane Roe"]]]) assert.deepEqual(said(line, ...more), [], line);
+  // 틀의 자리를 채우지 않았거나 잘못 적은 주소. "Invalid URL" 로 검사 전체가 멈추었다
+  for (const broken of ["https://[글 주소]", "https://<주소>", "https://example.com:글/a"]) {
+    const unopened = GOOD.replace("- 웹 검색: 됨", "- 웹 검색: 됨\n- 열지 않은 1차 자료: Online Migration Guide");
+    assert.doesNotThrow(() => review(unopened, [], { opened: () => [{ url: broken, result: "curl: (3) URL rejected" }] }), broken);
+    for (const line of [`참고: Jane Doe, ${broken}`, `- 참고: Jane Doe ${broken}, ${PARALLEL}`]) assert.deepEqual(said(line), [], line);
+    for (const text of [noted(`참고: Jane Doe, ${broken}`), GOOD.replace("\n## 관점별 자료", () => `\nJane Doe 의 글: ${broken}\n\n## 관점별 자료`), GOOD.replaceAll("| Stripe |", "| Jane Doe |").replaceAll("https://c.example/st", () => broken)]) {
+      withPages(text, ({ check }) => { const r = check(); assert.doesNotMatch(r.stdout + r.stderr, /Invalid URL/, broken); assert.match(r.stdout, /다음 할 일/, broken); });
+    }
+  }
+  withPages(noted(LINE), ({ check }) => assert.match(check().stdout, /원문을 받음: [^\n]*"https:\/\/martinfowler\.com\/bliki\/ParallelChange\.html"/));
+  withPages(noted(LINE), ({ check }) => assert.match(check().stdout, /- 참고 줄: "Martin Fowler" 의 글로 적은 쪽의 필자는 Danilo Sato 임/), { ...PAGES, [PARALLEL]: `Parallel Change\n13 May 2014\nDanilo Sato\n${PAD}\nIn the expand phase you augment the interface.` });
 });

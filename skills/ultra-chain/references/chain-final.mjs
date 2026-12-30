@@ -6,14 +6,15 @@
 // goes between [보낼 글] and [보낼 글 끝], and to <run>/final.md. A fact the run does not hold is written as
 // "기록 없음"; only a run folder that cannot be read stops it, and an OMC mode (ralph, ralplan) that is still on: its
 // Stop hook turns the answer back. That is said twice with the call that ends it; then this command ends it (ralph-signoff.mjs).
+// A finished run whose folder of gate records still stands is sent to remove it first, GATE_BACKS times at most.
 //
 //   node chain-final.mjs <run>
 //
-// Exit codes: 0 written, 1 the run folder could not be read or an OMC mode is still on, 2 usage.
+// Exit codes: 0 written, 1 the run folder could not be read, or something is to be ended first (above), 2 usage.
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STAGES, fenceFor, finalCommand, git, headline, ledgerChecklist, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
+import { STAGES, fenceFor, finalCommand, gateCleanup, git, headline, ledgerChecklist, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
 import { declarationOf, declaredChange, lastDeclared, resultOf, seatDiffs } from "./chain-declare.mjs";
@@ -313,6 +314,22 @@ function held(dir) {
   return { stop: stop && `${stop}\n`, note };
 }
 
+// One run made this text and removed the folder after it, so the text said "남아 있음" of a folder that was gone.
+const GATE_BACKS = 2;
+function gatesLeft(dir) {
+  const { events } = readEvents(dir), command = gateCleanup(dir), turn = readTurn(dir);
+  if (!command || summarize(events).overall !== "done") return "";
+  const t = events.at(-1).t, nth = (turn.gates?.t === t ? turn.gates.nth : 0) + 1;
+  if (nth > GATE_BACKS) return "";
+  try {
+    writeTurn(dir, { ...turn, gates: { t, nth } });
+  } catch {
+    return ""; // not counted, so not asked: it could go on without end
+  }
+  return `아직 보내지 않음: 게이트 기록 폴더가 남아 있어 글에 그렇게 적힘\n[지금 할 일] ${command} 로 지운 뒤, 같은 턴에서 ${finalCommand(dir)} 를 다시 돌려 나온 글을 마지막 답으로 보냄. `
+    + `지울 수 없으면 그대로 다시 돌림(이 까닭으로 돌려보내는 것은 많아야 ${GATE_BACKS}번, 지금 ${nth}번째)\n`;
+}
+
 function keep(file, text) {
   try {
     writeFileSync(file, `${text}\n`);
@@ -350,7 +367,7 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
   }
   try {
     const dir = resolve(argv[0]);
-    const { stop, note = "" } = held(dir);
+    const { stop: open, note = "" } = held(dir), left = open ? "" : gatesLeft(dir), stop = open || (left && `${note}${left}`);
     if (stop) {
       out.write(stop);
       return 1;

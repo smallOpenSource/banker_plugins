@@ -212,6 +212,12 @@ test("what changed comes from git: staged, unstaged and new files, commits, bran
   const gates = join(tmp, "ralph-qa-gates.abc");
   mkdirSync(gates);
   const dir = runWith(FULL, { base: join(repo, ".omc", "ultra-chain"), run: { repo, baseCommit, branch: "main" }, files: { "05-baseline.md": `${gates}\n\n# 기준선\n` } });
+  for (const nth of [1, 2]) {
+    const out = { text: "", write(s) { this.text += s; } };
+    assert.equal(await main([dir], out, out), 1);
+    assert.match(out.text, new RegExp(`^아직 보내지 않음: 게이트 기록 폴더가 남아 있어[^\\n]*\\n\\[지금 할 일\\] \`node "[^"]*/gate-evidence\\.mjs" cleanup --dir "[^"]*/ralph-qa-gates\\.abc"\`[^\\n]*chain-final\\.mjs[^\\n]*지금 ${nth}번째\\)\\n$`));
+    assert.ok(!existsSync(join(dir, "final.md")), "no text that says it is still there");
+  }
   const { sent } = await finalOf(dir);
   const changed = section(sent, "바꾼 것");
   assert.match(changed, /- 스테이징한 파일 1개: `나\.txt`\n- 스테이징하지 않은 변경 1개: `a\.txt`\n- git 이 추적하지 않는 파일 1개: `new\.txt`\n/);
@@ -350,4 +356,26 @@ test("a chain that stopped before that work: the same words are true, and stay",
   const { sent } = await finalOf(runWith(stopped, { files: { "03-plan.md": "# 계획\n" } }));
   assert.match(sent, /\n- 계획: [^\n]*후 수정\)\. ralph-qa 계획 검토는 미실행\n/);
   assert.match(section(sent, "사람이 볼 것"), /ralph-qa 계획 검토 미실행\.[^]*목업과 구현, 수용 시험 미실행\./);
+});
+
+test("the folder of the gate records: only a finished run is asked to remove it, by the script that made it", async () => {
+  const at = (name) => { const d = join(tmp, name); mkdirSync(d); return d; };
+  const stopped = [...FULL.slice(0, 3), { stage: "plan", status: "stopped", reason: "까닭" }], first = (gates) => ({ files: { "05-baseline.md": `${gates}\n` } });
+  const kept = at("ralph-qa-gates.kept");
+  assert.ok((await finalOf(runWith(stopped, first(kept)))).sent.includes(`- 게이트 기록 폴더: 남아 있음(${kept})\n`), "a stopped run goes on with it");
+  const own = at("내 기록");
+  assert.ok((await finalOf(runWith(FULL, first(own)))).sent.includes(`남아 있음(${own})`), "a folder of another name is no matter of these scripts");
+  const out = { text: "", write(s) { this.text += s; } };
+  await main([runWith(FULL, first(at("ralph-qa.old1")))], out, out);
+  assert.match(out.text, /seat-run\.mjs" cleanup --dir "[^"]*ralph-qa\.old1"/);
+});
+
+// The run of 2026-12-30 on Windows (271w): written at stage 0, and the interview then called lfm and opened two pages.
+test("a search that was said not to be made and was made: the last answer tells the ledger's fact", async () => {
+  const early = { ...FULL[0], checklist: [...(FULL[0].checklist ?? []), { item: "웹 조사 생략", why: "--skip=research 라 deep-research 와 lfm 은 하지 않고 인터뷰에서 저장소 사실만 확인", ref: "task.md" }] };
+  const rows = (did) => [early, ...FULL.slice(1).map((e) => (e.stage === "interview" && e.status === "done" ? { ...e, ...did } : e))];
+  const { sent } = await finalOf(runWith(rows({ searched: { lfm: true, web: true } })));
+  assert.match(section(sent, "사람이 볼 것"), /하지 않는다고 적었으나 나중에 한 조사: lfm, 웹 조사\. 하지 않은 것: deep-research\. 까닭: [^\n]*세션 기록/);
+  assert.doesNotMatch(sent, /lfm 은 하지 않고/);
+  assert.match((await finalOf(runWith(rows({})))).sent, /웹 조사 생략\. 까닭: --skip=research 라 deep-research 와 lfm 은 하지 않고/, "no such fact: the words stay");
 });

@@ -1135,6 +1135,12 @@ function pictureNow(c, since) {
 // The skill of a stage: called, or gone on with once it has been called.
 const rulesCommand = (c) => `\`node -e "const f=require('fs'),p=require('path'),[,a,b]=process.argv;f.mkdirSync(p.dirname(b),{recursive:true});f.copyFileSync(a,b)" "${scriptOf("ralph-qa", "rules-for-review.md")}" "${inRun(c, "rules-for-review.md")}"\``;
 const gateScript = () => `node "${scriptOf("ralph-qa", "gate-evidence.mjs")}"`;
+/** The command that removes the folder of the gate records, or "" when it is gone or has a name neither script made. */
+export function gateCleanup(dir) {
+  const at = gatesAt(dir), kind = /^ralph-qa(-gates)?\.\w+$/.exec(basename(at));
+  if (!kind || !existsSync(at)) return "";
+  return `\`${kind[1] ? gateScript() : `node "${scriptOf("ralph-qa", "seat-run.mjs")}"`} cleanup --dir "${at}"\``;
+}
 // Files the build changed since the run began. The tree the run began from is what a baseline taken late is measured on.
 const changedIn = (c) => (c.meta.repo && c.meta.tree && c.mine.some((e) => e.status === "started") ? changedSinceStart(c.meta.repo, c.meta.tree).map((f) => f.path) : []);
 function cleanCopy(c, gates) {
@@ -1273,7 +1279,7 @@ const NOW = {
     return c.missing.length ? visualNow(c) : doneCommand(c);
   },
   trace: (c) => `\`node "${slashed(fileURLToPath(new URL("./chain-report.mjs", import.meta.url)))}" "${slashed(resolve(c.dir))}"\` 를 돌리고 ${doneCommand(c)}`,
-  share: (c) => `9단계대로 미리보기 서버를 띄우고 ${doneCommand(c)}`,
+  share: (c) => `9단계대로 미리보기 서버를 띄우고 ${gateCleanup(c.dir) ? `게이트 기록 폴더를 ${gateCleanup(c.dir)} 로 지운 뒤 ` : ""}${doneCommand(c)}`,
 };
 
 // The checklist entry that says why a product file changed before the build: the file's path stands in `why`.
@@ -1549,16 +1555,24 @@ function builtFacts(dir) {
   }
 }
 
+// Whether this session searched since the run began, for words that it did not (chain-facts.mjs, searched). Nothing when its
+// record cannot be read or holds neither.
+function searchFacts(dir) {
+  const { runtime, createdAt } = readRun(dir), hand = readHand(Date.parse(createdAt), { codex: runtime === "codex", env: ownEnv(runtime) });
+  const did = { ...(hand?.lfm ? { lfm: true } : {}), ...(hand?.web ? { web: true } : {}) };
+  return Object.keys(did).length ? { searched: did } : {};
+}
+
 // What the ledger itself adds to a stage's end: nothing the model says can leave it out.
 function endFacts(dir, event) {
   if (event.status !== "done") return {};
   if (event.stage === "research") {
     const short = lfmShort(dir);
-    return short ? { lfmShort: { ...short, backs: lfmBacks(readEvents(dir).events) } } : {};
+    return { ...(short ? { lfmShort: { ...short, backs: lfmBacks(readEvents(dir).events) } } : {}), ...searchFacts(dir) };
   }
   if (event.stage === "build") return builtFacts(dir);
   if (event.stage === "qa") return readRun(dir).fillsGates && !localNotes(readEvents(dir).events).length ? { noGates: true } : {};
-  if (event.stage === "interview") return { specLines: specLines(specOf(dir)), ...(readRun(dir).specForm && gapOf(dir).length ? { specGap: gapOf(dir) } : {}) };
+  if (event.stage === "interview") return { specLines: specLines(specOf(dir)), ...(readRun(dir).specForm && gapOf(dir).length ? { specGap: gapOf(dir) } : {}), ...searchFacts(dir) };
   if (event.stage === "mock") return Object.fromEntries(APPROVED.map((kind) => [kind.key, Object.fromEntries(kind.hashes(dir))]));
   if (event.stage !== "visual") return {};
   const { events } = readEvents(dir);
