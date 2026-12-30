@@ -1,0 +1,38 @@
+{
+  "id": "sample-deploy",
+  "places": { "개발 PC": "blue", "서버": "green", "부록": "navy" },
+  "inputs": {
+    "work": { "label": "작업 폴더", "kind": "path", "value": "/tmp/cli-guide-sample" },
+    "repo": { "label": "저장소 주소", "kind": "repo", "value": "https://git.example.com/team/site.git" },
+    "branch": { "label": "브랜치", "kind": "branch", "value": "main" },
+    "name": { "label": "폴더 이름", "kind": "name", "from": "repo|base" },
+    "file": { "label": "묶음 이름", "kind": "file", "value": "site-1.tar.gz" },
+    "account": { "label": "서버 계정", "kind": "name", "value": "<서버 계정>" },
+    "host": { "label": "서버 주소", "kind": "host", "value": "<서버 주소>" },
+    "sha": { "label": "정상 해시(SHA256)", "kind": "sha256", "value": "<묶음 해시>", "pair": "file", "pairNote": "묶음 이름이 바뀜. 새 묶음의 해시 입력" },
+    "root": { "label": "사이트 폴더", "kind": "path", "value": "/srv/site" },
+    "release": { "label": "새 판 이름", "kind": "name", "value": "release-1" },
+    "old": { "label": "앞 판 이름", "kind": "name", "value": "<앞 판 이름>" },
+    "url": { "label": "사이트 주소", "kind": "url", "value": "https://www.example.com/" }
+  },
+  "flow": {
+    "label": "배포 순서도",
+    "note": "채운 칸 \"묶기\": 배포의 시작",
+    "rows": [
+      { "place": "개발 PC", "nodes": [
+        { "text": ["git clone", "{{branch}}"], "to": "소스 받기" },
+        { "text": ["git archive", "묶기"], "kind": "start", "to": "묶기" },
+        { "text": ["scp", "보내기"], "to": "보내기" }
+      ] },
+      { "place": "서버", "nodes": [
+        { "text": ["해시", "같은가?"], "kind": "if", "no": "다시 보내기", "to": "해시 확인" },
+        { "text": ["tar", "풀기"], "to": "풀기" },
+        { "text": ["전환", "{{release}}"], "to": ["전환", 2] }
+      ] },
+      { "place": "개발 PC", "nodes": [
+        { "text": ["화면", "200 인가?"], "kind": "if", "no": "되돌리기", "to": "화면 확인" },
+        { "text": ["배포 완료"], "kind": "end", "to": "화면 확인" }
+      ] }
+    ]
+  }
+}
