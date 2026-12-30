@@ -1995,3 +1995,26 @@ test("PR 이나 이슈의 상태를 말하는 주장인지: 다른 것이 닫히
   for (const s of [TIED, "이슈 #64016 은 PR #64698 로 고쳐져 닫혔다", "nodejs/node#64698 은 2026-08-20 에 머지됐다", "The pull request was closed without being merged", "Issue 64016 is closed", "PR #64017 은 대기 계산을 고친다. 병합되지 않고 닫혔다", "이슈는 닫힘"]) assert.equal(isState(s), true, s);
   for (const s of ["파일 핸들이 닫힌 뒤에만 지워진다", "rmSync on a closed file throws EBADF", "이슈 #64016 은 파일 핸들이 닫힌 뒤에도 실패한다는 보고다", "이슈 #64016 은 닫힌 파일 핸들에서 난다", "PR #5 는 closed file 에서 던지는 오류를 바꿨다", "The issue says the handle is closed too late", "PR #5 는 두 목록을 병합하는 함수를 더했다", "PR #5 는 나머지 오류도 다시 시도하게 한다", "PR #64698 이 대기 계산을 고쳤다", "두 가지가 병합됐다"]) assert.equal(isState(s), false, s);
 });
+
+// ---------- 글자 \n 으로 적은 줄바꿈 ----------
+
+// 2026-12-30 macOS Codex 세션(272mx)의 값. 검증자가 줄바꿈을 글자 \n 으로 적은 대목이 모두 "받은 원문에 없는 대목임" 이 되었다
+const LOOP = "    while (maxRetries >= 0) {\n      if (recursive) {\n        std::filesystem::remove_all(file_path, error);\n      } else {\n        std::filesystem::remove(file_path, error);\n      }";
+const TYPED = String.raw`while (maxRetries >= 0) {\n if (recursive) {\n std::filesystem::remove_all(file_path, error);\n } else {\n std::filesystem::remove(file_path, error);\n }`;
+const IGNORED = String.raw`This option is ignored if the recursive\noption is not true. Default: 0.`;
+test("대목의 대조: 줄바꿈을 글자 \\n 으로 적어도 받은 쪽에 있으면 같음. 없는 말은 그대로 없음", () => session((s) => {
+  const code = `${LONG}\nstatic void RmSync() {\n${LOOP}\n  printf("done\\n");\n  return;\n}\n`;
+  keep(s.dir, FS, `${LONG}\n${FS_TEXT}`); keep(s.dir, NODE_FILE, code);
+  const judge = (tail) => { const { why, quotes } = splitWhy(`다름. 원문: ${tail}`), dirs = { dir: s.dir, others: [] }; return { said: sayWhy({ why, quotes: matchWhy(dirs, quotes) }), wrong: whyWrong(dirs, { id: "C-1", quotes }) }; };
+  const own = String.raw`printf(done\n);`, both = String.raw`printf(done\n);\n return;`, joined = `"${IGNORED}" 와 "${String.raw`EPERM error is encountered, Node.js will retry the operation with a linear\nbackoff wait`}" ${FS}`;
+  for (const tail of [`"${IGNORED}" ${FS} / "${TYPED}" ${NODE_FILE}`, joined, `"${own}" ${NODE_FILE}`, `"${both}" ${NODE_FILE}`]) assert.deepEqual(judge(tail), { said: `다름. 원문 대목: ${tail}`, wrong: [] }, tail);
+  assert.match(judge(`"${IGNORED.replace("Default: 0", "Default: 7")}" ${FS}`).said, /\(받은 원문에 없는 대목임\)$/);
+  assert.match(judge(`"${TYPED.replace("remove_all", "remove_tree")}" ${NODE_FILE}`).wrong.join(), /^C-1: 받은 원문에 없는 대목임: /);
+  // 검증자에게 보일 둘러싼 함수도 찾음
+  assert.match(enclosing(code, TYPED)?.text ?? "", /^static void RmSync\(\) \{\n[^]*remove_all/);
+}));
+test("확신의 상한: 글자 \\n 뒤에 붙은 이름과 상태도 대목의 말로 셈", () => {
+  const claim = { claim: "retryDelay 만큼 기다린다", sources: [{ url: FS, quote: String.raw`linear\nretryDelay milliseconds` }, { url: NODE_FILE, quote: "Sleep(i * retryDelay);" }] };
+  assert.equal(isBackedTwice(claim, ""), true);
+  assert.equal(stateSources({ claim: "PR #64017 은 닫혔다", sources: [{ url: "https://github.com/nodejs/node/pull/64017", quote: String.raw`#64017\nclosed` }] }), 1);
+});

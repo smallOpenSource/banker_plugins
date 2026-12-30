@@ -8,7 +8,7 @@ import path from 'node:path';
 import { doubtIn, openingOf, sentenceAt } from './lfm-claims.mjs';
 import { findKin, findPairs, findSteps, findTitles, findTwins, findWords, sayAlike, underTitle } from './lfm-pairs.mjs';
 import { fetched, neverRead, noteOpened } from './open-log.mjs';
-import { compare, fetchPages, titleFor } from './page-text.mjs';
+import { compare, fetchPages, titleFor, unbroken } from './page-text.mjs';
 import { untimed } from './web-log.mjs';
 
 export const SHEET = 'read.md'; // 임시 폴더 안. 줄마다 "<표시> | <누가> | <무엇을> | <언제> | 같음"
@@ -55,7 +55,7 @@ function placeOf(page, quote) {
 // { before, quote, after }. 앞뒤로 세 문장까지. 쪽의 글에는 문장 가운데에도 줄바꿈이 있어, 빈 줄만 경계로 본다
 const sentences = (s) => s.split(/(?<=[.!?。]["\u201d)]?)\s+|\n\s*\n/).map(plain).filter(Boolean);
 export function around(page, quote) {
-  const place = placeOf(page, quote);
+  const place = placeOf(page, quote) ?? placeOf(page, unbroken(quote));
   if (!place) return null;
   const from = place[0], to = place[1] + /^[.!?。"\u201d)]*/.exec(page.slice(place[1], place[1] + 4))[0].length;
   const left = sentences(page.slice(Math.max(0, from - 600), from)), right = sentences(page.slice(to, to + 500));
