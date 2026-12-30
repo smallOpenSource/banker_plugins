@@ -24,9 +24,6 @@
 | 파일 | 바꾼 것 | 까닭 |
 |---|---|---|
 | `scripts/lettering.py` 505행 | `vector.getPaths(ids)` 를 `[vector.getPath(i) for i in ids]` 로 | skia-python 의 `getPaths` 는 모양이 없는 글자(빈칸)를 빼고 돌려줘, 빈칸 뒤의 글자가 한 자리씩 밀림 |
-| `scripts/canvas_movie.py` `export()` | 페이지의 WebSocket 을 서버에 잇지 않고, WebRTC 와 WebTransport 를 지움 | 원본은 네트워크를 막는다고 적었으나 WebRTC 의 TCP 연결이 밖으로 나감(재어 봄) |
-| `scripts/canvas_movie.py` 브라우저 인자 | `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`, `--host-resolver-rules=MAP * ~NOTFOUND` 를 더함 | Worker 안에서 여는 연결은 위의 방법이 막지 못함 |
-| `scripts/canvas_movie.py` `main()` | Windows 에서 `--channel` 을 거절. 이 때문에 `import sys` 를 더함 | 설치된 Chrome 은 새 프로필마다 빈 암호로 로그온해 봐, 여러 번 띄우면 사용자의 계정이 잠길 수 있음 |
 | `studio-guide.md` | 앞머리 6줄을 뺌 | 스킬 이름과 설명이 두 벌이 되지 않게 함 |
 
 ## 넣지 않은 것

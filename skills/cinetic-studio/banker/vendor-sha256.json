@@ -59,8 +59,7 @@
    "sha256": "b0a187becdf680984b8ed9ea2bae1e8fe4a8fdf32aa3a2b701896bb27cca1df5"
   },
   "scripts/canvas_movie.py": {
-   "sha256": "18a1befc8a9e27136f765d05e9a9d4cd5d606482eca15e60db8a55c0fd58f0b3",
-   "original": "8fe973c3e268a5a271b9f8474e178f36cb3e358090b0234e488d4ab04d97201b"
+   "sha256": "8fe973c3e268a5a271b9f8474e178f36cb3e358090b0234e488d4ab04d97201b"
   },
   "scripts/footage.py": {
    "sha256": "3fdf811531b0821532aeb99e324d9fce4dc3fc465d0e4df7ae9b4b2649a04162"

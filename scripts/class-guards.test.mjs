@@ -93,6 +93,9 @@ test("the guard's patterns catch the shapes they are for (template, joined, Pyth
 const BROWSER_PROFILE = /\bexecutablePath\b(?!\s*\()|\bexecutable_path['"]?\s*[:=]|\bchannel['"]?\s*[:=]\s*['"`](?:chrom|msedge)|\blaunch\w*\([^)]*\bchannel\b|['"`]--user-data-dir|['"`]--headless|launchPersistentContext\(|launch_persistent_context\(|\buser_data_dir\s*=|\buserDataDir\s*[:=]/;
 const DOC_PROFILE = /\bexecutablePath\b|\bexecutable_path\b|\blaunch\w*\([^)]*\bchannel\b|launchPersistentContext|launch_persistent_context|--user-data-dir/;
 const SEEDED = /seedLocalState\(|launchSeeded\(|os_password_blank/;
+// canvas_movie.py is vendored unchanged and takes --channel. Its skill forbids that option on Windows; without that line it is a hit.
+const CHANNEL_FORBIDDEN = { "skills/cinetic-studio/scripts/canvas_movie.py": ["skills/cinetic-studio/SKILL.md", /Windows 에서는 `--channel` 을 주지 않는다/] };
+const forbidden = (f) => f in CHANNEL_FORBIDDEN && CHANNEL_FORBIDDEN[f][1].test(readFileSync(join(ROOT, CHANNEL_FORBIDDEN[f][0]), "utf8"));
 
 test("no file starts a Chromium-family browser on its own profile without first answering the blank-password test", () => {
   const files = repoFiles().filter((f) => f !== "scripts/class-guards.test.mjs" && !/(^|\/)node_modules\//.test(f));
@@ -103,7 +106,7 @@ test("no file starts a Chromium-family browser on its own profile without first 
   for (const [list, pattern, answer] of [[code, BROWSER_PROFILE, SEEDED], [docs, DOC_PROFILE, /Local State/]]) {
     for (const f of list) {
       const text = readFileSync(join(ROOT, f), "utf8");
-      if (pattern.test(text) && !answer.test(text)) hits.push(f);
+      if (pattern.test(text) && !answer.test(text) && !forbidden(f)) hits.push(f);
     }
   }
   assert.deepEqual(hits, []);

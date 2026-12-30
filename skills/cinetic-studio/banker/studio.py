@@ -54,7 +54,7 @@ PINS = {
     "skia-python": "144.1",
     "uharfbuzz": "0.57.0",
     "opencv-python-headless": "5.1.0.95",
-    "playwright": "1.66.1",
+    "playwright": "1.64.1",
 }
 GATES = {"story": "이야기와 문구", "pictures": "장면 그림", "music": "음악"}
 PRODUCTS = {
@@ -409,6 +409,11 @@ def doctor(a):
         "골라 씀: 캔버스 뽑기에만 쓰는 playwright %s, 브라우저 %s"
         % (canvas[1] if canvas and canvas[0] else "없음", seen or "없음")
     )
+    if fit and not canvas[0]:
+        print(
+            "캔버스 뽑기를 할 때만, 사용자에게 물은 뒤 설치할 것(브라우저의 판도 짝이 맞아야 함):"
+        )
+        print("\n".join("- %s" % h for h in pip_lines(["playwright"], folder)))
     print(
         "골라 씀: 한글 글꼴 풀기(font)에만 쓰는 node %s" % (program("node") or "없음")
     )

@@ -19,9 +19,9 @@ test("원본에서 온 파일은 목록과 같고, 목록에 없는 파일이 �
   assert.deepEqual(files.filter((f) => sha(f) !== LIST.files[f].sha256), []);
 });
 
-test("고친 원본 파일은 셋이고 NOTICE 에 까닭이 있다", () => {
+test("고친 원본 파일은 둘이고 NOTICE 에 까닭이 있다", () => {
   const changed = Object.keys(LIST.files).filter((f) => LIST.files[f].original);
-  assert.deepEqual(changed, ["scripts/canvas_movie.py", "scripts/lettering.py", "studio-guide.md"]);
+  assert.deepEqual(changed, ["scripts/lettering.py", "studio-guide.md"]);
   for (const f of changed) assert.ok(new RegExp(`^\\| \`${f.replaceAll(".", "\\.")}\`[^|]*\\| [^|]+ \\| [^|]+ \\|$`, "m").test(NOTICE), f);
   assert.ok(NOTICE.includes(LIST.commit) && NOTICE.includes(LIST.repository));
 });

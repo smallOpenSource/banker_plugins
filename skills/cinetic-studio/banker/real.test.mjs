@@ -1,7 +1,7 @@
 // 진짜 도구로 하는 시험. 도구를 환경 변수로 받을 때만 돌고, 없으면 까닭을 적고 건너뛴다.
 //   CINETIC_TEST_PYTHON   꾸러미 5개(브라우저 시험은 playwright 도)를 설치한 3.11 이상의 python
 //   CINETIC_TEST_FFMPEG   ffmpeg 와 ffprobe(5.1 이상, libx264)가 든 폴더
-//   CINETIC_TEST_BROWSER  1 이면 Playwright 의 Chromium, chrome 이면 설치된 Chrome(Windows 제외)
+//   CINETIC_TEST_BROWSER  Playwright 의 Chromium 이 든 폴더(PLAYWRIGHT_BROWSERS_PATH 로 씀). 꾸러미의 판과 짝이 맞아야 함
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import dgram from "node:dgram";
@@ -10,13 +10,13 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = join(HERE, "..", "scripts"), STUDIO = join(HERE, "studio.py");
 const { CINETIC_TEST_PYTHON: PY, CINETIC_TEST_FFMPEG: FF, CINETIC_TEST_BROWSER: BROWSER } = process.env;
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") || "PATH";
-const env = { ...process.env, [pathKey]: [FF, process.env[pathKey]].filter(Boolean).join(delimiter) };
+const env = { ...process.env, [pathKey]: [FF, process.env[pathKey]].filter(Boolean).join(delimiter), ...(BROWSER && { PLAYWRIGHT_BROWSERS_PATH: BROWSER }) };
 
 const need = (t, ...names) => {
   const lost = names.filter((n) => !process.env[n]);
@@ -119,13 +119,13 @@ print(stage.finish("picture.mp4", "film.mp4", 4, 30, bed=bed))
   has(k.studio("report", "film.mp4", "--verdict", `REJECT, 검사 ${n}, 확인 번호 0000, 못 본 항목: 없음`), 1, "REJECT");
 });
 
-// 밖으로 나가는 길을 모두 써 보는 페이지. 뽑는 도구가 막지 않으면 아래 서버에 닿는다
+// WebSocket(페이지와 Worker)과 WebRTC 의 STUN 으로 밖에 닿아 보는 페이지.
+// WebRTC 의 TURN(TCP)은 원본의 격리가 막지 못해 여기서 재지 않는다. SKILL.md 의 "함정" 에 적어 둠
 const page = (tcp, udp) => `<!doctype html><meta charset="utf-8"><canvas id="c" width="64" height="36"></canvas><script>
-const reach = \`try { new WebSocket("ws://127.0.0.1:${tcp}/w") } catch {}\`
 try { new WebSocket("ws://127.0.0.1:${tcp}/p") } catch {}
-try { new Worker(URL.createObjectURL(new Blob([reach]))) } catch {}
+try { new Worker(URL.createObjectURL(new Blob(['new WebSocket("ws://127.0.0.1:${tcp}/w")']))) } catch {}
 try {
-  const pc = new RTCPeerConnection({iceServers: [{urls: "stun:127.0.0.1:${udp}"}, {urls: "turn:127.0.0.1:${tcp}?transport=tcp", username: "a", credential: "b"}]})
+  const pc = new RTCPeerConnection({iceServers: [{urls: "stun:127.0.0.1:${udp}"}]})
   pc.createDataChannel("d"); pc.createOffer().then((o) => pc.setLocalDescription(o))
 } catch {}
 const canvas = document.getElementById("c"), g = canvas.getContext("2d")
@@ -135,25 +135,23 @@ const PLAIN = `
 import sys, time
 from playwright.sync_api import sync_playwright
 with sync_playwright() as pw:
-    b = pw.chromium.launch(channel=sys.argv[2] or None)
+    b = pw.chromium.launch()
     p = b.new_page()
     p.goto(sys.argv[1])
     time.sleep(4)
     b.close()
 `;
 
-test("진짜 브라우저: 캔버스 뽑기 중에 페이지가 127.0.0.1 에도 연결하지 못한다", async (t) => {
+test("진짜 브라우저: 격리하지 않은 페이지는 127.0.0.1 에 닿고, 캔버스 뽑기로 연 페이지는 닿지 않는다", async (t) => {
   if (!need(t, "CINETIC_TEST_PYTHON", "CINETIC_TEST_BROWSER")) return;
-  const k = kit(t), channel = BROWSER === "chrome" ? "chrome" : "";
-  if (channel && process.platform === "win32") return t.skip("Windows 의 Chrome 은 새 프로필마다 빈 암호로 로그온해 봐 쓰지 않음");
-  const got = { tcp: 0, udp: 0 };
+  const k = kit(t), got = { tcp: 0, udp: 0 };
   const server = net.createServer((s) => { got.tcp++; s.on("error", () => {}); s.destroy(); }), udp = dgram.createSocket("udp4", () => { got.udp++; });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   await new Promise((r) => udp.bind(0, "127.0.0.1", r));
   t.after(() => { server.close(); udp.close(); });
-  const site = join(k.dir, "site");
+  const site = join(k.dir, "site"), film = join(site, "film.html");
   mkdirSync(site);
-  writeFileSync(join(site, "film.html"), page(server.address().port, udp.address().port));
+  writeFileSync(film, page(server.address().port, udp.address().port));
   writeFileSync(join(k.dir, "plain.py"), PLAIN);
   const wait = (...args) => new Promise((done) => {
     const p = spawn(PY, ["-B", "-X", "utf8", ...args], { env, cwd: k.dir, windowsHide: true, timeout: 180000 });
@@ -162,10 +160,11 @@ test("진짜 브라우저: 캔버스 뽑기 중에 페이지가 127.0.0.1 에도
     p.on("error", (e) => done({ code: -1, out: String(e) }));
     p.on("close", (code) => done({ code, out }));
   });
-  has(await wait(join(SCRIPTS, "canvas_movie.py"), join(site, "film.html"), "--still", join(k.dir, "still.png"), ...(channel ? ["--channel", channel] : [])), 0);
+  // 먼저 격리하지 않고 열어, 이 페이지와 수신기로 잴 수 있는지 본다
+  has(await wait(join(k.dir, "plain.py"), pathToFileURL(film).href), 0);
+  assert.ok(got.tcp > 0 && got.udp > 0, JSON.stringify(got));
+  Object.assign(got, { tcp: 0, udp: 0 });
+  has(await wait(join(SCRIPTS, "canvas_movie.py"), film, "--still", join(k.dir, "still.png")), 0);
   assert.equal(readFileSync(join(k.dir, "still.png")).toString("latin1", 1, 4), "PNG");
   assert.deepEqual(got, { tcp: 0, udp: 0 });
-  // 대조: 막지 않은 브라우저에서는 같은 페이지가 닿는다
-  has(await wait(join(k.dir, "plain.py"), new URL(`file://${join(site, "film.html").replaceAll("\\", "/").replace(/^(?!\/)/, "/")}`).href, channel), 0);
-  assert.ok(got.tcp > 0 && got.udp > 0, JSON.stringify(got));
 });

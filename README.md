@@ -533,7 +533,7 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). 소유자: [smallOpenSource](http
 - `skills/setup-persona-feedback/assets/bundles/Korea.json.gz`: [Nemotron-Personas-Korea](https://huggingface.co/datasets/nvidia/Nemotron-Personas-Korea/tree/ada0f5b53a38bb5a30cce09358adde883c1ab63a)(NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))에서 고른 합성 인물 3,000명과 열 10개.\
   값은 고치지 않았습니다. 상위 출처와 만든 방법은 `skills/setup-persona-feedback/assets/README.md` 에 있습니다.
 - `skills/cinetic-studio`: [Leonxlnx/cinetic](https://github.com/Leonxlnx/cinetic) 커밋 07e41b2 의 Cinetic Studio 3.1(파이썬 도구, HTML 도구, 안내 글)을 벤더링, **MIT License**(© 2026 Leonxlnx, `LICENSE-cinetic.md`).\
-  두 스크립트의 몇 줄과 안내 글의 앞머리만 고쳤고, 고친 것과 까닭은 `NOTICE.md`, 파일별 sha256 은 `banker/vendor-sha256.json` 에 있습니다. 음원은 목록만 있고 파일은 없습니다.
+  `lettering.py` 한 줄과 안내 글의 앞머리만 고쳤고, 고친 것과 까닭은 `NOTICE.md`, 파일별 sha256 은 `banker/vendor-sha256.json` 에 있습니다. 음원은 목록만 있고 파일은 없습니다.
 
 코드로 포함(재배포)하는 서드파티는 `humanizer`, Cinetic Studio(`cinetic-studio`), `scroll-world`(`3d-intro-build`), `omc_hud`(`setup-hud`), PptxGenJS(`wide-pptx`), CanvasKit 과 h264-mp4-encoder 와 aimotion 도우미(`video-gen`), harfbuzz-subset.wasm 과 h264-mp4-encoder 와 PptxGenJS(`presentation-graphic-gen`), hyparquet(`setup-persona-feedback`)이고, 데이터로 포함하는 것은 `awesome-design-md`(`theme-selection`)와 Nemotron-Personas-Korea 의 3,000명(`setup-persona-feedback`)과 Noto 글꼴(`video-gen`, `presentation-graphic-gen`, `theme-selection`, `single-mockup`, `editable-motion-graphic`)입니다.\
 아래는 스킬이 **런타임에 의존하거나 연동**하는 외부 요소로, banker 가 재배포하지 않으며 각 라이선스·상표는 소유자에게 있습니다.

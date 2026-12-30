@@ -367,7 +367,7 @@ test("doctor 는 빠진 것마다 막고, 판을 고정한 설치 줄을 낸다"
   const lost = doctor({ lost: ["skia", "uharfbuzz"] });
   has(lost, 3, "사용자에게 물을 것", "--only-binary :all: skia-python==144.1 uharfbuzz==0.57.0", "--no-index --find-links", "이것 없이도 되는 일");
   assert.ok(!lost.out.includes("numpy=="));
-  has(doctor({ lost: ["playwright"] }), 0, "playwright 없음");
+  has(doctor({ lost: ["playwright"] }), 0, "playwright 없음", "playwright==1.64.1", "물은 뒤 설치할 것");
 });
 
 test("모음 그림에는 번호 띠가 붙고, 숫자 열 개의 모양이 모두 다르다", (t) => {
