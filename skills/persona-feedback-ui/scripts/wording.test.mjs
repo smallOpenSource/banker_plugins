@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { hashPath, nextPhase, readJson, readRun, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
 import { noteSlides, slidesLeft, slidesSeen } from './lib/look.mjs';
 import { linkPreviews } from './lib/preview.mjs';
-import { agreedTexts, cappedLine, insideWords, lateTexts, openWording, unagreedScreenTexts } from './lib/wording.mjs';
+import { agreedTexts, cappedLines, insideWords, lateTexts, openWording, unagreedScreenTexts } from './lib/wording.mjs';
 import { removeTree } from './remove-tree.mjs';
 import { answer, change, item, lookAtSlides, pf, proposalRun } from './checkpoint-fixtures.mjs';
 
@@ -143,10 +143,22 @@ test('five rounds that still agree on something end the rounds and not the run, 
   const dir = start(t), words = ['메모 저장', '메모 남기기', '메모 적기', '메모 쓰기', '메모 담기', '메모 넣기'];
   assert.match(await fine(dir, 'extract'), /5회차에도 새 합의가 있으면 회차만 그만두고 wording apply 를 실행한 뒤 다음 단계로 계속함/);
   for (let n = 1; n <= 5; n++) round(dir, n, [[words[n - 1], words[n]]]);
-  assert.equal(cappedLine(dir), null, 'nothing was put in yet');
-  assert.match(await fine(dir, 'apply'), /\n문안 합의를 5회차 상한에서 멈춤\. 실행은 멈추지 않고 다음 단계로 계속함/);
+  assert.deepEqual(cappedLines(dir), [], 'nothing was put in yet');
+  assert.match(await fine(dir, 'apply'), /\n문안 합의\. 개선 항목의 문안\(wording\): 5회차 상한에서 멈춤\. 실행은 멈추지 않고 다음 단계로 계속함/);
   assert.equal(readJson(join(dir, 'copy.json')).entries[0].text, '메모 넣기');
-  assert.equal(cappedLine(dir), '문안 합의를 5회차 상한에서 멈춤. 마지막 회차의 새 합의 1건은 넣었고 더 검토하지 않음');
+  const FIRST = '문안 합의. 개선 항목의 문안(wording): 5회차 상한에서 멈춤. 마지막 회차의 새 합의 1건은 넣었고 더 검토하지 않음';
+  assert.deepEqual(cappedLines(dir), [FIRST]);
+
+  // A session took the fifth round of another pass, which agreed on nothing, for this one and called the line wrong.
+  const later = (name, file, rounds, left) => {
+    writeJson(join(dir, `wording/${name}/map.json`), { schemaVersion: 1, applied: true, fixed: {}, entries: [{ n: 1, label: 'x', text: 'x', places: [{ file, path: [] }] }] });
+    for (let n = 1; n <= rounds; n++) writeJson(join(dir, `wording/${name}/round-0${n}/round.json`), { newConsensus: n < rounds ? 1 : left });
+  };
+  later('after-1', 'copy.json', 1, 0);
+  later('after-2', 'recheck.json', 5, 0);
+  later('after-3', 'briefing/S01.json', 5, 3);
+  assert.deepEqual(cappedLines(dir), [FIRST, '문안 합의. 나중에 더한 화면 문구(wording/after-1): 1회차에 새 합의가 없어 끝남', '문안 합의. 구현 뒤 1번째 문안(wording/after-2): 5회차에 새 합의가 없어 끝남',
+    '문안 합의. 구현 뒤 2번째 문안(wording/after-3): 5회차 상한에서 멈춤. 마지막 회차의 새 합의 3건은 넣었고 더 검토하지 않음']);
 });
 test('a rejected edit leaves the text, which then counts as agreed', async (t) => {
   const dir = start(t);
@@ -168,7 +180,7 @@ test('a later text gets a pass of its own with the same seats', async (t) => {
   round(dir, 1, [['새 안내', '안내']], { pass: 'wording/after-1' });
   round(dir, 2, [], { pass: 'wording/after-1' });
   assert.doesNotMatch(await fine(dir, 'apply'), /상한/);
-  assert.equal(cappedLine(dir), null);
+  assert.deepEqual(cappedLines(dir), []);
   assert.equal(readJson(join(dir, 'copy.json')).entries[1].text, '안내');
 });
 test('after the approval only new screen texts, and after the improved page only report sentences, go out', async (t) => {

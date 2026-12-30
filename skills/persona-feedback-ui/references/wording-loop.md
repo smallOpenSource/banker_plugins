@@ -54,7 +54,7 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 - 합의하는 동안 `items.json`, `decisions-2.json`, `copy.json`, `briefing/` 의 장을 고치지 않는다. 고쳐야 하면 `W` 폴더를 지우고 처음부터 한다.
 - 9, 10단계에서 문구가 바뀌면 그 글을 쓰는 변경 묶음의 `text` 도 확정 문구로 고친다. 이어서 `preview build`, `preview combine --set recommended`, `draft build` 를 차례로 실행한다. 옛 문구가 남은 묶음이 있으면 확인 2가 열리지 않는다.
 - 11단계에서는 합의한 글을 보완 기록에 쓰고 `modify compose` 부터 이어 간다. `modify check` 를 통과한 뒤에 새 문구를 더했으면 `modify compose` 를 먼저 실행해야 `wording extract` 가 그 문구를 꺼낸다.
-- 5회차 상한에서 그만둔 사실은 01 의 한계와 `finish` 의 `결과 보고에 그대로 옮길 줄` 에 나온다. 보고에 옮긴다.
+- 5회차 상한에서 그만둔 합의가 있으면, 합의마다 끝난 까닭이 한 줄씩 01 의 한계와 `finish` 의 `결과 보고에 그대로 옮길 줄` 에 나온다. 보고에 옮긴다. `wording/` 과 `wording/after-N` 은 따로 센 합의이므로 한쪽의 회차로 다른 쪽을 말하지 않는다.
 - 브리핑의 글은 번호 줄에 글자 수의 상한이 있다(예: `S01 3번째 장 제목, 42자까지`). 합의한 글이 상한을 넘거나 쓰지 않는 글자가 있으면 `wording apply` 가 그 글만 원래대로 두고 알린다. 나머지는 들어간다. 회차를 더 하지 않는다.
 
 ## 좌석

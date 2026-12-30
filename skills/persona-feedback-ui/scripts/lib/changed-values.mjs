@@ -9,6 +9,11 @@
 //                                  items do not name. why: what `removes` of the change set says of it, or ''
 //   droppedLine(d)                 one of them for a reader: "2층 자리"(S01:start). 까닭: ...
 //   droppedHere(runDir)            [{ items, held, texts, places, why }] of a run, from the pages it has measured
+//   leftOut({ asked, edits, base, shown })   the words in quotes that an item asks for and neither its edits nor the texts of
+//                                  its picture hold. What the page had before does not count
+//   partialHere(runDir)            [{ item, words }] of the recommended options that have a picture
+//   askedOf(item, decision, option), textsOf(elements)   the texts for `asked` and `shown`
+//   leftOutLine(words)             for a reader: 이 시안에 없는 글자 "예약 가능"
 //   textDiff(a, b)                 { cur, aft }: the texts that one list has more often than the other, or null when none
 //   quoted(list)                   the first of them in quotes, long ones cut, and how many there are besides
 //   saysOf(texts, words)           whether `words` name a text that came, or where none came one that is gone
@@ -174,6 +179,18 @@ export function droppedIn(at, { changes, items, removes = [] }) {
 }
 export const droppedLine = ({ texts, places, why }) => `${quoted(texts)}(${places.join(', ')}). ${why ? `까닭: ${why}` : '까닭을 적지 않음'}`;
 
+/** Text of a page or of code, with one sign for each number and each value that code puts in. */
+const asRead = (s) => s.replace(/\\(["'`])/g, '$1').replace(/&amp;/g, '&').replace(/\$\{[^}]*\}|(["'`])\s*\+[^+"'`]+\+\s*["'`]|\d+/g, '0').replace(/\s+/g, ' ');
+const IN_QUOTES = /"([^"\n]+)"|“([^”\n]+)”|‘([^’\n]+)’|(?<!\w)'((?:[^'\n]|(?<=\w)'(?=\w))+)'/g;
+export function leftOut({ asked, edits, base, shown }) {
+  const words = [...new Set(asked.flatMap((t) => [...t.matchAll(IN_QUOTES)].map((m) => m.slice(1).find(Boolean).trim())))], there = asRead([base, ...edits.map((e) => e.text), ...shown].join('\n'));
+  return words.filter((w) => /\p{L}/u.test(w) && !there.includes(asRead(w)));
+}
+/** What the user reads of an item and of its option, and every text of measured elements. */
+export const askedOf = (x, decision, option = decision.pick) => [...(option === decision.pick ? x.fix : []), decision.options.find((o) => o.id === option)?.text ?? ''];
+export const textsOf = (elements) => elements.flatMap((e) => [e.text, ...Object.values(e.attrs ?? {})]).filter(Boolean);
+export const leftOutLine = (words) => `이 시안에 없는 글자 ${quoted(words)}`;
+
 // ---------- the sets of a run ----------
 
 /** What the user approved, with the records that were made afterwards. */
@@ -194,6 +211,18 @@ function readChanges(runDir, docs) {
   if (!sets.length) return { entries: [], changes: [] };
   const entries = approval ? approvedOf(approval, sets, all('supplement')) : proposedOf(of('decisions-2.json'), sets);
   return { entries, changes: changedValues(documentText(readFileSync(join(runDir, 'base.html'))), entries) };
+}
+
+/** From what the user is asked about, so the answer changes nothing here. An item without a picture is told as that. */
+export function partialHere(runDir, docs = loadRun(runDir)) {
+  const of = (f) => docs.get(f).value, { items } = of('items.json'), targets = targetsOf(of('decisions-2.json').decisions), { entries } = of('previews.json');
+  const sets = [...docs.values()].filter((d) => d.kind === 'change-set' && d.value).map((d) => d.value), base = documentText(readFileSync(join(runDir, 'base.html')));
+  return items.flatMap((x) => {
+    const { decision: d, defaultAction } = targets.get(x.id), own = sets.filter((s) => s.items.some((i) => i.item === x.id && i.option === d.pick));
+    const shown = entries.filter((e) => e.elements && e.kind !== 'alternative' && e.items.includes(x.id)).flatMap((e) => textsOf(docs.get(e.elements.file)?.value?.items ?? []));
+    const words = defaultAction === 'none' || !own.length || !shown.length ? [] : leftOut({ asked: askedOf(x, d), edits: own.flatMap((s) => s.edits), base, shown });
+    return words.length ? [{ item: x.id, words }] : [];
+  });
 }
 
 export function changedHere(runDir, docs = loadRun(runDir)) {
