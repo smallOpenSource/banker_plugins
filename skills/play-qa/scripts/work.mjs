@@ -131,7 +131,7 @@ export function judge(way, state) {
   const { shared, hits, split, more } = agreed(runs.map((r) => without(r.active, quiet)), random, cols, rows), where = shared && biggest(shared, cols, rows);
   const box = where && { x: Math.round(where.x / scale), y: Math.round(where.y / scale), w: Math.round(where.w / scale), h: Math.round(where.h / scale) };
   const all = state.devices[way.device].drawn, share = Math.min(1, countOn(shared) / all), last = runs.filter((r) => countOn(without(r.last, quiet)) / all >= START_SHARE).length;
-  const out = { runs: runs.length, hits, share, more, stirs: countOn(quiet) > 0, stays: last * 2 > runs.length, rests: runs.filter((r) => countOn(without(r.last, quiet)) > 0).length * 2 > runs.length, where: box, random, veiled: mayHide(way, state, quiet, runs[0], random), moved: runs.map((r) => r.moved) };
+  const out = { runs: runs.length, hits, share, more, stirs: countOn(quiet) > 0, stays: last * 2 > runs.length, rests: runs.filter((r) => countOn(without(r.last, quiet)) > 0).length * 2 > runs.length, where: box, random, veiled: mayHide(way, state, quiet, runs[0], random), moved: runs.map((r) => r.moved), faint: Math.max(...runs.map((r) => r.faint || 0)) };
   if (countOn(quiet) > quiet.length * 0.4 && !box) return { ...out, changed: null };
   if (!box && runs.some((r) => r.scrolled)) return { ...out, changed: null, scrolled: Math.max(...runs.map((r) => r.scrolled || 0)) }; // 페이지만 밀림
   if (split) return { ...out, changed: null, split: true }; // 같은 조작인데 판마다 갈림
