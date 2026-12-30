@@ -175,14 +175,6 @@ async function approve(dir) {
   console.log(`승인을 decisions.json 의 ${stage} 에 적었습니다: ${scenes.map((s) => `${s.label} ${s.file}`).join(', ')}`);
 }
 
-async function notApproved(dir, scenes) {
-  const out = [];
-  for (const s of scenes) {
-    try { await approvalOf(dir, { stage: 'snapshots', file: lastTake(s)?.file }); } catch { out.push(s.label); }
-  }
-  return out;
-}
-
 // The newest .html of the project (index.html, compositions/), outside the tool's own and the rendered folders.
 function editedAt(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).reduce((max, e) => {
@@ -193,15 +185,52 @@ function editedAt(dir) {
   }, 0);
 }
 
-// With curate-input.json cleared away after the work: whether decisions.json approves the stills, and each one still there.
+// With curate-input.json cleared away after the work: whether decisions.json approves the stills, each one still there, and
+// the composition is the one they show.
 async function approvedOnRecord(dir, frames) {
   const entries = readDecisions(dir).snapshots?.scenes ?? [];
   if (!entries.length || entries.some((e) => e.verdict !== 'approve')) return false;
+  if (!(editedAt(dir) <= (frames.length ? takenAt(frames) : Math.max(...entries.map((e) => Date.parse(e.at)))))) return false;
   for (const f of frames) {
     const e = entries.find((x) => x.id === `${f.seconds}s`);
     if (!e || !(e.sha256 ? e.sha256 === await hashFile(path.join(dir, f.file)) : f.mtimeMs <= Date.parse(e.at))) return false;
   }
   return true;
+}
+
+function takeAgain(dir, scenes, why, note = '') {
+  const at = scenes.map(secondsOf).filter(Number.isFinite).join(',') || '<초,초,...>';
+  return { why, todo: `같은 시점을 다시 찍으세요${note}: ${again('snapshot', dir, ` --at ${at}`)}` };
+}
+
+// hyperframes clears the stills away when it has rendered. The approval of one that is gone holds while the composition is
+// no newer than the approval, or than the last render that found every still approved (`heldAt`).
+function goneStill(dir, scene, heldAt) {
+  const { file } = lastTake(scene);
+  const e = (readDecisions(dir).snapshots?.scenes ?? []).find((x) => x.id === scene.id && x.verdict === 'approve' && x.chosen === file);
+  if (!e) return 'unapproved';
+  return editedAt(dir) <= Math.max(Date.parse(e.at), Date.parse(heldAt) || 0) ? 'approved' : 'edited';
+}
+
+async function approvalState(dir, scene, heldAt) {
+  const file = lastTake(scene)?.file;
+  if (file && !fs.existsSync(path.join(dir, file))) return goneStill(dir, scene, heldAt);
+  try { await approvalOf(dir, { stage: 'snapshots', file }); return 'approved'; } catch { return 'asked'; }
+}
+
+// What the approvals of the listed stills lack, in the shape of stillsLeft.
+async function approvalsLeft(dir, scenes, heldAt) {
+  const by = { approved: [], asked: [], edited: [], unapproved: [] };
+  for (const s of scenes) by[await approvalState(dir, s, heldAt)].push(s);
+  const names = (list) => list.map((s) => s.label).join(', ');
+  if (by.edited.length) return takeAgain(dir, scenes, '정지 화면을 승인한 뒤에 컴포지션이 바뀌었습니다');
+  if (by.unapproved.length) return takeAgain(dir, scenes, `승인이 없고 그림 파일도 없는 장면: ${names(by.unapproved)}`);
+  if (!by.asked.length) return null;
+  return {
+    asked: true,
+    why: `승인이 없는 장면: ${names(by.asked)}`,
+    todo: `페이지의 판정을 기다리거나, 사용자가 대화로 모두 승인했을 때만: ${again('approve', dir)}`,
+  };
 }
 
 // What the review of the stills lacks: { why, todo }, `asked` when only the person's word is missing; null when nothing.
@@ -215,19 +244,9 @@ async function stillsLeft(dir) {
   }
   if (!scenes.length) return { why: '검토받은 정지 화면이 없습니다', todo: `먼저: ${again('snapshot', dir, ' --at <초,초,...>')}` };
   if (frames.length && editedAt(dir) > takenAt(frames)) {
-    const at = scenes.map(secondsOf).filter(Number.isFinite).join(',') || '<초,초,...>';
-    return {
-      why: '정지 화면을 찍은 뒤에 컴포지션이 바뀌었습니다',
-      todo: `같은 시점을 다시 찍으세요(모습이 같은 장면의 승인은 남습니다): ${again('snapshot', dir, ` --at ${at}`)}`,
-    };
+    return takeAgain(dir, scenes, '정지 화면을 찍은 뒤에 컴포지션이 바뀌었습니다', '(모습이 같은 장면의 승인은 남습니다)');
   }
-  const missing = await notApproved(dir, scenes);
-  if (!missing.length) return null;
-  return {
-    asked: true,
-    why: `승인이 없는 장면: ${missing.join(', ')}`,
-    todo: `페이지의 판정을 기다리거나, 사용자가 대화로 모두 승인했을 때만: ${again('approve', dir)}`,
-  };
+  return approvalsLeft(dir, scenes, input.heldAt);
 }
 
 // Stops with the reason unless every still is approved as it is now.
@@ -311,6 +330,7 @@ async function snapshot(dir, args) {
 async function render(dir, args) {
   const file = outputOf(dir, args);
   await checkApproved(dir, '렌더하지 않았습니다');
+  if (fs.existsSync(path.join(dir, INPUT))) save(dir, { ...load(dir), heldAt: new Date().toISOString() });
   run(dir, 'render', args);
   return showRender(dir, file);
 }
