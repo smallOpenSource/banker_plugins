@@ -688,8 +688,10 @@ export function toolCalls(asked, { questions, options }) {
   });
   return Array.from({ length: Math.ceil(fitted.length / questions) }, (_, i) => fitted.slice(i * questions, (i + 1) * questions));
 }
-const callLines = (asked) => TOOLS.flatMap((tool) => [`  ${tool.name}(질문 ${tool.questions}개, 선택지 ${tool.options}개까지)`,
-  ...toolCalls(asked, tool).map((call, i) => `    호출 ${i + 1}: ${call.map((q) => `${q.id}[${q.press.join(', ')}]${q.rest.length ? ` 질문 글에 적고 기타로 받음[${q.rest.join(', ')}]` : ''}`).join(' / ')}`)]);
+/** One tool takes fewer questions in a call: a user who had said "as recommended" was asked again, and the run stood still for two turns. */
+const restOf = (calls) => (calls.length < 2 ? [] : [`    호출 1 에서 전체를 권고대로 승인받았거나(말로 한 답도 같음) 중단이면 남은 호출을 부르지 않음. 권고대로면 묻지 않은 결정(${calls.slice(1).flat().map((q) => q.id).join(', ')})도 권고대로임. 호출 1 에서 바꾼 결정이 있거나 '일부 변경' 이면 이어서 부름`]);
+const callLines = (asked) => TOOLS.map((tool) => [tool, toolCalls(asked, tool)]).flatMap(([tool, calls]) => [`  ${tool.name}(질문 ${tool.questions}개, 선택지 ${tool.options}개까지)`,
+  ...calls.map((call, i) => `    호출 ${i + 1}: ${call.map((q) => `${q.id}[${q.press.join(', ')}]${q.rest.length ? ` 질문 글에 적고 기타로 받음[${q.rest.join(', ')}]` : ''}`).join(' / ')}`), ...restOf(calls)]);
 const WHOLE = ['권고대로 승인', '일부 변경', '중단'];
 
 function questions(runDir, n) {

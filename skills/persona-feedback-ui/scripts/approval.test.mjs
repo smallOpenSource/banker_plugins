@@ -287,6 +287,8 @@ test('checkpoint 2 with every question and more choices than a tool takes: both 
     assert.deepEqual(list.flat().map((q) => q.id), Object.keys(all));
     for (const q of list.flat()) { assert.ok(q.press.length <= LIMITS[tool][1], tool); assert.deepEqual([...q.press, ...q.rest].sort(), [...all[q.id]].sort(), `${tool} ${q.id}`); }
   }
+  const REST = "\n    호출 1 에서 전체를 권고대로 승인받았거나(말로 한 답도 같음) 중단이면 남은 호출을 부르지 않음. 권고대로면 묻지 않은 결정(D04)도 권고대로임.";
+  assert.deepEqual([out.split(REST).length, out.indexOf(REST) > out.indexOf('Codex request_user_input')], [2, true], 'only the tool that needs a second call is told when to leave it out');
   for (const text of ['5) 밖의 사람(안 B)', 'D) 안 D']) assert.ok(out.includes(text), `${text} is told in words too`);
 });
 
