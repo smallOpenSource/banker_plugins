@@ -27,6 +27,29 @@ function compareAll({ dir, others }, url, quote) {
   return mine?.same ? mine : others.map((d) => compare(d, url, quote)).find((r) => r?.same) ?? mine;
 }
 
+// ---------- 검증자의 까닭에 붙은 대목 ----------
+
+const TOLD = /(?:^|[\s.,(])원문(?: 대목)? ?: ?(?=["\u201c])/, PAIR = /["\u201c]((?:(?!["\u201d]\s*[(<]?https?:).)+)["\u201d]\s*[(<]?(https?:\/\/[^\s|>]+)/g;
+// 까닭 끝의 `원문: "<대목>" <주소> / "<대목>" <주소>` 를 떼어 낸다. 대목만 있고 까닭이 없으면 떼지 않는다
+export function splitWhy(said) {
+  const at = TOLD.exec(said), tail = at ? said.slice(at.index + at[0].length) : '';
+  const quotes = [...tail.matchAll(PAIR)].map((m) => ({ quote: text(m[1]), url: urlsIn(m[2])[0] })).filter((q) => q.url);
+  const why = [said.slice(0, at?.index), tail.replace(PAIR, ' ')].map((s) => s.replace(/^[\s/.,)>]+|[\s/.,(]+$/g, '')).filter(Boolean).join('. ');
+  return quotes.length && why ? { why, quotes } : { why: said, quotes: [] };
+}
+// 대목마다 받은 글과 견준 결과를 적어 둔다. 같으면 빈 글
+export const matchWhy = (dirs, quotes) => quotes.map((q) => { const got = compareAll(dirs, q.url, q.quote); return { ...q, unmatched: got?.same ? '' : got?.lost ? '받은 원문에 없는 대목임' : '원문과 대조하지 못함' }; });
+export const sayWhy = (v) => `${v.why}${v.quotes?.length ? `. 원문 대목: ${v.quotes.map((q) => `"${q.quote}" ${q.url}${q.unmatched === '' ? '' : ` (${q.unmatched ?? '원문과 대조하지 못함'})`}`).join(' / ')}` : ''}`;
+// "반증" 의 까닭에 원문 대목이 없거나, 받은 글과 맞지 않는 것. vote 가 한 번만 알린다
+export function whyWrong(dirs, { id, quotes }) {
+  if (!quotes.length) return [`${id}: 반증의 까닭에 원문 대목이 없음. 까닭의 끝에 원문: "<받은 글의 글자 그대로>" <주소> 를 붙임. 원문을 받지 못했거나 셈만으로 반증했으면 그대로 둠`];
+  return quotes.flatMap(({ quote, url }) => {
+    const got = compareAll(dirs, url, quote);
+    if (!got) return [`${id}: 원문을 받지 않은 쪽의 대목임: ${short(url)}. fetch 로 받아 글자 그대로인지 봄. 받지 못하면 그대로 둠`];
+    return got.lost ? [`${id}: 받은 원문에 없는 대목임: "${short(got.lost)}" ${short(url)} (원문: ${got.file}). 원문의 글자로 고치고, 그 말이 없으면 까닭도 고침`] : [];
+  });
+}
+
 const isEmpty = (quote) => !quote || quote === QUOTE;
 const noQuote = (url) => ({ say: `근거 대목("quote")이 없음: ${short(url)}` });
 // 원문과 견주지 못한 쪽. 이 세션이 다른 도구로 읽었으면 "대조하지 못함" 으로 싣고, 받지 못했으면 돌려보낸다
