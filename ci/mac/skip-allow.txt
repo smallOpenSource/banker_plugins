@@ -82,7 +82,6 @@ fast	os	python: a bind-mounted single settings file is written in place	needs un
 fast	os	python: on refuses under root unless IS_SANDBOX=1 says this is a sandbox	needs unshare -r (user namespaces) and python3 (fallbacks.test.mjs)
 fast	os	네트워크가 없어도 설치가 끝남	needs Linux unshare -rn (no network namespace here) (apply-hud.test.mjs)
 fast	os	렌더 확인: node.cmd 만 있으면 [..] 로 Git Bash 가 못 돌린다고 알림	Windows only (apply-hud.test.mjs)
-fast	os	Windows PowerShell 5.1 에서 돌려도 pwsh 7 이 읽는 파일에 쓴다	Windows 에서만 돎 (setup-pwsh.test.mjs)
 fast	os	Linux clipboard: xclip from PATH by its absolute path; a copier that stays behind holding pipes does not hang	Linux only (macOS uses /usr/bin/pbcopy, Windows PowerShell) (transfer-string.test.mjs)
 fast	os	Wayland: wl-paste is asked for text (an image is an error, not a damaged text); a dead wl-copy falls through to xclip	Linux only (transfer-string.test.mjs)
 fast	os	Windows Python install manager with a runtime (TRANSFER_STRING_STORE_PYTHON=pymanager-runtime): the runtime's python.exe takes the launchers' place and runs a round trip	set TRANSFER_STRING_STORE_PYTHON=pymanager-runtime on Windows with PyManager and a runtime it installed (transfer-string.test.mjs)
