@@ -307,6 +307,15 @@ test('지우는 명령: 자리를 가리기 어렵거나 시험용이 아니면 
   assert.equal(WIPES('Remove-Item -Path "/tmp/a" -Recurse -Force -ErrorAction SilentlyContinue', [], 'ps1'), '');
 });
 
+test('지우는 명령: bash 의 ~ 는 홈의 경로에 역슬래시가 있어도 풀고, 홈 밖으로 새는 글은 막음', () => {
+  // 리눅스와 맥에서는 역슬래시가 든 폴더 이름으로 Windows 의 홈을 흉내
+  const home = WIN ? at('홈') : at('C:\\Users\\홈'), bash = (text, set = []) => wipes({ text, ext: 'sh' }, set, home);
+  for (const c of ['rm -rf ~/keep', 'rm -rf ~/a/b ~/c', 'rm -rf ~/a/*']) assert.equal(bash(c), '', c);
+  for (const c of ['rm -rf ~/../x', 'rm -rf ~/a/../../x', 'rm -rf ~/a\\ b', 'rm -rf ~\\a', 'rm -rf "~/a"', 'rm -rf ~', 'rm -rf ~other/a']) assert.ok(bash(c), c);
+  // 홈이 임시 폴더 밖이면 홈 아래의 시험용 폴더를 줬어도 홈 자체와 그 밖은 막음
+  for (const c of ['rm -rf ~/', 'rm -rf ~/*', 'rm -rf ~/keep', 'rm -rf ~/lab/../keep']) assert.ok(WIPES(c, ['dir=~/lab']), c);
+});
+
 test('지우는 명령: Windows 의 경로 꼴과 cmd', { skip: !WIN && 'Windows 의 경로 꼴' }, () => {
   const t = at('w'), u = t.replace(/\\/g, '/');
   for (const [c, ext] of [['rmdir /s /q D:\\work\\old', 'cmd'], ['rd/s/q "D:\\work"', 'cmd'], ['del /q *.log', 'cmd'], ['if exist x rd /s /q x', 'cmd'], ['rd /s /q "%TEMP%\\a"', 'cmd'], [`rd /s /q "${t}\\..\\.."`, 'cmd'], ['Remove-Item D:\\work -Recurse', 'ps1'], ['ri D:\\work', 'ps1'], ['rm -rf /c/work', 'sh'], ['rm -rf C:/work', 'sh']]) assert.ok(WIPES(c, [], ext), c);
