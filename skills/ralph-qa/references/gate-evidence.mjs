@@ -22,6 +22,7 @@
  *        `observed` line goes to <d>/evidence.md: the command, folder, times, exit or signal, timedOut, the output
  *        file and its sha256, the work tree fingerprint after it, the verdict and the failure signature. Each seq is
  *        claimed with a file of its own (<d>/.seq-<n>.md, made with "wx"), so two runs at once never share one.
+ *        Past the limit the JSON printed also holds `next`, what to do and not to do; the recorded line does not.
  *   node gate-evidence.mjs note --dir <d> --id <id> --text <what> [--iter <n>] [--exit <code>]
  *        a `reported` line: what someone said (a model, an OMX report). Never a verdict's evidence.
  *   node gate-evidence.mjs gate --dir <d> --gates <a,b,...> --iter <n> [--cwd <repo>]
@@ -458,6 +459,10 @@ function commandOf(o, d, id) {
   return { cmd: r.cmd, limit: r.timeout };
 }
 
+// A session looked for what a timed-out gate had left with pgrep, tried to kill another user's tests, and made up why it was slow.
+const AFTER_TIMEOUT = "실행기가 이 명령의 프로세스를 이미 모두 끝냈다. 남은 프로세스를 찾거나 끄지 않는다(이름이 같아도 다른 작업의 것이다). "
+  + "시간 초과의 까닭은 출력 파일(output)에서 본 것만 적고, 거기 없으면 '까닭을 확인하지 못함' 으로 적는다";
+
 async function run(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KINDS);
   const [id, iter] = [gateId(o.id), whole(o.iter ?? 0, "iter", 0, 999)];
@@ -478,7 +483,7 @@ async function run(o, ctx) {
     signature: v.verdict === "pass" ? null : signatureOf(id, v.verdict, out.text, [cwd, snap.root]),
   };
   append(d, record);
-  return [record, 0];
+  return [r.timedOut ? { ...record, next: AFTER_TIMEOUT } : record, 0];
 }
 
 function note(o, ctx) {

@@ -383,6 +383,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    - `node "<rq>/gate-evidence.mjs" init --cwd "<저장소>"` 로 게이트 기록 폴더를 만든다. 출력의 `dir` 가 `<g>` 다. 이어 하기 메모에 `<g>` 를 덧붙인다.
    - `init` 이나 `run` 이 `not-a-git-tree`(종료 3)로 멈추면 멈춤의 경로(JSON 의 `checked`)가 대상 저장소인지 먼저 확인하고, 아니면 `--cwd "<저장소>"` 로 다시 부른다. 대상이 맞으면 git 저장소가 아니다(0단계 1의 확인 뒤에 저장소가 사라진 경우). 작업 트리 지문이 변경을 보지 못해 게이트 증거가 설 수 없으니 순환을 쓰지 말고 그 자리에서 멈추고 알린다. 스스로 `git init` 하지 않는다. Claude Code 와 Codex(npm 길, 플러그인 길)가 같다.
    - 게이트마다 `node "<rq>/gate-evidence.mjs" run --dir "<g>" --id <게이트> --cmd "<명령>" --timeout <초> --iter 0 --cwd "<저장소>"` 를 돌린다. 반복 0 이 기준선이다. 6단계 ralph-qa 는 같은 명령, 같은 실패 서명의 실패를 이번 변경의 실패가 아닌 것으로 가른다.
+   - 프로세스는 이 실행이 띄웠고 그 PID 를 아는 것만 끈다. `pgrep`, `pkill` 처럼 명령줄로 찾아 끄지 않는다(다른 작업의 것이 걸린다). 시간 초과한 게이트의 프로세스는 실행기가 이미 끝냈고, 미리보기 서버는 `serve.mjs --stop` 이 상태 파일의 PID 로 끈다. 시간 초과의 까닭은 출력 파일에서 본 것만 적고, 거기 없으면 `까닭을 확인하지 못함` 으로 적는다.
    - `<run>/05-baseline.md` 첫 줄에 `<g>` 경로를 쓴다. 그 아래에 게이트마다 출력 JSON 의 `verdict`, `signature`, `output` 과 이미 실패하는 항목을 옮긴다.
    - 깨끗한 사본이 필요하면 저장소 밖 임시 폴더에 `git worktree add --detach <임시> HEAD` 로 만들고 `--cwd` 를 그 폴더로 준다. 의존성을 링크하거나 설치한 뒤 돌리고, 명령이 실제로 돌았는지 확인한다. "명령 없음" 오류뿐인 기록은 기준선이 아니다. 끝나면 `git worktree remove --force <임시>` 로 지운다. 실행기는 명령을 돌린 폴더를 실패 서명에서 `<repo>` 로 바꾼다. 그래서 사본의 실패와 저장소의 같은 실패가 같은 서명이 된다.
    - `git stash`, `git reset` 은 쓰지 않는다.
@@ -614,7 +615,6 @@ STOPPED 뒤에는 한 줄 수정을 포함해 어떤 파일도 고치지 않는�
 - `audit-mock` 은 목업 도구가 아니다. 코드의 가짜 데이터와 하드코딩을 찾는 감사 도구다.
 - Codex 의 OMX 에는 `visual-verdict` 가 없다(폐기). 7단계 3의 판정 에이전트를 쓴다.
 - `lineage` 는 Claude Code 기록만 읽는다. Codex 세션의 과정은 실행 기록과 8단계 보고서가 전부다.
-- 미리보기 서버를 `pkill` 같은 명령줄 패턴으로 끄지 않는다. `serve.mjs --stop` 은 상태 파일의 PID 가 그 서버일 때만 끈다.
 - 실행 폴더가 git 에 무시되지 않으면 산출물이 커밋에 섞인다. `init` 결과의 `ignored`, `excluded`, `excludeError` 를 확인한다.
 - Windows PowerShell 5.1 의 `>` 는 UTF-16 으로 쓴다. 기록 스크립트는 그 파일도 읽지만, 다른 도구로 읽을 파일은 `Out-File -Encoding utf8` 로 쓴다.
 - 검토 diff 의 기준을 `HEAD` 로 두면, 기존 변경을 두고 진행한 실행에서 사용자의 무관한 변경이 검토(외부 좌석 포함)로 간다. 늘 `<base>` 를 쓴다.
