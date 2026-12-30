@@ -1485,10 +1485,12 @@ test('SKILL.md 의 ARGUMENTS 와 스크립트가 받는 인자가 같고, new �
   const flagsIn = (text) => Array.from(new Set(text.match(/--[a-z][a-z-]*/g))).sort();
   const told = flagsIn(/^ARGUMENTS: .*$/m.exec(SKILL)[0]), usage = run('--help').out;
   assert.ok(told.length >= 4, told.join(' '));
+  const chained = fs.mkdtempSync(path.join(ROOT, 'run-'));
+  fs.writeFileSync(path.join(chained, 'run.json'), '{}');
   assert.deepEqual(flagsIn(/^인자: [^]*?(?=^종료)/m.exec(usage)[0]), told, '쓰기');
   assert.deepEqual(flagsIn(/받는 인자: ([^\n]*?)\n/.exec(run('new', '--none').err)[1]), told, '스크립트');
   for (const flag of told) {
-    const words = flag === '--threshold' ? [flag, '5'] : [flag];
+    const words = flag === '--threshold' ? [flag, '5'] : flag === '--chain' ? [flag, chained] : [flag];
     fs.rmSync(path.dirname(freshFolder(run('new', ...words))), { recursive: true, force: true });
     for (const name of ['ask', 'final']) { const r = run(name, draftFile(AUTO_DRAFT), ...words); assert.ok(r.code < 2 && !r.err, name + ' ' + flag + r.err); }
   }

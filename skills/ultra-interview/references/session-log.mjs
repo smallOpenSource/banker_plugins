@@ -1,4 +1,4 @@
-// 사용자가 정말 한 말과, 본문을 받으려 했으나 받지 못한 주소, 손으로 지운 lfm 의 작업 폴더를 런타임이 남긴 세션 기록에서 읽음. 의존성 없음, Node 16.7 이상
+// 사용자가 정말 한 말과, 본문을 받으려 했으나 받지 못한 주소, 손으로 지운 lfm 의 작업 폴더를 런타임이 남긴 세션 기록에서, 부른 ultra-chain 의 건너뜀을 그 장부에서 읽음. 의존성 없음, Node 16.7 이상
 // 모델이 바꿔 쓴 말이 사용자의 말로 확정 글에 실린 세션이 있어 둠. 기록의 자리는 web-log.mjs 와 같고, 하위 에이전트의 기록은 보지 않음
 import fs from 'node:fs';
 import os from 'node:os';
@@ -79,4 +79,26 @@ export function droppedLfm(env) {
   const all = filesOf(env).flatMap((file) => fs.readFileSync(file, 'utf8').split('\n')).filter((l) => l.indexOf('banker-lfm-') >= 0).map(parsed).map(commands);
   if (all.some((c) => c.got.some((x) => CLEANED.test(x[1])))) return false;
   return all.some((c) => c.sent.some((x) => REMOVED.test(x[1]))) || null;
+}
+
+// ---------- 부른 ultra-chain ----------
+
+const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { return ''; } };
+const ENDED = ['done', 'failed', 'skipped', 'stopped'];
+// 이 실행 폴더가 사용자의 --skip=research 로 앞 조사를 건너뛰고 지금 인터뷰를 하는 중인지. 부른 쪽의 말이 아니라 장부의 기록으로 봄.
+// 장부가 사용자의 말에서 찾지 못했다고 적은 플래그(asked.loose 에 said 가 없음)와, 사용자가 빼라고 하지 않은 건너뜀(unasked)은 해당하지 않음
+export function skipsResearch(run) {
+  const meta = parsed(readText(path.join(run, 'run.json'))), events = readText(path.join(run, 'events.jsonl')).split('\n').map(parsed);
+  const last = (stage) => events.filter((e) => e.stage === stage && e.status !== 'note').pop() || {}, research = last('research');
+  const loose = ((meta.asked || {}).loose || []).some((f) => !f.said && /^--skip\b.*\bresearch\b/.test(f.flag));
+  return (meta.skip || []).indexOf('research') >= 0 && !loose && research.status === 'skipped' && !research.unasked && ENDED.indexOf(last('interview').status) < 0;
+}
+// 이 세션이 마지막으로 적은 ultra-chain 실행이 그런 실행이면 그 폴더, 아니면 빈 글. 부르며 --chain 을 빠뜨린 세션이 있어 둠. 장부가 세션을 적는 Claude Code 에서만 찾음
+export function skippingRun(env, cwd) {
+  const up = [], me = env.CLAUDE_CODE_SESSION_ID;
+  for (let d = path.resolve(cwd); me && d !== up[up.length - 1]; d = path.dirname(d)) up.push(d);
+  const bases = Array.from(new Set([env.CLAUDE_PROJECT_DIR].concat(up).filter(Boolean).map((d) => path.join(d, '.omc', 'ultra-chain'))));
+  const mine = bases.flatMap((base) => listDir(base).map((name) => path.join(base, name))).map((run) => ({ run, turn: parsed(readText(path.join(run, '.turn.json'))) })).filter((r) => me && r.turn.session === me);
+  const [last] = mine.sort((a, b) => (b.turn.at || 0) - (a.turn.at || 0));
+  return last && skipsResearch(last.run) ? last.run : '';
 }
