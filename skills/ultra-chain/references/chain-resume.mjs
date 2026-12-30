@@ -100,7 +100,7 @@ const lastMatch = (texts, re) => texts.flatMap((t) => [...t.matchAll(re)].map((m
  * allowed, `kinds`: the kinds of sub-agent the runtime listed, or null, `startedAfter(name)`: one was started after the skill was first
  * called, `failed(name)`: the skill's own call came back as an error, `tripped`: so did the last call of all, `steps`: how many skills, sub-agents and scripts of the work,
  * `agentSince(at)`: a sub-agent was started after `at` (ms), `ran(re)`: a command, a file written or the name of a sub-agent
- * matches, `gates`: a gate was run, `skills`: the names the runtime listed, or null.
+ * matches, `gates`: a gate was run, `skills`: the names the runtime listed, or null, `ralphEnd`: endOfRalph.
  */
 export function readHand(since, { file, codex = false, env = process.env } = {}) {
   const rows = rowsOf(file && existsSync(file) ? [file] : sessionFiles(codex, env));
@@ -114,7 +114,7 @@ export function readHand(since, { file, codex = false, env = process.env } = {})
   const ran = saidBy(SCRIPTS), last = ran.at(-1) ?? "", listed = rows.filter((r) => r.attachment?.type === "skill_listing").flatMap((r) => r.attachment.names ?? []);
   return { called, said: mine.some((r) => r.said), broke: BROKE.test(last) && !SPOKE.test(last), cutOff: outs.some((o) => CUT_OFF.test(o.text)), noWeb: ran.some((t) => /웹 조사 불가: \S/.test(t)),
     whole: read.some((r) => r.at > 0 && r.at <= since), agentSince: (at) => calls.some((c) => c.agent && c.at > at), ran: (re) => calls.some((c) => re.test(c.text)), gates: calls.some((c) => /gate-evidence\.mjs["']?\s+(?:init|run)\b/.test(c.text)),
-    skills: listed.length ? listed : null, items: lastMatch(saidBy(BEGINS["ultra-interview"]), ITEMS), lfm: lastMatch(saidBy(BEGINS.lfm), FOLDER), search: read.some((r) => r.search), ...lastOfSeats(calls, saidBy), ...agentsIn(calls, outs, callsIt, codex), kinds: kindsIn(rows) };
+    skills: listed.length ? listed : null, items: lastMatch(saidBy(BEGINS["ultra-interview"]), ITEMS), lfm: lastMatch(saidBy(BEGINS.lfm), FOLDER), search: read.some((r) => r.search), ralphEnd: endOfRalph(calls, outs), ...lastOfSeats(calls, saidBy), ...agentsIn(calls, outs, callsIt, codex), kinds: kindsIn(rows) };
 }
 
 // The sub-agents among the calls. The place in the record says which came first: two rows may bear the same millisecond.
@@ -130,6 +130,14 @@ function agentsIn(calls, outs, callsIt, codex) {
 function kindsIn(rows) {
   const deltas = rows.filter((r) => r.attachment?.type === "agent_listing_delta").map((r) => r.attachment);
   return deltas.length ? [...deltas.reduce((all, { addedTypes = [], removedTypes = [] }) => { addedTypes.forEach((t) => all.add(t)); removedTypes.forEach((t) => all.delete(t)); return all; }, new Set())] : null;
+}
+
+// The `done` of the banker ralph (Codex) with no `start` after it: { at, ok: its output says complete }, or null, also when it was refused.
+function endOfRalph(calls, outs) {
+  const last = calls.filter((c) => /ralph-state\.mjs["']?\s+(?:start|done)\b/.test(c.text)).at(-1);
+  if (!last || !/ralph-state\.mjs["']?\s+done\b/.test(last.text)) return null;
+  const out = outs.filter((o) => o.id === last.id).map((o) => o.text).join("\n");
+  return /"ok": ?false/.test(out) ? null : { at: last.at, ok: /"status": ?"complete"/.test(out) };
 }
 
 // How far ralph-qa's script has come. Its output may be cut or stand among others: only a whole object is read.

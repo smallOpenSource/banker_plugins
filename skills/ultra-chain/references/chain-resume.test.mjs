@@ -831,7 +831,26 @@ test("Codex: the plan written, then the words of codex-plan.md filled in for eac
   const build = chain("build", { codex: true, tracked: true });
   writeFileSync(join(build.dir, "05-baseline.md"), "x\n");
   skill(build, "ralph");
-  assert.match(build.now(), /ralph 는 이미 불렀으니 다시 부르지 않음\. 이 세션이 시작한 실행이 없음\. 지금 `node "[^"]+gate-evidence\.mjs" init --cwd "[^"]+"` 를 돌리고[^\n]*ralph-state\.mjs" start --dir "<g>"/);
+  assert.match(build.now(), /ralph 는 이미 불렀으니 다시 부르지 않음\. 이 세션이 시작해 열어 둔 실행이 없음\. 지금 `node "[^"]+gate-evidence\.mjs" init --cwd "[^"]+"` 를 돌리고[^\n]*ralph-state\.mjs" start --dir "<g>"/);
+});
+
+test("Codex: a ralph whose folder is gone is told by the session's record: ended, begun again, refused, or not to be seen", () => {
+  const c = chain("build", { codex: true, tracked: true }), ralph = (name, out) => told(c, "", { command: `node '/x/banker-ralph/scripts/ralph-state.mjs' ${name} --dir '/t/g'` }, out);
+  writeFileSync(join(c.dir, "05-baseline.md"), "x\n");
+  skill(c, "ralph");
+  const begins = /ralph-state\.mjs" start --dir "<g>"/;
+  ralph("start", '{ "ok": true, "baseline": "run" }');
+  assert.match(c.now(), begins);
+  ralph("done", '{\n  "ok": false,\n  "status": "active"\n}');
+  assert.match(c.now(), begins, "a refused done ended nothing");
+  ralph("done", '{\n  "command": "done",\n  "ok": true,\n  "status": "complete",\n  "line": "RALPH COMPLETE iter=2"\n}');
+  const text = c.now();
+  assert.match(text, /이 세션의 ralph 는 done 으로 끝났음\. 새로 시작하지 않고 그 검토자의 승인을 기록함: [^\n]*"by":"ralph-reviewer","result":"APPROVE"[^\n]*--stage build --status note --file "/);
+  assert.doesNotMatch(text, begins);
+  ralph("start", '{ "ok": true }');
+  assert.match(c.now(), begins);
+  ralph("done", "Script running with cell ID 7");
+  assert.match(c.now(), /그 결과를 확인하지 못함\. done 이 RALPH COMPLETE 를 냈으면 새로 시작하지 않고 [^\n]*ralph-reviewer[^\n]*\. 내지 않았으면 [^\n]*ralph-state\.mjs" start --dir "<g>"/);
 });
 
 // ── what the record of a consent on the plan may not say ─────────────────────

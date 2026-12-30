@@ -695,8 +695,8 @@ function stopsWithoutChange(d, s, turnId) {
 const sameSession = (s, sessionId, transcript) => Boolean(s.session)
   && (UUID.test(String(sessionId || "")) ? s.session === sessionId : new RegExp(`${s.session}\\.jsonl$`, "i").test(String(transcript || "")));
 
-// The active run of this session in the repo at cwd, or null. ultra-chain's ledger asks it too: it counts nothing.
-export function activeRun({ cwd, sessionId, transcript }, ctx) {
+// The newest run of this session in the repo at cwd that `fits`, or null.
+function sessionRun({ cwd, sessionId, transcript }, ctx, fits) {
   if (!cwd || (!UUID.test(String(sessionId || "")) && !transcript)) return null;
   let root;
   try {
@@ -704,9 +704,13 @@ export function activeRun({ cwd, sessionId, transcript }, ctx) {
   } catch {
     return null;
   }
-  const run = runsOf(root, ctx).runs.find(({ state: s }) => s.status === "active" && sameSession(s, sessionId, transcript));
+  const run = runsOf(root, ctx).runs.find(({ state: s }) => fits(s) && sameSession(s, sessionId, transcript));
   return run ? { ...run, root } : null;
 }
+
+// The active one, and the last one whatever became of it. ultra-chain's ledger asks both: they count nothing.
+export const activeRun = (input, ctx) => sessionRun(input, ctx, (s) => s.status === "active");
+export const lastRun = (input, ctx) => sessionRun(input, ctx, () => true);
 
 // This stop counted under the lock; a lock it cannot take at once (the hook has 5 seconds) is null: the turn may end.
 function countStop(run, turnId) {
