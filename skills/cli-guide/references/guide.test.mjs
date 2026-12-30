@@ -7,7 +7,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { HERE } from './common.mjs';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-'));
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cg-')));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 let seq = 0;
 const BASE = { id: 'doc', inputs: { dir: { label: '폴더', kind: 'path', value: '/srv/app' } } };
@@ -29,14 +29,22 @@ const has = (r, text, code = 1) => { assert.ok(r.out.includes(text), `"${text}" 
 const step = (body) => `# 문서\n\n## 서버\n\n### 상태\n\n\`\`\`bash {{dir}}\nls {{dir}}\n\`\`\`\n\n- 정상: 파일 이름\n\n### 다음\n\n${body}\n`;
 const inputs = (o) => ({ id: 'doc', inputs: { ...BASE.inputs, ...o } });
 
+// 틀의 안내 글을 채운 원고
+const filled = (md) => md.replace(/^- 틀의 예시\..*\n/m, '').replace(/^\| 개발 PC \| .*$/m, '| 개발 PC | 확인 전 |').replace(/^\| 서버 \| .*$/m, '| 서버 | 확인 전 |');
+
 test('틀은 검사와 만들기를 통과하고, 같은 폴더에 다시 두지 않음', () => {
   const dir = path.join(root, 'fresh');
   assert.equal(cg('init', '--dir', dir, '--id', 'my-doc').status, 0);
   const md = fs.readFileSync(path.join(dir, 'guide.md'), 'utf8');
-  assert.equal(cg('init', '--dir', dir).status, 2);
+  assert.equal(cg('init', '--dir', dir, '--id', 'my-doc').status, 2);
   assert.equal(fs.readFileSync(path.join(dir, 'guide.md'), 'utf8'), md);
-  has(cg('check', '--dir', dir), '틀의 예시 그대로임', 0);
-  assert.equal(cg('check', '--dir', dir, '--strict').status, 1);
+  has(cg('check', '--dir', dir), '틀의 예시 그대로임');
+  // 제목만 바꾸면 틀의 안내 글이 남아 만들지 않음
+  fs.writeFileSync(path.join(dir, 'guide.md'), md.replace('# 예시: ', '# '));
+  has(cg('check', '--dir', dir), '틀의 안내 글이 남음');
+  assert.equal(cg('build', '--dir', dir).status, 1);
+  fs.writeFileSync(path.join(dir, 'guide.md'), filled(md));
+  assert.equal(cg('check', '--dir', dir).last.errors, 0);
   const r = cg('build', '--dir', dir);
   assert.equal(r.status, 0, r.out);
   assert.equal(path.basename(r.last.html), 'my-doc.html');
@@ -152,4 +160,43 @@ test('blocks: 값 넣기, 따라가는 값, 빈 값, 틀린 값', () => {
 test('인자 틀림은 2, 도움말은 0', () => {
   for (const a of [['nope'], ['check'], ['check', '--dir'], ['check', '--dir', path.join(root, 'none')], ['build', '--dir', root, '--x', '1']]) assert.equal(cg(...a).status, 2, a.join(' '));
   assert.equal(cg('help').status, 0);
+});
+
+test('id: init 은 문서 이름을 받아야 하고, 틀의 이름은 init 과 check 가 막음', () => {
+  for (const more of [[], ['--id', 'sample-deploy'], ['--id', 'my-guide']]) assert.equal(cg('init', '--dir', path.join(root, `noid${++seq}`), ...more).status, 2, more.join(' '));
+  has(check(MD, { ...BASE, id: 'sample-deploy' }), '문서마다 다르게');
+  has(check(MD, { ...BASE, id: 'my-guide' }), '문서마다 다르게');
+});
+
+test('틀의 사이트 주소는 빈 값이라, 채우기 전에는 복사와 뽑기가 막힘', () => {
+  const j = JSON.parse(fs.readFileSync(path.join(HERE, 'starter', 'guide.json'), 'utf8'));
+  assert.match(j.inputs.url.value, /^<.+>$/);
+});
+
+test('확인 범위 단계가 없는 문서를 알림', () => {
+  has(check(MD), '"확인 범위" 단계가 없음', 0);
+  assert.doesNotMatch(check(`${MD}\n## 부록\n\n### 확인 범위\n\n- 모든 단계 확인 전\n`).out, /확인 범위" 단계가 없음/);
+});
+
+test('md: 바꿀 값의 이름, 지금 값, 든 단계, 함께 볼 것이 표로 있음', () => {
+  const more = inputs({ file: { label: '묶음 이름', kind: 'file', value: 'a-1.zip' }, sha: { label: '해시', kind: 'sha256', value: '<해시>', pair: 'file' }, short: { label: '짧은 이름', kind: 'name', from: 'file|base' } });
+  const r = cg('build', '--dir', make(step('```bash x [+sha]\nls {{file}} {{short}}\n```\n\n- 정상: `{{sha}}`'), more));
+  assert.equal(r.status, 0, r.out);
+  const md = fs.readFileSync(r.last.md, 'utf8');
+  assert.match(md, /^# 문서\n\n값을 바꾸면 적힌 단계의 명령/);
+  for (const row of ['| 폴더 | `/srv/app` | 상태 |  |', '| 묶음 이름 | `a-1.zip` | 다음 |  |', '| 해시 | `<해시>` | 다음 | "묶음 이름" 에 맞춰 바꿈 |', '| 짧은 이름 | `a-1.zip` | 다음 | "묶음 이름" 에서 따라옴 |']) assert.ok(md.includes(row), `${row}\n${md}`);
+  const none = cg('build', '--dir', make('# 문서\n\n## 서버\n\n### 상태\n\n- 글\n', { id: 'none' }));
+  assert.doesNotMatch(fs.readFileSync(none.last.md, 'utf8'), /바꿀 값/);
+});
+
+test('from 과 [+이름] 으로만 쓰는 입력란은 쓰이는 것', () => {
+  const more = inputs({ repo: { label: '저장소', kind: 'repo', value: 'https://a.example/x/one.git' }, name: { label: '이름', kind: 'name', from: 'repo|base' } });
+  assert.equal(check(step('```bash x [+repo]\ncd {{name}}\n```\n\n- 정상'), more).status, 0);
+  assert.equal(check(step('```bash x\ncd {{name}}\n```\n\n- 정상'), more).status, 0);
+});
+
+test('글꼴: 이름만 .woff2 인 파일을 막음', () => {
+  const dir = make(MD, { ...BASE, font: 'a.woff2' });
+  fs.writeFileSync(path.join(dir, 'a.woff2'), 'not a font');
+  has(cg('check', '--dir', dir), 'woff2 글꼴이 아님');
 });

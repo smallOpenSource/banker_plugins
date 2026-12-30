@@ -1,0 +1,204 @@
+// 명령을 실제로 돌리는 길의 시험: run, note, blocks --to, 돌린 기록. 저장소는 모두 임시 폴더의 bare 저장소. 실행: node --test run.test.mjs
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test, { after } from 'node:test';
+import { HERE } from './common.mjs';
+import { howTo, scriptText } from './script.mjs';
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cgr-')));
+after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+const WIN = process.platform === 'win32', F = '```', URL1 = 'https://git.example.com/team/site.git';
+const slash = (p) => p.replace(/\\/g, '/'), at = (...p) => path.join(root, ...p);
+let seq = 0;
+
+// 이 PC 의 git 설정이 끼어들지 않게 하고, 부른 쪽이 준 것만 더함
+const CLEAN = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(?:CONFIG|ALLOW|DIR|WORK)/i.test(k)));
+function cg(argv, env = {}) {
+  const r = spawnSync(process.execPath, [path.join(HERE, 'cg.mjs'), ...argv], { encoding: 'utf8', env: { ...CLEAN, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  return { status: r.status, out: r.stdout, err: r.stderr, last: JSON.parse(r.stdout.trimEnd().split('\n').pop()) };
+}
+function git(...a) {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  assert.equal(r.status, 0, `git ${a.join(' ')}\n${r.stderr}`);
+  return r.stdout.trim();
+}
+// 커밋 하나가 든 bare 저장소
+function bare(name) {
+  const src = at(`${name}-src`), to = at(`${name}.git`);
+  git('init', '-q', src);
+  git('-C', src, 'commit', '-q', '--allow-empty', '-m', 'one');
+  git('-C', src, 'branch', '-M', 'main');
+  git('clone', '-q', '--bare', src, to);
+  return to;
+}
+const heads = (dir) => git('-C', dir, 'for-each-ref', '--format=%(refname) %(objectname)');
+function guide(blocks, { inputs = {}, range = '- 시험용 글', after: tail = '- 정상: 끝남' } = {}) {
+  const dir = at(`d${++seq}`);
+  fs.mkdirSync(dir);
+  const steps = blocks.map((b, i) => { const [lang, body] = Array.isArray(b) ? b : ['bash', b]; return `### 단계 ${i + 1}\n\n${F}${lang} 창\n${body}\n${F}\n\n${tail}\n`; });
+  fs.writeFileSync(path.join(dir, 'guide.md'), `# 문서\n\n## 자리\n\n${steps.join('\n')}\n### 확인 범위\n\n${range}\n`);
+  fs.writeFileSync(path.join(dir, 'guide.json'), JSON.stringify({ id: 'doc', inputs }));
+  return dir;
+}
+const run = (dir, n, more = [], env = {}) => cg(['run', '--dir', dir, '--n', String(n), ...more], env);
+const clone = (to, url = URL1) => `git clone -q ${url} ${slash(to)}`;
+const push = (w) => `cd ${slash(w)} && git commit -q --allow-empty -m two && git push -q origin HEAD:main`;
+
+test('run: 호출마다 새 프로세스여도 clone 과 push 가 시험용 저장소로만 가고, 커밋할 이름이 있음', () => {
+  const lab = bare('lab'), w = at('w1'), dir = guide([clone(w), push(w)]), was = heads(lab);
+  const first = run(dir, 1, ['--repo', `${URL1}=${lab}`]);
+  assert.equal(first.status, 0, first.out + first.err);
+  const second = run(dir, 2); // 짝을 다시 주지 않음
+  assert.equal(second.status, 0, second.out + second.err);
+  assert.notEqual(heads(lab), was);
+  assert.equal(git('-C', w, 'log', '-1', '--format=%an'), 'cli-guide');
+});
+
+test('run: 시험용이 아닌 주소가 하나라도 있으면 돌리기 전에 멈춤', () => {
+  const lab = bare('only'), mark = at('ran'), dir = guide([`echo x > ${slash(mark)} && git ls-remote ${URL1}`, `echo x > ${slash(mark)} && git ls-remote git@git.example.com:team/other.git`]);
+  assert.equal(run(dir, 1).status, 2);
+  const r = run(dir, 2, ['--repo', `${URL1}=${lab}`]);
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.last.reason, /git@git\.example\.com:team\/other\.git/);
+  assert.match(r.last.next, /--repo/);
+  assert.ok(!fs.existsSync(mark));
+});
+
+test('run: 명령에 안 보이는 주소(remote, 부른 쪽의 GIT_ 변수)로도 진짜 저장소에 안 감', () => {
+  const real = bare('real'), w = at('w3'), was = heads(real);
+  git('clone', '-q', real, w);
+  const dir = guide([push(w), `cd ${slash(w)} && git remote set-url origin ${URL1.replace('site', 'hidden')} ; git push origin HEAD:main`, `cd ${slash(w)} && git fetch origin`]);
+  const r = run(dir, 1);
+  assert.equal(r.status, 1, r.out + r.err);
+  assert.match(r.err, /시험용 저장소가 아니라 보내지 않음/);
+  assert.equal(run(dir, 2).status, 2);
+  git('-C', w, 'remote', 'set-url', 'origin', URL1);
+  const net = run(dir, 3, [], { GIT_ALLOW_PROTOCOL: 'https:file', GIT_CONFIG_GLOBAL: at('none') });
+  assert.equal(net.status, 1, net.out + net.err);
+  assert.match(net.err, /not allowed/);
+  assert.equal(heads(real), was);
+});
+
+test('run: 설정이 닿지 않는 명령(sudo, ssh, 훅 끄기)은 돌리지 않음', () => {
+  const mark = slash(at('escaped')), list = [`echo x > ${mark}; sudo git pull`, `echo x > ${mark}; ssh h "cd /srv && git pull"`, `echo x > ${mark}; git push --no-verify origin main`, `echo x > ${mark}; git -c core.hooksPath=/dev/null push`, `echo x > ${mark}; env -i git push`];
+  const dir = guide(list);
+  list.forEach((c, i) => { const r = run(dir, i + 1); assert.equal(r.status, 2, c + r.out); assert.match(r.last.reason, /닿지 않는/); });
+  assert.ok(!fs.existsSync(at('escaped')));
+});
+
+// 2.32 보다 낮은 git 은 GIT_CONFIG_GLOBAL 을 모르고 홈의 설정을 읽음. 그 변수를 지우고 부르는 git 으로 흉내
+function oldGit(name, more = '') {
+  const dir = at(name), found = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).stdout.trim();
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\nunset GIT_CONFIG_GLOBAL${more}\nexec ${found} "$@"\n`, { mode: 0o755 });
+  return { PATH: `${dir}:${process.env.PATH}` };
+}
+
+test('run: 옛 git 에서도 시험용 저장소로 가고, 막을 수 없는 git 이면 돌리지 않음', { skip: WIN && 'sh 로 만든 가짜 git 을 씀. 리눅스와 맥에서 돎' }, () => {
+  const real = bare('oldreal'), lab = bare('oldlab'), home = at('home'), was = heads(real);
+  fs.mkdirSync(home);
+  // 사용자의 설정이 문서의 주소를 진짜 저장소로 보냄
+  fs.writeFileSync(path.join(home, '.gitconfig'), `[url "file://${real}"]\n\tinsteadOf = ${URL1}\n`);
+  const dir = guide([clone(at('w4')), push(at('w4'))]), env = { HOME: home, XDG_CONFIG_HOME: home, ...oldGit('git-old') };
+  const first = run(dir, 1, ['--repo', `${URL1}=${lab}`], env), labWas = heads(lab);
+  assert.equal(first.status, 0, first.out + first.err);
+  assert.equal(run(dir, 2, [], env).status, 0);
+  assert.notEqual(heads(lab), labWas);
+  assert.equal(heads(real), was);
+  const weak = run(dir, 2, [], { ...env, ...oldGit('git-weak', ' GIT_ALLOW_PROTOCOL') });
+  assert.equal(weak.status, 3, weak.out);
+  const deaf = run(dir, 2, [], { ...env, ...oldGit('git-deaf', '\nHOME=/nonexistent XDG_CONFIG_HOME=/nonexistent') });
+  assert.equal(deaf.status, 3, deaf.out);
+});
+
+test('run: --repo 는 bare 저장소만 받음', () => {
+  const plain = at('plain');
+  git('init', '-q', plain);
+  const dir = guide([clone(at('w5'))]);
+  for (const v of [`${URL1}=${plain}`, `${URL1}=${at('nowhere')}`, URL1]) assert.equal(run(dir, 1, ['--repo', v]).status, 2, v);
+});
+
+test('run: 종료 코드와 마지막 줄의 JSON, text 칸은 안 돌림', () => {
+  const dir = guide(['printf "끝"', 'echo a; exit 7', ['text', 'server {}']]);
+  const ok = run(dir, 1);
+  assert.equal(ok.status, 0, ok.err);
+  assert.ok(ok.out.startsWith('끝\n{'), ok.out);
+  const bad = run(dir, 2);
+  assert.deepEqual([bad.status, bad.last.exit], [1, 7]);
+  assert.equal(run(dir, 3).status, 2);
+  assert.equal(cg(['run', '--dir', dir]).status, 2);
+});
+
+const cold = (dir) => /돌린 뒤 바뀐 명령 \d+개: ([^\n]*?)\. 다시/.exec(cg(['check', '--dir', dir]).out)?.[1] ?? '';
+const RAN = { range: '| 단계 | 방법 |\n|---|---|\n| 모두 | 리눅스에서 실행함 |' };
+
+test('기록: 돌린 뒤 고친 명령과 안 돌린 명령은 "실행함" 이라고 적은 문서에서 알림', () => {
+  const dir = guide(['echo one', 'echo two'], RAN), file = path.join(dir, 'guide.md');
+  assert.equal(cold(dir), '1(단계 1), 2(단계 2)');
+  run(dir, 1);
+  cg(['note', '--dir', dir, '--n', '2', '--where', '운영 서버(Rocky 8)']);
+  assert.equal(cold(dir), '');
+  assert.match(fs.readFileSync(path.join(dir, 'runs.json'), 'utf8'), /운영 서버\(Rocky 8\)/);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('echo two', 'echo three'));
+  assert.equal(cold(dir), '2(단계 2)');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/- 정상: 끝남\n\n### 확인/, '- 정상(예상, 확인 전): three\n\n### 확인'));
+  assert.equal(cold(dir), '');
+});
+
+test('기록: 실패한 명령은 안 남고, 넣은 값은 파일에 안 적히고, 값이 달라도 같은 명령', () => {
+  const dir = guide(['echo {{dir}}', 'exit 3'], { ...RAN, inputs: { dir: { label: '폴더', kind: 'name', value: 'aaa' } } });
+  run(dir, 1, ['--set', 'dir=customer-host']);
+  run(dir, 2);
+  assert.equal(cold(dir), '2(단계 2)');
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'runs.json'), 'utf8'), /customer-host/);
+  assert.equal(cg(['note', '--dir', dir, '--n', '2']).status, 2);
+  fs.writeFileSync(path.join(dir, 'runs.json'), '[');
+  assert.equal(cg(['check', '--dir', dir]).status, 2);
+});
+
+test('blocks --to: 명령만 파일로. 그대로 돌아가고, 있는 파일은 안 덮음', () => {
+  const dir = guide(['echo OK', 'echo {{host}}'], { inputs: { host: { label: '서버', kind: 'host', value: '<서버>' } } }), file = at('새 폴더', 's.sh');
+  const r = cg(['blocks', '--dir', dir, '--n', '1', '--to', file]);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(r.out.trimEnd().split('\n').length, 1);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'echo OK\n');
+  assert.equal(cg(['blocks', '--dir', dir, '--n', '1', '--to', file]).status, 2);
+  assert.equal(cg(['blocks', '--dir', dir, '--to', at('b.sh')]).status, 2);
+  // 값이 비어 뽑지 못하면 빈 파일도 남지 않음
+  assert.equal(cg(['blocks', '--dir', dir, '--n', '2', '--to', at('c.sh')]).status, 1);
+  assert.ok(!fs.existsSync(at('c.sh')));
+});
+
+test('뽑은 파일의 글: PowerShell 은 BOM, cmd 는 BOM 없이, 둘 다 CRLF', () => {
+  assert.equal(scriptText('powershell', '글\nb'), '\ufeff글\r\nb\r\n');
+  assert.equal(scriptText('bat', '글\nb'), '글\r\nb\r\n');
+  assert.equal(scriptText('bash', '글\nb'), '글\nb\n');
+  assert.match(howTo('cmd', 'a b.cmd'), /chcp 65001.* < "a b\.cmd"$/);
+  assert.match(howTo('ps1', 'a.ps1'), /-File "a\.ps1"$/);
+});
+
+test('blocks --set: 틀린 까닭에 받은 값을 보임', () => {
+  const dir = guide(['ls {{dir}}'], { inputs: { dir: { label: '폴더', kind: 'path', value: '/srv/app' } } });
+  const r = cg(['blocks', '--dir', dir, '--n', '1', '--set', 'dir=C:/Program Files/Git/srv/app']);
+  assert.equal(r.status, 2);
+  assert.match(r.last.reason, /C:\/Program Files\/Git\/srv\/app/);
+});
+
+test('run: Windows 의 cmd 와 PowerShell. 한글 경로, %i, 실패한 종료 코드', { skip: !WIN && 'Windows 에만 있는 셸' }, () => {
+  const lab = bare('win'), dir = guide([
+    ['bat', `mkdir "${at('한글 폴더')}"\nfor %i in (1 2) do @echo n%i\ncd /d "${at('한글 폴더')}" && git clone -q ${URL1} site`],
+    ['powershell', `Set-Content -Path '${at('한글.txt')}' -Value '글'\nWrite-Output '끝'`],
+    ['bat', 'exit /b 5'], ['powershell', 'cmd /c exit 6'], ['bat', 'dir /b no-such-file']]);
+  const c = run(dir, 1, ['--repo', `${URL1}=${lab}`]);
+  assert.equal(c.status, 0, c.out + c.err);
+  assert.match(c.out, /n1\r?\nn2/);
+  assert.ok(fs.existsSync(at('한글 폴더', 'site', '.git')));
+  const p = run(dir, 2);
+  assert.equal(p.status, 0, p.out + p.err);
+  assert.ok(fs.existsSync(at('한글.txt')));
+  assert.equal(run(dir, 4).last.exit, 6);
+  assert.equal(run(dir, 5).status, 1);
+});

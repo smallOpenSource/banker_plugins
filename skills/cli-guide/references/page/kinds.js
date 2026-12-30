@@ -10,7 +10,7 @@ var CG_KINDS = {
   win: { re: '[A-Za-z]:(?:\\\\(?!\\.{1,2}(?:\\\\|$))' + CG_NAME + ')+', hint: 'D:\\폴더 형식. ' + CG_CHARS, sample: 'E:\\sample' },
   url: { re: 'https?:\\/\\/[\\w.-]+(?::\\d{1,5})?(?:\\/[\\w.~+-]+)*\\/?', hint: 'http 로 시작하는 주소. 계정, 토큰, ? 뒤의 값은 넣지 않음', sample: 'https://sample.example.com:8443/app' },
   origin: { re: 'https?:\\/\\/[\\w.-]+(?::\\d{1,5})?', hint: 'http 로 시작하는 주소와 포트까지만', sample: 'https://sample.example.com:8443' },
-  repo: { re: '(?:https?:\\/\\/[\\w.-]+(?::\\d{1,5})?' + CG_GIT_PART + '|ssh:\\/\\/[\\w-]+@[\\w.-]+(?::\\d{1,5})?' + CG_GIT_PART + '|[\\w-]+@[\\w.-]+:[\\w.~+-]+' + CG_GIT_PART + ')', hint: 'git 저장소 주소. 암호나 토큰은 넣지 않음', sample: 'https://git.example.com/team/other.git' },
+  repo: { re: '(?:https?:\\/\\/[\\w.-]+(?::\\d{1,5})?' + CG_GIT_PART + '|ssh:\\/\\/(?:[\\w-]+@)?\\w[\\w.-]*(?::\\d{1,5})?' + CG_GIT_PART + '|(?!(?:https?|ssh|file|[A-Za-z]):)(?:[\\w-]+@)?\\w[\\w.-]*:\\/?[\\w~+][\\w.~+-]*(?:\\/[\\w.~+-]+)*)', hint: 'git 저장소 주소. 예: https://서버/팀/이름.git, git@서버:팀/이름.git, ssh://서버/경로. 암호나 토큰은 넣지 않음', sample: 'https://git.example.com/team/other.git' },
   host: { re: '[A-Za-z0-9][\\w.-]*', hint: 'IP 나 서버 이름만', sample: 'sample.example.com' },
   port: { re: '[1-9]\\d{0,4}', hint: '1 부터 65535 까지의 숫자', sample: '18080' },
   number: { re: '\\d{1,15}', hint: '숫자만', sample: '42' },

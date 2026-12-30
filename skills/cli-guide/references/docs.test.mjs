@@ -27,10 +27,11 @@ test('format.md 의 inputs 예는 그대로 쓸 수 있음', () => {
 
 test('SKILL.md 의 명령과 종료 코드가 도움말과 같음', () => {
   const help = doc('cg.mjs'), names = [...help.matchAll(/^ {2}(\w+) +--dir/gm)].map((m) => m[1]);
-  assert.equal(names.length, 5);
+  assert.equal(names.length, 7);
   for (const n of names) assert.match(skill, new RegExp(`\\| \`${n}[ \`]`), n);
-  assert.match(skill, /종료 코드: 0 됨, 1 고칠 것이 나옴, 2 인자나 자료가 틀림, 3 playwright 나 브라우저가 없음, 5 도구 오류\./);
-  assert.match(help, /종료 코드: 0 됨, 1 고칠 것이 나옴, 2 인자나 자료가 틀림, 3 playwright 나 브라우저가 없음, 5 도구 오류`/);
+  const codes = '종료 코드: 0 됨, 1 고칠 것이 나옴, 2 인자나 자료가 틀림, 3 돌릴 환경이 안 됨(playwright, 브라우저, 셸, git, 샌드박스), 5 도구 오류';
+  assert.ok(skill.includes(`${codes}.`));
+  assert.ok(help.includes(`${codes}\``));
 });
 
 test('문서가 가리키는 파일과 절이 있고, 안 읽히는 문서가 없음', () => {
@@ -43,4 +44,10 @@ test('문서가 가리키는 파일과 절이 있고, 안 읽히는 문서가 �
 test('모든 종류의 pattern 은 옛 브라우저도 아는 정규식', () => {
   for (const k of Object.values(KINDS)) assert.doesNotMatch(k.re, /\(\?<|\\p\{/);
   assert.equal(fault({ re: 'v\\d+', hint: 'x' }, 'v12'), '');
+});
+
+test('SKILL.md: 실제 실행의 안전과 두 런타임의 검토', () => {
+  for (const t of ['fork_turns="none"', 'require_escalated', '`claude -p`', '`codex exec`', 'init --dir "<문서 폴더>" --id <문서 이름>', 'MSYS_NO_PATHCONV=1', '다시 돌리고 "확인 범위" 를 고친다', '마지막 판정(APPROVE, REVISE)']) assert.ok(skill.includes(t), t);
+  // 다음 도구 호출에서 풀리는 설정을 직접 하라는 글이 없음
+  assert.doesNotMatch(skill, /GIT_CONFIG_GLOBAL|insteadOf/);
 });

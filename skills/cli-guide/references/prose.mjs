@@ -50,6 +50,12 @@ function linkFault(doc, to) {
   return !r || ['url', 'origin'].includes(kind) ? '' : `입력란으로 시작하는 링크는 kind 가 url 이나 origin 이어야 함: {{${r.key}}}`;
 }
 
+// html 은 글자 그대로 보이는데 보통의 md 보기는 다르게 보이는 꼴: 문장 부호 앞의 역슬래시, __낱말__, 태그로 읽히는 영문 빈 값
+function mdDiffers(doc, rest) {
+  if (/\\[!-/:-@[-`{-~]/.test(rest) || /(?<!\w)__(?=\S)[^_]+__(?!\w)/.test(rest)) return true;
+  return (rest.match(REF) ?? []).some((c) => /^<[a-z/!?]/i.test(doc.inputs[refAt(doc, c)?.key]?.value ?? ''));
+}
+
 // 글 하나에서 못 쓰는 꼴. 돌려주는 것: [level, 까닭] 목록
 export function proseFaults(doc, t) {
   const out = [], s = noCode(t), rest = s.replace(LINK, '');
@@ -58,6 +64,7 @@ export function proseFaults(doc, t) {
   else if (rest.includes('](')) out.push(['error', `링크가 안 됨. http 로 시작하는 주소나 #단계 이름만: ${t}`]);
   for (const to of linksIn(t)) { const why = linkFault(doc, to); if (why) out.push(['error', why]); }
   if (TAG.test(s)) out.push(['warn', `HTML 은 글자 그대로 보임. 글자를 보일 것이면 \` 로 감쌈: ${t}`]);
+  if (mdDiffers(doc, rest)) out.push(['warn', `md 에서 다르게 보임. 경로나 이름을 \` 로 감쌈: ${t}`]);
   if (s.replace(BOLD, '').includes('**')) out.push(['warn', `** 가 짝이 안 맞아 글자 그대로 보임: ${t}`]);
   return out;
 }

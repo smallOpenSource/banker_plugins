@@ -8,7 +8,7 @@
  *   3d-intro-build/references: preview-lib.mjs, serve.mjs             -> ultra-chain         (local server for the mock and the report)
  *   3d-intro-build/references: preview-lib.mjs                        -> video-build-guide   (local server for the work page)
  *   3d-intro-build/references: preview-lib.mjs, serve.mjs             -> editable-motion-graphic/scripts (local server for the final check)
- *   3d-intro-build/references: playwright-node.mjs                    -> ultra-chain, single-mockup, build-testbox/scripts (the Node a playwright asks for)
+ *   3d-intro-build/references: playwright-node.mjs                    -> ultra-chain, single-mockup, cli-guide, build-testbox/scripts (the Node a playwright asks for)
  *   tone-compact/scripts: instruction-toggle.mjs                      -> anti-drm            (rules on and off for Claude Code and Codex)
  *   setup-bypass-permissions/scripts: codex-config.mjs                -> setup-hud/assets (Codex config.toml line edits)
  *   hooks: progress-plan.mjs (repo root)                              -> codex/skills/progress/scripts (plan tree for the Codex progress skill)
@@ -37,7 +37,7 @@
  *   deep-research/scripts: page-text.mjs                              -> ultra-interview/references (page fetched with curl as text)
  *   ultra-interview/references: web-log.mjs                           -> lfm/scripts         (pages opened and searches made, read from the session record; tests at the source)
  *   ultra-interview/references: web-log.mjs                           -> deep-research/scripts (address comparison, pages WebFetch opened; tests at the source)
- *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, single-mockup, visual-ralph, and scripts/ of the
+ *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, single-mockup, cli-guide, visual-ralph, and scripts/ of the
  *                                                                       REMOVERS below (fs.rmSync without its crash on Windows)
  *   commands/front-qa: ralph-signoff.mjs, review-records.mjs, run-cost.mjs (repo root) -> skills/ralph-qa/references (called by all-in-one and ultra-init), skills/visual-ralph/references,
  *                                                                       skills/ultra-chain/references (a recorded approval into the PRD of OMC's ralph, the cost limit it asks for; tests at the source)
@@ -63,6 +63,7 @@ const MIRRORS = [
   { from: '3d-intro-build/references', to: 'video-build-guide/references', files: ['preview-lib.mjs'] },
   { from: '3d-intro-build/references', to: 'editable-motion-graphic/scripts', files: ['preview-lib.mjs', 'serve.mjs'] },
   { from: '3d-intro-build/references', to: 'single-mockup/references', files: ['playwright-node.mjs'] },
+  { from: '3d-intro-build/references', to: 'cli-guide/references', files: ['playwright-node.mjs'] },
   { from: '3d-intro-build/references', to: 'build-testbox/scripts', files: ['playwright-node.mjs'] },
   { from: 'tone-compact/scripts', to: 'anti-drm/scripts', files: ['instruction-toggle.mjs'] },
   { from: 'setup-bypass-permissions/scripts', to: 'setup-hud/assets', files: ['codex-config.mjs'] },
@@ -107,6 +108,7 @@ const MIRRORS = [
   { from: 'skills/ralph-qa/references', to: 'codex/skills/ralph/scripts', files: ['remove-tree.mjs'], root: true },
   { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['remove-tree.mjs'] },
   { from: 'ralph-qa/references', to: 'single-mockup/references', files: ['remove-tree.mjs'] },
+  { from: 'ralph-qa/references', to: 'cli-guide/references', files: ['remove-tree.mjs'] },
   { from: 'ralph-qa/references', to: 'visual-ralph/references', files: ['remove-tree.mjs'] },
   { from: 'commands/front-qa', to: 'skills/ralph-qa/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs', 'test-summary.mjs'], root: true },
   { from: 'commands/front-qa', to: 'skills/visual-ralph/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },

@@ -15,6 +15,11 @@ export class Fail extends Error {
   }
 }
 
+// Object.hasOwn 은 Node 16.9 부터라 쓰지 않음
+export const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+// 틀이 쓰는 id. 문서마다 달라야 하는 이름이라 그대로는 못 씀
+export const TAKEN_IDS = ['sample-deploy', 'my-guide'];
+
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 function takeValue(rest, key) {
@@ -22,7 +27,8 @@ function takeValue(rest, key) {
   return rest.shift();
 }
 
-// names: 값이 있는 인자, flags: 값이 없는 인자
+// names: 값이 있는 인자, flags: 값이 없는 인자. MANY 는 여러 번 주는 것
+const MANY = ['set', 'repo'];
 export function parseArgs(argv, names, flags = []) {
   const out = {}, rest = [...argv];
   while (rest.length) {
@@ -31,7 +37,7 @@ export function parseArgs(argv, names, flags = []) {
     if (!names.includes(key)) throw new Fail(2, `모르는 인자: ${arg}`, 'help 로 쓰는 법을 봄');
     const v = given ?? takeValue(rest, key);
     if (!v.trim()) throw new Fail(2, `--${key} 에 값이 없음`);
-    if (key === 'set') (out.set ??= []).push(v);
+    if (MANY.includes(key)) (out[key] ??= []).push(v);
     else out[key] = v;
   }
   return out;
@@ -59,7 +65,7 @@ export function writeWhole(file, text) {
     fs.writeFileSync(tmp, text);
     fs.renameSync(tmp, file);
   } catch (e) {
-    try { fs.rmSync(tmp, { force: true }); } catch { /* 못 만든 파일. 원래 까닭을 알림 */ }
+    try { fs.unlinkSync(tmp); } catch { /* 못 만든 파일. 원래 까닭을 알림 */ }
     throw new Fail(2, `쓰지 못함: ${file} (${e.code})`);
   }
 }

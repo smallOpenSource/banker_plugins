@@ -13,7 +13,7 @@
 [빠른 시작](#빠른-시작) · [워크플로 예시](#워크플로-사용-예시) · [구성](#구성) · [설치 상세](#설치-상세-npm--codex) · [설정 변경 지점](#설정-변경-지점-claude-code--codex) · [요구사항](#요구사항) · [업데이트 / 제거](#업데이트--제거) · [업데이트 확인](#업데이트-확인-및-사용량-카운팅) · [오프라인](#오프라인에서-쓰기) · [라이선스 / 서드파티](#라이선스--서드파티)
 
 □ banker는 다음을 포함하는 Claude Code 및 Codex CLI 플러그인입니다.
-- QA·보안 감사·문서·아키텍처·위키·미디어 작업과 의존성·개발환경(OS별) 설치를 아우르는 **스킬 85개 + 커맨드 2개**(총 87개 구성요소. Codex 는 Claude Code 전용 `ultraqa` 를 뺀 스킬 84개와 Codex 전용 스킬 4개)
+- QA·보안 감사·문서·아키텍처·위키·미디어 작업과 의존성·개발환경(OS별) 설치를 아우르는 **스킬 86개 + 커맨드 2개**(총 88개 구성요소. Codex 는 Claude Code 전용 `ultraqa` 를 뺀 스킬 85개와 Codex 전용 스킬 4개)
 - Claude Code 즉시 명령 `/graceful-pause`, `/progress`
 
 □ 설치하면 스킬과 커맨드가 `/banker:<이름>` 네임스페이스로 노출됩니다.
@@ -137,6 +137,7 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | `wide-pptx` | 발표용 16:9 슬라이드를 한 JSON 덱에서 PPTX 와 단일 HTML 덱으로 같은 배치로 만듦. 슬라이드 종류 9개(표지, 글머리, 2단, 차트, 표, 그림, 인용, 구역, 끝)와 발표자 노트. 번들한 PptxGenJS 4.0.1 을 써 설치와 내려받기 없이 동작하고, 글꼴은 한글 Noto Sans KR, 그 밖 Noto Sans |
 | `single-mockup` | 기존 서비스를 오프라인에서 동작하는 단일 HTML 로 만듦. 원래 앱 JS 를 그대로 돌리고 녹화(HAR)한 API 응답을 파일 안에 넣어 서버 없이 `file://` 로 열림. 받는 팀은 파일 안의 디자인 블록만 고침. 원본 폴더판과 화면, 콘솔 오류를 견주고 페이지 이동을 시험하는 브라우저 검사 포함. 빌드는 Node 만으로 되고, 브라우저 검사에는 playwright 와 Chromium 이 필요 |
 | `wbs-gen` | WBS 를 간트 차트 XLSX(셀 채움 막대, 인쇄 설정)와 같은 격자의 단일 HTML 표로 만듦. 기간이 2일 이내면 모든 시간을 시간 열(11:00, 12:00)로 그림. 영업일과 주차를 계산하고 공휴일은 온라인이면 Google 공개 캘린더에서 읽어 사용자가 확인, 닿지 못하면 사용자가 `월/일, 월/일` 로 입력. XLSX 는 순수 Node 로 직접 써 설치가 필요 없음 |
+| `cli-guide` | 명령어를 따라 하는 절차(배포, 설치, 이관, 복구)를 오프라인 단일 HTML 과 md 로 만듦. 순서도를 누르면 그 단계로 가고, 명령마다 복사 단추가 있고, 입력란의 값을 고치면 관계된 명령이 모두 바뀜. 문서의 명령을 실제로 돌려 확인하고(git 은 시험용 저장소로만 감) 브라우저로 눌러 봄 |
 | `make-notion-guide` | API 호출 가이드를 노션 양식 문서로 작성 |
 | `pdf-vision-extract` | 비주얼 PDF를 고해상도 PNG로 변환(비전 입력) |
 | `nothing-design` | Nothing 스타일 UI 디자인 적용 |
@@ -266,14 +267,14 @@ banker uninstall        # 제거
 - `--scope project` 로 프로젝트 로컬(`./.codex`)에 설치하고, `--dry-run` 으로 미리 볼 수 있습니다.
 - non-root 전용입니다(전역 sudo 설치 시 root 소유 파일을 방지). postinstall이 없으므로 `banker setup` 을 직접 실행합니다.
 - npm 전역 설치는 `banker` 와 함께 터미널 명령 `compress-string`, `decompress-string` 을 PATH 에 둡니다. `transfer-string` 스킬과 같은 일(긴 글을 한 줄 문자열로 압축, 원래 글로 복원)을 하고, `banker setup` 없이 바로 씁니다.
-- Codex에는 스킬 84개와 Codex 전용 스킬 4개(`graceful-pause`, `progress`, `ralph`, `teamwork`)가 `~/.codex/skills/banker-<name>/` 에, 커맨드 2개가 `~/.codex/prompts/banker-<name>.md` 에 설치됩니다(`codex/manifest.json`). \
+- Codex에는 스킬 85개와 Codex 전용 스킬 4개(`graceful-pause`, `progress`, `ralph`, `teamwork`)가 `~/.codex/skills/banker-<name>/` 에, 커맨드 2개가 `~/.codex/prompts/banker-<name>.md` 에 설치됩니다(`codex/manifest.json`). \
   `CODEX_HOME` 을 설정했으면 `~/.codex` 대신 그 폴더에 설치합니다(Codex 가 읽는 곳). \
   `lineage`, `progress`, 사용량 카운팅은 Codex 의 대화 기록(rollout)을 읽습니다. Codex 는 이 형식을 공개 약속으로 내놓지 않아 업데이트로 바뀔 수 있습니다. \
   Codex 를 업데이트한 뒤에는 `banker doctor` 로 형식을 점검합니다. 읽지 못하면 lineage 는 빈 페이지 대신 오류로 멈추고, progress 는 경고 줄을 보이며, 카운팅은 다음 세션 시작 때 경고를 한 번 보입니다. \
   Codex 0.144 이상에는 사용자 프롬프트가 없으므로 커맨드 2개는 스킬로도 설치되어 `$banker-front-qa`, `$banker-setup` 으로 부릅니다. \
   디렉터리명과 일치하도록 프론트매터 `name:` 이 `banker-<name>` 으로 재작성되어 Codex가 `banker-<name>` 으로 인식합니다.
 - Codex 플러그인 설치(`codex plugin add banker@banker-plugins`)는 저장소를 `~/.codex/plugins/cache/banker-plugins/banker/<판>/` 에 두고 `.codex-plugin/plugin.json` 을 읽습니다. \
-  스킬 84개, Codex 전용 스킬 4개, 커맨드 2개(스킬로)가 `$banker:<name>` 으로 보이고, 업데이트 알림, 사용량 카운팅, banker `ralph` 계속 훅은 `codex/hooks.json` 에서 옵니다. \
+  스킬 85개, Codex 전용 스킬 4개, 커맨드 2개(스킬로)가 `$banker:<name>` 으로 보이고, 업데이트 알림, 사용량 카운팅, banker `ralph` 계속 훅은 `codex/hooks.json` 에서 옵니다. \
   훅은 Codex CLI 에서만 지원합니다. Codex 앱과 IDE 확장에서의 훅은 지원하지 않습니다. 그 환경이 훅을 불러도 node 를 찾지 못하면 아무것도 돌리지 않고 이유를 알린 뒤 끝납니다. \
   훅의 시간 제한은 10초입니다. Codex 는 플러그인 훅을 돌릴 때마다 플러그인 폴더 전체의 해시를 먼저 구하고 그 시간도 제한에 넣으므로, Stop 일(ralph 계속, 사용량 카운팅)은 훅 하나로 합쳤습니다. \
   Codex 는 세션을 시작할 때 마켓플레이스를 스스로 올려 새 판을 설치합니다. 훅 명령 앞에는 훅이 실행하는 파일의 해시가 붙어 있어, 훅 코드가 바뀐 판에서는 `/hooks` 가 다시 신뢰를 묻고 신뢰하기 전에는 훅이 돌지 않습니다. 훅 코드가 그대로인 판은 신뢰도 그대로입니다. 스킬 파일은 신뢰 확인 없이 새 판으로 바뀝니다. \
@@ -338,6 +339,7 @@ banker uninstall        # 제거
   - `codebase-video`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Node 16.7 이상, Blender 4.5 이상 6.0 미만(4.5, 5.2, 5.3 으로 시험. Intel Mac 은 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함), libx264 가 든 ffmpeg 4.4 이상. 스킬이 내려받거나 설치하지 않고, 없으면 `references/install.md` 의 설치 안내를 보여 주고 멈춥니다. 인터넷이 없는 PC 에는 압축 파일을 옮겨 풉니다. 렌더는 CPU 로 하며 몇 분에서 몇십 분 걸립니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
   - `editable-motion-graphic`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Blender 4.5 이상 6.0 미만(4.5, 5.2, 5.3 으로 시험. Intel Mac 은 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함), `libvpx-vp9` 가 든 ffmpeg 4.4 이상, Python 3.11 부터 3.15 와 Pillow, numpy. HTML 화면을 쓰면 HyperFrames 0.8.216, Node(22.21 이상, 24.5 이상, 26.13 이상. Windows 의 24 는 24.13.1 이상), chrome-headless-shell, ffprobe 도 필요합니다. 완성한 영상의 재생을 확인하는 서버도 Node 로 돕니다. 스킬이 말없이 내려받지 않고, `doctor` 가 빠진 도구와 그것이 막는 일을 알립니다. 만든 영상은 데스크톱의 Chromium 계열과 Firefox 에서 투명하게 재생되고, 투명 영상을 풀지 못하는 브라우저에서는 그림 둘로 바뀝니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
   - `video-build-guide`: Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Node 16.7 이상(macOS 는 22.23 이상). 재기, 편집, 합치기에는 ffmpeg 가 필요합니다(Linux 4.4 이상, Windows 와 macOS 6.1 이상). 없으면 종료 코드 3 과 설치 안내로 끝나고, 글과 작업 페이지는 ffmpeg 없이도 됩니다. 그림, 영상, 음악을 만들 서비스의 계정과 비용은 사용자의 것입니다. 시험은 Rocky Linux 8, Windows 10, 가상 Mac(Intel, Apple Silicon)에서 했고, 실제 Mac 에서는 아직 하지 않았습니다.
+  - `cli-guide`: Node 18 이상(npm 의존 없음). 명령을 돌려 보는 `run` 에는 그 명령의 셸과 git 2.6 이상이 필요합니다. 화면 확인(`verify`)에는 Node 용 playwright 패키지와 Chromium 이 필요하고, 없으면 종료 코드 3 과 손으로 보는 방법으로 끝납니다. 시험은 Rocky Linux 8 에서만 했습니다.
   - `build-testbox`: Node 18 이상. 브라우저 칸의 Playwright(전역 설치. 저장소 의존성 아님. 1.64 는 Node 20 이상)와 컨테이너 칸의 docker 또는 podman 은 선택이며, 없으면 그 칸은 `unverified` 와 사유로 끝납니다. macOS 칸은 지원하지 않습니다(`--os macos` 는 안내를 내고 끝남).
   - `init-dir`: 만든 틀(서비스 시작, 정지 스크립트와 시험 실행기)은 대상 프로젝트에 Node 18 이상이 필요합니다.
   - `/graceful-pause`: Claude Code 2.1.289 이상(mod). 그보다 오래된 Claude Code 는 명령을 등록하지 않고 한 줄로 알립니다. Codex 는 스킬 `$banker-graceful-pause` 입니다(0.144.5 에서 확인).
@@ -479,7 +481,7 @@ banker setup
   - `wbs-gen` 의 공휴일 조회(Google 공개 캘린더): 닿지 못하면 기다리지 않고 종료 코드 3 으로 끝나고, 스킬이 사용자에게 공휴일을 `월/일, 월/일` 로 받습니다. 공휴일 표를 지어내지 않습니다.
   - `persona-feedback-ui` 의 국가판 확인과 패널 조회(`huggingface.co`, 거기서 옮겨 가는 파일 서버, `datasets-server.huggingface.co`): 처음 준비할 때 닿지 못하면 등록한 묶음이나 동봉 한국판(3,000명, 드문 직업은 모자랄 수 있음)으로 넘어가 네트워크 없이 끝까지 갑니다. 쓸 묶음이 없는 국가는 종료 코드 3 으로 끝나고 묶음을 옮기는 방법을 알립니다. 전체 데이터를 쓰던 중에 끊기면 종료 코드 3 으로 끝나고, 패널 본문은 받은 사람까지 저장합니다. `datasets-server.huggingface.co` 에만 닿지 못하면 본문을 파일에서 읽고, 한 번에 100 MB 까지 받아 같은 명령을 다시 실행하면 이어받습니다. 사내 미러는 데이터셋 정보, 파일 목록, 파일의 세 주소에 답해야 합니다(`skills/setup-persona-feedback/references/sources.md`). 패널을 확정한 뒤의 도우미 명령은 네트워크를 쓰지 않습니다.
   - `vertical-pptx`, `pdf-vision-extract` 가 빠진 도구를 설치하라고 안내할 때, `nothing-design` 의 글꼴(Google Fonts. 받지 못하면 대체 글꼴로 보임)
-- 네트워크를 쓰지 않는 스킬(예: `lineage`, `setup-hud`, `tone-compact`, `anti-drm`, `payload-mon`, `init-dir`, `git-init`, `tune-tmux`, `wide-pptx`, `video-gen`, `presentation-graphic-gen`, `transfer-string`, `never-public`, `in-korean`, `single-mockup`, `codebase-video`)은 네트워크 없이 그대로 씁니다.
+- 네트워크를 쓰지 않는 스킬(예: `lineage`, `setup-hud`, `tone-compact`, `anti-drm`, `payload-mon`, `init-dir`, `git-init`, `tune-tmux`, `wide-pptx`, `video-gen`, `presentation-graphic-gen`, `transfer-string`, `never-public`, `in-korean`, `single-mockup`, `codebase-video`, `cli-guide`)은 네트워크 없이 그대로 씁니다.
 
 ## 라이선스 / 서드파티
 
@@ -538,7 +540,7 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
 |---|---|---|---|
 | Python | python-pptx | MIT | `arch-diagram` · `vertical-pptx` |
 | Node | pptxgenjs | MIT | `vertical-pptx` |
-| Node | Playwright | Apache-2.0 | `3d-intro-build`(독립 검증, `verify-intro.mjs`), `single-mockup`(브라우저 검사) |
+| Node | Playwright | Apache-2.0 | `3d-intro-build`(독립 검증, `verify-intro.mjs`), `single-mockup`(브라우저 검사), `cli-guide`(`verify`) |
 | Python | python-docx | MIT | `rfp-author` |
 | Python | Playwright | Apache-2.0 | `audit-web-page`·`ultra-ui-qa` |
 | Python | detect-secrets | Apache-2.0 | `lineage`(시크릿 스캔) |

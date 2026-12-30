@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { openBrowser } from './browser.mjs';
+import { openBrowser, SANDBOX } from './browser.mjs';
 import { checkGuide } from './check.mjs';
 import { Fail, readText } from './common.mjs';
 import { readGuide } from './guide.mjs';
@@ -21,6 +21,7 @@ const ready = (p) => p.waitForFunction(() => document.fonts.ready.then(() => tru
 const blur = (p) => p.evaluate(() => document.activeElement.blur());
 
 async function basics({ p, doc, want, big }, ok) {
+  if (doc.font) ok('글꼴', await p.evaluate(() => [...document.fonts].every((f) => f.status !== 'error')), 'font 의 woff2 를 브라우저가 못 읽으면 틀림');
   ok('제목', await p.title() === titleOf(doc) && await p.locator('h1').count() === 1);
   ok('명령이 원고와 같음', same(await pres(p), want()), `${want().length}칸`);
   ok('옆으로 넘치지 않음', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -111,7 +112,7 @@ async function atSize(browser, [width, height], base, shots) {
   const { url } = base;
   p.on('pageerror', (e) => odd.push(e.message));
   p.on('request', (r) => { if (r.url().split('#')[0] !== url && !r.url().startsWith('data:')) odd.push(r.url()); });
-  await p.goto(url);
+  await p.goto(url).catch((e) => { throw new Fail(3, `브라우저가 127.0.0.1 에 못 닿음: ${e.message.split('\n')[0]}`, BLOCKED); });
   await ready(p);
   if (shots) await p.screenshot({ path: path.join(shots, `${width}-top.png`) });
   const ctx = { p, doc: base.doc, want: base.want, big: width >= 1100 };
@@ -122,10 +123,12 @@ async function atSize(browser, [width, height], base, shots) {
   return out;
 }
 
+const BLOCKED = `${SANDBOX}그래도 안 되면 references/review.md 의 "손으로 보는 화면" 을 따름`;
+
 // 파일로 바로 열면 Chromium 이 새로고침 때 저장 값을 잃는 일이 있어(limits.md) 이 PC 안의 임시 주소로 엶
 function serve(file) {
   const s = http.createServer((q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(fs.readFileSync(file)); });
-  return new Promise((ok, no) => { s.on('error', no); s.listen(0, '127.0.0.1', () => ok(s)); });
+  return new Promise((ok, no) => { s.on('error', (e) => no(new Fail(3, `127.0.0.1 에 화면 서버를 못 엶: ${e.message}`, BLOCKED))); s.listen(0, '127.0.0.1', () => ok(s)); });
 }
 
 function freshHtml(dir, out) {

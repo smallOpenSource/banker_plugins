@@ -560,6 +560,7 @@ const PIPED_FOR = [
     ...both("skills/3d-intro-build/references/verify-intro.mjs: 'npm.cmd'"),
     ...both('skills/build-testbox/scripts/detect.mjs: "npm.cmd root -g"'),
     ...both("skills/single-mockup/references/check-single.mjs: 'npm.cmd root -g'"),
+    ...both("skills/cli-guide/references/browser.mjs: 'npm.cmd root -g'"),
     ...both('skills/ultra-chain/references/capture.mjs: "npm.cmd root -g"'),
     ...both("skills/git-init/scripts/git-init.mjs: process.execPath"),
     "skills/init-dir/templates/scripts/lib/service.mjs: POWERSHELL: stdin",

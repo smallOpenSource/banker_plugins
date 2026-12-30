@@ -8,7 +8,7 @@ import test, { after } from 'node:test';
 import { HERE } from './common.mjs';
 import { hasSecret } from './secrets.mjs';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-'));
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cg-')));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 let seq = 0;
 const DIR = { label: '폴더', kind: 'path', value: '/srv/app' }, F = '```';
@@ -20,7 +20,7 @@ function cg(...argv) {
 function make(body, inputs = {}, more = {}) {
   const dir = path.join(root, `d${++seq}`);
   fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, 'guide.md'), `# 문서\n\n## 서버\n\n### 상태\n\n${F}bash {{dir}}\nls {{dir}}\n${F}\n\n- 정상: 파일 이름\n\n### 다음\n\n${body}\n`);
+  fs.writeFileSync(path.join(dir, 'guide.md'), `# 문서\n\n## 서버\n\n### 상태\n\n${F}bash {{dir}}\nls {{dir}}\n${F}\n\n- 정상: 파일 이름\n\n### 다음\n\n${body}\n\n### 확인 범위\n\n- 시험용 글\n`);
   fs.writeFileSync(path.join(dir, 'guide.json'), JSON.stringify({ id: 'doc', inputs: { dir: DIR, ...inputs }, ...more }));
   return dir;
 }
@@ -138,7 +138,7 @@ test('init 과 인자: 빈 값, 못 쓰는 폴더, 원고만 있을 때', () => 
   assert.equal(cg('init', '--dir', dir, '--id', 'mine').status, 0);
   assert.equal(fs.readFileSync(path.join(dir, 'guide.md'), 'utf8'), '# 내 문서\n');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'guide.json'), 'utf8')).id, 'mine');
-  assert.equal(cg('init', '--dir', path.join(dir, 'guide.md', 'x')).status, 2);
+  assert.equal(cg('init', '--dir', path.join(dir, 'guide.md', 'x'), '--id', 'mine').status, 2);
   assert.equal(cg('build', '--dir', make('- 글'), '--out', '').status, 2);
 });
 
@@ -179,4 +179,65 @@ test('순서도: end 다음의 start 는 화살표로 잇지 않음', () => {
   assert.equal(arrows(row('do', 'end', 'start', 'do'), row('do')), 6);
   assert.equal(arrows(row('do', 'end'), row('start', 'do')), 4);
   assert.equal(arrows(row('do', 'do'), row('do', 'do')), 6);
+});
+
+const MSG = { msg: { label: '글', kind: 'text', value: '고친 내용' } };
+
+test('치환 안의 따옴표: 감싼 것은 통과, 안 감싼 것은 막음', () => {
+  for (const c of ['N="$(printf "%s" "{{msg}}" | wc -c)"', 'git commit -m "$(printf "%s" "{{msg}}")"', 'N=`printf "%s" "{{msg}}"`', 'N="$(printf "%s" "(")" && echo "{{msg}}"']) quiet(check(cmd(c), MSG));
+  for (const c of ['N="$(printf %s {{msg}})" && echo "$N"', 'N="`printf %s {{msg}}`"', 'N="$(a "$(b {{msg}})")"']) has(check(cmd(c), MSG), '큰따옴표 안', 1);
+  has(check(cmd('Write-Output "$(Get-Item {{msg}})"', 'powershell x'), MSG), '큰따옴표 안', 1);
+  quiet(check(cmd('Write-Output "$(Get-Item "{{msg}}")"', 'powershell x'), MSG));
+});
+
+test('안쪽 셸: 앞에 다른 명령과 옵션이 붙어도 알림', () => {
+  for (const c of ['sudo -u app bash -c "echo {{msg}}"', 'docker exec app sh -c "echo {{msg}}"', 'kubectl exec p -- sh -c "echo {{msg}}"', 'su - app -c "echo {{msg}}"']) has(check(cmd(c), MSG), '안쪽 셸', 0);
+  quiet(check(cmd('grep ssh "{{msg}}"'), MSG));
+});
+
+test('입력란이 아닌 <자리>: 정규식의 묶음 이름, 따옴표 안, heredoc 의 다른 꼴', () => {
+  quiet(check(cmd(`if ($v -match '(?<ver>\\d+)') { $Matches.ver }`, 'powershell x')));
+  has(check(cmd(`sed -i 's#<port>#80#' conf.xml`)), '입력란이 아님', 0);
+  for (const c of ['cat <<\\EOF > x\n<port>\n{{msg}}\nEOF', `cat <<'END-OF' > x\n<port>\n{{msg}}\nEND-OF`]) quiet(check(cmd(c), MSG));
+  has(check(cmd('ssh <port>')), '입력란이 아님', 1);
+});
+
+test('빈칸을 넣은 {{ 이름 }} 은 입력란 이름과 같을 때만 알림', () => {
+  has(check(cmd('ls {{ dir }}')), '빈칸을 빼고 {{dir}}', 0);
+  quiet(check(cmd('echo "{{ other }}"')));
+});
+
+test('명령에 든 보이지 않거나 바뀐 글자', () => {
+  for (const c of ['echo\u00a0hi', 'ec\u200bho hi', 'ls \u2013l', 'echo \u201cx y\u201d', 'ls a \\ \n  b']) has(check(cmd(c)), '그대로 실행하면 틀릴 수', 0);
+  quiet(check(cmd('ls a \\\n  b')));
+});
+
+test('md 에서 다르게 보이는 글과 칸 머리의 백틱', () => {
+  has(check(cmd('ls', 'bash `/srv`')), '명령 칸 머리에는', 1);
+  for (const t of ['- 경로 D:\\배포\\*.zip', '- 파일 __init__ 을 봄']) has(check(t), 'md', 0);
+  quiet(check('- `D:\\배포\\*.zip` 과 `__init__`'));
+});
+
+test('긴 heredoc 과 끊기지 않는 긴 줄에서도 끝남', () => {
+  assert.equal(check(cmd(`base64 -d > x <<'EOF'\n${'A'.repeat(200000)}\nEOF`)).status, 0);
+  const at = Date.now();
+  hasSecret('0a1b'.repeat(16000));
+  assert.ok(Date.now() - at < 1500, `${Date.now() - at}ms`);
+});
+
+test('위험한 명령: 옵션이 대상 뒤에 와도, 작업 내용을 버리는 git 도 알림', () => {
+  for (const c of ['rd D:\\a\\old /s /q', 'rmdir X /s /q', 'del X\\a /s /q']) has(check(cmd(c, 'bat x')), '지우거나 되돌리기 어려운', 0);
+  for (const c of ['rm /srv/app/old -rf', 'git checkout .', 'git restore .']) has(check(cmd(c)), '지우거나 되돌리기 어려운', 0);
+  for (const c of ['docker run --rm -it --name w img ls -r', 'git restore --staged a', 'git checkout main']) quiet(check(cmd(c)));
+});
+
+test('repo: 자기 서버의 주소 꼴을 받고, 옵션으로 읽힐 값은 막음', () => {
+  const at = (value) => check(cmd('git clone {{r}}'), { r: { label: '저장소', kind: 'repo', value } }).status;
+  for (const v of ['git@10.0.0.5:/srv/git/site.git', 'git@srv:site.git', 'ssh://srv/team/site.git', 'gitsrv:team/site.git', 'git@srv:team/site.git']) assert.equal(at(v), 0, v);
+  for (const v of ['-oProxy:x', 'ext::sh', 'C:\\a', 'https://me:pw@a.example/x.git']) assert.equal(at(v), 1, v);
+  assert.match(check(cmd('git clone {{r}}'), { r: { label: '저장소', kind: 'repo', value: 'x' } }).out, /예: https/);
+});
+
+test('text 칸에서는 빈칸이 드는 값을 따옴표 없이 씀', () => {
+  quiet(check(cmd('제목: {{msg}}', 'text 병합 요청'), MSG));
 });

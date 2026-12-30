@@ -4,7 +4,8 @@ const TOKENS = [
   /:\/\/[^/\s:@"'<>]+:[^/\s@"'<>$%]+@/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bBearer\s+(?![<$%{])[A-Za-z0-9._~+/-]{16,}/i,
 ];
 const WORD = '(?:password|passwd|pwd|secret|token|(?:api|access|private)[-_]?key)';
-const NAMED = new RegExp(`(set\\s+/p\\s+"?)?([\\w.-]*${WORD}[\\w-]*)["']?[ \\t]*[=:][ \\t]*["']?([^\\s"'<>]{8,})`, 'gi');
+// 이름의 앞 경계와 길이를 정하지 않으면 끊기지 않는 긴 줄에서 길이의 제곱으로 느려짐
+const NAMED = new RegExp(`(set\\s+/p\\s+"?)?((?<![\\w.-])[\\w.-]{0,80}${WORD}[\\w-]*)["']?[ \\t]*[=:][ \\t]*["']?([^\\s"'<>]{8,})`, 'gi');
 const OPTION = new RegExp(`\\s--?${WORD}[ \\t]+["']?([^\\s"'<>]{8,})`, 'gi'), CURL = /\bcurl\b[^\n]*\s(?:-u|--user)[ \t]+["']?[^\s:"']+:([^\s"'<>]{4,})/g;
 
 // 값의 글자가 아니라 값을 가져오는 곳

@@ -1,5 +1,5 @@
-// 명령 안에서 글자마다 어느 따옴표 안인지. 여러 줄 따옴표를 이어 보고, heredoc 과 here-string 의 본문은 따로 봄
-const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, HERESTRING = /@(["'])[ \t]*\n[\s\S]*?\n\1@|<#[\s\S]*?#>/g;
+// 명령 안에서 글자마다 어느 따옴표 안인지. 여러 줄 따옴표를 이어 보고, heredoc 과 here-string 의 본문과 $( ) 와 백틱 치환은 따로 봄
+const HEREDOC = /(?<!<)<<-?[ \t]*\\?(['"]?)([\w.-]+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, HERESTRING = /@(["'])[ \t]*\n[\s\S]*?\n\1@|<#[\s\S]*?#>/g;
 // 본문을 셸이 실행하는 heredoc 의 첫 줄
 const RUNS = /(?:^|[;&|(\s])(?:ssh|(?:ba|z)?sh)(?=\s)|\.sh\b/;
 
@@ -38,22 +38,64 @@ function step(state, c, prev, shell) {
   return c === (state === '#' ? '\n' : state[0]) ? '' : state;
 }
 
-// 돌려주는 것: 자리마다 '' | '"' | "'" | "'\"" | '#' | 'here'
-export function quoteStates(body, shell) {
-  const out = [], here = hereRanges(body, shell);
-  let state = '';
+// 치환($( ) 와 bash 의 백틱) 안은 따옴표 밖에서 새로 시작하고, 끝나면 바깥 따옴표로 돌아옴.
+// 작은따옴표 안의 글은 안쪽 셸이 읽으므로 그 안의 치환도 같은 방식으로 봄. base 가 그때의 "따옴표 밖"
+class Nest {
+  constructor(shell) { Object.assign(this, { shell, stack: [] }); }
+
+  get from() { return this.stack.at(-1)?.from ?? 0; }
+
+  leave() { return this.stack.pop().state; }
+
+  enter(state, close, from) {
+    this.stack.push({ state, close, from, depth: 0, base: state[0] === "'" ? "'" : '' });
+    return this.stack.at(-1).base;
+  }
+
+  // 치환을 열거나 닫는 글자면 새 상태, 아니면 null
+  turn(state, c, before, at) {
+    const top = this.stack.at(-1);
+    if (!ESCAPE[this.shell] || state === '#') return null;
+    if (c === '`' && this.shell === 'bash') return top?.close === c ? this.leave() : this.enter(state, c, at + 1);
+    if (c === '(' && before === '$') return this.enter(state, ')', at + 1);
+    if (!top || state !== top.base || top.close !== ')') return null;
+    if (c === ')' && top.depth === 0) return this.leave();
+    top.depth += { '(': 1, ')': -1 }[c] ?? 0;
+    return null;
+  }
+
+  // 작은따옴표가 닫히면 그 안에서 열린 치환도 끝남
+  shut() { while (this.stack.at(-1)?.base) this.stack.pop(); }
+
+  next(state, c, before, at) {
+    const turned = this.turn(state, c, before, at);
+    if (turned !== null) return turned;
+    const to = step(state, c, before, this.shell);
+    if (state[0] === "'" && !to) this.shut();
+    return to;
+  }
+}
+
+// 돌려주는 것: { states, froms }. states 는 자리마다 '' | '"' | "'" | "'\"" | '#' | 'here', froms 는 그 자리가 든 치환의 첫 자리(없으면 0)
+export function scan(body, shell) {
+  const states = [], froms = [], here = hereRanges(body, shell), nest = new Nest(shell);
+  let state = '', before = '';
+  const add = (s, from) => { states.push(s); froms.push(from); };
   for (let i = 0; i < body.length; i++) {
     const range = here.find(({ from, to }) => i >= from && i < to);
     if (range) {
-      const text = body.slice(i, range.to);
-      out.push(...(range.runs ? quoteStates(text, shell) : Array(text.length).fill('here')));
+      const inner = range.runs ? scan(body.slice(i, range.to), shell) : null;
+      for (let k = i; k < range.to; k++) add(inner ? inner.states[k - i] : 'here', inner ? inner.froms[k - i] + i : i);
       i = range.to - 1;
-      state = '';
+      state = before = '';
       continue;
     }
-    out[i] = state;
-    if (body[i] === ESCAPE[shell] && state[0] !== "'" && i + 1 < body.length) { out[++i] = state; continue; }
-    state = step(state, body[i], body[i - 1] ?? '', shell);
+    add(state, nest.from);
+    if (body[i] === ESCAPE[shell] && state[0] !== "'" && i + 1 < body.length) { i++; add(state, nest.from); before = ESCAPE[shell]; continue; }
+    state = nest.next(state, body[i], before, i);
+    before = body[i];
   }
-  return out;
+  return { states, froms };
 }
+
+export const quoteStates = (body, shell) => scan(body, shell).states;

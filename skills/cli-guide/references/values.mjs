@@ -1,7 +1,7 @@
 // 입력란 값: guide.json 의 inputs 를 읽고, 원고의 {{이름|바꾸기}} 를 자리 글자로 바꾸고, 값으로 풂
 import path from 'node:path';
 import vm from 'node:vm';
-import { esc, HERE, readText } from './common.mjs';
+import { esc, has, HERE, readText } from './common.mjs';
 
 export const KINDS_FILE = path.join(HERE, 'page', 'kinds.js');
 const box = vm.createContext({});
@@ -38,7 +38,7 @@ export function markRefs(src, report) {
 
 const FIELDS = ['label', 'value', 'kind', 'pattern', 'hint', 'sample', 'from', 'pair', 'pairNote'];
 
-const isInput = (all, k) => Object.hasOwn(all, k) && all[k] !== null && typeof all[k] === 'object';
+const isInput = (all, k) => has(all, k) && all[k] !== null && typeof all[k] === 'object';
 
 function readFrom(key, d, all) {
   const [, of, f = ''] = /^(\w+)(?:\|(\w+))?$/.exec(d.from) ?? [];
@@ -53,7 +53,7 @@ function specOf(d) {
 }
 
 function specFault(d) {
-  if (d.pattern === undefined) return Object.hasOwn(KINDS, d.kind) ? '' : `모르는 kind: ${d.kind}. ${Object.keys(KINDS).join(', ')} 만`;
+  if (d.pattern === undefined) return has(KINDS, d.kind) ? '' : `모르는 kind: ${d.kind}. ${Object.keys(KINDS).join(', ')} 만`;
   if (d.kind !== undefined) return 'kind 와 pattern 은 하나만';
   try { new RegExp(d.pattern); } catch { return `pattern 이 정규식이 아님: ${d.pattern}`; }
   if (typeof d.sample !== 'string') return 'pattern 을 쓰면 sample(맞는 값의 예) 필요';
@@ -111,12 +111,12 @@ export const defaults = (doc) => Object.fromEntries(Object.entries(doc.inputs).m
 // 몇 개만 준 값에 나머지 기본값을 채움. from 은 준 값을 따라감
 export function fill(doc, given) {
   const v = { ...defaults(doc), ...given };
-  for (const [k, d] of Object.entries(doc.inputs)) if (d.from && !Object.hasOwn(given, k)) v[k] = filter(v[d.from[0]], d.from[1]);
+  for (const [k, d] of Object.entries(doc.inputs)) if (d.from && !has(given, k)) v[k] = filter(v[d.from[0]], d.from[1]);
   return v;
 }
 
 export function expand(doc, text, vals = defaults(doc)) {
-  return text.replace(REF, (c) => { const r = refAt(doc, c); return Object.hasOwn(vals, r.key) ? filter(vals[r.key], r.f) : nameOf(r); });
+  return text.replace(REF, (c) => { const r = refAt(doc, c); return has(vals, r.key) ? filter(vals[r.key], r.f) : nameOf(r); });
 }
 
 const nameOf = (r) => `{{${r.key}${r.f && `|${r.f}`}}}`;

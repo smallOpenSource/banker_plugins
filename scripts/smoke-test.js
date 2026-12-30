@@ -3,7 +3,7 @@
 /*
  * S6 verification harness (no network). Run: `node scripts/smoke-test.js`.
  * npm pack -> install the tarball into a TEMP prefix + TEMP HOME (npm's cache and logs in the TEMP folder too) -> dry-run setup for both
- * targets -> assert planned actions match the manifest (84 skills + 2 command prompts, AGENTS.md
+ * targets -> assert planned actions match the manifest (85 skills + 2 command prompts, AGENTS.md
  * untouched, no writes). Exits non-zero on any failed assertion.
  */
 const fs = require('fs');
@@ -95,7 +95,7 @@ try {
   // the dry-run prints the package-relative source with the OS separator (skills\x on Windows): match on /
   const codexOut = bankerRun(['setup', '--codex', '--scope', 'project', '--dry-run'], { cwd: home, env }).replace(/\\/g, '/');
   const copies = (codexOut.match(/\[dry-run\] copy skills\//g) || []).length;
-  ok(copies === 84, `codex dry-run plans 84 skill copies (got ${copies})`);
+  ok(copies === 85, `codex dry-run plans 85 skill copies (got ${copies})`);
   const codexOnlyNames = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.filter((s) => s.target === 'codex-only').map((s) => s.name);
   const coCopies = (codexOut.match(/\[dry-run\] copy codex\/skills\//g) || []).length;
@@ -364,8 +364,8 @@ try {
   bankerRun(['setup', '--codex', '--scope', 'user'], { cwd: home2, env: env2 });
   const instDir = path.join(home2, '.codex', 'skills');
   const installed = fs.readdirSync(instDir).filter((d) => d.startsWith('banker-') && d !== 'banker-STALE');
-  const wantSkills = 84 + 2 + codexOnlyNames.length;
-  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 84 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
+  const wantSkills = 85 + 2 + codexOnlyNames.length;
+  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 85 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
   ok(['banker-setup', 'banker-front-qa', 'banker-graceful-pause'].every((d) => installed.includes(d)),
      'the commands and the codex-only skills are installed as Codex skills');
   ok(!installed.includes('banker-ultraqa'), 'the real codex install has no banker-ultraqa (claude-only; Codex keeps OMX $ultraqa)');
@@ -850,6 +850,7 @@ try {
       .map((n) => path.join('skills', 'setup-persona-feedback', 'scripts', `${n}.test.mjs`)),
     ...['cbv', 'common', 'docs', 'e2e', 'find-blender', 'media', 'parts', 'pour', 'run', 'test-kit']
       .map((n) => path.join('skills', 'codebase-video', 'references', `${n}.test.mjs`)),
+    ...['browser', 'docs', 'faults', 'guide', 'hl', 'run'].map((n) => path.join('skills', 'cli-guide', 'references', `${n}.test.mjs`)),
     ...['av', 'docs', 'kit', 'lab', 'page', 'whole'].map((n) => path.join('skills', 'video-build-guide', 'references', `${n}.test.mjs`)),
     ...['emg.test.mjs', 'test_emg.py', 'test_fake_blender.py', 'test_fake_hyper.py'].map((f) => path.join('skills', 'editable-motion-graphic', 'scripts', f)),
     path.join('skills', 'append_wiki', 'wiki.test.mjs'), path.join('scripts', 'test-fixtures', 'omc-wiki-cases.mjs'),

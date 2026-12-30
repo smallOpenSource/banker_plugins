@@ -1,7 +1,7 @@
 // 문서 폴더(guide.md, guide.json)를 읽어 하나로. 어긋남은 problems 에 모음
 import fs from 'node:fs';
 import path from 'node:path';
-import { Fail, readText } from './common.mjs';
+import { Fail, has, readText, TAKEN_IDS } from './common.mjs';
 import { nodes, parse } from './parse.mjs';
 import { markRefs, readInputs } from './values.mjs';
 
@@ -20,7 +20,18 @@ function readJson(file) {
 
 function idFault(json, report) {
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(json.id ?? '')) report('error', 'id', '영문 소문자, 숫자, - 만으로 64 글자까지. 결과 파일 이름이 됨');
+  if (TAKEN_IDS.includes(json.id)) report('error', 'id', `틀의 이름 그대로임: ${json.id}. 문서마다 다르게 정함. 같으면 다른 문서에 넣은 값이 이 문서의 명령에 들어가고 결과 파일을 서로 덮음`);
   for (const k of Object.keys(json)) if (!TOP.includes(k)) report('error', k, `모르는 항목. ${TOP.join(', ')} 만`);
+}
+
+// 이름만 .woff2 인 파일은 브라우저가 못 읽고 PC 글꼴로 보임
+function fontOf(dir, name, report) {
+  const file = fileOf(dir, name, 'font', '.woff2', report);
+  if (!file) return null;
+  const fd = fs.openSync(file, 'r'), head = Buffer.alloc(4);
+  try { fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
+  if (head.toString('latin1') !== 'wOF2') report('error', 'font', `woff2 글꼴이 아님: ${name}`);
+  return file;
 }
 
 function fileOf(dir, name, key, ext, report) {
@@ -44,19 +55,33 @@ function colorPlaces(doc, given, report) {
   const names = Object.keys(COLORS);
   for (const k of Object.keys(given)) if (!doc.places.some((p) => p.name === k)) report('error', `places.${k}`, 'guide.md 에 없는 자리');
   doc.places.forEach((p, i) => {
-    const c = Object.hasOwn(given, p.name) ? given[p.name] : names[i % names.length];
-    if (!Object.hasOwn(COLORS, c)) report('error', `places.${p.name}`, `모르는 색: ${c}. ${names.join(', ')} 만`);
+    const c = has(given, p.name) ? given[p.name] : names[i % names.length];
+    if (!has(COLORS, c)) report('error', `places.${p.name}`, `모르는 색: ${c}. ${names.join(', ')} 만`);
     Object.assign(p, { id: `p${i + 1}`, color: COLORS[c] ?? COLORS.navy });
     p.steps.forEach((s, n) => { s.id = `p${i + 1}-${n + 1}`; markItems(s); });
   });
 }
 
+// 원고와 순서도에 쓴 이름, 칸 머리의 [+이름], 쓰이는 입력란이 따라가거나(from) 짝으로 삼는(pair) 이름
+function usedKeys(doc) {
+  const used = new Set([...doc.refs.map((r) => r.key), ...[...nodes(doc)].flatMap(({ node }) => node.more ?? [])]);
+  for (const k of used) { const d = doc.inputs[k]; for (const by of [d?.from, d?.pair]) if (by) used.add(by[0]); }
+  return used;
+}
+
+// 빈칸을 넣어 적은 {{ 이름 }} 은 입력란이 되지 않고 그대로 남음. 다른 도구의 틀일 수 있어 알리기만 함
+function checkSpaced(doc, text, report) {
+  for (const m of text.matchAll(/\{\{\s*(\w+)\s*(?:\|\s*\w+\s*)?\}\}/g)) {
+    if (/\s/.test(m[0]) && has(doc.inputs, m[1])) report('warn', text.slice(0, m.index).split('\n').length, `입력란으로 안 봄: ${m[0]}. 입력란이면 빈칸을 빼고 ${m[0].replace(/\s/g, '')} 로 적음`);
+  }
+}
+
 function checkRefs(doc, report, js) {
-  const used = new Set(doc.refs.map((r) => r.key));
-  for (const r of doc.refs) if (!Object.hasOwn(doc.inputs, r.key)) report('error', r.line, `guide.json 의 inputs 에 없는 이름: {{${r.key}}}. 글자 그대로 쓰려면 {{!${r.key}}}`);
+  const used = doc.used = usedKeys(doc);
+  for (const r of doc.refs) if (!has(doc.inputs, r.key)) report('error', r.line, `guide.json 의 inputs 에 없는 이름: {{${r.key}}}. 글자 그대로 쓰려면 {{!${r.key}}}`);
   for (const { node } of nodes(doc)) {
     for (const k of node.more ?? []) {
-      if (!Object.hasOwn(doc.inputs, k)) report('error', node.line, `guide.json 의 inputs 에 없는 이름: +${k}`);
+      if (!has(doc.inputs, k)) report('error', node.line, `guide.json 의 inputs 에 없는 이름: +${k}`);
     }
   }
   for (const [k, d] of Object.entries(doc.inputs)) if (!used.has(k)) js('error', `inputs.${k}`, `원고와 순서도에서 안 쓰는 입력란: ${d.label}`);
@@ -92,9 +117,10 @@ export function readGuide(dir) {
   const doc = { dir, id: json.id, problems, refs, ...parse(lines.slice(0, total).join('\n'), md), flow: side.flow ?? null };
   doc.inputs = readInputs(json.inputs ?? {}, js);
   doc.icon = fileOf(dir, json.icon, 'icon', '.svg', js);
-  doc.font = fileOf(dir, json.font, 'font', '.woff2', js);
+  doc.font = fontOf(dir, json.font, js);
   colorPlaces(doc, side.places, js);
   checkRefs(doc, at, js);
+  checkSpaced(doc, lines.slice(0, total).join('\n'), at);
   doc.report = js;
   return doc;
 }

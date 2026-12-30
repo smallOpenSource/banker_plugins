@@ -5,8 +5,9 @@ import { checkGuide } from './check.mjs';
 import { Fail, MARK, readText, writeWhole } from './common.mjs';
 import { readGuide } from './guide.mjs';
 import { toHtml } from './html.mjs';
+import { nodes, textsOf } from './parse.mjs';
 import { bare, stepOf } from './prose.mjs';
-import { expand, markRefs } from './values.mjs';
+import { expand, keysIn, markRefs } from './values.mjs';
 
 const MINE = /<meta name="generator" content="cli-guide |<!-- cli-guide /;
 const SEEN = 4096;
@@ -34,6 +35,24 @@ function anchors(doc) {
 const HEAD = /^(`{3,})\S+.*?((?:\s*\[(?:\s*\+\w+)+\s*\])+)\s*$/;
 const INNER = /(\[[^\]]+\]\()#((?:[^()]|\([^()]*\))+)\)/g;
 
+const cell = (s) => s.replace(/\|/g, '\\|');
+const usedIn = (doc, k, { node }) => (node.more ?? []).includes(k) || keysIn(doc, [node.body ?? '', node.where ?? '', ...textsOf(node)].join('\n')).includes(k);
+
+function alongside(doc, d) {
+  const of = (x) => `"${doc.inputs[x[0]].label}"`;
+  return [d.from && `${of(d.from)} 에서 따라옴`, d.pair && `${of(d.pair)} 에 맞춰 바꿈`].filter(Boolean).join('. ');
+}
+
+// md 에는 입력란이 없어 어느 글자가 바꿀 값인지 안 보임. 무엇을 어느 단계에서 바꾸는지 표로 적음
+function valueRows(doc) {
+  const names = doc.places.flatMap((p) => p.steps.map((s) => s.name)), all = [...nodes(doc)];
+  const at = ({ place, step }) => (step ? (names.filter((n) => n === step.name).length > 1 ? `${place.name}/${step.name}` : step.name) : place?.name ?? '맨 앞');
+  const rows = Object.entries(doc.inputs).map(([k, d]) => [d.label, `\`${d.value}\``, [...new Set(all.filter((x) => usedIn(doc, k, x)).map((x) => expand(doc, bare(at(x)))))].join(', '), alongside(doc, d)]);
+  if (!rows.length) return [];
+  const table = [['바꿀 값', '지금 값', '값이 든 단계', '함께 볼 것'], ['---', '---', '---', '---'], ...rows].map((r) => `| ${r.map(cell).join(' | ')} |`);
+  return ['', '값을 바꾸면 적힌 단계의 명령과 정상 글을 모두 고침. `<이름>` 은 채워야 하는 값. HTML 판에서는 입력란 한 곳만 고침', '', ...table];
+}
+
 export function plainText(doc) {
   const { text } = markRefs(readText(path.join(doc.dir, 'guide.md')), () => {}), names = anchors(doc);
   let shut = '';
@@ -43,6 +62,7 @@ export function plainText(doc) {
     if (ticks) { shut = ticks; const m = HEAD.exec(s); return m ? s.trimEnd().slice(0, -m[2].length) : s; }
     return s.replace(INNER, (all, head, to) => { const step = stepOf(doc, to); return typeof step === 'string' ? all : `${head}#${names.get(step.id)})`; });
   });
+  lines.splice(lines.findIndex((s) => s.startsWith('# ')) + 1, 0, ...valueRows(doc));
   return `${expand(doc, lines.join('\n')).replace(/\n+$/, '')}\n\n<!-- ${MARK} -->\n`;
 }
 

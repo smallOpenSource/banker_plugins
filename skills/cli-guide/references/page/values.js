@@ -14,7 +14,6 @@ function wrong(i) { return i.getAttribute('aria-invalid') === 'true'; }
 function tell(i, t) { i.parentNode.querySelector('em').textContent = t; }
 function fault(i, t) { delete i.dataset.sick; i.setAttribute('aria-invalid', t ? 'true' : 'false'); tell(i, t); }
 function clear(k) { INP.forEach(function (i) { if (i.dataset.i === k) fault(i, ''); }); }
-function paired(k) { return Object.keys(VARS).filter(function (q) { return VARS[q].pair && VARS[q].pair[0] === k; }); }
 // 짝이 있는 값(예: 파일 이름과 해시). at 은 그 값을 넣을 때의 짝 값
 function pairNote(k) {
   var p = VARS[k].pair;
@@ -88,8 +87,6 @@ function load() {
 function put(o, k, v) { if (v === undefined) delete o[k]; else o[k] = v; }
 function accept(k, v) {
   var p = VARS[k].pair, same = !v || v === def(k);
-  // 짝을 처음 바꿀 때, 먼저 넣어 둔 값은 새 짝의 것으로 봄
-  if (!same && !changed(k)) paired(k).forEach(function (q) { if (has(own, q)) at[q] = v; });
   put(own, k, same ? undefined : v);
   if (p) put(at, k, v && changed(p[0]) ? get(p[0]) : undefined);
   clear(k);
@@ -149,9 +146,9 @@ function oldCopy(b, t) {
   b.focus({ preventScroll: true });
   flash(b, ok ? '복사됨' : '복사 실패');
 }
-// 틀린 값이나 안 채운 값이 있으면 복사하지 않고 그 입력란으로 감
+// 틀린 값이나 안 채운 값이 있으면 복사하지 않고 그 입력란으로 감. 같은 입력란이 다른 칸에서 틀린 채여도 막음
 function copy(b) {
-  var pre = b.closest('.cmd').querySelector('pre'), all = box(b), bad = all.filter(wrong)[0];
+  var pre = b.closest('.cmd').querySelector('pre'), all = box(b), bad = all.filter(wrong)[0] || INP.filter(function (i) { return wrong(i) && all.some(function (j) { return j.dataset.i === i.dataset.i; }); })[0];
   var empty = all.filter(function (i) { return blank(i.dataset.i) && pre.querySelector('[data-k="' + i.dataset.i + '"]'); })[0];
   if (bad || empty) { flash(b, bad ? '입력란 확인' : '값 입력 필요'); (bad || empty).focus(); return; }
   var t = pre.textContent;

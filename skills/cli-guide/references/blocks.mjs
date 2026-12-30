@@ -1,17 +1,19 @@
 // 문서의 명령을 글자 그대로 뽑음. 실제로 실행해 확인할 때 옮겨 적지 않으려고 씀
-import { Fail } from './common.mjs';
+import { Fail, has } from './common.mjs';
 import { readGuide } from './guide.mjs';
 import { nodes } from './parse.mjs';
 import { bare } from './prose.mjs';
+import { keyOf } from './record.mjs';
+import { extOf } from './script.mjs';
 import { expand, fault, fill, isBlank, keysIn } from './values.mjs';
 
 function given(doc, sets) {
   const out = {};
   for (const s of sets ?? []) {
     const [, k, v] = /^(\w+)=(.*)$/s.exec(s) ?? [];
-    if (!k || !Object.hasOwn(doc.inputs, k)) throw new Fail(2, `모르는 입력란: ${s}`, `이름=값. 이름은 ${Object.keys(doc.inputs).join(', ')}`);
+    if (!k || !has(doc.inputs, k)) throw new Fail(2, `모르는 입력란: ${s}`, `이름=값. 이름은 ${Object.keys(doc.inputs).join(', ')}`);
     const why = fault(doc.inputs[k].spec, v);
-    if (why) throw new Fail(2, `${k} 의 값이 틀림: ${why}`);
+    if (why) throw new Fail(2, `${k} 의 값이 틀림(받은 값 "${v}"): ${why}`);
     out[k] = v;
   }
   return out;
@@ -31,10 +33,11 @@ export function listBlocks(dir, { set, only }) {
   const doc = readGuide(dir), vals = fill(doc, given(doc, set)), out = [];
   if (doc.problems.some((p) => p.level === 'error')) throw new Fail(1, '원고에 고칠 것이 있음', 'check 로 목록을 보고 고침');
   followed(doc, vals);
+  const repos = Object.entries(doc.inputs).filter(([k, d]) => d.spec.kind === 'repo' && !isBlank(vals[k])).map(([k]) => vals[k]);
   for (const { place, step, node } of nodes(doc)) {
     if (node.t !== 'cmd' || node.shell === 'output') continue;
     const missing = keysIn(doc, node.body).filter((k) => isBlank(vals[k]));
-    out.push({ n: out.length + 1, line: node.line, place: nameOf(doc, place), step: nameOf(doc, step), shell: node.label, where: expand(doc, node.where, vals), missing, text: expand(doc, node.body, vals) });
+    out.push({ n: out.length + 1, line: node.line, place: nameOf(doc, place), step: nameOf(doc, step), lang: node.lang, ext: extOf(node.lang), shell: node.label, key: keyOf(doc, node), repos, where: expand(doc, node.where, vals), missing, text: expand(doc, node.body, vals) });
   }
   return only === undefined ? out : [pick(out, only)];
 }

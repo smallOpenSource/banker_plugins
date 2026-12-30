@@ -1,4 +1,6 @@
 // 원고(guide.md)를 읽음. 지원하지 않는 꼴은 넘기지 않고 줄 번호와 함께 알림
+import { has } from './common.mjs';
+
 export const SHELLS = {
   bash: ['bash', 'bash'], sh: ['bash', 'sh'], zsh: ['bash', 'zsh'], bat: ['cmd', 'cmd'], cmd: ['cmd', 'cmd'],
   powershell: ['powershell', 'PowerShell'], ps1: ['powershell', 'PowerShell'], pwsh: ['powershell', 'PowerShell'],
@@ -46,11 +48,12 @@ class Reader {
     this.i = end + 1;
     if (next >= 0) this.report('error', line + next + 1, `명령 칸 안에 ${ticks} 로 시작하는 줄이 있음. 앞의 칸을 닫지 않았거나, 닫는 줄 앞에 빈칸이 있음`);
     const more = /(?:\s*\[(?:\s*\+\w+)+\s*\])+$/.exec(rest);
-    if (!Object.hasOwn(SHELLS, lang)) { this.report('error', line, `명령 칸의 종류가 없거나 모르는 것: "${lang}". ${Object.keys(SHELLS).join(', ')} 만`); return; }
+    if (!has(SHELLS, lang)) { this.report('error', line, `명령 칸의 종류가 없거나 모르는 것: "${lang}". ${Object.keys(SHELLS).join(', ')} 만`); return; }
+    if (rest.includes('`')) this.report('error', line, '명령 칸 머리에는 ` 를 못 씀. md 에서 칸이 열리지 않아 뒤의 글이 모두 깨짐');
     if (!body.trim()) this.report('error', line, '빈 명령 칸');
     const [shell, label] = SHELLS[lang], where = rest.slice(0, more?.index).trim();
     if (where.includes('[+')) this.report('error', line, '보일 입력란은 칸 머리의 맨 끝에 [+이름] 으로 적음');
-    this.push({ t: 'cmd', line, shell, label, where, more: more?.[0].match(/\w+/g) ?? [], body });
+    this.push({ t: 'cmd', line, lang, shell, label, where, more: more?.[0].match(/\w+/g) ?? [], body });
   }
 
   table() {

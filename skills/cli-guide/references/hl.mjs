@@ -111,7 +111,7 @@ class Line {
   }
 }
 
-const HERE_DOC = { bash: /(?<!<)<<-?\s*(["']?)(\w+)\1/, powershell: /@(["'])$/ };
+const HERE_DOC = { bash: /(?<!<)<<-?\s*\\?(["']?)([\w.-]+)\1/, powershell: /@(["'])$/ };
 
 function closing(text, lang) {
   const m = HERE_DOC[lang]?.exec(text);
