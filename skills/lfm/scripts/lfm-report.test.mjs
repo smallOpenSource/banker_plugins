@@ -1389,6 +1389,47 @@ test("겹치는 관행 없음: 같은 일로 가린 짝이 있는 관점에는 �
   assert.doesNotMatch(claims.measuredGaps("## 공통 관행\n- 겹치는 관행 없음: 서로 다름\n", VIEW, rows, [], apart), /겹치는 관행 없음/, "관점을 적지 않은 줄");
 });
 
+// 2026-12-28 Windows 의 Claude Code 세션(272w): 손으로 쓴 줄이 정한 꼴이 아니라 그대로 나감. gh-ost 와 Stripe 의 글은 둘 다 결과를 견주라고 함. 까닭의 "원자적이지 않아" 는 받은 글에 없는데 모델 지식은 없음이라 함
+const OUTSIDE = "- 겹치는 관행 외: 작업 순서 외 관점은 겹치는 관행 없음. Danilo Sato 는 확장 단계를, Stripe 는 이중 쓰기와 백필과 읽기 전환을 말해 같은 일로 묶이지 않음. 이 둘의 확장 단계는 그룹 고유 관행에 둠";
+test("겹치는 것이 없다는 말은 꼴이 달라도 견준 만큼으로 바꿈. 두 번 바꿔도 같고, 겹치는 것을 말하지 않는 줄은 둠", () => {
+  const VIEW = ["작업 순서", "검토와 검증", "도구와 형식"], rows = [["GitHub", "검토와 검증"], ["GitHub", "검토와 검증"], ["Stripe", "검토와 검증"], ["GitHub", "도구와 형식"], ["Stripe", "작업 순서"], ["Danilo Sato", "작업 순서"]].map(([group, v]) => ({ group, views: [v] }));
+  const gaps = (line, shared) => claims.measuredGaps(`## 공통 관행\n${line}\n`, VIEW, rows, shared), said = (v, n) => `- 겹치는 관행 없음: ${v}, 표에 옮긴 구절끼리만 견줌(${n}). 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음\n`;
+  const want = `## 공통 관행\n${said("검토와 검증", "GitHub 2개, Stripe 1개")}`;
+  for (const line of [OUTSIDE, "겹치는 관행 없음: 검토와 검증, 둘이 다른 일을 말함", "없음. 두 그룹의 관행이 같은 이름으로 겹치지 않음.", "이번 조사에서 두 그룹 이상이 같은 관행을 같은 대목으로 말한 것은 없음. 그룹마다 관행이 다른 범위를 다룸."]) {
+    assert.equal(gaps(line, ["작업 순서"]), want, line);
+    assert.equal(claims.measuredGaps(want, VIEW, rows, ["작업 순서"]), want);
+  }
+  assert.equal(gaps(OUTSIDE, []), `## 공통 관행\n${said("작업 순서", "Stripe 1개, Danilo Sato 1개")}${said("검토와 검증", "GitHub 2개, Stripe 1개")}`);
+  for (const ok of ['반대 근거 칸은 위 공통 관행 줄에 대해 찾은 것이 없어 "찾지 못함" 이다. 전환 자체가 실패할 수 있다는 근거는 아래 실패 표에 적었다.', "CLI Guidelines: If possible, make arguments, flags and subcommands order-independent.", "- 두 그룹이 겹치는 관행은 위의 1건임"]) assert.equal(gaps(ok, ["작업 순서"]), `## 공통 관행\n${ok}\n`, ok);
+});
+
+test("모델 지식이 없다는 말은 견준 만큼으로 바꾸고 까닭을 적은 항목을 보임. 적은 것이 있으면 둠", () => {
+  const plan = [["M-1", "적용"], ["M-2", "조정"], ["M-3", "제외"]].map(([id, verdict]) => ({ id, verdict })), say = "따로 적은 것 없음. 적용 항목의 계획과 까닭은 받은 글에 있는 말인지 견주지 않아 모델 지식이 섞였을 수 있음";
+  for (const none of ["없음", "없음. 계획 적용 근거는 위에서 이번 실행 중 열어 읽은 1차 자료로 제한함.", "없음(모두 구절로 확인)"]) {
+    const once = claims.measuredKnown(`- 웹 검색: 됨\r\n- 모델 지식(미확인)으로만 아는 것: ${none}\r\n`, plan);
+    assert.equal(once, `- 웹 검색: 됨\r\n- 모델 지식(미확인)으로만 아는 것: ${say}(조정이나 제외의 까닭을 적은 항목: M-2, M-3)\r\n`);
+    assert.equal(claims.measuredKnown(once, plan), once);
+    assert.equal(claims.measuredKnown(once, plan.slice(0, 1)), `- 웹 검색: 됨\r\n- 모델 지식(미확인)으로만 아는 것: ${say}\r\n`, "항목이 바뀌면 따라 바뀜");
+  }
+  for (const own of ["- 모델 지식(미확인): 롤백 기간", "- 모델 지식(미확인): 없음. 다만 롤백 기간은 자료 없이 적음", "- 읽지 못한 1차 자료: 없음"]) assert.equal(claims.measuredKnown(own, plan), own);
+});
+
+test("정한 꼴이 아닌 줄과 모델 지식 없음을 돌려보내지 않고 고쳐 답과 파일에 씀. 다시 검사해도 같음", () => {
+  const steps = (text) => withPages(text, ({ dir, file, check }) => {
+    pairsIn(toPairs(dir, check).stdout).forEach((p) => more(dir, differ(p)));
+    const done = check(), told = JSON.parse(readFileSync(join(dir, "told.json"), "utf8")), kept = readFileSync(file, "utf8");
+    assert.equal(done.status, 0, done.stdout);
+    check();
+    assert.equal(readFileSync(file, "utf8"), kept);
+    return { kept, answer: sent(done.stdout), told };
+  }, TRIAL.pages);
+  const known = TRIAL.text.replace(/^## 한계\n/m, "## 한계\n- 모델 지식(미확인)으로만 아는 것: 없음\n"), usual = steps(known), hand = steps(known.replace(/^- 겹치는 관행 없음: /gm, "- 겹치는 관행 외: 겹치는 관행 없음, "));
+  assert.deepEqual(hand.told, usual.told, "돌려보낸 횟수가 늘지 않음");
+  assert.match(hand.kept, /^- 겹치는 관행 없음: 검토와 검증, 표에 옮긴 구절끼리만 견줌\(/m);
+  assert.doesNotMatch(hand.kept, /겹치는 관행 외/);
+  for (const t of [hand.kept, hand.answer]) assert.match(t, /^- 모델 지식\(미확인\)으로만 아는 것: 따로 적은 것 없음\. 적용 항목의 계획과 까닭은 [^\n]*섞였을 수 있음/m);
+});
+
 test("원문을 받지 못했어도 표의 구절끼리 견주고, 모두 다르거나 임시 폴더가 없으면 까닭만으로 지남", () => {
   withPages(TRIAL.text, ({ dir, check }) => {
     assert.match(check().stdout, /원문을 받음: /);

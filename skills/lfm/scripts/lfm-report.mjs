@@ -26,7 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LOST, SHEET, allWords, askedKind, authorsOf, barredIn, bodiesIn, citedIn, doersIn, fetchInto, hasBody, looked, lostNow, namesIn, namesakes, noteCut, noteForeign, noteLimits, noNewPairs, noteUnmatched, noteUnread, outLines, pageOf, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, sourcesOf, startAsking, takenOut, vanished } from './lfm-quotes.mjs';
 import { fetched } from './open-log.mjs';
-import { LEAKED, NAMESAKE, SAW_NONE, UNMOVED, falseSearch, foreignRows, foreignSay, knownClaims, knownSay, lackingClaims, lackingLeft, lackingSay, leakProblem, measuredGaps, measuredLimits, measuredOwn, ownerOf, ownerless, readClaims, readSay, searchClaim, unbacked, unmarked, unmarkedSay, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
+import { LEAKED, NAMESAKE, SAW_NONE, UNMOVED, falseSearch, foreignRows, foreignSay, knownClaims, knownSay, lackingClaims, lackingLeft, lackingSay, leakProblem, looseGaps, measuredGaps, measuredKnown, measuredLimits, measuredOwn, ownerOf, ownerless, readClaims, readSay, searchClaim, unbacked, unmarked, unmarkedSay, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
 import { otherWords } from './lfm-pairs.mjs';
 import { toText } from './page-text.mjs';
 import { NO_RESULTS, addressKey, isUnsaved, lfmCaller, lossOf, lossSay, openedPages, resultOf, searchesIn, seenAddresses, unsavedIn, withoutResults } from './web-log.mjs';
@@ -691,7 +691,7 @@ export function review(text, asked = [], { opened = () => [], searches = () => n
   const cut = (doc.sections.get('한계') ?? '').split('\n').filter((l) => l.startsWith(OUT) || /^\s*- *뺀 관행/.test(l)).join('\n');
   const seen = new Set(names.flatMap((n) => tables[n].rows.flatMap((r) => viewsOf(n, r).map((v) => `${plain(r['그룹'] ?? '')}|${v}`))));
   const common = commonProblems(tables['공통 관행'].rows);
-  const told = [...(doc.sections.get('공통 관행') ?? '').matchAll(/^- *겹치는 관행 없음 *: *(.+)$/gm)].map((m) => plain(m[1])), unmoved = (doc.sections.get('공통 관행') ?? '').split('\n').filter((l) => [UNMOVED, NAMESAKE].some((s) => l.startsWith(`- ${s}`))), overlap = overlapProblem([...told, ...unmoved], tables);
+  const told = [...(doc.sections.get('공통 관행') ?? '').matchAll(/^- *겹치는 관행 없음 *: *(.+)$/gm)].map((m) => plain(m[1])), unmoved = (doc.sections.get('공통 관행') ?? '').split('\n').filter((l) => [UNMOVED, NAMESAKE].some((s) => l.startsWith(`- ${s}`))), overlap = overlapProblem([...told, ...unmoved, ...looseGaps(doc.sections.get('공통 관행') ?? '')], tables);
   const problems = [
     !doc.title && '첫 줄이 "# 전문가 작업 방식: <분야>" 가 아님',
     !doc.premise && '"- 적용 대상 전제:" 줄이 없음',
@@ -1099,7 +1099,8 @@ ${list.map((c) => `- M-${c.at}: "${c.said}"`).join('\n')}
 // 겹치는 것이 없다는 말과 한 그룹에만 있다는 말을 견준 만큼으로 바꾼 글. same: 고유 관행에 같은 이름으로 남은 두 그룹의 줄. unlooked 가 없으면(짝을 찾아보지 않음) 고유 관행의 절은 그대로 둔다
 function asMeasured(text, tables, { apart, unlooked, ...pairs }, same) {
   const rows = evidenceRows(tables), groups = tables['고른 그룹'].rows.map((r) => plain(r['그룹'])), shared = rows.filter((r) => r.table === SHARED).flatMap((r) => r.views);
-  return text.split(/^(?=## )/m).map((p) => (inSection(p, SHARED) ? measuredGaps(p, VIEWS, rows, shared, apart, same) : inSection(p, OWN) && unlooked && tables[OWN].rows.length ? measuredOwn(p, { ...pairs, unlooked, same }) : inSection(p, '한계') ? measuredLimits(p, groups) : p)).join('');
+  const plan = tables[PLAN].rows.map((r) => ({ id: plain(r['번호']), verdict: plain(r['판정']) }));
+  return text.split(/^(?=## )/m).map((p) => (inSection(p, SHARED) ? measuredGaps(p, VIEWS, rows, shared, apart, same) : inSection(p, OWN) && unlooked && tables[OWN].rows.length ? measuredOwn(p, { ...pairs, unlooked, same }) : inSection(p, '한계') ? measuredKnown(measuredLimits(p, groups), plan) : p)).join('');
 }
 
 const inLimits = (text, change) => text.split(/^(?=## )/m).map((p) => (inSection(p, '한계') ? change(p) : p)).join('');

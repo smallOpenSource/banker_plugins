@@ -54,19 +54,23 @@ export const UNMOVED = '같은 일로 가렸으나 공통 관행 표로 옮기�
 export const NAMESAKE = '이름이 같은 고유 관행이 있음'; // 두 그룹의 줄이 같은 이름으로 고유 관행에 남은 관점에 적는 말
 const namesakeSay = ({ name, groups, verdict }) => `"${name}"(${groups.join(', ')}. ${verdict === '다름' ? '구절을 견주어 다른 일로 가림' : '같은 일인지 가리지 못함'})`;
 const NO_SHARED = new RegExp(`^- *(?:겹치는 관행 없음|${UNMOVED}|${NAMESAKE})`), AS_SEEN = ' (표에 옮긴 구절에서 본 것까지만임)';
+// 정한 꼴을 벗어나 겹치는 것이 없다고 한 줄. "- 겹치는 관행 외: 작업 순서 외 관점은 겹치는 관행 없음" 이 그대로 나간 결과가 있었다(272w). 관점을 가려 읽지 않고, 두 그룹 이상이 줄을 둔 관점마다 견준 만큼으로 바꾼다
+const LOOSE_GAP = /^(?!\s*\|)(?!.*반대 근거).*(?:겹치[^.|]*(?:없|않|못)|같은 (?:일|관행|대목)[^.|]*(?:없|않))/;
+export const looseGaps = (part) => part.split('\n').filter((l) => !NO_SHARED.test(l) && LOOSE_GAP.test(l));
 
 // "공통 관행" 절의 "겹치는 관행 없음" 줄들을 바꾼 글. views: 모든 관점, rows: 표의 줄 [{ group, views }], shared: 공통 관행이 있는 관점
 // same: 고유 관행에 같은 이름으로 남은 두 그룹 이상의 줄 [{ name, views, groups, verdict }]. 네 줄이 두 이름으로 남았는데 그 관점마다 겹치는 것이 없다고 한 결과가 있었다(270r)
 // apart: 같은 일로 가렸으나 표로 옮기지 못한 것 [{ name, views, groups }]. 그 관점은 겹치는 것이 없다고 하지 않는다. 한계에는 "두 그룹이 같은 일을 말한다고 적고" 라 하면서 겹치는 것이 없다고 한 결과가 있었다
 export function measuredGaps(part, views, rows, shared, apart = [], same = []) {
-  const lines = part.split('\n'), told = lines.filter((l) => NO_SHARED.test(l)), end = part.includes('\r\n') ? '\r' : '';
+  const loose = looseGaps(part), isGap = (l) => NO_SHARED.test(l) || loose.includes(l), lines = part.split('\n'), told = lines.filter(isGap), end = part.includes('\r\n') ? '\r' : '';
   if (!told.length) return part;
-  const heads = told.map((l) => l.replace(/^[^:：]*[:：]/, '').split(/[,.(]/)[0]), at = (list, v) => list.filter((p) => p.views.includes(v)), held = (v) => at(apart, v), twin = (v) => at(same, v), named = views.filter((v) => (heads.some((h) => h.includes(v)) || held(v).length || twin(v).length) && !shared.includes(v));
+  const met = (v) => loose.length > 0 && new Set(rows.filter((r) => r.views.includes(v)).map((r) => r.group)).size > 1;
+  const heads = told.filter((l) => !loose.includes(l)).map((l) => l.replace(/^[^:：]*[:：]/, '').split(/[,.(]/)[0]), at = (list, v) => list.filter((p) => p.views.includes(v)), held = (v) => at(apart, v), twin = (v) => at(same, v), named = views.filter((v) => (heads.some((h) => h.includes(v)) || met(v) || held(v).length || twin(v).length) && !shared.includes(v));
   const count = (v) => { const by = new Map(); for (const r of rows.filter((x) => !v || x.views.includes(v))) by.set(r.group, (by.get(r.group) ?? 0) + 1); return [...by].map(([g, n]) => `${g} ${n}개`).join(', ') || '없음'; };
   const unmoved = (v) => `- ${UNMOVED}: ${v}, ${[...new Set(held(v).map((p) => `"${p.name}"(${p.groups.join(', ')})`))].join('; ')}${end}`;
   const alike = (v) => `- ${NAMESAKE}: ${v}, ${twin(v).map(namesakeSay).join('; ')}${end}`;
   const line = (v) => (v && held(v).length ? unmoved(v) : v && twin(v).length ? alike(v) : `- 겹치는 관행 없음: ${v || '모든 관점'}, 표에 옮긴 구절끼리만 견줌(${count(v)}). 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음${end}`);
-  const said = named.length || shared.length ? named.map(line) : [line('')], from = lines.findIndex((l) => NO_SHARED.test(l)), rest = lines.filter((l) => !NO_SHARED.test(l));
+  const said = named.length || shared.length ? named.map(line) : [line('')], from = lines.findIndex(isGap), rest = lines.filter((l) => !isGap(l));
   return [...rest.slice(0, from), ...said, ...rest.slice(from)].join('\n');
 }
 
@@ -90,6 +94,15 @@ export function measuredLimits(part, groups) {
     const own = line.replace(/\s*대신 읽은 것은 "다른 글" ?이라고 적음\.?/, '');
     return /^\s*- /.test(own) && !/^- (?:검사에서 걸린|확인하지 못해 뺀|모델 지식|그룹 \d)/.test(own) && only.test(own) && !own.includes(AS_SEEN) ? own.replace(/(\r?)$/, (m) => AS_SEEN + m) : own;
   }).join('\n');
+}
+
+// "모델 지식(미확인)으로만 아는 것: 없음" 을 견준 만큼으로 바꾼 글. 받은 글에 없는 "이중 쓰기는 원자적이지 않아" 를 까닭으로 적고 없음이라 한 결과가 있었다(272w).
+// 까닭의 말이 글에 있는지는 기계가 가리지 못하므로 돌려보내지 않고 그렇다고 적는다. plan: 적용 항목 [{ id, verdict }]
+const NONE_KNOWN = /^(\s*- *모델 지식\(미확인\)(?:으로만 아는 것)?\s*[:：]\s*)(?:없음(?=\s*(?:[.,;(]|$))|따로 적은 것 없음\.)(?!.*(?:다만|단,|외에)).*?(\r?)$/;
+export function measuredKnown(part, plan) {
+  const ids = plan.filter((p) => p.verdict !== '적용').map((p) => p.id);
+  const say = `따로 적은 것 없음. 적용 항목의 계획과 까닭은 받은 글에 있는 말인지 견주지 않아 모델 지식이 섞였을 수 있음${ids.length ? `(조정이나 제외의 까닭을 적은 항목: ${ids.join(', ')})` : ''}`;
+  return plan.length ? part.split('\n').map((l) => l.replace(NONE_KNOWN, (_, head, end) => head + say + end)).join('\n') : part;
 }
 
 // ---------- 제 표나 기록과 어긋나는 한계 ----------
