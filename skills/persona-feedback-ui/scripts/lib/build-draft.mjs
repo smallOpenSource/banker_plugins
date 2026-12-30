@@ -8,10 +8,11 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises'; // rmSync ends Node 24 on Windows without a message when the path is not ASCII
 import { basename, join, win32 } from 'node:path';
 import { changedHere, leftOutLine, partialHere } from './changed-values.mjs';
+import { otherChange, otherLine } from './other-change.mjs';
 import { PREVIEWS, lookAt, toLook } from './look.mjs';
 import { exposures } from './names.mjs';
 import { badge, captionOf, compare, esc, frame, groupsOf, imagesIn, legendOf, list, newPage, opinionLine, pageProblems, pairProblems, partsOf, pieceOf, pngSize, row, table, tellProblems, textsIn, wordingTable } from './report-kit.mjs';
-import { PARTIAL, exampleAnswer, presentedHash, requireApproval, unsettled } from './checkpoint.mjs';
+import { APART, PARTIAL, exampleAnswer, presentedHash, requireApproval, unsettled } from './checkpoint.mjs';
 import { COUNTED, HELD, NOT_COUNTED, picksOf, recommendedOf, targetsOf } from './picks.mjs';
 import { PfError, assertInputUnchanged, beginPhase, finishPhase, goOn, hashInputs, hashPath, readJson, readRun, resolveRun, sha256, toCheckpointTwo, writeFileAtomic, writeJson } from './run-state.mjs';
 import { DOC_ITEM, NO_PREVIEW, checkRun, loadRun } from './schema.mjs';
@@ -32,7 +33,7 @@ function readMaterial(runDir) {
   const targets = targetsOf(decisions);
   const entryOf = (id, option) => previews.entries.find((e) => e.kind !== 'combined' && e.items[0] === id && e.option === option);
   const recommended = (id) => entryOf(id, targets.get(id).decision.pick);
-  return { run: readRun(runDir), plan: of('screen-plan.json'), docOf: of, items, decisions, previews, targets, entryOf, recommended, changed: changedHere(runDir, docs), partial: partialHere(runDir, docs), copy: of('copy.json').entries,
+  return { run: readRun(runDir), plan: of('screen-plan.json'), docOf: of, items, decisions, previews, targets, entryOf, recommended, changed: changedHere(runDir, docs), partial: partialHere(runDir, docs), apart: otherChange(docs), copy: of('copy.json').entries,
     opinions: new Map(of('opinions.json').opinions.map((o) => [o.id, o])), observations: new Map(of('opinions.json').userObservations.map((o) => [o.id, o])),
     // a visual item that is to be changed and has no picture of it
     missing: items.filter((x) => x.display.final === 'visual' && targets.get(x.id).defaultAction !== 'none' && (recommended(x.id)?.status ?? 'missing') === 'missing') };
@@ -56,6 +57,7 @@ function warningsOf(m) {
   return [
     ['시안 없음', '권고대로 승인해도 구현하지 않음. 항목 번호를 말하면 시안 없이 구현', m.missing.map((x) => `${link(x.id)} ${esc(x.title)}: ${missingReason(m, x.id)}`)],
     [PARTIAL, '권고대로 승인해도 아래 글자는 개선본에 없음', m.partial.map((p) => `${link(p.item)} ${esc(m.items.find((x) => x.id === p.item).title)}: ${esc(leftOutLine(p.words))}`)],
+    [APART, '어느 쪽이 그려졌는지 시안에서 확인한 뒤 답함', m.apart.map((x) => `${esc(x.id)} 안 ${esc(x.option)}(${x.items.map(link).join(', ')}): ${esc(otherLine(x))}`)],
     ['남은 충돌', '함께 적용하면 어긋난 곳이 남음', m.previews.conflicts.filter((x) => x.resolution === 'remaining').map((x) => `${x.items.map((id) => (id === DOC_ITEM ? '문서' : link(id))).join(', ')}: ${esc(x.why)}`)],
     ['조합 미점검', '모두 함께 적용한 모습을 확인하지 못한 곳', [...c.statesSkipped.map((s) => `상태 ${s.screen}:${esc(s.state)}`), ...c.probesSkipped.map((p) => `확인 조작 ${esc(p.id)}(${esc(p.reason)})`)]],
     ['모음 시안 없음', '함께 적용한 그림이 없어 항목별 시안만 보임', c.combinedOmitted.map((s) => `${s.screen}:${esc(s.state)}(${OMITTED[s.reason]})`)],

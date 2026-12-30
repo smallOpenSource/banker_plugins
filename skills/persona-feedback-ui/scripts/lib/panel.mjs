@@ -87,7 +87,7 @@ async function fetchPanel({ runDir, setup, io }) {
   const who = (lacks) => { const ids = panel.personas.filter(lacks).map((p) => p.id); return ids.length === panel.personas.length ? `모두(${ids.length}명)` : ids.join(', '); };
   const blank = who((p) => !p.summary.trim());
   const lacking = candidate.rule.assumptionFields.map((f) => [f, who((p) => !p.assumptions?.some((a) => a.field === f))]).filter(([, ids]) => ids).map(([f, ids]) => `\n  ${f}: ${ids}`);
-  const todo = [blank && `다음: 그 글로 panel.json 의 summary 를 채움. 빈 사람: ${blank}`, lacking.length && `다음: panel.json 의 assumptions 에 승인한 가정을 채움. 빠진 사람${lacking.join('')}`].filter(Boolean);
+  const todo = [blank && `다음: 요약 에이전트(references/opinions.md)가 그 글을 읽고 agents/summary-<번호>.json 에 씀. panel.json 은 에이전트가 고치지 않고, 세션이 그 파일의 summary 를 글자 그대로 panel.json 의 summary 로 옮김. 빈 사람: ${blank}`, lacking.length && `다음: agents/summary-<번호>.json 의 assumptions 를 panel.json 의 assumptions 로 옮겨 승인한 가정을 채움. 빠진 사람${lacking.join('')}`].filter(Boolean);
   if (todo.length) return later(['이름을 바꾼 글: private/replaced/', ...todo].join('\n'));
   const problems = [...validate('panel', panel).map((p) => `panel.json ${p}`), ...exposures(runDir, ['panel.json', 'private/replaced'])];
   if (problems.length) refuse(problems);

@@ -26,6 +26,7 @@ import { findSetup, runSetup } from './find-setup.mjs';
 import { madeLines } from './agent-files.mjs';
 import { PREVIEWS, SHOTS, lookAt, toLook, unlooked } from './look.mjs';
 import { exposures } from './names.mjs';
+import { otherAsked, otherChange, otherLine } from './other-change.mjs';
 import { COUNTED, HELD, NOT_COUNTED, numberedAnswer, picksOf, pointsAt, recommendedOf, targetsOf } from './picks.mjs';
 import { ASSUMPTION, occupationName, originName } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, filledIn, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
@@ -502,8 +503,8 @@ export function unsettled(runDir) {
   const texts = openTexts(runDir);
   if (texts.length) return texts;
   // what the user saw already is not sent back
-  const counted = readRun(runDir).checkpoints.some((c) => c.n === 2) ? [] : countedVoices(loadRun(runDir));
-  return counted.length ? counted.map((l) => `${l}. 고친 뒤 items check, wording extract 부터 다시 실행`) : oldPreviews(runDir);
+  const docs = loadRun(runDir), wrong = [...(readRun(runDir).checkpoints.some((c) => c.n === 2) ? [] : countedVoices(docs)), ...otherAsked(runDir, docs)];
+  return wrong.length ? wrong.map((l) => `${l}. 고친 뒤 items check, wording extract 부터 다시 실행`) : oldPreviews(runDir);
 }
 
 const PROPOSAL = ['screen-plan.json', 'items.json', 'decisions-2.json', 'copy.json', 'previews.json', 'opinions.json', 'checkpoint-2/manifest.json'];
@@ -617,7 +618,7 @@ const TIMES = ['승인 뒤에 걸리는 시간. 전체 실행 네 번에서 잰 
 
 const WORDINGS = 8;
 /** A picture had one of the two things that its item asks for. The session said so once, and not when it sent the text again. */
-export const PARTIAL = '고침의 일부만 담은 시안';
+export const PARTIAL = '고침의 일부만 담은 시안', APART = '권고 안의 글이 항목의 고침과 다름';
 const OPENED = { browser: '기본 브라우저로 열었음', 'path-only': '제시본을 브라우저로 열지 못해 그림을 보여 드리지 못했습니다. 위 파일을 직접 열어 보신 뒤 답해 주십시오. 다른 PC 에서 보시려면 checkpoint-2 폴더를 통째로 옮기시면 됩니다', 'not-tried': '아직 열지 않음. draft open 을 실행해 보인 뒤 답을 받음' };
 function summaryTwo(runDir, look, noLook) {
   const { items } = readable(runDir, 'items.json'), { decisions } = readable(runDir, 'decisions-2.json'), previews = readable(runDir, 'previews.json'), { opened } = readable(runDir, 'checkpoint-2/manifest.json');
@@ -633,6 +634,7 @@ function summaryTwo(runDir, look, noLook) {
   const held = (reason) => items.filter((x) => targets.get(x.id).holdReason === reason);
   list('시안 없음', held('no-preview').map((x) => `${x.id} ${x.title}(${NO_PREVIEW[previews.entries.find((e) => e.kind !== 'combined' && e.items[0] === x.id && e.status === 'missing')?.missingReason] ?? '사유 없음'})`));
   list(PARTIAL, partialHere(runDir).map((p) => `${p.item} ${items.find((x) => x.id === p.item).title}: ${leftOutLine(p.words)}`));
+  list(APART, otherChange(loadRun(runDir)).map((x) => `${x.id} 안 ${x.option}(${x.items.join(', ')}): ${otherLine(x)}`));
   list('남은 충돌', previews.conflicts.filter((x) => x.resolution === 'remaining').map((x) => `${x.items.map((id) => (id === DOC_ITEM ? '문서' : id)).join(', ')}: ${x.why}`));
   list('조합 미점검', [...c.statesSkipped.map((s) => `상태 ${s.screen}:${s.state}`), ...c.probesSkipped.map((p) => `확인 조작 ${p.id}(${p.reason})`)]);
   list('모음 시안 없음', c.combinedOmitted.map((s) => `${s.screen}:${s.state}(${s.reason === 'limit' ? '상한' : '재생하지 못함'})`));

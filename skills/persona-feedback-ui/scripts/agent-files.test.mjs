@@ -146,7 +146,7 @@ test('the numbers for the user are counted: one agent for 25 people, 14 opinions
   assert.equal(lines[0], '의견 25건, 의견 파일 5개, 쓴 하위 에이전트 1개. 한 에이전트가 25명의 의견을 씀(정한 것은 5명씩)');
   assert.deepEqual(lines.slice(1, 3), ['항목의 근거가 된 의견 14건, 지적했으나 항목으로 만들지 않은 의견 1건, 지적 없음 10건', '  항목으로 만들지 않음: O17(화면에서 확인한 의견), S01 화면 조사에서 본 것. 그림에는 2층으로 보임']);
   assert.deepEqual(lines.slice(3, 5), ['승인하면 바뀌는 기존 값 1곳', '  S01-3 글자 "저장" 대신 "메모 저장"']);
-  assert.equal(lines[5], '합성 인물의 이름: 하위 에이전트 없이 세션이 찾음. 요약: 25명 가운데 25명의 글이 하위 에이전트가 쓴 파일에 없음. 세션이 만든 글임');
+  assert.equal(lines[5], '합성 인물의 이름: 하위 에이전트 없이 세션이 찾음. 요약: 25명 가운데 25명의 글은 누가 썼는지 확인하지 못함(agents/ 의 파일에 같은 글이 없음)');
   assert.equal(lines.length, 6);
 });
 

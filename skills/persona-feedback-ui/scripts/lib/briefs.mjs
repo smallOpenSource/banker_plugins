@@ -120,13 +120,15 @@ export const slideLines = ({ now, head, body, result, changed, texts }) => [`장
   `결과 표시: ${result || '없음'}`, ...(changed.length ? changed.map((c) => `바뀐 값: ${c}`) : ['바뀐 값: 변경 묶음에서 찾은 것이 없음']),
   ...(texts ? [`상자 안 글자: ${[['현재 화면', texts.cur], ['개선 화면', texts.aft]].map(([name, list]) => `${name}에만 ${list.length ? quoted(list) : '있는 것은 없음'}`).join('. ')}`] : [])];
 
+/** What the slide has to answer. A title spoke of the field beside the button that the opinion was about, and nobody saw it. */
+const aboutOf = (o) => (o ? [`- 의견: ${said(o.text)}`, ...(o.selector ? [`- 의견이 가리킨 요소: ${o.objectLabel ? `${o.objectLabel}(\`${o.selector}\`)` : `\`${o.selector}\``}`] : [])] : []);
 /** `file` is the record of the screen and `rows` its rows that wait for an answer. */
 export function slideBrief(runDir, screen, { file, rows }) {
   const { slides } = read(runDir, `briefing/${screen}.json`), { opinions } = read(runDir, 'opinions.json'), out = join(runDir, briefOf(`slides-${screen}`));
-  const opinionOf = (r) => opinions.find((o) => o.id === slides[Number(/(\d+)번째/.exec(r.id)[1]) - 1].opinion)?.text, picture = (name, p) => `- ${name}: ${p ? join(runDir, p.file) : '없음'}`;
+  const opinionOf = (r) => opinions.find((o) => o.id === slides[Number(/(\d+)번째/.exec(r.id)[1]) - 1].opinion), picture = (name, p) => `- ${name}: ${p ? join(runDir, p.file) : '없음'}`;
   writeFileAtomic(out, ['# 장 검토 에이전트가 할 일', '', `아래 장마다 그림을 열어 보고 ${join(runDir, file)} 의 같은 \`id\` 줄에 \`saw\`, \`fits\`, \`fix\` 를 적는다. 다른 칸과 다른 파일은 고치지 않는다.`, '',
     '## 규칙', '', sectionOf('briefing.md', '## 검토 에이전트', '- 할 일'), '', '## 장', '',
-    ...rows.flatMap((r) => [`### ${r.id}`, '', picture('현재 화면', r.cur), picture('개선 화면', r.aft), ...(opinionOf(r) ? [`- 의견: ${said(opinionOf(r))}`] : []), ...(r.slide ? slideLines(r.slide).map((l) => `- ${l}`) : []), ''])].join('\n'));
+    ...rows.flatMap((r) => [`### ${r.id}`, '', picture('현재 화면', r.cur), picture('개선 화면', r.aft), ...aboutOf(opinionOf(r)), ...(r.slide ? slideLines(r.slide).map((l) => `- ${l}`) : []), ''])].join('\n'));
   return out;
 }
 

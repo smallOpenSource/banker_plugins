@@ -12,7 +12,7 @@ import { withBrowser } from './lib/browser-adapter.mjs';
 import { commands, draftProblems, openerFor } from './lib/build-draft.mjs';
 import { exampleAnswer } from './lib/checkpoint.mjs';
 import { compare, frame, newPage, numberPlaces, occupationName, row, table, textsIn } from './lib/report-kit.mjs';
-import { PF, createRun, readJson, readRun, sha256, updateRun } from './lib/run-state.mjs';
+import { PF, createRun, readJson, readRun, sha256, updateRun, writeJson } from './lib/run-state.mjs';
 import { validate } from './lib/schema.mjs';
 import { serve } from './lib/static-server.mjs';
 import { decodePng } from './png.mjs';
@@ -64,6 +64,13 @@ test('a picture that holds only a part of what its item says is told at the top,
   await openDraft(dir);
   await ok(answer(dir, 2, { answer: 'approved' }));
   assert.deepEqual(draftProblems(dir, html), []);
+});
+test('an option that still tells of another change than its item is told at the top of the draft', async (t) => {
+  const dir = draftRun(t, (f) => { const d = f['decisions-2.json'].decisions[2]; d.options.find((o) => o.id === d.pick).text = '확인 단추 앞에 "빨강" 을 붙임'; });
+  assert.match((await pf(dir, 'draft', 'build')).err, /D03 의 권고 안 A 이 S01-3 의 고침과 다른 변경을 말함/);
+  writeJson(join(dir, 'agents/asked-again.json'), { D03: ['1', '2', '3'] }); // three other forms went back before
+  await ok(pf(dir, 'draft', 'build'));
+  assert.match(between(draftOf(dir), 'data-list="권고 안의 글이 항목의 고침과 다름"', '</div>'), /1건.*D03 안 A\(<a href="#item-S01-3">S01-3<\/a>\): 안의 글에만 있는 말 &quot;빨강&quot;/);
 });
 test('a title with an entity reads in the draft as it does in the browser', async (t) => {
   const dir = draftRun(t), cwd = mkdtempSync(join(tmpdir(), 'pf-title-'));
