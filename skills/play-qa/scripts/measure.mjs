@@ -278,7 +278,7 @@ export function remains(whole, go, later, { next, others, before, owner, board }
 }
 /** 덩어리들(seen[i])에서 보이지 않게 된 b 가 정말 사라진 장. { frame, b, step } b 는 마지막으로 보인 것. 아직 보이거나 자리만 옮겼거나(strode) remains 이면 null */
 export function goneAt(b, step, i, before, { seen, frames, board, homes }) {
-  const owner = homes.some((h) => colorGap(h.under, 0, b.color, 0) <= 40), reach = Math.max(frames[0].width, frames[0].height) * 0.25;
+  const owner = homes.some((h) => colorGap(h.under, 0, b.color, 0) <= 40), reach = Math.max(board.w, board.h) * 0.25;
   for (let at = b, go = step, k = i + 1; k < Math.min(seen.length, i + 5); k++) {
     const { whole, later } = sameColor(at, frames[k - 1], frames[k]), o = later.find((v) => follows(whole, go, v, seen[k - 1].filter((a) => !overlap(a, whole) && colorGap(a.color, 0, b.color, 0) <= 60)));
     if (!o) return later.some((v) => strode(whole, go, v, blobsOf(frames[k - 1], b.color), reach)) || remains(whole, go, later, { next: frames[k], others: seen[k], before, owner, board }) ? null : { frame: k, b: at, step: go };

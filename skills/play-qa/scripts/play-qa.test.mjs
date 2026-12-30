@@ -91,6 +91,9 @@ test("이어 찍은 그림: 장 사이가 고르지 않아 조작하던 것이 �
   const stars = (i) => Array.from({ length: 8 }, (v, k) => i - k * 3).filter((age) => age >= 0 && age < 10).map((age) => [70, 22 + age * 18, 10, 10, GOLD]);
   const caught = Array.from({ length: 24 }, (v, i) => picture([[60, 200, 110, 10, i >= 10 && i % 3 === 1 ? GOLD : BLUE], ...stars(i)]));
   assert.deepEqual(touched(caught).map(([frame]) => frame), [10, 13, 16, 19, 22], "받힌 별은 모두 짚음");
+  // 넓은 화면의 작은 놀이판(160x200): 받힌 별이 90 화소 위에서 바로 다시 나옴. 옮겨 간 것으로 볼 거리는 화면이 아니라 놀이판에 견줌
+  const again = Array.from({ length: 24 }, (v, i) => picture([[130, 20, 160, 200, [60, 70, 90]], [150, 200, 110, 10, i && i % 6 === 0 ? GOLD : BLUE], [170, 94 + (i % 6) * 18, 10, 10, GOLD]], 420, 240));
+  assert.deepEqual(touched(again).map(([frame]) => frame), [6, 12, 18], "받힌 별이 다시 나온 별로 옮겨 갔다고 함");
 });
 
 test("점수 자리를 잘못 짚은 것: 별이 지나갈 뿐인 자리는 빈 자리이고, 닿은 때에 바뀌어 남은 자리를 찾아 줌", () => {
