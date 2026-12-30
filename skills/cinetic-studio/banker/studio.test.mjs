@@ -389,6 +389,28 @@ test("모음 그림에는 번호 띠가 붙고, 숫자 열 개의 모양이 모�
   assert.equal(new Set(rows).size, 10);
 });
 
+test("canvas_movie.py 는 Windows 에서 --channel 을 거절하고 다른 OS 에서는 받는다", (t) => {
+  if (!needPython(t, PY)) return;
+  // 꾸러미 없이 돌도록 numpy 와 stage 는 빈 모듈로, OS 는 표준 모듈을 부른 뒤에 바꿔 끼운다. 거절하지 않으면 없는 HTML 파일에서 멈춘다
+  const code = `
+import argparse, pathlib, runpy, shutil, sys, types, urllib.parse
+sys.modules["numpy"], sys.modules["stage"] = types.ModuleType("numpy"), types.ModuleType("stage")
+script, sys.platform = sys.argv[1], sys.argv[2]
+sys.argv = [script, "none.html", "--still", "out.png", *sys.argv[3:]]
+runpy.run_path(script, run_name="__main__")
+`;
+  const run = (...args) => {
+    const r = spawnSync(PY.bin, ["-B", "-X", "utf8", "-c", code, join(HERE, "..", "scripts", "canvas_movie.py"), ...args], { encoding: "utf8", timeout: 60000, windowsHide: true, cwd: tmpdir() });
+    return { code: r.status, out: r.stdout + r.stderr };
+  };
+  has(run("win32", "--channel", "chrome"), 2, "Chrome can lock your account");
+  for (const args of [["win32"], ["linux", "--channel", "chrome"], ["darwin", "--channel", "chrome"]]) {
+    const r = run(...args);
+    has(r, 2, "none.html");
+    assert.ok(!r.out.includes("lock your account"), r.out);
+  }
+});
+
 test("옛 파이썬 3.6 도 studio.py 를 읽어 판이 낮다고 말할 수 있다", (t) => {
   if (!needPython(t, PY)) return;
   const r = spawnSync(PY.bin, ["-B", "-X", "utf8", "-c", "import ast, sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), feature_version=(3, 6))", join(HERE, "studio.py")], { encoding: "utf8" });

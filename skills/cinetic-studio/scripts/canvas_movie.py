@@ -6,6 +6,7 @@ ready?, cuts? }. Render mode sets ?cinetic=render. No screen or sound recording.
 
 import argparse
 import base64
+import sys
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
@@ -263,6 +264,9 @@ def main():
     args = parser.parse_args()
     if args.frame is not None and not args.still:
         parser.error("--frame requires --still")
+    if args.channel and sys.platform == "win32":
+        # Chrome's os_password_blank test signs in with an empty password on a new profile.
+        parser.error("On Windows use Playwright's own Chromium. Chrome can lock your account.")
     try:
         root, url = source(args.html, args.study)
         from playwright.sync_api import Error, sync_playwright

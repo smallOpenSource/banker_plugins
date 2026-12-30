@@ -149,7 +149,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | 자리 | 알아 둘 것 |
 |---|---|
 | 캔버스 뽑기 `canvas_movie.py` | 자기가 만든 HTML 만, 필요한 파일만 든 전용 폴더에서 뽑는다. 그 폴더의 파일은 페이지가 읽을 수 있다. 페이지의 요청과 WebSocket 은 막혀 있으나 WebRTC 의 TURN(TCP) 연결은 막히지 않으므로 남이 준 HTML 은 뽑지 않는다. 페이지는 `window.cinetic = {canvas, fps, frames, cuts, ready, draw}` 를 내야 하고 `frames` 는 꼭 정수로 준다 |
-| 캔버스 뽑기의 브라우저 | Playwright 의 판과 브라우저의 판이 짝이 맞아야 한다. 확인한 판은 1.64.1 이다. 이미 깔린 Chrome 은 macOS 와 Linux 에서 `--channel chrome` 으로 쓴다. Windows 에서는 `--channel` 을 주지 않는다. Chrome 이 새 프로필마다 빈 암호로 로그온해 봐 사용자의 계정이 잠길 수 있다. 브라우저 내려받기(`<파이썬> -m playwright install chromium`)는 사용자가 허락한 뒤에만 한다 |
+| 캔버스 뽑기의 브라우저 | Playwright 의 판과 브라우저의 판이 짝이 맞아야 한다. 확인한 판은 1.64.1 이다. 이미 깔린 Chrome 은 macOS 와 Linux 에서 `--channel chrome` 으로 쓴다. Windows 에서는 `--channel` 을 거절하므로 Playwright 의 Chromium 을 쓴다. Chrome 이 새 프로필마다 빈 암호로 로그온해 봐 사용자의 계정이 잠길 수 있다. 브라우저 내려받기(`<파이썬> -m playwright install chromium`)는 사용자가 허락한 뒤에만 한다 |
 | `sound.py verify` | 파일의 해시만 견준다. 이용 허락을 확인한 것이 아니다 |
 | 시각 | 초로 계산하고 편집점은 정수 장 번호로 고정한다 |
 | 끝 | 상표를 가운데에 두고 1~1.5초 멈춘다. `check` 는 2초가 넘는 멈춤만 묻는다 |
