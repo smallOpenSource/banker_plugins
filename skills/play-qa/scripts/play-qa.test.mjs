@@ -81,6 +81,18 @@ test("이어 찍은 그림: 받침이 비켜 간 자리를 지나는 별, 놀이
   for (const flash of [true, false]) assert.deepEqual(touched(caught(flash)).map((e) => [e.frame, Math.round(e.x)]), [[10, 170]], `옮겨 간 받침에 받힘, 번쩍임 ${flash}`);
 });
 
+// 2026-12-30 GitHub 의 느린 arm64 Mac: 동전에 닿을 수 없는 게임에서, 조금 갔다가 다음 장에 멀리 간 상자를 닿아 사라진 것으로 짚음(30번, 38번 장)
+test("이어 찍은 그림: 장 사이가 고르지 않아 조작하던 것이 갑자기 멀리 간 것은 닿아 사라진 것이 아님. 뒤따라오는 별이 있어도 받힌 별은 짚음", () => {
+  const touched = (frames) => happenings(frames, { x: 0, y: 0, w: 10, h: 10 }).filter((e) => e.touch).map((e) => [e.frame, Math.round(e.x)]);
+  const steps = [4, 20, 28, 28, 4, 20, 28, -28, -28, -4, -20, -28, -28, 4, 20, 28, 28, 4, 20], xs = steps.reduce((all, s) => [...all, all[all.length - 1] + s], [30]);
+  const box = (i) => [xs[Math.min(i, xs.length - 1)], 190, 14, 14, BLUE], coins = [40, 180].map((x) => [x, 40, 8, 8, GOLD]);
+  assert.deepEqual(touched(xs.map((x, i) => picture([box(i), ...coins]))), [], "움직이는 것이 상자뿐인데 상자가 저와 닿았다고 함");
+  // 별 셋이 54 화소 사이로 한 줄로 떨어지고, 받침에 닿은 것만 사라짐. 뒤따라온 별을 받힌 별이 옮겨 간 것으로 보지 않음
+  const stars = (i) => Array.from({ length: 8 }, (v, k) => i - k * 3).filter((age) => age >= 0 && age < 10).map((age) => [70, 22 + age * 18, 10, 10, GOLD]);
+  const caught = Array.from({ length: 24 }, (v, i) => picture([[60, 200, 110, 10, i >= 10 && i % 3 === 1 ? GOLD : BLUE], ...stars(i)]));
+  assert.deepEqual(touched(caught).map(([frame]) => frame), [10, 13, 16, 19, 22], "받힌 별은 모두 짚음");
+});
+
 test("점수 자리를 잘못 짚은 것: 별이 지나갈 뿐인 자리는 빈 자리이고, 닿은 때에 바뀌어 남은 자리를 찾아 줌", () => {
   const blankAt = (n) => readings(Array.from({ length: 20 }, (x, i) => picture(i >= 6 && i < 6 + n ? [[30, 4, 12, 12, GOLD]] : [], 80, 30))).blank;
   assert.deepEqual([blankAt(2), blankAt(14)], [true, false], "잠깐 지나간 것은 글자가 아님");

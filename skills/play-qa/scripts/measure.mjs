@@ -234,6 +234,12 @@ export function reaches(b, step, o) {
   const x = step.x * 1.5, y = step.y * 1.5, t = Math.max(0, Math.min(1, ((o.x - b.x) * x + (o.y - b.y) * y) / (x * x + y * y)));
   return Math.hypot(b.x + x * t - o.x, b.y + y * t - o.y) <= b.r + o.r + 2;
 }
+/** o 가 앞 장의 b 가 가던 줄 위에서 자리만 옮긴 것인지. 색은 같고(부르는 쪽이 고름) 크기도 거의 같으며 reach 안에 있음. 화면이 띄엄띄엄 찍히면 조작하던 것이 follows 보다 멀리 감. was(앞 장의 같은 색 덩어리)에 o 와 더 가까운 다른 것이 있으면 그것이 온 것 */
+export function strode(b, step, o, was, reach) {
+  const same = (a) => a.n / o.n > 0.75 && a.n / o.n < 1.33, dx = o.x - b.x, dy = o.y - b.y, far = Math.hypot(dx, dy);
+  if (!same(b) || far > reach || Math.abs(dx * step.y - dy * step.x) / Math.hypot(step.x, step.y) > b.r) return false;
+  return !was.some((a) => a !== b && same(a) && Math.hypot(a.x - o.x, a.y - o.y) < far);
+}
 /** b 가 o 를 이미 지나 멀어지는 중인지. 받침을 놓치고 아래로 나가는 것 */
 export function passed(b, step, o) { return ((o.x - b.x) * step.x + (o.y - b.y) * step.y) / Math.hypot(step.x, step.y) < -b.r; }
 export function overlap(a, b) { return Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r; }
@@ -270,12 +276,12 @@ export function remains(whole, go, later, { next, others, before, owner, board }
   const recolored = others.filter((v) => !v.bare).concat(blobsOf(next, before)).some((v) => size(v) && follows(whole, go, { ...v, still: false }, []));
   return recolored || (owner && later.some(size)) || later.some((v) => cut(v) && reaches(whole, go, v) && !passed(whole, go, v));
 }
-/** 덩어리들(seen[i])에서 보이지 않게 된 b 가 정말 사라진 장. { frame, b, step } b 는 마지막으로 보인 것. 아직 보이거나 remains 이면 null */
+/** 덩어리들(seen[i])에서 보이지 않게 된 b 가 정말 사라진 장. { frame, b, step } b 는 마지막으로 보인 것. 아직 보이거나 자리만 옮겼거나(strode) remains 이면 null */
 export function goneAt(b, step, i, before, { seen, frames, board, homes }) {
-  const owner = homes.some((h) => colorGap(h.under, 0, b.color, 0) <= 40);
+  const owner = homes.some((h) => colorGap(h.under, 0, b.color, 0) <= 40), reach = Math.max(frames[0].width, frames[0].height) * 0.25;
   for (let at = b, go = step, k = i + 1; k < Math.min(seen.length, i + 5); k++) {
     const { whole, later } = sameColor(at, frames[k - 1], frames[k]), o = later.find((v) => follows(whole, go, v, seen[k - 1].filter((a) => !overlap(a, whole) && colorGap(a.color, 0, b.color, 0) <= 60)));
-    if (!o) return remains(whole, go, later, { next: frames[k], others: seen[k], before, owner, board }) ? null : { frame: k, b: at, step: go };
+    if (!o) return later.some((v) => strode(whole, go, v, blobsOf(frames[k - 1], b.color), reach)) || remains(whole, go, later, { next: frames[k], others: seen[k], before, owner, board }) ? null : { frame: k, b: at, step: go };
     if (seen[k].some((v) => !v.still && alike(v, o) && kin(v, o) && overlap(v, o))) return null; // 다음 장부터 다시 따로 보임
     go = { x: o.x - whole.x, y: o.y - whole.y };
     at = o;
