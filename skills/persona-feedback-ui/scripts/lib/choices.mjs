@@ -8,8 +8,17 @@
 //                                          [{ selector, name, left, count }]: without what coverage.json gives a reason for
 //                                          and what the steps of the plan choose. With `list` only those of that screen
 //   unkept(session, { unpressed, steps })  the same list for the values that changed the screen and are in no state
+//   unproven(session, { unpressed, steps, ends })
+//                                          [{ selector, name, left, count, why }]: values that a line of coverage.json answers
+//                                          for although the search does not bear it out. `ends`: the last step of each state
+//   choiceNames(found)                     some of the values of one of them, and how many more there are
 //   choiceLines(found, what)               a line for each, with some of the values, and how many more there are
+// The reason given for a floor that nobody had chosen was that it looks the same. Its list was empty, and the run missed it.
 const KEPT = 50, NAMED = 8, LINES = 10;
+/** A filter with at most so many values is chosen value by value. */
+export const EACH = 12;
+/** Words of a reason that say what a value shows. */
+const GUESS = /같은 (?:모습|화면|결과|목록|동작|틀|구조)|(?:모습|화면|결과|목록|동작|틀|구조)[이가은는도]? 같|같음|똑같|동일|(?:바뀌|달라지|변하)지 않|(?:변화|차이|결과|자리)[가는]? ?없(?![는을던])|빈 (?:목록|화면|결과)/;
 
 /** The rows of a table have a field each, at places that differ by a number or a quoted text. They count as one. */
 const alike = (s) => s.replace(/"[^"]*"|\d+/g, '0');
@@ -83,10 +92,37 @@ export function unchosen({ choices = {} }, { unpressed = [], steps = [] } = {}, 
   }).filter((c) => c.count);
 }
 
+/** The step chooses a value of this group. */
+const chooses = (c, s) => (s.do === 'fill' ? alike(s.selector) === alike(c.selector) : c.values.some((v) => v.at !== null && [v.at, v.by].includes(s.selector)));
+/** Why the reasons do not answer for the values of a group that nobody chose, or ''. */
+function whyNot(c, reasons, { steps, ends }) {
+  if (!c.values.some((v) => v.chosen && !v.start) && !steps.some((s) => chooses(c, s))) return '하나도 골라 보지 않음';
+  if (!c.values.some((v) => v.shown !== undefined) && !ends.some((s) => chooses(c, s))) return ''; // the one that was chosen changed nothing
+  if (c.count <= EACH) return '고르면 화면이 달라지는 고르개';
+  return reasons.some((u) => GUESS.test(u.reason)) ? '까닭이 골라 보지 않은 값의 모습을 짐작함' : '';
+}
+/** The one value that shows less than all others, where nothing may have been found, and no state has it: [found] or []. */
+function leastOf(c, steps) {
+  const seen = c.values.filter((v) => v.shown !== undefined).sort((a, b) => a.shown - b.shown), [least, next] = seen;
+  if (!next || least.shown === next.shown || least.start) return [];
+  const { left } = unkept({ choices: { [keyOf(c)]: { ...c, values: [least, ...c.values.filter((v) => v.start)] } } }, { steps })[0] ?? { left: [] };
+  return left.length ? [{ selector: c.selector, name: c.name, left, count: 1, why: '다른 값보다 적게 보이는데 상태가 없음' }] : [];
+}
+export function unproven(session, { unpressed = [], steps = [], ends = [] } = {}) {
+  const groups = Object.values(session.choices ?? {}), told = new Set(unpressed.map((u) => u.selector));
+  const least = groups.filter((c) => told.has(c.selector)).flatMap((c) => leastOf(c, steps));
+  return [...least, ...unchosen(session, { steps }).flatMap((open) => {
+    const c = groups.find((g) => g.selector === open.selector && g.name === open.name), reasons = unpressed.filter((u) => u.selector === c.selector || c.values.some((v) => v.at !== null && v.at === u.selector));
+    const why = reasons.length ? whyNot(c, reasons, { steps, ends }) : '';
+    return why ? [{ ...open, why }] : [];
+  })];
+}
+
+export function choiceNames({ left, count }) {
+  const named = left.slice(0, NAMED);
+  return `${named.join(', ')}${count > named.length ? ` 외 ${count - named.length}개` : ''}`;
+}
 export function choiceLines(found, what = '고르지 않은 값') {
-  const lines = found.slice(0, LINES).map(({ selector, name, left, count }) => {
-    const named = left.slice(0, NAMED);
-    return `${what}\t${name || '(이름 없음)'}\t${selector}\t${named.join(', ')}${count > named.length ? ` 외 ${count - named.length}개` : ''}`;
-  });
+  const lines = found.slice(0, LINES).map((c) => `${what}\t${c.name || '(이름 없음)'}\t${c.selector}\t${choiceNames(c)}${c.why ? `\t${c.why}` : ''}`);
   return found.length > LINES ? [...lines, `${what}이 있는 곳 ${found.length - LINES}개 더 있음`] : lines;
 }

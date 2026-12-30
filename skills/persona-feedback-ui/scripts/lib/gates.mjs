@@ -32,7 +32,7 @@ import { PfError, assertInputUnchanged, beginPhase, failPhase, finishPhase, hash
 import { checkRun, groupBy, loadRun } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { noteToSend } from './to-send.mjs';
-import { cappedLine } from './wording.mjs';
+import { cappedLines } from './wording.mjs';
 
 const REPORT = 'report.json', MODIFY = 'out/modify.html', TITLE_END = ' (개선안)';
 const read = (runDir, file) => readJson(join(runDir, file));
@@ -653,7 +653,7 @@ function counted(title, lines) {
 }
 /** What was not seen or not checked, for the lines to copy: { whole, short }. `whole` are lines of 01 word for word. */
 function openEnds(runDir, { limits }, lists) {
-  const said = [PATH_ONLY, unlooked(read(runDir, 'approval-2.json').look), cappedLine(runDir)], entries = (title) => limits.filter((l) => l.startsWith(`${title}: `)).map((l) => l.slice(title.length + 2));
+  const said = [PATH_ONLY, unlooked(read(runDir, 'approval-2.json').look), ...cappedLines(runDir)], entries = (title) => limits.filter((l) => l.startsWith(`${title}: `)).map((l) => l.slice(title.length + 2));
   const more = [['대조 화면에서 다르게 보이거나 열리지 않는 상태', read(runDir, 'preflight.json').srcdocParity?.mismatchedStates ?? []], ...COUNTED.map((title) => [title, entries(title)])];
   return { whole: [...said.filter((l) => limits.includes(l)), ...limits.filter((l) => WHOLE.test(l))], short: [...lists, ...more].flatMap(([title, lines]) => counted(title, lines)) };
 }

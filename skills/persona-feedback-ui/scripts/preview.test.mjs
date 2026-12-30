@@ -361,7 +361,11 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
       change(dir, 'previews/changes/g/S01-1-A.json', (s) => { delete s.removes; s.edits[0].text = `${s.edits[0].find}<!-- -->`; s.edits.push(...LATE.edits); });
       const kept = await again();
       assert.equal(kept.code, 0, kept.err);
-      assert.doesNotMatch(kept.out, /사라지는 글자/);
+      assert.doesNotMatch(kept.out, /사라지는 글자|이 시안에 없는 글자/);
+      change(dir, 'items.json', (d) => { d.items[0].fix = ["늦은 일에 '기한 지남' 글자를 보임"]; });
+      const part = await again();
+      assert.equal(part.code, 0, part.err);
+      assert.match(part.out, /고침의 일부만 담음\. 이 시안에 없는 글자 "기한 지남"\. 변경 묶음에 더함/);
     });
     test('unstable: a target inside an area that moves by itself has no picture, one beside it has', SLOW, async () => {
       const dir = runWith([LATE]), file = join(dir, 'previews/changes/g/S01-1-A.json'), area = (rect) => change(dir, 'elements.json', (d) => { d.unstable = [{ screen: 'S01', state: 'a', rect, reason: '시험' }]; });

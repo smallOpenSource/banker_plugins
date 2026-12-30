@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
 import { removeProfile } from './lib/browser-adapter.mjs';
-import { choiceLines, noteChoices, noteShown, unchosen, unkept } from './lib/choices.mjs';
-import { createRun, writeJson } from './lib/run-state.mjs';
+import { choiceLines, noteChoices, noteShown, unchosen, unkept, unproven } from './lib/choices.mjs';
+import { createRun, readJson, updateRun, writeJson } from './lib/run-state.mjs';
 import { main } from './pf.mjs';
 
 const field = (selector, name, labels, now, at = () => null) => ({ selector, name, count: labels.length, now: [now], values: labels.map((l) => ({ value: l, label: l, at: at(l) })) });
@@ -43,8 +43,13 @@ test('a value that changed the screen needs a state or a line in coverage.json, 
   assert.deepEqual(lost(), [['4층(보이는 것 3개)']]);
   assert.deepEqual(lost({ steps: [{ do: 'fill', selector: '#floor', value: '4층' }] }), []);
   assert.deepEqual(lost({ steps: [{ do: 'click', selector: '#floor' }] }), [['4층(보이는 것 3개)']]); // a press on the select chooses nothing
-  assert.deepEqual(lost({ unpressed: [{ selector: '#floor', reason: '같은 틀' }] }), []);
+  const TOLD = [{ selector: '#floor', reason: '같은 틀' }], least = (told) => unproven(session, { unpressed: TOLD, ...told }).map((c) => [c.left, c.why]);
+  assert.deepEqual(lost({ unpressed: TOLD }), []);
+  assert.deepEqual(least(), [[['4층(보이는 것 3개)'], '다른 값보다 적게 보이는데 상태가 없음']], 'no reason answers for the one that shows the least');
+  assert.deepEqual(least({ steps: [{ do: 'fill', selector: '#floor', value: '4층' }] }), []);
   assert.deepEqual(choiceLines(unkept(session), '상태로 남기지 않은 값'), ['상태로 남기지 않은 값\t층\t#floor\t4층(보이는 것 3개)']);
+  choose('모든 층', '2층', ['#seats'], 5);
+  assert.deepEqual(least().map(([l]) => l), [['4층(보이는 것 3개)']], 'the others may have a reason');
   for (const v of session.choices['#floor 층'].values) delete v.start;
   assert.deepEqual([lost(), unkept({})], [[], []]); // explore.json of an older version
 });
@@ -56,6 +61,35 @@ test('a tab counts as kept by a press on it or on its label', () => {
   noteShown(session, tabs('새'), tabs('보관'), { pressed: '#t-보관', by: 'label.old', changed: ['#list'], shown: 4 });
   assert.deepEqual(unkept(session).map((c) => c.left), [['보관(보이는 것 4개)']]);
   for (const selector of ['#t-보관', 'label.old']) assert.deepEqual(unkept(session, { steps: [{ do: 'click', selector }] }), []);
+});
+
+// The plan of a run gave 4층, which left the list empty, this reason. Nobody had chosen it.
+test('a reason answers only for what the search bears out: a filter is chosen value by value, any other once', () => {
+  const REASON = '2층과 같은 거르기 동작. 4층은 자리가 없어 같은 모습', told = (selector, reason = REASON, more = {}) => ({ unpressed: [{ selector, reason }], ...more });
+  const floors = ['모든 층', '2층', '3층', '4층'], session = { choices: {} }, of = (more, on = session) => unproven(on, more).map((c) => [c.selector, c.left, c.why]);
+  const choose = (labels, from, to, changed, on = session, selector = '#floor') => { const at = (now) => [field(selector, '', labels, now)]; noteChoices(on, at(from)); noteChoices(on, at(to)); noteShown(on, at(from), at(to), { pressed: selector, by: selector, changed, shown: 9 }); };
+  noteChoices(session, [field('#floor', '', floors, '모든 층')]);
+  assert.deepEqual(of(told('#floor')), [['#floor', ['2층', '3층', '4층'], '하나도 골라 보지 않음']]);
+  assert.deepEqual(of({}), [], 'unchosen() names what has no reason');
+  const END = { do: 'fill', selector: '#floor', value: '2' };
+  assert.equal(of(told('#floor', REASON, { steps: [{ ...END, value: '2층' }], ends: [{ ...END, value: '2층' }] }))[0][2], '고르면 화면이 달라지는 고르개', 'a state of the plan is what a value shows');
+  choose(floors, '모든 층', '2층', ['#floor', '#seats']);
+  assert.deepEqual(of(told('#floor')), [['#floor', ['3층', '4층'], '고르면 화면이 달라지는 고르개']]);
+  choose(floors, '2층', '3층', ['#seats']);
+  choose(floors, '3층', '4층', ['#seats']);
+  assert.deepEqual(of(told('#floor')), []);
+
+  const hours = { choices: {} }, HOURS = ['09', '13', '18'];
+  choose(HOURS, '09', '13', ['#from'], hours, '#from');
+  assert.deepEqual(of(told('#from', '값을 바꿔도 화면이 같음'), hours), [], 'one was chosen and nothing else changed');
+  const years = { choices: {} }, YEARS = Array.from({ length: 40 }, (_, i) => `${1990 + i}년`);
+  choose(YEARS, '1990년', '1991년', ['#list'], years, '#year');
+  assert.deepEqual(of(told('#year', '값이 40개라 결과가 없는 1991년만 골라 봄'), years), []);
+  for (const guess of ['나머지도 같은 모습', '다른 해는 결과가 없음', '값을 바꿔도 달라지지 않음']) assert.equal(of(told('#year', guess), years)[0]?.[2], '까닭이 골라 보지 않은 값의 모습을 짐작함', guess);
+
+  const tabs = { choices: {} }, T = ['전체', '음악', '미술'], at = (l) => `#t-${l}`;
+  noteChoices(tabs, [field('#t-전체', '', T, '전체', at)]);
+  assert.deepEqual(of(told('#t-음악', '같은 틀'), tabs).map((c) => c[1]), [['음악', '미술']], 'the reason may stand at one of the tabs');
 });
 
 test('a field with very many values, and very many fields, stay short in the file and on the screen', () => {
@@ -109,6 +143,7 @@ describe('in the browser', { skip: SKIP }, () => {
     assert.deepEqual(linesOf((await pf('explore', 'snapshot')).out), [['#floor', '4층'], YEAR, WAY]);
     plan({ S01: { a: [], inner: [click('#inner')] } }, ['#year', '#floor'], '해당 없음');
     assert.deepEqual(linesOf((await pf('preflight')).err).map(([s]) => s), ['#floor', '#year'], 'that is no reason');
+    await pf('explore', 'act', 'fill', '--selector', '#year', '--value', '5');
     plan({ S01: { a: [], inner: [click('#inner')] } }, ['#year']);
     const stopped = await pf('preflight');
     assert.equal(stopped.code, 1);
@@ -131,6 +166,25 @@ describe('in the browser', { skip: SKIP }, () => {
     plan({ S01: { a: [], none: [{ do: 'fill', selector: '#floor', value: '4' }] } }, ['#year', '#window']);
     const good = await pf('preflight');
     assert.equal(good.code, 0, good.err);
+  });
+
+  test('preflight sends back a reason for a value of a filter that nobody chose, and lets go after three mended ones', LONG, async () => {
+    const file = join(runDir, 'explore.json'), kept = readJson(file), none = { a: [], none: [{ do: 'fill', selector: '#floor', value: '4' }] };
+    writeJson(file, { ...kept, choices: Object.fromEntries(Object.entries(kept.choices).map(([k, c]) => [k, { ...c, values: c.values.map(({ shown, ...v }) => ({ ...v, chosen: v.start === true })) }])) });
+    updateRun(runDir, (r) => { r.phases.scout.status = 'pending'; }); // a step that is closed takes every reason
+    const told = ['#year', '#window', '#today', '#floor'], guess = async (reason) => { plan({ S01: none }, told, reason); return pf('preflight'); };
+    const first = await guess('2층은 같은 모습');
+    assert.equal(first.code, 1);
+    assert.match(first.err, /까닭을 받지 않는 값\t층\t#floor\t2층\t고르면 화면이 달라지는 고르개\n/);
+    assert.match(first.err, /까닭을 받지 않는 값\t연도\t#year\t[^\n]*\t하나도 골라 보지 않음\n/);
+    assert.match(first.err, /짐작해 적지 않음/);
+    assert.equal((await guess('2층은 같은 모습')).code, 1, 'the same again does not count');
+    await pf('explore', 'open');
+    for (const reason of ['둘째', '셋째']) assert.equal((await guess(reason)).code, 1, reason);
+    const last = await guess('넷째');
+    assert.equal(last.code, 0, last.err);
+    assert.match(last.out, /까닭을 받지 않은 채 넘어감: [^\n]*층 #floor 2층\(고르면/);
+    writeJson(file, kept);
   });
 
   test('preflight names a state that shows nothing of the only screen, and is quiet once it has a number of its own', LONG, async () => {

@@ -205,11 +205,23 @@ function leftAtLimit(runDir, pass) {
   const rounds = roundsOf(runDir, pass), last = rounds.length >= ROUNDS && join(runDir, pass, rounds.at(-1), 'round.json');
   return last && existsSync(last) ? readJson(last).newConsensus : 0;
 }
-const CAPPED = `문안 합의를 ${ROUNDS}회차 상한에서 멈춤`;
-/** What the user is told about the passes that ended there: a line, or null. */
-export function cappedLine(runDir) {
-  const left = passes(runDir).filter((p) => readJson(join(runDir, p, 'map.json')).applied).map((p) => leftAtLimit(runDir, p)).reduce((a, b) => a + b, 0);
-  return left ? `${CAPPED}. 마지막 회차의 새 합의 ${left}건은 넣었고 더 검토하지 않음` : null;
+const CAPPED = `${ROUNDS}회차 상한에서 멈춤`, BEFORE = ['items.json', 'decisions-2.json'];
+/** The applied passes with a name for a reader: { pass, called }. */
+function namedPasses(runDir) {
+  let later = 0;
+  return appliedPasses(runDir).map(({ pass, map: { entries = [] } }) => {
+    const files = entries.flatMap((e) => e.places.map((p) => p.file)), isFirst = pass === 'wording' || files.some((f) => BEFORE.includes(f));
+    const name = isFirst ? '개선 항목의 문안' : files.every((f) => f === 'copy.json') ? '나중에 더한 화면 문구' : `구현 뒤 ${++later}번째 문안`;
+    return { pass, called: `문안 합의. ${name}(${pass})` };
+  });
+}
+/**
+ * What the user is told when a pass ended there: how each pass ended, a line for each, or []. One line for all of them
+ * was taken for another pass, whose last round had agreed on nothing, and the user was told that the line was wrong.
+ */
+export function cappedLines(runDir) {
+  const all = namedPasses(runDir).map(({ pass, called }) => ({ called, left: leftAtLimit(runDir, pass), rounds: roundsOf(runDir, pass).length }));
+  return all.some((p) => p.left) ? all.map(({ called, left, rounds }) => `${called}: ${left ? `${CAPPED}. 마지막 회차의 새 합의 ${left}건은 넣었고 더 검토하지 않음` : `${rounds}회차에 새 합의가 없어 끝남`}`) : [];
 }
 
 /**
@@ -318,7 +330,7 @@ function apply(runDir, stdout) {
   writeJson(join(runDir, pass, 'map.json'), { ...map, applied: true });
   closeStage(runDir, stage, pass);
   stdout.write(`합의한 문안을 넣음: ${pass}, 바뀐 문안 ${texts.filter((t, i) => t !== map.entries[i].text).length}개. 의견 해시는 그대로임\n${kept.map(([i, other]) => `사용자가 정한 문구라 고치지 않음: ${texts[i]}. 합의한 제안: ${other}. 오류이면 보고에 적음\n`).join('')}${long.join('')}`);
-  if (leftAtLimit(runDir, pass)) stdout.write(`${CAPPED}. 실행은 멈추지 않고 다음 단계로 계속함. 멈춘 사실은 01 의 한계와 finish 의 옮길 줄에 나옴\n`);
+  if (leftAtLimit(runDir, pass)) stdout.write(`${namedPasses(runDir).at(-1).called}: ${CAPPED}. 실행은 멈추지 않고 다음 단계로 계속함. 멈춘 사실은 01 의 한계와 finish 의 옮길 줄에 나옴\n`);
   return 0;
 }
 

@@ -7,11 +7,11 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises'; // rmSync ends Node 24 on Windows without a message when the path is not ASCII
 import { basename, join, win32 } from 'node:path';
-import { changedHere } from './changed-values.mjs';
+import { changedHere, leftOutLine, partialHere } from './changed-values.mjs';
 import { PREVIEWS, lookAt, toLook } from './look.mjs';
 import { exposures } from './names.mjs';
 import { badge, captionOf, compare, esc, frame, groupsOf, imagesIn, legendOf, list, newPage, opinionLine, pageProblems, pairProblems, partsOf, pieceOf, pngSize, row, table, tellProblems, textsIn, wordingTable } from './report-kit.mjs';
-import { exampleAnswer, presentedHash, requireApproval, unsettled } from './checkpoint.mjs';
+import { PARTIAL, exampleAnswer, presentedHash, requireApproval, unsettled } from './checkpoint.mjs';
 import { COUNTED, HELD, NOT_COUNTED, picksOf, recommendedOf, targetsOf } from './picks.mjs';
 import { PfError, assertInputUnchanged, beginPhase, finishPhase, goOn, hashInputs, hashPath, readJson, readRun, resolveRun, sha256, toCheckpointTwo, writeFileAtomic, writeJson } from './run-state.mjs';
 import { DOC_ITEM, NO_PREVIEW, checkRun, loadRun } from './schema.mjs';
@@ -32,7 +32,7 @@ function readMaterial(runDir) {
   const targets = targetsOf(decisions);
   const entryOf = (id, option) => previews.entries.find((e) => e.kind !== 'combined' && e.items[0] === id && e.option === option);
   const recommended = (id) => entryOf(id, targets.get(id).decision.pick);
-  return { run: readRun(runDir), plan: of('screen-plan.json'), docOf: of, items, decisions, previews, targets, entryOf, recommended, changed: changedHere(runDir, docs), copy: of('copy.json').entries,
+  return { run: readRun(runDir), plan: of('screen-plan.json'), docOf: of, items, decisions, previews, targets, entryOf, recommended, changed: changedHere(runDir, docs), partial: partialHere(runDir, docs), copy: of('copy.json').entries,
     opinions: new Map(of('opinions.json').opinions.map((o) => [o.id, o])), observations: new Map(of('opinions.json').userObservations.map((o) => [o.id, o])),
     // a visual item that is to be changed and has no picture of it
     missing: items.filter((x) => x.display.final === 'visual' && targets.get(x.id).defaultAction !== 'none' && (recommended(x.id)?.status ?? 'missing') === 'missing') };
@@ -55,6 +55,7 @@ function warningsOf(m) {
   const c = m.previews.combination, link = (id) => `<a href="#item-${id}">${id}</a>`;
   return [
     ['시안 없음', '권고대로 승인해도 구현하지 않음. 항목 번호를 말하면 시안 없이 구현', m.missing.map((x) => `${link(x.id)} ${esc(x.title)}: ${missingReason(m, x.id)}`)],
+    [PARTIAL, '권고대로 승인해도 아래 글자는 개선본에 없음', m.partial.map((p) => `${link(p.item)} ${esc(m.items.find((x) => x.id === p.item).title)}: ${esc(leftOutLine(p.words))}`)],
     ['남은 충돌', '함께 적용하면 어긋난 곳이 남음', m.previews.conflicts.filter((x) => x.resolution === 'remaining').map((x) => `${x.items.map((id) => (id === DOC_ITEM ? '문서' : link(id))).join(', ')}: ${esc(x.why)}`)],
     ['조합 미점검', '모두 함께 적용한 모습을 확인하지 못한 곳', [...c.statesSkipped.map((s) => `상태 ${s.screen}:${esc(s.state)}`), ...c.probesSkipped.map((p) => `확인 조작 ${esc(p.id)}(${esc(p.reason)})`)]],
     ['모음 시안 없음', '함께 적용한 그림이 없어 항목별 시안만 보임', c.combinedOmitted.map((s) => `${s.screen}:${esc(s.state)}(${OMITTED[s.reason]})`)],
@@ -116,6 +117,12 @@ function replacedBy(m, id) {
   return own.length ? `<p class="note" data-changed>승인하면 바뀌는 기존 값: ${own.map((c) => esc(c.line)).join('. ')}</p>` : '';
 }
 
+/** Says beside the pictures of an item what they leave out, or ''. */
+function partOnly(m, id) {
+  const own = m.partial.find((p) => p.item === id);
+  return own ? `<p class="warn" data-partial>${PARTIAL}. ${esc(leftOutLine(own.words))}</p>` : '';
+}
+
 /** Names the made-up values of an item or of the whole document, or ''. */
 function examplesOf(m, id) {
   const shown = m.copy.filter((c) => c.example && c.item === id);
@@ -143,7 +150,7 @@ function card(m, page, x) {
   const t = m.targets.get(x.id), d = t.decision, about = `, 항목 ${x.id}`, wide = m.plan.screens.find((s) => s.id === x.screen).scope === 'wide';
   const others = d.options.filter((o) => o.id !== d.pick).map((o) => [o, m.entryOf(x.id, o.id)]).filter(([, e]) => e?.status === 'ready');
   return `<article class="item" id="item-${x.id}"><h3><span class="idb">${x.id}</span>${esc(x.title)}</h3><p>${labelOf(m, x)}${badge(actionOf(t), t.defaultAction === 'hold' ? 'bad' : '')}${pickNumber(m, x)}${x.irreversible ? badge('되돌리기 어려움', 'bad') : ''}${wide ? badge('화면 전체에 걸친 항목. 대표 상태의 그림') : ''}<span class="note">결정 ${esc(d.id)}${x.dependsOn.length ? `, 먼저 필요한 항목 ${x.dependsOn.join(', ')}` : ''}</span></p>${list(x.fix.map(esc))}${replacedBy(m, x.id)}`
-    + `${x.wording.length ? wordingTable(x, m.plan) : ''}${examplesOf(m, x.id)}${shownFor(m, page, x, about)}${d.openQuestion ? `<div class="ask"><b>남은 질문</b> ${openWords(d)}</div>` : ''}`
+    + `${x.wording.length ? wordingTable(x, m.plan) : ''}${examplesOf(m, x.id)}${partOnly(m, x.id)}${shownFor(m, page, x, about)}${d.openQuestion ? `<div class="ask"><b>남은 질문</b> ${openWords(d)}</div>` : ''}`
     + others.map(([o, e]) => `<h4>다른 안 ${esc(o.id)}: ${esc(o.text)} ${badge('시안', 'new')}</h4>${otherState(m, x, e)}${pair(m, page, e, { only: x.id, about: `${about}, 다른 안 ${o.id}` })}`).join('')
     + `${details(m, x)}</article>`;
 }
@@ -202,6 +209,7 @@ export function draftProblems(runDir, html = readFileSync(join(runDir, 'checkpoi
     }
     if (x.wording.length) need(piece, wordingTable(x, m.plan), `${x.id} 의 전후 문구가 없음`);
     need(piece, examplesOf(m, x.id), `${x.id} 의 예시 값에 예시라는 표시가 없음`);
+    need(piece, partOnly(m, x.id), `${x.id} 의 시안이 일부만 담았다는 표시가 없음`);
     if (t.decision.openQuestion) need(piece, `<div class="ask"><b>남은 질문</b> ${openWords(t.decision)}`, `${x.id} 의 남은 질문이나 답별 결과가 없음`);
     if (x.display.final !== 'visual' || t.defaultAction === 'none') continue;
     if (status === 'missing') need(piece, `시안 없음: ${missingReason(m, x.id)}`, `${x.id} 의 시안도 없는 사유도 없음`);

@@ -48,6 +48,23 @@ test('an item that replaces a value of the page says so in the draft', async (t)
   const html = readFileSync(join(dir, 'checkpoint-2/draft.html'), 'utf8');
   assert.deepEqual(html.match(/<p class="note" data-changed>[^]*?<\/p>/g), ['<p class="note" data-changed>승인하면 바뀌는 기존 값: 글자 &quot;저장&quot; 대신 &quot;메모 저장&quot;</p>']);
 });
+test('a picture that holds only a part of what its item says is told at the top, at the item and in the text of checkpoint 2', async (t) => {
+  const dir = draftRun(t, (f) => { f['items.json'].items[0].fix = ["단추를 파랗게 하고 '예약 가능' 글자를 보임"]; });
+  await ok(pf(dir, 'draft', 'build'));
+  const html = draftOf(dir), WORDS = '이 시안에 없는 글자 "예약 가능"';
+  assert.match(between(html, 'data-list="고침의 일부만 담은 시안"', '</div>'), /고침의 일부만 담은 시안 1건.*S01-1<\/a> 개선 1: 이 시안에 없는 글자 &quot;예약 가능&quot;/);
+  assert.match(cardOf(html, 1), /<p class="warn" data-partial>고침의 일부만 담은 시안\. 이 시안에 없는 글자 &quot;예약 가능&quot;/);
+  assert.doesNotMatch(cardOf(html, 2), /data-partial/);
+  assert.match(draftProblems(dir, html.replace(/<p class="warn" data-partial>[^]*?<\/p>/, '')).join('\n'), /S01-1 의 시안이 일부만 담았다는 표시가 없음/);
+  const LINES = `\n고침의 일부만 담은 시안 1건\n  S01-1 개선 1: ${WORDS}`;
+  assert.ok((await ok(pf(dir, 'checkpoint', 'open', '2'))).out.includes(LINES));
+  process.env.CLAUDE_CODE_SESSION_ID = 'test';
+  await ok(pf(dir, 'checkpoint', 'open', '2')).finally(() => delete process.env.CLAUDE_CODE_SESSION_ID);
+  assert.ok(readJson(join(dir, 'to-send.json')).text.includes(LINES), 'the hook asks for it when the text is sent again');
+  await openDraft(dir);
+  await ok(answer(dir, 2, { answer: 'approved' }));
+  assert.deepEqual(draftProblems(dir, html), []);
+});
 test('a title with an entity reads in the draft as it does in the browser', async (t) => {
   const dir = draftRun(t), cwd = mkdtempSync(join(tmpdir(), 'pf-title-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));

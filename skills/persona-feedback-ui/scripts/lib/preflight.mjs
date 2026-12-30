@@ -11,12 +11,12 @@ import { sleep } from '../cdp.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { imageFormat, leaveMouse, replay } from './capture.mjs';
 import { documentText } from './change-set.mjs';
-import { choiceLines, unchosen, unkept } from './choices.mjs';
+import { EACH, choiceLines, choiceNames, unchosen, unkept, unproven } from './choices.mjs';
 import { headTags, injectShim, jsonText } from './html-inject.mjs';
 import { attributesOf, fileBeside, inlineAssets } from './inline-assets.mjs';
 import { base64Runs, withoutBase64 } from './names.mjs';
 import { COMMENT, asRead, isCode, maskCode, scanHtml } from './no-overlay.mjs';
-import { NO_REASON, PfError, assertInputUnchanged, beginPhase, canSkip, failPhase, filledIn, finishPhase, hashInputs, readJson, readRun, recordMetrics, resolveRun, sha256, updateRun, writeFileAtomic, writeJson } from './run-state.mjs';
+import { NO_REASON, PfError, assertInputUnchanged, beginPhase, canSkip, failPhase, filledIn, finishPhase, hashInputs, hashJson, readJson, readRun, recordMetrics, resolveRun, sha256, updateRun, writeFileAtomic, writeJson } from './run-state.mjs';
 import { validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { removeFile } from '../remove-tree.mjs';
@@ -804,16 +804,32 @@ function sameFiles(runDir, run) {
     && !beside(readJson(join(runDir, 'preflight.json')).external).some((e) => e.result === 'missing' && existsSync(join(root, e.ref)));
 }
 
+const RETRIES = 3;
+/** The values whose reason is no answer. After RETRIES mended forms of plan and reasons they are only told, so that the run goes on. */
+function refusedReasons(path, session, told, stdout) {
+  const found = unproven(session, told);
+  if (!found.length) return [];
+  const form = hashJson([told, session.choices]), refused = session.refused ?? [];
+  if (!refused.includes(form)) writeJson(path, { ...session, refused: [...refused, form] });
+  if (new Set([...refused, form]).size > RETRIES) {
+    stdout.write(`까닭을 받지 않은 채 넘어감: ${found.map((c) => `${c.name || '(이름 없음)'} ${c.selector} ${choiceNames(c)}(${c.why})`).join(' / ')}. 이 값을 확인했다고 말하지 않음\n`);
+    return [];
+  }
+  return [...choiceLines(found, '까닭을 받지 않는 값'), `위 값은 까닭만으로 넘어가지 않음. explore 로 하나씩 골라 봄. 골라 보지 않은 값의 모습은 짐작해 적지 않음. 값이 ${EACH}개를 넘는 고르개는 결과가 없을 값과 대표 값을 골라 보고, 까닭에는 값이 많아 대표 값만 보았다고 적음`,
+    `고른 뒤 달라진 모습은 상태로 더하고, coverage.json 의 까닭은 본 대로 고쳐 다시 실행. ${RETRIES}번 고쳐도 남으면 더 막지 않음`];
+}
+
 /** Lines about the values that the search did not choose, or chose and left out of the plan, when coverage.json does not speak of them. */
-function choiceProblems(runDir, plan) {
+function choiceProblems(runDir, plan, stdout) {
   const path = join(runDir, 'explore.json');
   if (!existsSync(path)) return [];
-  const session = readJson(path), done = readRun(runDir).phases.scout.status === 'done'; // a step that is closed stays closed
-  const told = { unpressed: readJson(join(runDir, 'coverage.json')).unpressed.filter((u) => done || filledIn(u.reason)), steps: plan.screens.flatMap((s) => s.states.flatMap((x) => x.steps)) };
+  const session = readJson(path), done = readRun(runDir).phases.scout.status === 'done', states = plan.screens.flatMap((s) => s.states); // a step that is closed stays closed
+  const told = { unpressed: readJson(join(runDir, 'coverage.json')).unpressed.filter((u) => done || filledIn(u.reason)), steps: states.flatMap((x) => x.steps), ends: states.flatMap((x) => x.steps.filter((s) => s.do !== 'wait').slice(-1)) };
   const left = choiceLines(unchosen(session, told)), lost = choiceLines(unkept(session, told), '상태로 남기지 않은 값');
   return [...left, ...(left.length ? ['조사에서 고르지 않은 값이 있음. explore 로 하나씩 골라 보고 달라진 모습을 상태로 더함'] : []),
     ...lost, ...(lost.length ? ['골라 보니 화면이 달라졌는데 어느 상태에도 없는 값이 있음. 상태로 더함. 보이는 것이 다른 값보다 적으면 결과가 없는 화면인지 다시 봄'] : []),
-    ...(left.length || lost.length ? ['볼 필요가 없거나 이미 남긴 상태와 같은 모습이면 coverage.json 의 unpressed 에 위 선택자마다 한 줄로 까닭을 적은 뒤 다시 실행. ' + NO_REASON] : [])];
+    ...(left.length || lost.length ? ['골라 보니 이미 남긴 상태와 같은 모습이거나 화면이 그대로이면 coverage.json 의 unpressed 에 위 선택자마다 한 줄로 까닭을 적은 뒤 다시 실행. ' + NO_REASON] : []),
+    ...(done ? [] : refusedReasons(path, session, told, stdout))];
 }
 
 const VERDICTS = { supported: '지원', limited: '제한 지원', unsupported: '지원하지 않음' };
@@ -837,7 +853,7 @@ export const commands = {
         plan = readJson(join(runDir, 'screen-plan.json'));
         const lost = plan.screens.find((s) => !run.viewports.some((v) => v.id === s.viewport));
         if (lost) throw new PfError(`${lost.id} 의 뷰포트가 run.json 에 없음: ${lost.viewport}`);
-        const left = choiceProblems(runDir, plan);
+        const left = choiceProblems(runDir, plan, stdout);
         if (left.length) {
           stderr.write(`${left.join('\n')}\n`);
           return 1;

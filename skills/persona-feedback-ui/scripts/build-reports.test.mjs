@@ -263,8 +263,16 @@ test('a consensus on the words that ended at its limit is told in the limits of 
     assert.equal(/멈춤/.test(limitsOf(was)), false);
     await rm(join(dir, 'out', F01)); // written again, although no input is new
     assert.equal((await pf(dir, 'report')).code, 0);
-    assert.equal(limitsOf(pagesOf(dir)[F01]).includes('문안 합의를 5회차 상한에서 멈춤. 마지막 회차의 새 합의 2건은 넣었고 더 검토하지 않음'), isTold, `${n} ${left}`);
+    assert.equal(limitsOf(pagesOf(dir)[F01]).includes('문안 합의. 개선 항목의 문안(wording): 5회차 상한에서 멈춤. 마지막 회차의 새 합의 2건은 넣었고 더 검토하지 않음'), isTold, `${n} ${left}`);
   }
+});
+
+test('the values that nobody chose are named beside the reason that was given for them', async (t) => {
+  const dir = await reported(t, { before: (files) => { files['coverage.json'].unpressed.push({ screen: 'S01', selector: '#floor', name: '층', reason: '같은 모습' }); } }), value = (label, chosen) => ({ value: label, label, at: null, chosen });
+  writeJson(join(dir, 'explore.json'), { choices: { '#floor 층': { selector: '#floor', name: '층', count: 3, values: [value('모든 층', true), value('3층', false), value('4층', false)] } } });
+  await rm(join(dir, 'out', F01));
+  assert.equal((await pf(dir, 'report')).code, 0);
+  assert.match(limitsOf(pagesOf(dir)[F01]), /S01 층: 같은 모습\. 골라 보지 않은 값: 3층, 4층</);
 });
 
 test('what the run could not show and what lies outside the items is told', async (t) => {
