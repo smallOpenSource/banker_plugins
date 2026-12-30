@@ -1282,6 +1282,55 @@ test("짝을 견주지 않거나 옮기지 않아도 다섯 번 뒤에 끝나고
   }
 });
 
+// 2026-12-28 macOS 의 Codex 세션(267mx): 칸을 고치느라 견주는 횟수를 다 써서 옮길 줄을 한 번도 보지 못함. "두 그룹이 같은 일을 말한다고 적고" 라 하면서 같은 관점에 "겹치는 관행 없음" 이라 답함
+const GAP = /^- 겹치는 관행 없음: 검토와 검증/m, UNMOVED_LINE = new RegExp(`^- 같은 일로 가렸으나 공통 관행 표로 옮기지 못함: 검토와 검증, "${NAME}"\\([^()]+, [^()]+\\)$`, "m");
+test("견주는 칸을 고치느라 다섯 번을 다 써도 옮길 줄은 보이고, 끝내 옮기지 않으면 겹치는 것이 없다고 하지 않음", () => withPages(TRIAL.text, ({ dir, file, check }) => {
+  const pairs = pairsIn(toPairs(dir, check).stdout), same = pairs.find((p) => both(p, NOOP, SMALL)), [stuck, ...rest] = pairs.filter((p) => p !== same);
+  assert.ok(stuck, "남는 짝");
+  [...rest].forEach((p) => more(dir, differ(p)));
+  more(dir, [same.id, ...tried(same), NAME, "같음"]);
+  const outs = [];
+  for (let i = 0; i < 12; i += 1) {
+    more(dir, [stuck.id, `없는 말 ${i}`, "없는 말", "없음", "다름"]);
+    const r = check();
+    outs.push(r.stdout);
+    if (r.status === 0) break;
+  }
+  assert.equal(outs.filter((o) => ASKS.test(o)).length, 4, "처음 것과 합쳐 다섯 번");
+  const moves = outs.filter((o) => o.startsWith("같은 일이라고 적은 짝 1개가 아직"));
+  assert.equal(moves.length, 2);
+  assert.match(moves[0], new RegExp(`^\\| ${NAME} \\| 검토와 검증 \\| GitHub \\|`, "m"));
+  const text = readFileSync(file, "utf8"), last = outs.pop();
+  assert.match(text, UNMOVED_LINE);
+  assert.doesNotMatch(text, GAP);
+  assert.match(sent(last), new RegExp(`- 검사에서 걸린 채 남은 것: ${NAME}: 두 그룹이 같은 일을 말한다고 적고 공통 관행으로 옮기지 않음\\(`));
+  assert.equal(sent(check().stdout), sent(last), "다시 검사해도 같음");
+  assert.equal(readFileSync(file, "utf8"), text);
+}, TRIAL.pages));
+
+test("옮기지 않은 짝을 한계에 남길 때, 표에 없는 쪽은 받은 글의 구절을 보임", () => withPages(COPY.text, ({ dir, check }) => {
+  const pairs = pairsIn(toPairs(dir, check).stdout), same = pairs.find((p) => both(p, /chunk by chunk/, /copying over|backfill/));
+  pairs.forEach((p) => more(dir, p === same ? [p.id, "queueing copy tasks", /copying over/.test(p.two) ? "copying over" : "backfill", "기존 행을 새 표로 복사", "같음"] : differ(p)));
+  let r = check();
+  for (let i = 0; r.status && i < 9; i += 1) r = check();
+  assert.match(sent(r.stdout), /기존 행을 새 표로 복사: 두 그룹이 같은 일을 말한다고 적고 공통 관행으로 옮기지 않음\(GitHub "원본 행을 청크 단위로 복사" \/ Stripe 받은 글의 "[^"\n]*(?:copying over|backfill)[^\n]*"\)/i);
+}, COPY.pages));
+
+test("겹치는 관행 없음: 같은 일로 가린 짝이 있는 관점에는 적지 않음. 두 번 바꿔도 같음", () => {
+  // 267mx 의 줄과 그룹
+  const [GITLAB, DMS, GHOST] = ["GitLab 데이터베이스 엔지니어링", "AWS Database Migration Service 팀", "GitHub gh-ost 유지보수 그룹"], VIEW = ["작업 순서", "검토와 검증", "품질 기준"];
+  const rows = [[GHOST, "검토와 검증"], [GHOST, "검토와 검증"], [DMS, "검토와 검증"], [GITLAB, "작업 순서"]].map(([group, v]) => ({ group, views: [v] }));
+  const part = "## 공통 관행\n- 겹치는 관행 없음: 작업 순서, 다름\n- 겹치는 관행 없음: 검토와 검증, 다름\n", name = "migrated data correctness verification", apart = [{ name, views: ["검토와 검증"], groups: [GHOST, DMS] }, { name, views: ["검토와 검증"], groups: [DMS, GITLAB] }];
+  const once = claims.measuredGaps(part, VIEW, rows, [], apart);
+  assert.match(once, /^- 겹치는 관행 없음: 작업 순서, /m);
+  assert.ok(once.includes(`\n- 같은 일로 가렸으나 공통 관행 표로 옮기지 못함: 검토와 검증, "${name}"(${GHOST}, ${DMS}); "${name}"(${DMS}, ${GITLAB})\n`), once);
+  assert.doesNotMatch(once, GAP);
+  assert.equal(claims.measuredGaps(once, VIEW, rows, [], apart), once);
+  assert.match(claims.measuredGaps(once, VIEW, rows, [], []), GAP, "뒤에 다름으로 고치면 견준 만큼의 말로 돌아감");
+  assert.doesNotMatch(claims.measuredGaps(once, VIEW, rows, ["검토와 검증"], []), /검토와 검증/, "표로 옮긴 뒤에는 줄이 없음");
+  assert.doesNotMatch(claims.measuredGaps("## 공통 관행\n- 겹치는 관행 없음: 서로 다름\n", VIEW, rows, [], apart), /겹치는 관행 없음/, "관점을 적지 않은 줄");
+});
+
 test("원문을 받지 못했어도 표의 구절끼리 견주고, 모두 다르거나 임시 폴더가 없으면 까닭만으로 지남", () => {
   withPages(TRIAL.text, ({ dir, check }) => {
     assert.match(check().stdout, /원문을 받음: /);

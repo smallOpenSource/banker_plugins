@@ -48,15 +48,18 @@ export function unbacked(cells, texts, quoted = () => []) {
 
 // "컷오버 결정을 명시한 자료는 PlanetScale에만 있음", "일치 기준은 Stripe 한 그룹에서만 찾음" 이 받은 글과 어긋난 결과가 둘 있었다. 견준 것은 표에 옮긴 구절뿐이다.
 // 모델이 적은 까닭을 받지 않고, 견준 만큼만 스크립트가 적는다
-const NO_SHARED = /^- *겹치는 관행 없음/, AS_SEEN = ' (표에 옮긴 구절에서 본 것까지만임)';
+export const UNMOVED = '같은 일로 가렸으나 공통 관행 표로 옮기지 못함';
+const NO_SHARED = new RegExp(`^- *(?:겹치는 관행 없음|${UNMOVED})`), AS_SEEN = ' (표에 옮긴 구절에서 본 것까지만임)';
 
 // "공통 관행" 절의 "겹치는 관행 없음" 줄들을 바꾼 글. views: 모든 관점, rows: 표의 줄 [{ group, views }], shared: 공통 관행이 있는 관점
-export function measuredGaps(part, views, rows, shared) {
+// apart: 같은 일로 가렸으나 표로 옮기지 못한 것 [{ name, views, groups }]. 그 관점은 겹치는 것이 없다고 하지 않는다. 한계에는 "두 그룹이 같은 일을 말한다고 적고" 라 하면서 겹치는 것이 없다고 한 결과가 있었다
+export function measuredGaps(part, views, rows, shared, apart = []) {
   const lines = part.split('\n'), told = lines.filter((l) => NO_SHARED.test(l)), end = part.includes('\r\n') ? '\r' : '';
   if (!told.length) return part;
-  const heads = told.map((l) => l.replace(/^[^:：]*[:：]/, '').split(/[,.(]/)[0]), named = views.filter((v) => heads.some((h) => h.includes(v)) && !shared.includes(v));
+  const heads = told.map((l) => l.replace(/^[^:：]*[:：]/, '').split(/[,.(]/)[0]), held = (v) => apart.filter((p) => p.views.includes(v)), named = views.filter((v) => (heads.some((h) => h.includes(v)) || held(v).length) && !shared.includes(v));
   const count = (v) => { const at = new Map(); for (const r of rows.filter((x) => !v || x.views.includes(v))) at.set(r.group, (at.get(r.group) ?? 0) + 1); return [...at].map(([g, n]) => `${g} ${n}개`).join(', ') || '없음'; };
-  const line = (v) => `- 겹치는 관행 없음: ${v || '모든 관점'}, 표에 옮긴 구절끼리만 견줌(${count(v)}). 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음${end}`;
+  const unmoved = (v) => `- ${UNMOVED}: ${v}, ${[...new Set(held(v).map((p) => `"${p.name}"(${p.groups.join(', ')})`))].join('; ')}${end}`;
+  const line = (v) => (v && held(v).length ? unmoved(v) : `- 겹치는 관행 없음: ${v || '모든 관점'}, 표에 옮긴 구절끼리만 견줌(${count(v)}). 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음${end}`);
   const said = named.length || shared.length ? named.map(line) : [line('')], at = lines.findIndex((l) => NO_SHARED.test(l)), rest = lines.filter((l) => !NO_SHARED.test(l));
   return [...rest.slice(0, at), ...said, ...rest.slice(at)].join('\n');
 }

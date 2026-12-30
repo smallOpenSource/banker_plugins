@@ -25,7 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LOST, SHEET, allWords, askedKind, authorsOf, bodiesIn, citedIn, doersIn, fetchInto, lostNow, namesIn, noteCut, noteLimits, noNewPairs, noteUnmatched, noteUnread, outLines, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, startAsking, takenOut, vanished } from './lfm-quotes.mjs';
 import { fetched } from './open-log.mjs';
-import { lackingClaims, lackingLeft, lackingSay, measuredGaps, measuredLimits, ownerless, unbacked, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
+import { UNMOVED, lackingClaims, lackingLeft, lackingSay, measuredGaps, measuredLimits, ownerless, unbacked, withoutClaims, withoutNotFound } from './lfm-claims.mjs';
 import { otherWords } from './lfm-pairs.mjs';
 import { toText } from './page-text.mjs';
 import { NO_RESULTS, addressKey, isUnsaved, lfmCaller, lossOf, lossSay, openedPages, resultOf, searchesIn, seenAddresses, unsavedIn, withoutResults } from './web-log.mjs';
@@ -393,7 +393,7 @@ function lackingIn(rows) {
 
 // 못 찾은 방법을 "세 그룹 본문에서 확인하지 못함" 이라고 단정한 줄 [절, 줄]. 찾은 말과 건수는 스크립트가 방법 표에 적는다. 한계의 "찾지 못함" 은 absentIn 이 기록과 견준다
 function deniedLines(doc) {
-  const lacking = lackingIn(tableOf(doc.sections.get(METHODS) ?? '').rows), lines = ['공통 관행', '한계'].flatMap((s) => (doc.sections.get(s) ?? '').split('\n').filter((l) => /^\s*- /.test(l) && !/^\s*- *(?:모델 지식|뺀 관행|확인하지 못해 뺀 것|(?:읽지 못한|열지 않은) 1차 자료)/.test(l)).map((l) => [s, l]));
+  const lacking = lackingIn(tableOf(doc.sections.get(METHODS) ?? '').rows), lines = ['공통 관행', '한계'].flatMap((s) => (doc.sections.get(s) ?? '').split('\n').filter((l) => /^\s*- /.test(l) && !l.startsWith(`- ${UNMOVED}`) && !/^\s*- *(?:모델 지식|뺀 관행|확인하지 못해 뺀 것|(?:읽지 못한|열지 않은) 1차 자료)/.test(l)).map((l) => [s, l]));
   const names = lacking.map((m) => letters(m.method.split('(')[0])).filter((n) => n.length > 1);
   return lines.filter(([s, l]) => { const said = VIEWS.reduce((t, v) => t.replace(v, ''), (s === '한계' ? withoutNotFound(l) : l).replace(/겹치는 관행 없음[^:：]*[:：]/, '')); return names.some((n) => letters(said).includes(n)) && /본문|원문|자료|문서|글|구절|근거|그룹/.test(said) && /없|않|못|안 됨/.test(said); });
 }
@@ -608,7 +608,7 @@ export function review(text, asked = [], { opened = () => [], searches = () => n
   const cut = (doc.sections.get('한계') ?? '').split('\n').filter((l) => l.startsWith(OUT) || /^\s*- *뺀 관행/.test(l)).join('\n');
   const seen = new Set(names.flatMap((n) => tables[n].rows.flatMap((r) => viewsOf(n, r).map((v) => `${plain(r['그룹'] ?? '')}|${v}`))));
   const common = commonProblems(tables['공통 관행'].rows);
-  const told = [...(doc.sections.get('공통 관행') ?? '').matchAll(/^- *겹치는 관행 없음 *: *(.+)$/gm)].map((m) => plain(m[1])), overlap = overlapProblem(told, tables);
+  const told = [...(doc.sections.get('공통 관행') ?? '').matchAll(/^- *겹치는 관행 없음 *: *(.+)$/gm)].map((m) => plain(m[1])), unmoved = (doc.sections.get('공통 관행') ?? '').split('\n').filter((l) => l.startsWith(`- ${UNMOVED}`)), overlap = overlapProblem([...told, ...unmoved], tables);
   const problems = [
     !doc.title && '첫 줄이 "# 전문가 작업 방식: <분야>" 가 아님',
     !doc.premise && '"- 적용 대상 전제:" 줄이 없음',
@@ -924,9 +924,9 @@ ${list.map((c) => `- M-${c.at}: "${c.said}"`).join('\n')}
 고친 뒤 실행함: ${again}`;
 
 // 겹치는 것이 없다는 말과 한 그룹에만 있다는 말을 견준 만큼으로 바꾼 글
-function asMeasured(text, tables) {
+function asMeasured(text, tables, apart) {
   const rows = evidenceRows(tables), groups = tables['고른 그룹'].rows.map((r) => plain(r['그룹'])), shared = rows.filter((r) => r.table === SHARED).flatMap((r) => r.views);
-  return text.split(/^(?=## )/m).map((p) => (inSection(p, SHARED) ? measuredGaps(p, VIEWS, rows, shared) : inSection(p, '한계') ? measuredLimits(p, groups) : p)).join('');
+  return text.split(/^(?=## )/m).map((p) => (inSection(p, SHARED) ? measuredGaps(p, VIEWS, rows, shared, apart) : inSection(p, '한계') ? measuredLimits(p, groups) : p)).join('');
 }
 
 const inLimits = (text, change) => text.split(/^(?=## )/m).map((p) => (inSection(p, '한계') ? change(p) : p)).join('');
@@ -948,7 +948,7 @@ function settle(seen, quotes) {
   const now = judge(cut);
   const wiped = unseen(whole).length, unsought = now.tables[SHARED].rows.filter((r) => Object.values(NOT_SOUGHT).includes(plain(r['반대 근거']))).length;
   const left = [...(wiped ? [{ line: `이번 조사에서 본 적 없는 주소 ${wiped}개를 지우고 "${NO_ADDRESS}" 으로 적음` }] : []), ...(unsought ? [{ line: `공통 관행 ${unsought}줄의 반대 근거: "찾지 못함" 이라 적었으나 결과를 본 반대 근거 검색이 없어 "찾지 않음" 으로 고침` }] : []), ...now.doubts.map((name) => ({ name })), ...[...now.problems, ...sameNamedProblems(dirs, evidenceRows(now.tables))].map((p) => ({ line: why(p) })), ...lackingLeft(lacks), ...quotes.left, ...soleIn(now.tables, dirs).map((c) => ({ line: `계획 적용 항목 M-${c.at}: "${c.said}" 는 받쳐 주는 구절을 찾지 못한 말임. 모델 지식(미확인)으로 봄` })), ...ownerlessIn(now.tables, dirs).map((c) => ({ line: `계획 적용 항목 M-${c.at}: 누구의 쓰기를 멈추는지 적지 않음. 읽은 글에서 멈추는 이는 ${c.who} 임` })), ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
-  const filled = asMeasured(unread(withoutUnseen(withLeft(noteUnmatched(fill(cut, now.table), quotes.unmatched), left), unseen)), now.tables);
+  const filled = asMeasured(unread(withoutUnseen(withLeft(noteUnmatched(fill(cut, now.table), quotes.unmatched), left), unseen)), now.tables, quotes.apart);
   if (filled !== raw) fs.writeFileSync(file, filled);
   return { tables: now.tables, body: full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...now, ...review(filled, undefined, undefined, found(filled)) }) };
 }
