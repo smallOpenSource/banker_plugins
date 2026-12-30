@@ -60,7 +60,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | 관문의 질문 | `AskUserQuestion` | `request_user_input`. 없으면 번호 붙인 선택지를 글로 보내고 거기서 턴을 끝냄(sleep 이나 대기 도구로 기다리지 않음) |
 | 긴 렌더 | Bash 도구의 `run_in_background` | 백그라운드 명령 |
 | 샌드박스 | 기본은 없음 | `doctor` 는 됨. HTML 화면이 있는 `draft`, `build`, `doctor --smoke` 와 확인용 서버는 막힘. 처음부터 샌드박스 밖 실행을 승인받아 돌림. 프로젝트 폴더는 작업 폴더 안에 둠 |
-| 확인하는 에이전트 | `Agent` 의 `general-purpose` 유형. 임시 폴더에 쓰고 서버를 띄워야 하므로 `Plan`, `Explore` 처럼 읽기만 하는 유형은 쓰지 않음 | `spawn_agent` 를 역할 없이 |
+| 확인하는 에이전트 | `Agent` 의 `general-purpose` 유형. 임시 폴더에 쓰고 서버를 띄워야 하므로 `Plan`, `Explore` 처럼 읽기만 하는 유형은 쓰지 않음 | `spawn_agent` 를 `agent_type` 과 `model` 없이. 이 대화는 넘기지 않음: multi-agent v2 는 `fork_turns="none"`(기본값이 `all` 이라 꼭 줌), v1 은 `fork_context` 를 주지 않음 |
 
 환경변수는 명령마다 같은 줄에 준다. 앞 명령에서 준 값은 다음 명령에 남지 않는다. 셸마다의 꼴은 `references/install.md` 의 "환경변수" 에 있다.
 
@@ -163,10 +163,10 @@ Blender 의 판
 5. **렌더**. `build` 를 백그라운드로 돌린다. 예제(4.5초, 기본 크기)는 16코어의 Rocky Linux 8 에서 시안 12초, 정식 렌더 2분 40초에서 3분 52초가 걸렸다. 가상 CPU 4개인 Windows 10 에서는 시안 약 20초, 정식 렌더 4분 41초에서 5분 5초가 걸렸다.
 6. **확인**. `build` 가 끝나면 같은 턴에서 묻지 않고 확인하는 에이전트를 띄워 판정받는다(관문 3. Claude Code 는 `Agent`, Codex 는 `spawn_agent`). 사용자의 승인을 받는 관문이 아니다. 작성자가 본 것으로 대신하지 않고, `APPROVE` 뒤에만 완료로 보고한다. 앞의 `REJECT` 를 아직 풀지 못해 같은 답이 나올 것 같아도 미루지 않는다. 글자나 색만 고쳐 다시 렌더한 때도 새로 판정받는다.
    - Claude Code 는 `Agent` 의 `general-purpose` 유형을 `run_in_background: false` 로 띄운다(그 인자가 없으면 빼고). 판정이 도구 결과로 와서 턴이 끝나지 않는다. 백그라운드로 떴으면 끝났다는 알림을 받아 이어 간다.
-   - 아래 두 줄만 넘긴다. `< >` 만 채운다. 볼 것과 명령, 결과 번호는 `build` 가 `references/check.md` 의 틀에서 `cache/check.md` 로 채워 둔다. 그 글을 옮겨 적거나 줄여 넘기지 않는다. 그림을 둘 확인 폴더도 `build` 가 시스템 임시 폴더(`TMPDIR` 을 따름) 안에 만들어 적어 둔다. `완료` 를 낸 `report` 와 다음 `build` 가 지우므로 직접 만들거나 지우지 않는다.
+   - 아래 두 줄만 넘긴다. 이 대화를 함께 넘기면 작성자의 말을 물려받아 독립 판정이 아니다(Codex 는 위 표대로 끔). 에이전트는 이 두 줄에 없는 것을 모르므로 `< >` 를 빠짐없이 채우고, `<폴더>` 는 절대 경로로 쓴다. 볼 것과 명령, 결과 번호는 `build` 가 `references/check.md` 의 틀에서 `cache/check.md` 로 채워 둔다. 그 글을 옮겨 적거나 줄여 넘기지 않는다. 그림을 둘 확인 폴더도 `build` 가 시스템 임시 폴더(`TMPDIR` 을 따름) 안에 만들어 적어 둔다. `완료` 를 낸 `report` 와 다음 `build` 가 지우므로 직접 만들거나 지우지 않는다.
 
      ```text
-     파일을 고치지 않고 판정만 한다. 계획: <전할 말, 물건, 화면, 시각표>
+     파일을 고치지 않고 판정만 한다. 계획: <전할 말, 물건, 화면, 색, 길이, 시각표>
      먼저 <폴더>/cache/check.md 를 읽고, 적힌 순서대로 모두 보고 판정한다. 답의 마지막 줄도 거기 적힌 꼴로 쓴다. Windows PowerShell 에서는 Get-Content -Encoding UTF8 로 읽는다.
      ```
 

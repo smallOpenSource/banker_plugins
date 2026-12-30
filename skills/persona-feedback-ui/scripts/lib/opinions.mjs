@@ -9,6 +9,7 @@ import { crowdedAgent, notWritten, noteWriters, unmerged } from './agent-files.m
 import { againBriefs, handOver, opinionBriefs } from './briefs.mjs';
 import { countedVoices } from './counted-voices.mjs';
 import { exposures } from './names.mjs';
+import { otherAsked } from './other-change.mjs';
 import { NO_REASON, PfError, beginPhase, canSkip, filledIn, finishPhase, hashInputs, hashJson, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
 import { unquoted } from './wording.mjs';
 
@@ -258,6 +259,6 @@ export const commands = {
   },
   'items check': {
     ...contract['items check'],
-    run: check('items check', { more: itemProblems, reads: ['run.json', 'screen-plan.json', 'opinions.json', 'items.json', 'decisions-2.json'], scanned: ['items.json', 'decisions-2.json'], phases: () => [['items', ['opinions.json', 'elements.json', 'screen-plan.json'], ['items.json', 'decisions-2.json']]] }),
+    run: check('items check', { more: (docs, _, runDir) => [...itemProblems(docs), ...otherAsked(runDir, docs)], reads: ['run.json', 'screen-plan.json', 'opinions.json', 'items.json', 'decisions-2.json'], scanned: ['items.json', 'decisions-2.json'], phases: () => [['items', ['opinions.json', 'elements.json', 'screen-plan.json'], ['items.json', 'decisions-2.json']]] }),
   },
 };

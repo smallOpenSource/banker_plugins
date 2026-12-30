@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { branchOnly, isBackedTwice, isToldBy } from './claim-basis.mjs';
+import { branchOnly, isBackedTwice, isToldBy, stateSources } from './claim-basis.mjs';
 import { brokenAt, countWait, sorryText } from './dead-end.mjs';
 import { matters, untold } from './default-values.mjs';
 import { isNamedOpen, isOpened, leftOut, opensOf, ownReads, remember, seenByVoters, textsOf, urlsIn } from './left-out.mjs';
@@ -112,6 +112,7 @@ function limitOf(data, claim) {
   if (isMixed(claim) && !claim.votes.every((v) => sameSaid(v.why) === '같음')) return ['보통', '주장이 소스와 같다고 세 검증자가 모두 적지는 않음'];
   if (isDisputed(data, claim)) return ['보통', '엇갈리는 자료를 "conflicts" 에 적음'];
   if (pages.length < 2) return ['보통', '출처가 하나'];
+  if ((stateSources(claim) ?? 2) < 2) return ['보통', `PR 이나 이슈의 상태(병합, 닫힘)를 말하는 대목이 서로 다른 출처 둘에 없음. "보통" 으로 적거나, ${claim.sources.some((s) => isCode(text(s.url))) ? '상태와 코드의 지금 동작을 두 주장으로 나눠 표를 다시 받음' : '그 상태를 말하는 다른 쪽의 대목을 출처로 더해 표를 다시 받음'}`];
   return isBackedTwice(claim, text(data.question)) ? ['높음', ''] : ['보통', '출처 둘의 대목이 주장의 같은 이름이나 수를 말하지 않아, 핵심을 받치는 출처가 둘인지 알 수 없음'];
 }
 

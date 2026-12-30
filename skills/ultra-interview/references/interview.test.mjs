@@ -166,11 +166,13 @@ const holiday = (row, ...more) => Object.assign(draft(), {
 });
 const P19 = (more) => P(19, { text: ASKED_19, ...more }), WEEKEND = P(19, { text: '주말은 신청 일수에서 뺄 것인가?' });
 const LOST_19 = /- #19 의 "공휴일" 을\(를\) 정하는 줄이 없음\. 앞의 글은 "주말과 공휴일은 신청 일수에서 뺄 것인가\?"\. [^\n]*이 줄로 되돌림: (\{"n":19,[^\n]*?\})\. 요청 범위 밖이면/;
-const linked = (d) => { d.research[0].items.push(19); d.research[0].result += '. 공휴일을 뺄지는 이 조문에 없음'; return d; };
+// 공휴일을 정하는 제55조를 읽지 않고도 물을 수 있는 까닭
+const SMALL = '. 상시 4명 이하 사업장이라 휴일 조문은 여기에 들지 않음';
+const linked = (d) => { d.research[0].items.push(19); d.research[0].result += '. 공휴일을 뺄지는 이 조문에 없음' + SMALL; return d; };
 function told19() {
   const file = draftFile(holiday(P19())), r = run('ask', file);
   assert.equal(r.code, 1);
-  assert.match(r.out, /- #19 법이나 규정이[^\n]*\("공휴일"\)이 있음\. 이 말을 지우지 않음\(지우면 다시 돌려보냄\)\. 사람이 고를 것이면 이 줄을 이렇게 바꿈: \{"n":19,[^\n]*"notLaw":"<[^\n]*research 줄\(예: 1번째 줄\)의 items 에 19 /);
+  assert.match(r.out, /- #19 공휴일을 휴일로 정하는 조문을 아직 읽지 않음\. 이 말을 지우지 않음\(지우면 다시 돌려보냄\)\. [^\n]*fetch "[^"]*items\.json" "https:[^"]*&mode=10" --find "휴일"/);
   return file;
 }
 const resend = (file, d, name = 'ask') => { save(file, d); return run(name, file); };
@@ -222,7 +224,7 @@ test('지운 채로 끝까지 가면 정하지 못한 물음으로 글에 올리
 // 다음 턴의 항목 파일에서 #20 은 말없이 사라지고 #19 는 다른 글로 새로 쓰임
 const OFF = '공휴일과 주말을 휴가 일수에서 어떻게 뺄까?', OFF_18 = '휴가 일수 계산에서 주말과 공휴일을 뺄까?', ASK_18 = '휴가 일수 계산에서 주말(토·일)을 뺄까?';
 const PAID = I(14, { text: '유급 공휴일 = 근로기준법의 대통령령이 정하는 값을 따름', basis: '본문 확인 못 함. 시행령 조문을 확인해야 함' });
-const days = (...rows) => { const d = holiday(PAID, ...rows); d.research[0].items.push(14, 20); d.research[0].result += '. 공휴일을 뺄지는 이 조문에 없음'; return d; };
+const days = (...rows) => { const d = holiday(PAID, ...rows); d.research[0].items.push(14, 20); d.research[0].result += '. 공휴일을 뺄지는 이 조문에 없음' + SMALL; return d; };
 const asks = (out) => (body(out).match(/^- \*\*#\d+\*\* .*$/gm) || []).map((s) => s.replace(/ \[P.*$/, ''));
 const noted = (out) => JSON.parse('[' + /^\[알림\] 스크립트가 되살리거나 [^\n]*맞춤: (\{.*\})$/m.exec(out)[1] + ']');
 const firstOf = (file) => JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'items.first.json'), 'utf8')).first;
@@ -1857,7 +1859,7 @@ test('끝내 읽지 못한 보관 기간은 묻지 않고 법을 따르는 가�
 
 test('사람이 고를 것과, 조문을 읽고 법이 정하지 않는다고 본 것은 옮기지 않음', () => {
   const stays = (d) => { const r = untilSent(draftFile(d)); assert.match(body(r.out), /^- \*\*#2\*\* /m, r.out); assert.doesNotMatch(r.out, /\[알림\]/); };
-  for (const text of ['공휴일을 휴가 일수에서 뺄지?', '지난 신청을 며칠 동안 화면에 보여 준 뒤 삭제할지?', '휴지통의 보관 기간은 며칠로 할지?', '기록의 보관 기간과 삭제 담당자는?', '사유 입력이 필수인가?']) stays(termDraft({ text, notLaw: '회사가 고름' }));
+  for (const text of ['지난 신청을 며칠 동안 화면에 보여 준 뒤 삭제할지?', '휴지통의 보관 기간은 며칠로 할지?', '기록의 보관 기간과 삭제 담당자는?', '사유 입력이 필수인가?']) stays(termDraft({ text, notLaw: '회사가 고름' }));
   const act = LAW_URL('근로기준법', '004200'), read = termDraft(PERIOD, '제42조를 읽음. 보존 대상에 휴가 신청 기록이 없음', [act]), file = draftFile(read);
   keep(path.dirname(file), act, '제42조(계약 서류의 보존) 사용자는 서류를 3년간 보존하여야 한다.');
   assert.match(body(runIn(ROOT, 'ask', file).out), /^- \*\*#2\*\* /m);
@@ -2215,8 +2217,8 @@ test('받아 둔 조문에 정말 없는 것과, 이미 읽고 가른 것은 막
   const pages = { [LEAVE_LAW]: LAPSES, [holidays]: '[시행 2026. 5. 11.]\n제2조(공휴일) 관공서의 공휴일은 다음 각 호와 같다.', [privacy]: '[시행 2026. 9. 11.]\n제21조(개인정보의 파기) ① 개인정보처리자는 보유기간의 경과 등 그 개인정보가 불필요하게 되었을 때에는 지체 없이 그 개인정보를 파기하여야 한다.' };
   for (const [text, notLaw, result, opened] of [
     ['신청 마감 기한(며칠 전까지 신청)을 둘지?', '제60조 본문에 신청 기한 조항이 없음. 회사 운영 선택', '제60조를 읽음', [LEAVE_LAW]],
-    ['신청 기간에 공휴일을 차감에서 뺄지?', '제60조 본문에 공휴일 처리 조항이 없음', '제60조 본문에 공휴일 규정 없음. 제2조 목록을 읽음', [LEAVE_LAW, holidays]],
-    ['공휴일과 주말을 연차 일수에서 뺄 것인가?', '뺄지는 회사가 고르는 운영 방식이며, 읽은 조문에는 이 계산 규칙이 없음', '연차 일수에서 뺄지는 두 글 어디에도 없어 법이 정하지 않음', [LEAVE_LAW, holidays]],
+    ['신청 기간에 공휴일을 차감에서 뺄지?', '제60조 본문에 공휴일 처리 조항이 없음', '제60조 본문에 공휴일 규정 없음. 제2조 목록을 읽음' + SMALL, [LEAVE_LAW, holidays]],
+    ['공휴일과 주말을 연차 일수에서 뺄 것인가?', '뺄지는 회사가 고르는 운영 방식이며, 읽은 조문에는 이 계산 규칙이 없음', '연차 일수에서 뺄지는 두 글 어디에도 없어 법이 정하지 않음' + SMALL, [LEAVE_LAW, holidays]],
     ['시간 단위 휴가를 허용할지?', '회사가 고르는 일임', '제60조에 공휴일과 휴가 일수 계산 조항은 없음. 시간 단위 휴가 조항도 없음', [LEAVE_LAW]],
     ['1회 신청 최소·최대 일수 제한을 둘까?', '1회 신청 한도는 법이 정하지 않는 회사 운영 선택이라고 봄', '제60조에는 과거 날짜 신청, 연속 일수 상한이 없음', [LEAVE_LAW]],
     ['휴가 기록의 개인정보 처리 방침(보유 기간, 열람 범위)은?', '제21조는 보유기간 경과 시 파기만 정하고 보유기간 값은 정하지 않음', '제21조: 보유기간 경과 시 지체 없이 파기. 보유기간 자체는 조문에 없음', [privacy]]
@@ -2661,7 +2663,7 @@ test('공휴일을 빼는지가 두 가지로 읽히는 결정은 한쪽으로 �
   for (const decided of ['공휴일은 연차에서 차감하지 않음', '공휴일도 차감함', '연차 신청 기간에 공휴일이 있으면 그날은 차감하지 않음']) assert.doesNotMatch(day(decided), /두 가지로 읽힘/, decided);
 });
 function lawDraftOff(decided) {
-  const make = (more) => ({ ...draft(E(1), P(2, { ...DAY_269, ...more })), research: [{ items: [1], opened: ['https://example.com/a'], result: '읽음' }, { items: [2], opened: [LAW_ONLY], result: '제60조는 휴일 차감을 정하지 않음' }] });
+  const make = (more) => ({ ...draft(E(1), P(2, { ...DAY_269, ...more })), research: [{ items: [1], opened: ['https://example.com/a'], result: '읽음' }, { items: [2], opened: [LAW_ONLY], result: '제60조는 휴일 차감을 정하지 않음' + SMALL }] });
   const file = draftFile(make({}));
   untilSent(file);
   save(file, { ...make({ decided, how: '추천' }), replies: ['추천대로 해'], heard: [{ said: '추천대로 해', note: '맡김' }] });
@@ -2811,4 +2813,97 @@ test('말이 없었다는 근거의 것을 사용자가 그 뒤에 말했으면 
   assert.match(sent, /^\| 3 \| [^\n]*기본값으로 가정\. 사용자의 말: "반차는 있어"/m);
   assert.doesNotMatch(sent, /반차 언급 없음/);
   for (const basis of ['요청에 시간 단위 언급 없음. 기본값으로 가정', 'Workday 문서는 반차 여부는 말하지 않음. 이쪽 추론']) assert.ok(passes(unit(basis)).includes(basis), basis);
+});
+
+// 2026-12-28 Windows 세션(271w): 제60조와 시행령만 받고 "제60조에 공휴일 차감 규정이 없어 회사 정책" 이라 적어 공휴일을 물음. 안내는 무관한 시행령 제11조(구제명령의 이행기한)를 붙이라고 함
+const ORDER = '제11조(구제명령의 이행기한) 「노동위원회법」에 따른 노동위원회(이하 "노동위원회"라 한다)는 법 제30조제1항에 따라 사용자에게 구제명령(이하 "구제명령"이라 한다)을 하는 때에는 이행기한을 정하여야 한다.';
+const AGREED = '제28조의2(탄력적 근로시간제에 관한 합의사항 등) ①법 제51조제2항 제4호에서 "그 밖에 대통령령으로 정하는 사항"이란 서면 합의의 유효기간을 말한다.';
+const RULES_271 = RULES_TEXT.replace('제21조(', ORDER + '\n\n제21조(').replace('제29조(', AGREED + '\n\n제29조('), DAY_ACT = LAW_URL('근로기준법', '005500');
+const OFF_271 = { text: '공휴일과 주말은 연차 일수에서 뺄까?', notLaw: '제60조 본문에 공휴일·주말 차감 규정이 없어 회사 정책으로 봄' }, WEEK_271 = '주말은 연차 일수에서 뺄까?', NOT_60 = '제60조 전문에 공휴일·주말 차감 규정 없음. 여기에 들지 않음: 제60조는 연차 일수와 소멸만 정함';
+const draft271 = (...more) => actDraft([[15, OFF_271]], [[[15], [LEAVE_LAW], NOT_60], [[1], [RULES], '시행령을 읽음']].concat(more));
+const lateRows = (out) => JSON.parse('[' + /- #15 공휴일을 휴일로 [^\n]*끝내 받지 못했으면 이 (?:두 )?줄로 바꾸고[^\n{]*공휴일은 묻지 않음: (\{[^\n]*\})$/m.exec(out)[1] + ']');
+
+test('공휴일을 연차에서 뺄지 물으면서 그날을 정하는 조문을 읽지 않았으면, 받아 둔 시행령이 가리키는 조를 받는 명령을 줌', () => {
+  const file = withPages(draft271(), { [LEAVE_LAW]: LAPSES, [RULES]: RULES_271 }), back = once(ROOT, 'ask', file);
+  assert.equal(back.code, 1, back.out);
+  assert.ok(back.out.includes('fetch "' + file + '" "' + DAY_ACT + '" --find "휴일"'), back.out);
+  assert.match(back.out, /- #15 [^\n]*가리킴: “② 법 제55조제2항 본문에서 "대통령령으로 정하는 휴일"이란/);
+  assert.doesNotMatch(back.out, /구제명령|제11조|하위 법령에 맡김/);
+  const rows = lateRows(back.out);
+  assert.deepEqual(rows.map((r) => [r.kind, r.text.split(' = ')[0]]), [['P', WEEK_271], ['I', '공휴일을 연차에서 차감할지']]);
+  assert.match(back.out, /items 에 16 을\(를\) 더하고/);
+  const late = putRows(draft271(), rows);
+  late.research[0].items.push(16);
+  const fixed = resend(file, late);
+  assert.equal(fixed.code, 0, fixed.out);
+  assert.match(body(fixed.out), /^\| 16 \| 공휴일을 연차에서 [^\n]*본문 확인 못 함[^]*^- \*\*#15\*\* 주말은 연차 일수에서 뺄까\?/m);
+  const read = draft271([[15], [DAY_ACT], '제55조를 읽음']), next = withPages(read, { [LEAVE_LAW]: LAPSES, [RULES]: RULES_271, [DAY_ACT]: '[시행 2026. 12. 10.]\n' + DAY_OFF });
+  const answer = answersIn(once(ROOT, 'ask', next).out, 15);
+  assert.deepEqual(answer.map((r) => [r.kind, r.text.split('(')[0]]), [['P', WEEK_271], ['E', '공휴일은 연차에서 차감하지 않음']]);
+  const done = putRows(read, answer);
+  done.research.forEach((r) => r.items.push(16));
+  const last = resend(next, done);
+  assert.equal(last.code, 0, last.out);
+});
+
+test('공휴일을 정하는 조문을 끝내 읽지 않으면 공휴일은 확인하지 못한 가정으로, 주말은 물음으로 나감', () => {
+  const file = withPages(draft271(), { [LEAVE_LAW]: LAPSES, [RULES]: RULES_271 }), out = untilSent(file).out, sent = body(out);
+  assert.match(sent, /^\| 16 \| 공휴일을 연차에서 차감할지 = 법령이 정하는 값을 따름[^\n]*\| I[^\n]*본문 확인 못 함/m);
+  assert.match(sent, /^- \*\*#15\*\* 주말은 연차 일수에서 뺄까\?/m);
+  assert.doesNotMatch(sent, /공휴일과 주말은|#15 "법이 정하지 않음" 이 아님/);
+  assert.match(out, /조문의 가정으로 바꾼 줄은 항목 파일에 없음[^\n]*"n":16/);
+  // 그 번호를 모르고 다음 턴에 사용자의 답을 #16 에 적어도 답이 덮이지 않음
+  const next = draft271(), said = 'PC 와 휴대폰 모두에서 써야 해';
+  next.items.push(P(16, { text: '사용 기기는?', decided: 'PC 와 휴대폰 모두', how: '사용자 답변' }));
+  save(file, { ...next, replies: [said], heard: [{ said, items: [16] }] });
+  const second = body(untilSent(file).out);
+  assert.match(second, /\| 사용 기기는\? \| PC 와 휴대폰 모두 \|/);
+  assert.match(second, /^\| 16 \| 공휴일을 연차에서 차감할지 = /m);
+});
+
+test('가리키는 조가 없으면 연 법의 전체에서 찾게 하고, 법 전체에 없거나 이 법이 미치지 않으면 그대로 물음', () => {
+  const only = (opened, result = NOT_60) => actDraft([[15, OFF_271]], [[[15], opened, result]]), list = LAW_URL('관공서의 공휴일에 관한 규정');
+  assert.match(once(ROOT, 'ask', withPages(actDraft([[15, { ...OFF_271, text: '공휴일을 휴가 일수에서 뺄 것인가? (공휴일 목록은 23번)' }]], [[[15], [LEAVE_LAW], NOT_60]]), {})).out, /- #15 공휴일을 휴일로 정하는 조문을 아직/, '괄호 안의 "목록" 은 화면의 말이 아님');
+  for (const opened of [[LEAVE_LAW], [list, LEAVE_LAW]]) assert.ok(once(ROOT, 'ask', withPages(only(opened), { [LEAVE_LAW]: LAPSES })).out.includes('"' + ACT + '" --find "휴일"'), opened.join());
+  const bare = '[시행 2026. 12. 10.]\n' + ['제1조(가) 나', '제2조(가) 나', '제3조(가) 나', '제4조(가) 나', '제5조(가) 나', '제60조(연차 유급휴가) ① 사용자는 유급휴가를 주어야 한다.'].join('\n');
+  for (const [d, pages] of [[only([ACT]), { [ACT]: bare }], [only([LEAVE_LAW], NOT_60 + SMALL), { [LEAVE_LAW]: LAPSES }]]) {
+    const r = runIn(ROOT, 'ask', withPages(d, pages));
+    assert.ok(r.code === 0 && body(r.out).includes('**#15** ' + OFF_271.text), r.out);
+  }
+});
+
+test('시행령이 옮겨 적은 "대통령령으로 정하는" 을 맡기는 문장으로 읽지 않음', () => {
+  const row = { text: '1년 소멸 임박 연차를 알림으로 알릴까?', notLaw: '소멸 시점은 제60조 ⑦이 정하나, 알림을 낼지는 회사 선택' };
+  const r = runIn(ROOT, 'ask', withPages(actDraft([[16, row]], [[[16], [LEAVE_LAW, RULES], '제60조 ⑦: 소멸 시점만 정함. 소멸 임박 알림은 법이 정하지 않음']]), { [LEAVE_LAW]: LAPSES, [RULES]: RULES_271 }));
+  assert.doesNotMatch(r.out, /하위 법령에 맡김|서면 합의/);
+  assert.equal(r.code, 0, r.out);
+});
+
+test('읽었다고 적은 조문의 글이 폴더에 없으면 다시 받는 명령을 한 줄로 주고, 받았거나 받지 못한 것은 더 청하지 않음', () => {
+  const d = { ...draft(E(1, { text: '1년간 80% 이상 출근한 직원의 연차 = 15일', url: LEAVE_LAW, basis: '제60조 ① “근로자에게 15일의 유급휴가를 주어야 한다.”' }), P(2, { text: '반차를 둘까?' })), research: [{ items: [1], opened: [LEAVE_LAW], result: '제60조를 읽음' }] };
+  const place = (name) => { const dir = path.join(ROOT, 'banker-interview-' + name); fs.mkdirSync(dir); save(path.join(dir, 'items.json'), d); return path.join(dir, 'items.json'); };
+  const file = place('lost'), back = once(ROOT, 'ask', file);
+  assert.equal(back.code, 1, back.out);
+  assert.match(back.out, /^고칠 것 1건[^]*근로기준법 joNo=006000[^\n]*lfm 의 clean 이 지움[^\n]*이 명령만 돌림: node "[^\n]* fetch "/);
+  assert.ok(back.out.includes('fetch "' + file + '" "' + LEAVE_LAW + '"'), back.out);
+  keep(path.dirname(file), LEAVE_LAW, LEAVE_TEXT);
+  assert.equal(runIn(ROOT, 'ask', file).code, 0);
+  shellLog('claude', [[LEAVE_LAW, '', '[받지 못함] ' + LEAVE_LAW + ': HTTP 403']], () => assert.doesNotMatch(once(ROOT, 'ask', place('barred')).out, /이 명령만 돌림/));
+});
+
+test('failed 의 곳 수가 opened 와 다르면 그대로 붙일 까닭을 주고, 나눠 적은 수는 더해 봄', () => {
+  const page = (url) => ({ url, result: '읽음. 폼 구성 관행' }), W3 = ['https://www.w3.org/WAI/tutorials/forms/', 'https://www.w3.org/WAI/tutorials/forms/notifications/'].map(page), GOV = page('https://design-system.service.gov.uk/');
+  const made = (failed, opened) => withMasters({ failed, opened }), law = made('본문을 읽은 그룹은 W3C WAI 1곳뿐', W3.concat(page(LEAVE_LAW)));
+  law.research = (law.research || []).concat({ items: [1], opened: [LEAVE_LAW], result: '제60조를 읽음' });
+  assert.doesNotMatch(run('ask', draftFile(law)).out, /masters 의 failed 는/, '항목 조사에 쓴 법령은 그룹으로 세지 않음');
+  passes(made('본문을 읽은 자료는 W3C WAI 1개 그룹과 GOV.UK 1곳뿐. 본문을 읽은 자리는 아래 3곳', W3.concat(GOV)));
+  const d = made('본문을 읽은 그룹은 W3C WAI 1곳뿐. 휴가 신청 분야의 자료를 찾지 못함', W3.concat(GOV)), file = draftFile(d), back = once(ROOT, 'ask', file).out;
+  const failed = JSON.parse(/failed 의 값만 이것으로 바꿈: ("[^\n]*")$/m.exec(back)[1]);
+  assert.equal(failed, '본문을 받은 곳은 2곳임(w3.org, design-system.service.gov.uk). 휴가 신청 분야의 자료를 찾지 못함');
+  passes(made(failed, d.masters.opened));
+  const out = untilSent(file).out;
+  assert.match(body(out), /전문가 작업 방식 조사 못 함: 본문을 받은 곳은 2곳임/);
+  assert.doesNotMatch(body(out), /1곳뿐|확인하지 못한 것/);
+  assert.match(out, /\[알림\] masters 의 failed 가 기록과 달라/);
+  assert.match(back, /못 고친 것이 남아도 실패가 아니므로 횟수를 아끼거나 상태를 보고하며 멈추지 않음\. 많아야 4번 더/);
 });

@@ -898,7 +898,7 @@ test("motion-graphic-make 는 정지 화면과 계획을 검증 주체에게 넘
   const flow = section("skills/motion-graphic-make/SKILL.md", "## 흐름");
   const verify = flow.slice(flow.indexOf("6. **독립 검증**"), flow.indexOf("7. **정리**"));
   assert.match(verify, /^\s*ffmpeg -v error -ss <초> -i "<렌더 파일>" -frames:v 1 /m);
-  assert.match(verify, /`<APPROVE\|REJECT> - 정지 화면 <n>장 직접 봄, 실제 길이 <초>초\(계획 <초>초\), 계획과 <일치\|다른 점>`/);
+  assert.match(verify, /`<APPROVE\|REJECT> - 정지 화면 <n>장 직접 봄, 실제 길이 <초>초\(<직접 잼\|넘겨받은 값>, 계획 <초>초\), 계획과 <일치\|다른 점>`/);
   assert.match(verify, /직접 봤다는 말과 실제 길이와 계획 일치가 모두 적혀야 완료로 간다/);
   assert.match(flow, /^1\. \*\*계획\*\*[^]*?글꼴 이름\)을 사용자에게 보여 주고/m);
 });

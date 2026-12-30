@@ -379,7 +379,14 @@ node references/serve.mjs --stop <projectDir>/site           # 끝나면 종료
 
 ## Step 6 - 독립 검증 (무료, 필수)
 
-작성자와 다른 주체가 측정해 판정한다. Claude Code 는 쓰기 도구 없는 별도 에이전트, Codex 는 `spawn_agent` 로 띄운 검증자가 맡는다.
+작성자와 다른 주체가 측정해 판정한다. Claude Code 는 쓰기 도구 없는 별도 에이전트, Codex 는 `spawn_agent` 를 `agent_type` 과 `model` 없이 띄운 검증자가 맡는다. 이 대화는 넘기지 않는다: Codex multi-agent v2 는 `fork_turns="none"`(기본값이 `all` 이라 꼭 줌), v1 은 `fork_context` 를 주지 않는다.
+검증자는 맡기는 글에 없는 것을 모른다. 아래를 모두 넣는다.
+
+- 이 스킬 폴더와 `<projectDir>` 의 절대 경로, 아래 명령, 먼저 `references/verify.md` 를 읽으라는 말
+- 미리보기 주소(지원 언어마다), 지원하는 화면 크기, 사이트 헤더의 선택자
+- 계획: 이야기 순서, 장면마다의 뜻과 문구, 톤, CLIP_MODE. dive 면 나가기가 있는지와 장면마다의 MOVE 도
+- `seamReport` 가 낸 값. 작성자가 잰, 넘겨받은 값이라고 적는다
+- Codex 면 측정 명령을 처음부터 승인 요청(`sandbox_permissions: "require_escalated"`)으로 돌리라는 말
 
 ```bash
 node references/verify-intro.mjs http://localhost:<port>/ --out <projectDir>/verify.json [--header "<사이트 헤더 선택자>"]

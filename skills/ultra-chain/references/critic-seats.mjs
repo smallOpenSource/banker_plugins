@@ -141,7 +141,7 @@ function answerOf(seat, refs, used, { env, refuse, known, round }) {
   if (!good.length && ask) refuse(`${seat.id}: ${bad.why}(${bad.ref.slice(0, 120)})\n${GO_ON}, ${ask}. 답을 받으면 같은 기록 명령을 다시 돌림. 다시 물어도 하나로 정해지지 않는 좌석은 verdict 를 ERROR 로, result 를 INCONCLUSIVE 로 적음`);
   if (!good.length) refuse(`${seat.id}: ${bad.why}(${bad.ref.slice(0, 120)}). 끝내 답이 없는 좌석은 verdict 를 ERROR 로, result 를 INCONCLUSIVE 로 적는다`);
   const { ref, found } = good.find((t) => dissents(t.found.verdicts[0])) ?? good[0];
-  return { agent: ref, verdict: found.verdicts[0], text: found.text, again: new Set(good.map((t) => t.found.key)).size > 1 || found.passed > 0,
+  return { agent: ref, verdict: found.verdicts[0], text: found.text, model: found.model, again: new Set(good.map((t) => t.found.key)).size > 1 || found.passed > 0,
     seen: found.saved ? undefined : [...new Set(good.flatMap((t) => [t.found.key, t.found.seen]))].filter(Boolean).join(" "), sha: sha256(found.text) };
 }
 
@@ -255,16 +255,21 @@ function savedOnce(now, id, others, refuse) {
   if (twin) refuse(`${id} 의 답 파일이 ${twin.id} 의 답으로 적은 것과 같다. 좌석과 회차마다 답 전문(근거와 판정 줄)을 다른 파일로 저장한다`);
 }
 
+// The model of a seat: the one its record names; else the author's word, marked as such. One run wrote "opus" for seats that
+// had all run on another model.
+const TYPED = "(세션이 적은 값)";
+const modelOf = (typed, read) => (read ? { model: read } : typed ? { model: `${typed.replace(TYPED, "").trim().slice(0, 100 - TYPED.length)}${TYPED}` } : {});
+
 // The seat as the ledger keeps it, with the answer's text beside it for blockers.
 function settleSeat(seat, others, held, ctx) {
-  const { agent, seen, sha, ...typed } = seat;
-  if (seat.verdict === "ERROR" && !agent) return { seat: typed };
+  const { agent, seen, sha, model: said, ...typed } = seat;
+  if (seat.verdict === "ERROR" && !agent) return { seat: { ...typed, ...modelOf(said) } };
   const used = new Set(others.flatMap((s) => (s.seen ?? "").split(" ")).filter(Boolean));
   const now = answerOf(seat, ctx.refs.get(seat.id), used, ctx);
   savedOnce(now, seat.id, others, ctx.refuse);
   if (held && !dissents(now.verdict)) ctx.refuse(`${seat.id} 의 ${ctx.round}회차 판정은 ${held.verdict} 로 이미 남아 있고 같은 회차에서 바뀌지 않는다. 고친 뒤 새로 받은 답이면 round 를 다음 번호로 적는다`);
-  const { text, again, ...facts } = now;
-  return { seat: { ...typed, ...facts }, text, note: again || now.verdict !== seat.verdict ? `${seat.id} 의 ${ctx.round}회차 판정은 답에서 읽은 ${now.verdict} 다${again ? "(같은 회차에 낸 답이 여럿이면 처음 반대한 답을 쓴다)" : ""}` : null };
+  const { text, again, model, ...facts } = now;
+  return { seat: { ...typed, ...modelOf(said, model), ...facts }, text, note: again || now.verdict !== seat.verdict ? `${seat.id} 의 ${ctx.round}회차 판정은 답에서 읽은 ${now.verdict} 다${again ? "(같은 회차에 낸 답이 여럿이면 처음 반대한 답을 쓴다)" : ""}` : null };
 }
 
 // Where a point of an answer stands, by the mark its numbered line opens with (chain-ledger.mjs, JUDGE_BY): a criterion,

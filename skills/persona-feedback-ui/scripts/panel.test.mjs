@@ -122,7 +122,7 @@ test('fetch goes on step by step: texts, names, summaries, and then it is done',
   names(dir);
   const second = await go();
   assert.equal(second.code, 1);
-  assert.match(second.out, /summary 를 채움. 빈 사람: 모두\(25명\)/);
+  assert.match(second.out, /agents\/summary-<번호>\.json 에 씀[^\n]*panel\.json 의 summary 로 옮김\. 빈 사람: 모두\(25명\)/);
   assert.equal(readJson(join(dir, 'private/replaced/P25.json')).row.persona, 'P25 씨는 보고서를 씁니다.');
   assert.equal(readJson(join(dir, 'panel.json')).personas[0].nameCheck, 'replaced');
   summaries(dir);
@@ -141,7 +141,7 @@ test('fetch does not close the phase while a person lacks a summary or an approv
   const dir = await approved(t), { setup } = setupLike(), go = () => call('panel fetch', dir, setup);
   await go();
   names(dir);
-  assert.match((await go()).out, /summary 를 채움. 빈 사람: 모두\(25명\)\n.*승인한 가정을 채움. 빠진 사람\n  career: 모두\(25명\)\n/);
+  assert.match((await go()).out, /summary 로 옮김\. 빈 사람: 모두\(25명\)\n.*승인한 가정을 채움. 빠진 사람\n  career: 모두\(25명\)\n/);
   summaries(dir);
   change(dir, 'panel.json', (p) => { p.personas[2].assumptions = [{ ...CAREER, field: 'device' }]; });
   const r = await go();

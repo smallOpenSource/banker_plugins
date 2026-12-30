@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { biggest, boardOf, changedCells, drawnCells, busyNear, followsTouch, happenings, isThing, movedBy, placesOf, playBox, readings, restless, without } from "./measure.mjs";
+import { biggest, boardOf, changedCells, drawnCells, busyNear, faintPixels, followsTouch, happenings, isThing, movedBy, placesOf, playBox, readings, restless, without } from "./measure.mjs";
 import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
 import { OPEN_SIDE, lookAtRun, lookAtWatch, sheetSize } from "./lens.mjs";
 import * as measure from "./measure.mjs";
 import { DEVICES, film, keyOf, leftFor } from "./player.mjs";
-import { cellsOf, doubt, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteDoubt, noteMeasured, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
+import { cellsOf, doubt, freshen, hiddenHint, lapse, lookOutcome, lookProblem, measuredWords, noteDenied, noteDoubt, noteMeasured, noteShown, noteWritten, outcome, pairHint, weigh, reportText, sendLines, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
 import { PLAYS, closeShape, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, touchesOf, waysOf, workOn } from "./work.mjs";
 
@@ -638,6 +638,132 @@ test("잰 뒤에 지운 줄은 잰 값과 함께 보고에 적음. 자리를 고
   assert.match(gone().join("\n"), /KeyZ[^]*오른쪽 단추/, "같은 조작의 줄 둘 가운데 하나를 지움");
   p.rows = all;
   assert.deepEqual(gone(), [], "도로 적으면 지운 것이 아님");
+});
+
+// 2026-12-28 Windows 세션(271w): 왼쪽 키가 네 방법에서 그대로이고 오른쪽 키는 144 화소 갔는데, "왼쪽으로 약 40 화소 옮겨 간 것이 보임" 이라며 됨, 확인하지 못함 으로 적어 결함이 보고에서 빠짐
+const SEEN40 = "왼쪽 키 뒤 패들이 왼쪽으로 약 40 화소 옮겨 간 것이 그림에서 보이나(두 번 다), 스크립트 측정은 그대로로 잡음";
+const went = (dx, dy = 0, from = { x0: 592, y0: 640, x1: 688, y1: 672 }) => ({ ...shot(lit), moved: { dx, dy, from } });
+/** 줄마다 [조작, 판들, 덧붙일 칸] 을 재고 그림까지 붙인 게임. 놀이판은 415 에서 865 까지 */
+function pairGame(list, { controls = [shot(quiet), shot(quiet)], probe = false, guide = "방향키나 끌기로 움직임" } = {}) {
+  const play = { x: 415, y: 0, w: 450, h: 800 }, rows = list.map(([act, , more], i) => ({ n: i + 4, device: "pc", kind: "move", guide: 1, do: act, expect: "움직임", code: String(104 + i), verdict: "됨", ...more })), p = plan([guide], rows, { noStart: true });
+  const state = { target: "x", devices: { pc: { drawn: 100, play }, phone: { drawn: 100, play } }, enter: { pc: { ok: true, acts: [], play }, phone: { ok: true, acts: [], play } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] };
+  rows.forEach((row, i) => waysOf(row, p, state).forEach((w) => {
+    Object.assign(state.runs, { [w.id]: list[i][1] });
+    state.controls[controlId(w)] = typeof controls === "function" ? controls(w) : controls;
+    state.probes[w.id] = { ok: true, tried: [{ name: "화면을 한 번 누른 뒤 " + w.name, changed: probe }] };
+    state.sheets[w.id] = { ok: true, sheets: [{ file: `${row.n}.jpg`, code: row.code }] };
+  }));
+  const outs = () => weigh(rows.map((r) => freshen(outcome(r, p, state), state)), state), first = () => verdictProblem(outs()[0]);
+  /** report 한 번: 돌려보낸 말이나 보고 글 */
+  const report = () => { const all = outs(), bad = all.filter((o) => verdictProblem(o)); noteDenied(bad.filter((o) => verdictProblem(o) === o.denial), state); return bad.length ? verdictProblem(bad[0]) : reportText(all, p, state, "dir").join("\n"); };
+  return { rows, state, outs, first, report };
+}
+const LEFT = { key: "ArrowLeft", ms: 800 }, RIGHT = { key: "ArrowRight", ms: 800 }, STILL = [shot(quiet), shot(quiet)], DENIED = /^잰 것은 결함을 가리킴/;
+test("모든 방법에서 그대로이고 짝이 되는 조작은 움직인 줄: 그림에서 보였다는 됨 과 확인하지 못함 을 잰 값과 함께 두 번 돌려보내고, 그래도 두면 결함으로 싣고 모델의 말은 옮기지 않음", () => {
+  for (const verdict of ["됨", "확인하지 못함"]) {
+    const g = pairGame([[LEFT, STILL, { more: [{ key: "ArrowLeft", ms: 1500 }], verdict, because: SEEN40 }], [RIGHT, [went(144), went(118)]]]);
+    for (const time of [1, 2]) assert.match(g.report(), /^잰 것은 결함을 가리킴: 해 본 방법 4가지 모두 앞뒤 그림에서 바뀐 자리 없음, 옮겨 간 화소 0\. [^\n]*5번 줄 오른쪽 키\(ArrowRight\) 때는 오른쪽 144 화소 옮겨 감\.[^\n]*verdict 는 결함 으로/, `${verdict} ${time}`);
+    const text = g.report();
+    assert.match(text, /실제 결함: 1건\n1\. \*\*PC: 왼쪽 키\(ArrowLeft\)로는 안내대로 되지 않음\*\* \(줄 4\)[^]*근거: 판정은 잰 값으로 정함\. [^\n]*오른쪽 144 화소 옮겨 감/);
+    assert.doesNotMatch(text, /40 화소|직접 확인할 것/);
+  }
+  const told = pairGame([[LEFT, STILL, { verdict: "결함" }], [RIGHT, [went(144), went(118)]]]);
+  assert.match(told.report(), /실제 결함: 1건/, "시킨 대로 고치면 한 번에 통과함");
+  assert.match(pairHint(told.outs()[0], told.outs(), told.state), DENIED, "run 의 출력에도 미리 말함");
+});
+test("짝이 되는 줄이 움직였어도 다른 까닭으로 확인하지 못했다고 하면, 두 번 물은 뒤 결함으로 세지 않고 맨 위에 직접 확인할 것으로 적음", () => {
+  const g = pairGame([[LEFT, STILL, { more: [{ key: "ArrowLeft", ms: 1500 }], verdict: "확인하지 못함", because: "왼쪽에 상자가 있어 패들이 움직이지 않음" }], [RIGHT, [went(144), went(144)]]]);
+  for (const time of [1, 2]) assert.match(g.report(), DENIED, String(time));
+  assert.match(g.report(), /실제 결함 0건\n\n먼저 직접 확인할 것[^\n]*\n- \*\*PC: 잰 것은 왼쪽 키\(ArrowLeft\)로는 안내대로 되지 않는 결함을 가리킴\*\* \(줄 4\)[^]*4번 줄 확인하지 못함: 왼쪽에 상자가 있어/);
+});
+test("화소 재기가 틀릴 수 있거나 짝이 없는 줄에는 끼어들지 않음", () => {
+  const pair = [RIGHT, [went(144), went(144)]], unsure = { verdict: "확인하지 못함", because: SEEN40, more: [{ key: "ArrowLeft", ms: 1500 }] };
+  const first = (runs, more = {}, peer = pair, act = LEFT) => pairGame([[act, runs, unsure], ...(peer ? [peer] : [])], more).first();
+  assert.match(first(STILL), DENIED);
+  assert.match(first(STILL, {}, [{ drag: [[640, 660], [500, 660]] }, [went(-140), went(-140)]]), DENIED, "끌기도 짝");
+  assert.match(first(STILL, {}, pair, { drag: [[640, 660], [500, 660]] }), DENIED, "끌기가 그대로여도 같음");
+  const faint = { ...shot(quiet), faint: 6 }, all = shot("1".repeat(100)), half = shot("1".repeat(90) + "0".repeat(10));
+  for (const [why, got] of [
+    ["문턱보다 작게 달라진 화소가 있음", first([shot(quiet), faint])],
+    ["한 판에서 바뀜", first([shot(quiet), shot(lit)])],
+    ["화면 전체가 늘 움직임", first([all, all], { controls: [all, all] })],
+    ["저절로 움직이는 것이 놀이판을 거의 덮음", first([half, half], { controls: [half, half] })],
+    ["다른 방법은 판마다 갈림", first(STILL, { probe: null })],
+    ["다른 방법은 바뀜", first(STILL, { probe: true })],
+    ["짝이 없음", first(STILL, {}, null)],
+    ["짝도 그대로", first(STILL, {}, [RIGHT, STILL])],
+    ["짝이 옮긴 거리를 재지 못함", first(STILL, {}, [RIGHT, [shot(lit), shot(lit)]])],
+    ["다른 축으로 움직임", first(STILL, {}, [RIGHT, [went(144), went(144)]], { key: "ArrowUp" })],
+    ["벽에 붙어 그쪽으로 갈 자리가 없음", first(STILL, {}, [RIGHT, [went(144, 0, { x0: 420, y0: 640, x1: 516, y1: 672 }), went(144)]])],
+  ]) assert.doesNotMatch(got, DENIED, why);
+  const wall = [RIGHT, [went(144, 0, { x0: 420, y0: 640, x1: 516, y1: 672 }), went(144)]];
+  assert.match(pairGame([[LEFT, STILL, unsure], wall, [{ drag: [[640, 660], [500, 660]] }, [went(-40), went(-40)]]]).first(), DENIED, "다른 조작으로 왼쪽으로 간 것은 자리가 있는 것");
+  assert.match(pairGame([[LEFT, STILL, unsure], [{ ...RIGHT }, pair[1], { device: "phone", do: { drag: [[300, 660], [440, 660]] } }]]).first(), /^$|셋 이상/, "다른 기기의 줄은 짝이 아님");
+});
+// 2026-12-28 Rocky 8 세션(271r): 0.8초 방법만 "가렸을 수 있음" 이라 앞뒤 칸을 모델에게 맡겼더니, 그대로인 막대를 "x≈105", "x≈92", "약 13 화소 왼쪽으로 옮긴 뒤 멈춤" 이라고 적음
+const wide = (...at) => { const on = Array(1600).fill("0"); for (const i of at) on.fill("1", i, i + 4); return { ok: true, active: on.join(""), last: on.join(""), cols: 40, rows: 40, scale: 1 }; };
+const CALM = [wide(), wide()], RAIN = [wide(0), wide(30)], SAID13 = "막대가 거의 움직이지 않음(약 13 화소 왼쪽으로 옮긴 뒤 멈춤). 오른쪽 키는 0.8초에 144 화소 움직임";
+const sailed = () => ({ ...wide(1210), moved: { dx: 144, dy: 0, from: { x0: 592, y0: 640, x1: 688, y1: 672 } } }), rained = (longest) => (w) => (w.acts[0].ms > longest ? CALM : RAIN);
+const guessed = { verdict: "결함", before: "막대 x≈105 (그림 패널 눈금)", after: "x≈92 로 약간 옮겨 간 뒤 멈춤", because: SAID13 };
+test("같은 키를 do 만큼은 누른 다른 방법이 가림 없이 그대로면 가려진 줄로 보지 않음: 앞뒤 칸과 근거를 스크립트가 채우고 짝도 견줌", () => {
+  const game = (row, calm = 1000) => pairGame([[LEFT, CALM, { more: [{ key: "ArrowLeft", ms: 1500 }], ...row }], [RIGHT, [sailed(), sailed()]]], { controls: rained(calm) });
+  const text = game(guessed).report();
+  assert.match(text, /실제 결함: 1건[^]*앞 그림: 조작하기 전\n[^]*뒤 그림: 조작하기 전과 같음/);
+  assert.doesNotMatch(text, /x≈|13 화소|가렸을 수 있음/);
+  assert.match(game({ verdict: "됨", because: SAID13 }).report(), DENIED);
+  assert.deepEqual(cellsOf(game(guessed, 9000).outs()[0]), ["", ""], "두 방법 다 가려짐");
+  const short = pairGame([[LEFT, CALM, { ...guessed, more: [{ key: "ArrowLeft", ms: 300 }] }], [RIGHT, [sailed(), sailed()]]], { controls: (w) => (w.acts[0].ms < 500 ? CALM : RAIN) });
+  assert.deepEqual(cellsOf(short.outs()[0]), ["", ""], "더 짧게 누른 것이 그대로인 것으로는 모름");
+  const spots = pairGame([[{ tap: [500, 500] }, CALM, { ...guessed, more: [{ tap: [600, 500], ms: 1500 }] }]], { controls: rained(1000), guide: "탭하면 움직임" });
+  assert.deepEqual(cellsOf(spots.outs()[0]), ["", ""], "다른 자리의 탭으로는 모름");
+});
+test("모두 가려진 줄: 스크립트가 재지 않은 자리와 거리를 두 번 돌려보내고, 그래도 남으면 그 칸을 가려져 재지 못함 으로 바꿔 실음. 수가 까닭의 전부인 됨 은 확인하지 못함", () => {
+  const game = (row) => pairGame([[LEFT, CALM, { ...guessed, ...row }], [RIGHT, [sailed(), sailed()]]], { controls: RAIN }), hidden = "저절로 움직이는 것에 가려져 재지 못함";
+  const bug = game({});
+  for (const time of [1, 2]) assert.match(bug.report(), /^before, after, because 에 적은 "x≈105", "x≈92", "13 화소" 는 스크립트가 잰 값이 아님/, String(time));
+  const text = bug.report();
+  assert.match(text, new RegExp(`실제 결함: 1건[^]*앞 그림: ${hidden}\n[^]*뒤 그림: ${hidden}\n[^]*근거: ${hidden}`));
+  assert.doesNotMatch(text, /x≈|13 화소/);
+  const works = game({ verdict: "됨" });
+  works.report(); works.report();
+  assert.match(works.report(), new RegExp(`실제 결함: 0건[^]*4번 줄 확인하지 못함: ${hidden}`));
+  const half = game({ before: "가운데", after: "가운데 그대로", because: "막대가 13px 갔다가 제자리로 돌아옴" });
+  half.report(); half.report();
+  assert.match(half.report(), new RegExp(`앞 그림: 가운데\n[^]*뒤 그림: 가운데 그대로\n[^]*근거: ${hidden}`), "수가 없는 칸은 그대로 둠");
+  assert.match(hiddenHint(game({}).outs()[0]), /좌표나 화소 수는 적지 않음/, "run 의 출력에도 미리 말함");
+  assert.equal(hiddenHint(game({}).outs()[1]), "");
+  const plainly = { before: "가운데", after: "가운데 그대로" };
+  for (const because of ["막대가 가운데에 그대로 있음", "오른쪽 키는 144 화소 갔으나 왼쪽은 그대로임", "0.8초 눌러도 가운데 그대로이고 5번 줄은 움직임"]) assert.match(game({ ...plainly, because }).report(), /실제 결함: 1건/, because);
+  for (const because of ["막대가 (105, 92) 에 있음", "위치 105 에서 멈춤", "막대가 640→627 로 감", "831에서 1073으로 감", "92 지점에서 멈춤", "bar at x = 92"]) assert.match(game({ ...plainly, because }).report(), /잰 값이 아님/, because);
+  assert.doesNotMatch(pairGame([[LEFT, [sailed(), sailed()], guessed]], { controls: CALM }).report(), /잰 값이 아님/, "가려지지 않은 줄에는 묻지 않음");
+});
+test("진짜 명령으로: run 이 미리 알리고, report 가 두 번 돌려보낸 뒤 결함으로 실음. 방법을 더해도 돌려보낸 수를 잊지 않음", () => {
+  const left = { n: 3, device: "pc", kind: "move", guide: 2, do: { ...LEFT }, expect: "왼쪽으로 감" }, right = { n: 4, device: "pc", kind: "move", guide: 2, do: { ...RIGHT }, expect: "오른쪽으로 감" }, f = folder("paired", { more: [left, right] }), file = join(tmp, "paired", "state.json");
+  f.p.guide.push("왼쪽, 오른쪽 키로 움직임", "Z 키로 쏨");
+  const still = () => { const s = f.state(); for (const [row, runs] of [[left, STILL], [right, [went(144), went(144)]]]) for (const w of waysOf(row, f.p, s)) { s.runs[w.id] = runs; if (row === left) s.probes[w.id] = { ok: true, tried: [{ name: "더 길게", changed: false }] }; } writeFileSync(file, JSON.stringify(s)); };
+  f.run(42);
+  still();
+  assert.match(f.run(42).stdout, /3번 줄 \|[^\n]*\n[^\n]*\n[^\n]*\n {2}볼 것: 잰 것은 결함을 가리킴/);
+  Object.assign(f.score, BUG, { code: f.code(f.score) });
+  for (const r of [f.left, right]) Object.assign(r, FINE, { code: f.code(r) });
+  Object.assign(left, { verdict: "됨", because: SEEN40, code: f.code(left) });
+  assert.match(f.report().stdout, /고칠 것 1건[^]*- 3번 줄: 잰 것은 결함을 가리킴/);
+  left.more = [{ key: "ArrowLeft", ms: 1500 }];
+  f.run(42);
+  still();
+  Object.assign(left, { verdict: "확인하지 못함" });
+  assert.match(f.report().stdout, /고칠 것 1건[^]*- 3번 줄: 잰 것은 결함을 가리킴/);
+  const last = f.report();
+  assert.equal(last.status, 0, last.stdout + last.stderr);
+  assert.match(last.stdout, /실제 결함: 2건[^]*PC: 왼쪽 키\(ArrowLeft\)로는 안내대로 되지 않음/);
+  assert.doesNotMatch(last.stdout, /40 화소/);
+});
+test("바뀐 칸이 없어도 문턱에 못 미치게 달라진 화소를 셈. 저절로 바뀌는 칸은 뺌", () => {
+  const at = (x, color) => picture([[x, 200, 40, 10, color]]), a = at(100, [30, 30, 30]), cells = "0".repeat(changedCells(a, a).on.length);
+  assert.equal(faintPixels(a, a, cells), 0);
+  assert.equal(faintPixels(a, picture([[100, 200, 40, 10, [30, 30, 30]], [40, 40, 3, 1, BLUE]]), cells), 3, "칸의 문턱(4)보다 작은 것");
+  assert.ok(faintPixels(a, at(104, [30, 30, 30]), cells) > 0);
+  assert.equal(faintPixels(a, at(104, [30, 30, 30]), cells.replace(/0/g, "1")), 0);
 });
 
 test("페이지만 밀린 줄은 까닭 없이 됨 이 되지 않음", () => {

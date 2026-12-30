@@ -114,6 +114,18 @@ test("past the limit the whole tree ends: the command and the child it started a
   assert.equal(alive(), false, "the grandchild was ended with the tree");
 });
 
+test("a timeout says that nothing is left to end and that a cause comes from the output only; the record, its signature and verify stay as they were", { skip: !HAS_GIT && "no git", timeout: 60000 }, (t) => {
+  const w = world(t);
+  const r = cli(w, ["run", "--dir", w.d, "--id", "tests", "--cmd", nodeCmd("-e", "console.log('TAP version 13'); setTimeout(() => {}, 120000)"), "--timeout", "2", "--cwd", w.repo]);
+  const { command, next, ...record } = r.json;
+  assert.equal(command, "run");
+  assert.match(next, /이미 모두 끝냈다\. 남은 프로세스를 찾거나 끄지 않는다[^]*출력 파일\(output\)에서 본 것만[^]*'까닭을 확인하지 못함'/);
+  assert.deepEqual(evidence(w), [record], "the recorded line holds no advice");
+  assert.deepEqual([record.verdict, record.why, record.signature], ["timeout", "시간 제한", "tests:ff391e8fbb21bc5a"], "the signature recorded for this output before the advice was there");
+  assert.equal(cli(w, ["verify", "--dir", w.d]).code, 0);
+  assert.equal("next" in run(w, "tests", nodeCmd("-e", "process.exit(7)")).json, false, "a plain failure says nothing of it");
+});
+
 // The command leads its own process group, so neither Ctrl-C nor the end of the runner reaches it: the runner ends it.
 // A signal cannot be sent to a process on Windows (kill ends it at once), where Ctrl-C takes the taskkill path.
 for (const [sig, code, stubborn] of [["SIGINT", 130, false], ["SIGTERM", 143, true], ["SIGHUP", 129, false]]) {

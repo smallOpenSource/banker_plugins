@@ -810,6 +810,10 @@ try {
   }
   // PRIVACY.md (0.8.0) is the telemetry privacy notice; files[] must ship it beside LICENSE/README/CHANGELOG.
   ok(fs.existsSync(path.join(pkgRoot, 'PRIVACY.md')), 'PRIVACY.md is npm-packaged (files[] ships it alongside LICENSE/README/CHANGELOG)');
+  ok(fs.existsSync(path.join(pkgRoot, 'SETTINGS.md')), 'SETTINGS.md is npm-packaged (the README links to it for the settings each part changes)');
+  // The npm registry cuts a readme at 64 * 1024 characters (readmeTrim in npm-registry-couchapp), so the npm page would lose the license section at the end.
+  const readmeChars = fs.readFileSync(path.join(pkgRoot, 'README.md'), 'utf8').length;
+  ok(readmeChars <= 64 * 1024, `README.md is short enough for the npm page to show all of it (${readmeChars} of ${64 * 1024} characters)`);
   // Tests are repo-only. obsidize.test.mjs sits INSIDE skills/obsidizer/, so shipping it
   // lets a runtime scanning the skill dir surface a test double as skill content.
   for (const f of [path.join('skills', 'obsidizer', 'obsidize.test.mjs'), path.join('hooks', 'obsidize-hook.test.mjs'),
@@ -2199,6 +2203,13 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/rfp-author/SKILL.md', /`Skill\("banker:lfm"\)`, Codex `\$banker-lfm`[^\n]*도구 목록에 없다는 까닭으로 없다고 적지 않는다/],
     ['skills/single-mockup/SKILL.md', /^\| 서브에이전트 \|[^\n]*단계 검토자를 포함해[^\n]*`fork_turns="none"`\(기본값이 `all`/m],
     ['skills/single-mockup/references/gates.md', /^- 단계 검토자도 저자 대화를 넘기지 않고 띄움\.[^\n]*`fork_turns="none"`/m],
+    // 271mx: both checkers of a Codex session got the author's whole talk, and one ran `report` and wrote the final answer instead of a verdict
+    ['skills/editable-motion-graphic/SKILL.md', /^\| 확인하는 에이전트 \|[^\n]*`fork_turns="none"`\(기본값이 `all`[^]*아래 두 줄만 넘긴다\. 이 대화를 함께 넘기면[^]*계획: <전할 말, 물건, 화면, 색, 길이, 시각표>/m, /`spawn_agent` 를 역할 없이/],
+    ['skills/3d-intro-build/SKILL.md', /^## Step 6 - [^]*`fork_turns="none"`\(기본값이 `all`[^]*맡기는 글에 없는 것을 모른다[^]*절대 경로[^]*미리보기 주소[^]*- 계획: 이야기 순서[^]*넘겨받은 값[^]*^```bash\nnode references\/verify-intro\.mjs/m],
+    // 271mx: the foot of a stand went through the panel it held, and nobody said so
+    ['skills/editable-motion-graphic/references/check.md', /^1\. 첫 그림과 끝 그림[^\n]*받침과 세운 판\)를 하나씩 본다\. 서로 파고들거나/m],
+    // 271ra: a navy bar was called orange as the brief had said, and a count-up nobody could see was reported. 271m: a frame only cut out was called seen
+    ['skills/motion-graphic-make/SKILL.md', /^6\. \*\*독립 검증\*\*[^\n]*`fork_turns="none"`\(기본값이 `all`[^]*그 구간의 가운데를 뽑는다[^]*구현되지 않았다고 보고에 적는다[^]*결과처럼 적지 않는다[^]*넘겨받은 값이라고 적는다[^]*보이는 것\([^\n]*먼저 적고, 그 뒤에 계획과 견준다[^]*^## 완료 보고$[^]*이 세션에서 실제로 연 것만이다/m],
     ['skills/setup-playwright/SKILL.md', /platform:el8[^\n]*공식 지원 밖[^]*^브라우저 자리: [^\n]*PLAYWRIGHT_BROWSERS_PATH=[^\n]*\n지원: /m],
     ...['skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /`spawn_agent` 에 `model` 을 주지 않고 노력만 준다[^\n]*`turn_context`[^\n]*`모름`/]),
     ['skills/editable-motion-graphic/SKILL.md', /서로 파고들거나 뜬 물건[^\n]*아래 모서리까지 보이는지 본다/],
