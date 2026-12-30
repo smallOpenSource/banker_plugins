@@ -201,3 +201,17 @@ test('글꼴: 이름만 .woff2 인 파일을 막음', () => {
   fs.writeFileSync(path.join(dir, 'a.woff2'), 'not a font');
   has(cg('check', '--dir', dir), 'woff2 글꼴이 아님');
 });
+
+test('review: 검토자에게 줄 글을 md 의 경로까지 채워 내고, 낡은 md 면 멈춤', () => {
+  const dir = make(step('- 글'));
+  assert.equal(cg('review', '--dir', dir).status, 1);
+  const { last: { md } } = cg('build', '--dir', dir), r = cg('review', '--dir', dir), lines = r.out.trimEnd().split('\n');
+  assert.equal(r.status, 0, r.out);
+  assert.ok(lines[0].includes(` ${md} 만 읽고`), lines[0]);
+  assert.equal(lines.at(-2), '마지막 줄은 APPROVE 나 REVISE 하나.');
+  assert.doesNotMatch(r.out, /<경로>|```/);
+  assert.match(r.last.next, /한 글자도 더하거나 빼지 않음/);
+  assert.equal(cg('review', '--dir', dir).out, r.out);
+  fs.appendFileSync(path.join(dir, 'guide.md'), '\n- 더함\n');
+  assert.equal(cg('review', '--dir', dir).status, 1);
+});

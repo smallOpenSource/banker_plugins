@@ -287,6 +287,61 @@ test('run: C:/ 로 시작하는 값이 bash 와 PowerShell 에서 그 폴더로 
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
+// ---------- 출력에 나온 글
+
+const unseen = (dir, level = '고칠 것') => [...cg(['check', '--dir', dir]).out.matchAll(new RegExp(`^${level} .*?(?:나온 적이 없는|견주지 못한) 글: \`(.*?)\`\\.`, 'gm'))].map((m) => m[1]);
+
+test('출력: 돌린 명령의 출력에 나온 적이 없는 정상과 실패의 글을 고칠 것으로 냄', () => {
+  const dir = guide(['echo "Already up to date."', 'echo "bash: no such app: denied" >&2; exit 3'], { after: '- 정상: `Already up to date.` 또는 `Fast-forward`\n- `denied`: 권한을 봄\n- 주소 오류(`Repository not found`)가 나오면 주소를 다시 봄\n- `node: command not found`: Node 를 깖' });
+  assert.deepEqual(unseen(dir), []); // 하나도 안 돌렸으면 볼 것 한 줄
+  assert.match(cg(['check', '--dir', dir]).out, /볼 것 +guide\.md +돌린 기록이 없어 정상과 실패의 글 \d+개/);
+  run(dir, 1);
+  assert.equal(run(dir, 2).last.exit, 3);
+  const want = ['Fast-forward', 'Repository not found', 'node: command not found'];
+  assert.deepEqual(unseen(dir), [...want, ...want]); // 실패한 명령의 stderr 도 본 것
+  assert.equal(cg(['build', '--dir', dir]).status, 1);
+  const file = path.join(dir, 'guide.md'), fix = (t) => t.replaceAll(' 또는 `Fast-forward`', '\n- 정상(예상, 확인 전): `Fast-forward`').replaceAll('- 주소', '- 실패(예상, 확인 전): 주소').replaceAll('- `node', '- 실패(예상, 확인 전): `node');
+  fs.writeFileSync(file, fix(fs.readFileSync(file, 'utf8')));
+  assert.deepEqual(unseen(dir), []);
+  assert.equal(cg(['build', '--dir', dir]).status, 0);
+});
+
+test('출력: 값, 바뀌는 자리, 빈칸, 색, 접힌 줄, 경로의 빗금은 맞게 보고, 출력이 아닌 글은 걸지 않음', () => {
+  const inputs = { name: { label: '이름', kind: 'name', value: 'site' }, sha: { label: '해시', kind: 'sha256', value: '<해시>' } };
+  const said = ["정상: `Cloning into '{{name}}'...` 뒤에 `fatal` 없이 끝남", "정상: `Cloning into 'site'...`", '정상: `[{{name}} <해시>] first post`, `made:   out/a.html`, `100%`', '`very long line that is wrapped here`: 다시 함', '정상: `{{sha}}`',
+    '`git pull` 이 실패하면 멈춤', '정상: `out/b.html` 과 `index.html` 이 생김', '실패: `denied` 가 나오면 `--force` 를 붙이지 말고 `확인` 단추를 누름', '정상: `저장` 버튼이 보임', '정상: `NPM_TOKEN` 이 있음', '`0` 이 나옴: 멈춤', '토큰은 `Settings` 에서 만듦', '정상: `{{name}}` 이 보임'];
+  const dir = guide(['echo "Cloning into \'{{name}}\'..."; printf "[%s 0a1b2c3] first post\\n\\033[32mmade: out\\\\\\\\a.html\\033[0m\\n 50%%\\r100%%\\n" "{{name}}"; printf "very long line that\\nis wrapped here\\ndenied\\n"'], { inputs, after: said.map((t) => `- ${t}`).join('\n') });
+  const r = run(dir, 1, ['--set', 'name=other']);
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(unseen(dir), [], r.out);
+  const file = path.join(dir, 'guide.md');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('first post`', 'second post`').replace('`denied`', '`den`'));
+  assert.deepEqual(unseen(dir), ['[{{name}} <해시>] second post', 'den']);
+});
+
+test('출력: note --seen 도 기록으로 세고, run 폴더를 지웠으면 막지 않고 알림', () => {
+  const dir = guide(['echo one', 'systemctl status app'], { after: '- 정상: `active (running)`' }), file = at('본 글.txt');
+  run(dir, 1);
+  const bare2 = cg(['note', '--dir', dir, '--n', '2', '--where', '서버(Rocky 8)']);
+  assert.match(bare2.last.next, /--seen/);
+  assert.equal(unseen(dir).length, 2);
+  fs.writeFileSync(file, '   Active: active (running) since Mon\r\n');
+  assert.equal(cg(['note', '--dir', dir, '--n', '2', '--where', '서버(Rocky 8)', '--seen', file]).status, 0);
+  assert.deepEqual(unseen(dir), []);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'runs.json'), 'utf8'), /since Mon/);
+  assert.equal(fs.readFileSync(path.join(dir, 'run', '.gitignore'), 'utf8'), '*\n');
+  fs.rmSync(path.join(dir, 'run'), { recursive: true });
+  assert.deepEqual([unseen(dir), unseen(dir, '볼 것  ').length], [[], 2]);
+});
+
+test('run: 뒤에서 계속 도는 명령이 있어도 끝나고, 출력은 차례대로 보임', { skip: WIN && 'sh 의 & 를 씀. 리눅스와 맥에서 돎' }, () => {
+  const dir = guide(['sleep 8 & echo started; echo warned >&2']), from = Date.now(), r = run(dir, 1);
+  assert.equal(r.status, 0, r.err);
+  assert.ok(Date.now() - from < 6000);
+  assert.match(r.out, /^started\n/);
+  assert.match(r.err, /warned/);
+});
+
 // ---------- 지우는 명령
 const WIPES = (text, set = [], ext = 'sh') => wipes({ text, ext }, set, '/home/me');
 

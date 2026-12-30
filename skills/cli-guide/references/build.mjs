@@ -66,6 +66,14 @@ export function plainText(doc) {
   return `${expand(doc, lines.join('\n')).replace(/\n+$/, '')}\n\n<!-- ${MARK} -->\n`;
 }
 
+// 검토자에게 줄 md. 고친 뒤 다시 만들지 않은 것을 읽히지 않게 함
+export function freshMd(dir, out) {
+  const doc = readGuide(dir), { errors } = checkGuide(doc), file = path.join(out ?? path.join(dir, 'out'), `${doc.id}.md`);
+  if (errors.length) throw new Fail(1, `원고에 고칠 것 ${errors.length}개`, 'check 로 목록을 보고 고침');
+  if (!fs.existsSync(file) || readText(file) !== plainText(doc)) throw new Fail(1, `md 가 없거나 지금 원고로 만든 것과 다름: ${file}`, 'build 를 다시 하고 review. build 에 --out 을 줬으면 같은 --out 을 줌');
+  return file;
+}
+
 export function build(dir, out) {
   const doc = readGuide(dir), { flow, errors, warns } = checkGuide(doc);
   if (errors.length) throw new Fail(1, `고칠 것 ${errors.length}개. 만들지 않음`, 'check 로 목록을 보고 고침', { errors: errors.length, warns: warns.length, list: errors });
