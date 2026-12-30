@@ -376,7 +376,12 @@ function proofOf(o) {
   return met ? '(' + met.x + ', ' + met.y + ') 에 있던 움직이던 것이 ' + met.frame + '번 장에서 다른 것에 닿는 자리에서 사라졌고, 점수 자리는 그 뒤에도 그대로인 것으로 잼' : o.froze ? '' : basisOf(o);
 }
 const nameOf = (d) => DEVICES[d].name;
-const enterWords = (o, state) => wayName((state.enter[o.row.device] || {}).acts, o.row.device);
+/** 휴대폰을 키로 시작했으면 실제 휴대폰에서는 못 하는 일임을 덧붙임 */
+const fakeKeys = (acts, device) => (device === 'phone' && list(acts).some((a) => a.key) ? '(흉내 낸 키로 시작함. 실제 휴대폰에는 키보드가 없음)' : '');
+function enterWords({ row: { device } }, state) {
+  const { acts } = state.enter[device] || {};
+  return wayName(acts, device) + fakeKeys(acts, device);
+}
 const actOf = (row) => (row.kind === 'score' ? '' : ' ' + (row.do.key || kindOf(row.do)));
 /** 줄이 말하는 안내. 번호를 적지 않은 줄은 조작이 같은 줄의 번호를 씀. 시작이 아니면 기대도 같아야 함 */
 function guideOf(row, rows) {
@@ -401,25 +406,49 @@ function pressTitle(group, rows) {
   return by(acts) + (group[0].row.kind === 'start' ? ' 시작되지 않음' : ' 안내대로 되지 않음') + (fine.length ? '. ' + fine.join(', ') + ' 때는 바뀜' : '');
 }
 const frameWords = (o, frame) => frame + '번 장(시작하고 약 ' + ((frame * o.main.shown.every) / 1000).toFixed(1) + '초 뒤)';
-/** 되풀이할 순서 한 줄. act 는 마지막에 할 것 */
+/** 되풀이할 순서. act 는 마지막에 할 것 */
 function stepsText(o, devices, state, act) {
   const r = o.row, enter = r.kind === 'start' ? '' : enterWords(o, state);
-  return '되풀이할 순서: ' + ['게임을 새로 엶(' + devices + ')', ...(enter ? ['시작: ' + enter] : []), ...list(r.prep).map((a) => actName(a, r.device)), act].map((s, k) => k + 1 + ') ' + s).join(' ');
+  return ['게임을 새로 엶(' + devices + ')', ...(enter ? ['시작: ' + enter] : []), ...list(r.prep).map((a) => actName(a, r.device)), act].map((s, k) => k + 1 + ') ' + s).join(' ');
 }
 /** 잰 것은 결함을 가리키는데 모델이 확인하지 못한 줄. 결함으로 세지 않되 보고 맨 위에 냄 */
 function suspectText(o, state) {
   const frames = touched(o).map((t) => t.frame), name = nameOf(o.row.device);
   return ['- **' + name + ': 잰 것은 점수나 목숨 숫자가 안내대로 바뀌지 않는 결함을 가리킴** (줄 ' + o.row.n + '). 기대: ' + cell(o.row.expect) + '. 움직이던 것이 다른 것에 닿아 사라진 ' + frames.join(', ') + '번 장에서 숫자가 그대로임. 에이전트의 판정은 확인하지 못함. 직접 확인할 것',
-    '   - ' + stepsText(o, name, state, o.main.way.name + '. ' + frameWords(o, frames[0]) + '에 닿은 것으로 잼'), ...o.sheets.slice(0, 1).map((s) => '   - 확대 그림: ' + s.file)];
+    '   - 되풀이할 순서: ' + stepsText(o, name, state, o.main.way.name + '. ' + frameWords(o, frames[0]) + '에 닿은 것으로 잼'), ...o.sheets.slice(0, 1).map((s) => '   - 확대 그림: ' + s.file)];
+}
+const namesOf = (group) => [...new Set(group.map((o) => nameOf(o.row.device)))].join(', ');
+/** keyOf 가 같은 것끼리 모음. 처음 나온 차례대로 */
+function gather(all, keyOf) {
+  const groups = new Map();
+  for (const o of all) groups.set(keyOf(o), (groups.get(keyOf(o)) || []).concat(o));
+  return [...groups.values()];
+}
+/** 묶음의 제목. 한 줄만 멈췄거나 자리마다 갈렸으면 기기마다 나눠 말함 */
+function bugTitle(group, rows) {
+  if (group[0].idle) return '아무것도 하지 않아도 게임이 멈춤';
+  const parts = gather(group, (o) => (o.froze ? '멈춤' : o.row.kind === 'score' ? Boolean(o.row.at) : splitOf(o, rows) ? o.row.n : ''));
+  const say = ([o, ...more]) => (o.froze ? [...new Set([o, ...more].map((x) => x.stuck.name))].join(', ') + ' 뒤에 게임이 멈춤(그대로 두면 멈추지 않음)' : o.row.kind !== 'score' ? pressTitle([o, ...more], rows) : o.row.at ? '점수나 목숨 숫자가 안내대로 바뀌지 않음' : '이기고 지는 것이 안내대로 되지 않음');
+  return parts.length === 1 ? say(group) : parts.map((part) => namesOf(part) + ' ' + say(part)).join(' / ');
+}
+/** 결함을 되풀이하는 마지막 조작 */
+function lastAct(o, devices) {
+  if (o.idle) return '아무것도 하지 않고 ' + Math.ceil(filmLength(o.stuck) / 1000) + '초쯤 둠';
+  if (o.row.kind !== 'score') return devices + ' ' + doneWords(o);
+  return o.main.way.name + (Number.isInteger(o.row.frame) ? '. ' + frameWords(o, o.row.frame) + '에 그 행동이 일어남' : '');
+}
+/** 묶인 줄마다 제 글을 냄. 글이 같은 줄은 한 번만 적고, 갈리면 어느 기기의 것인지 붙임(한 기기에 줄이 여럿이면 줄 번호도). words 는 (줄의 결과, 기기 이름) 을 받음 */
+function eachRow(label, group, words) {
+  const twin = (o) => group.some((x) => x !== o && x.row.device === o.row.device), whose = (o) => nameOf(o.row.device) + (twin(o) ? ' ' + o.row.n + '번 줄' : '');
+  return gather(group.filter((o) => filled(words(o, ''))), (o) => words(o, '')).map((same) => '   - ' + label + (same.length === group.length ? '' : '(' + same.map(whose).join(', ') + ')') + ': ' + words(same[0], namesOf(same)));
 }
 function bugText(group, i, plan, state) {
-  const [o] = group, r = o.row, devices = [...new Set(group.map((x) => nameOf(x.row.device)))].join(', ');
-  const works = r.kind === 'start' ? [...new Set(plan.rows.filter((x) => x.kind === 'start' && x.verdict === '됨').map((x) => actName(x.do, x.device)))] : [];
-  const what = o.idle ? '아무것도 하지 않아도 게임이 멈춤' : o.froze ? o.stuck.name + ' 뒤에 게임이 멈춤(그대로 두면 멈추지 않음)' : r.kind === 'score' ? (r.at ? '점수나 목숨 숫자가 안내대로 바뀌지 않음' : '이기고 지는 것이 안내대로 되지 않음') : pressTitle(group, plan.rows);
-  const act = o.idle ? '아무것도 하지 않고 ' + Math.ceil(filmLength(o.stuck) / 1000) + '초쯤 둠' : r.kind === 'score' ? o.main.way.name + (!Number.isInteger(r.frame) ? '' : '. ' + frameWords(o, r.frame) + '에 그 행동이 일어남') : group.map((x) => nameOf(x.row.device) + ' ' + doneWords(x)).join(' / ');
-  return [i + 1 + '. **' + devices + ': ' + what + '** (줄 ' + group.map((x) => x.row.n).join(', ') + ')', '   - ' + stepsText(o, devices, state, act),
-    '   - 기대: ' + cell(r.expect), '   - 앞 그림: ' + shown(cells(o)[0]), '   - 뒤 그림: ' + shown(cells(o)[1]), '   - 잰 것: ' + measuredWords(o)]
-    .concat(filled(proofOf(o)) ? ['   - 근거: ' + cell(proofOf(o))] : [], works.length ? ['   - 되는 시작 방법: ' + works.join(', ')] : []);
+  const all = group[0].idle ? group.filter((o, k) => group.findIndex((x) => x.row.device === o.row.device) === k) : group; // 그대로 두어도 멈추는 것은 줄마다 같은 일이라 기기마다 한 줄만
+  const works = group[0].row.kind === 'start' ? [...new Set(plan.rows.filter((x) => x.kind === 'start' && x.verdict === '됨').map((x) => actName(x.do, x.device) + '(' + nameOf(x.device) + ')' + fakeKeys(x.do, x.device)))] : [];
+  return [i + 1 + '. **' + namesOf(group) + ': ' + bugTitle(group, plan.rows) + '** (줄 ' + group.map((x) => x.row.n).join(', ') + ')',
+    ...eachRow('되풀이할 순서', all, (o, devices) => stepsText(o, devices, state, lastAct(o, devices))), ...eachRow('기대', all, (o) => cell(o.row.expect)),
+    ...eachRow('앞 그림', all, (o) => shown(cells(o)[0])), ...eachRow('뒤 그림', all, (o) => shown(cells(o)[1])), ...eachRow('잰 것', all, measuredWords),
+    ...eachRow('근거', all, (o) => (filled(proofOf(o)) ? cell(proofOf(o)) : '')), ...(works.length ? ['   - 되는 시작 방법: ' + works.join(', ')] : [])];
 }
 function tableOf(outs) {
   const rows = outs.map((o) => [o.row.n, nameOf(o.row.device), doneWords(o), o.row.expect, ...cells(o).map(shown), measuredWords(o), o.blocked ? VERDICTS[2] : o.row.verdict]);
@@ -439,9 +468,8 @@ function limitsOf(outs, plan, state) {
 }
 /** 다 맞을 때의 보고 글(줄의 배열) */
 export function reportText(outs, plan, state, dir) {
-  const groups = new Map();
-  for (const o of outs.filter((x) => x.row.verdict === '결함' && !x.blocked)) { const key = bugKey(o, plan.rows); groups.set(key, (groups.get(key) || []).concat(o)); }
-  const seen = plan.looks.map((l) => lookOutcome(l, state)), sure = seen.filter((o) => o.sure), doubts = seen.filter((o) => !o.sure), bugs = [...groups.values()], n = bugs.length + sure.length;
+  const bugs = gather(outs.filter((x) => x.row.verdict === '결함' && !x.blocked), (o) => bugKey(o, plan.rows));
+  const seen = plan.looks.map((l) => lookOutcome(l, state)), sure = seen.filter((o) => o.sure), doubts = seen.filter((o) => !o.sure), n = bugs.length + sure.length;
   const looks = sure.map((o, i) => bugs.length + i + 1 + '. **' + lookWords(o));
   const unsure = outs.filter((o) => !o.blocked && suspect(o)), alert = unsure.length ? ['먼저 직접 확인할 것(결함 수에 넣지 않음)', ...unsure.flatMap((o) => suspectText(o, state)), ''] : [];
   const left = state.left ? ['보지 않은 기기: ' + state.left.devices.map(nameOf).join(', ') + '. 사용자의 말로 적은 까닭: "' + cell(state.left.because) + '"', ''] : [];

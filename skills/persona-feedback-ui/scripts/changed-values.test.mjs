@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { madeLines } from './lib/agent-files.mjs';
-import { changedHere, changedValues, deniesOf, droppedHere, droppedIn, droppedLine, quoted, saysOf, textDiff, valueLine } from './lib/changed-values.mjs';
+import { changedHere, changedValues, deniesOf, droppedHere, droppedIn, droppedLine, leftOut, quoted, saysOf, textDiff, valueLine } from './lib/changed-values.mjs';
 import { hashJson, readJson, writeJson } from './lib/run-state.mjs';
 
 import { answer, change, item, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
@@ -115,6 +115,19 @@ test('dropped texts: data that changed, another number of rows of it, and a wind
   assert.deepEqual(dropped(STATE, shown('3/4', '14:30', '12명'), shown('12/29', '9:00', '3명')), []);
   assert.deepEqual(dropped([replace('.a{}', '.b{}', 'css')], SEATS, shown('선택')), [], 'the source still writes it');
   assert.deepEqual(dropped(STATE, [...SEATS, { visible: false, text: '층 자리 안내' }], SEATS), []);
+});
+// The item asked for both, and its picture had only the number above the list.
+test('words that an item puts in quotes and its change set does not hold are left out', () => {
+  const FIX = "카드마다 '예약 가능' 또는 '예약 마감' 글자를 보이게 하고 목록 위에 남은 자리 수를 보임", BOTH = `'<b>' + (s.free ? '예약 가능' : '예약 마감') + '</b>'`, base = '<option>모든 층</option><b>선택</b>';
+  const out = (asked, text, shown = []) => leftOut({ asked: [asked], edits: [replace('x', text)], base, shown });
+  assert.deepEqual(out(FIX, '<p>남은 자리 수 <span></span></p>'), ['예약 가능', '예약 마감']);
+  assert.deepEqual(out(FIX, `'<b>예약 가능</b>'`), ['예약 마감']);
+  assert.deepEqual(out(FIX, BOTH), [], 'one of them shows in another state only');
+  assert.deepEqual(out(FIX, '<p></p>', ['A1 예약 가능', '예약 마감']), [], 'what the picture shows is there');
+  assert.deepEqual(out(`단추 글자 '선택' 을 "예약하기" 로 바꿈`, '<b>예약하기</b>'), [], 'a word of the page as it was is not asked for');
+  assert.deepEqual(out('"남은 자리 3개" 를 보임', '`남은 자리 ${free}개`'), []);
+  assert.deepEqual(out('"남은 자리 3개" 를 보임', "'남은 자리 ' + free + '개'"), []);
+  assert.deepEqual(out("필수 칸에 '*' 를 붙이고 글자를 키움", '<p></p>'), [], 'a sign is no word, and nothing is said without quotes');
 });
 test('the texts of two boxes, and whether a slide names one that came', () => {
   const texts = textDiff(['창가 1번', '2층 자리', '선택'], ['창가 1번', '이용 가능', '선택']);

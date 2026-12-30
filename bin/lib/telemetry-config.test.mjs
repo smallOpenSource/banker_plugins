@@ -5,7 +5,7 @@
  */
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import {
   configDir, readConfig, writeConfig, isEnabled, endpoint,
   noUpdateCheck, countingActive, installedVersion, compareVersions, writeUpdateCache,
-  readUsedSkills, recordUsedSkill, changedSkillsBetween, appendUsageLog, readRegular, writeByRename, randomHex, collectBody,
+  readUsedSkills, recordUsedSkill, changedSkillsBetween, appendUsageLog, readRegular, writeByRename, renameRetry, randomHex, collectBody,
   UPDATE_CHECK_PATH, UPDATE_THROTTLE_MS, NPM_LATEST_URL, DEFAULT_ENDPOINT,
   SKILL_CHANGES_URL, USED_SKILLS_PATH, USED_SKILLS_MAX, SKILL_NAME_RE, netDeadlineMs,
 } from './telemetry-config.mjs';
@@ -517,6 +517,80 @@ test('writeByRename: 옮기지 못하면 던지고 만든 임시 파일을 지�
   assert.throws(() => writeByRename(target, 'x'));
   assert.strictEqual(fs.statSync(target).isDirectory(), true, '폴더는 그대로');
   assert.deepStrictEqual(tmpNames(), [], '만든 임시 파일을 지운다');
+});
+
+// ---- 이름 바꾸기가 잠시 거절될 때(Windows: 다른 프로세스가 그 파일을 읽는 동안) ----
+
+// fn 이 도는 동안 처음 times 번의 이름 바꾸기를 code 로 거절한다. 돌려주는 것: 부른 횟수, 던진 오류의 code, 걸린 ms.
+function refusing(times, code, fn) {
+  const real = fs.renameSync;
+  let calls = 0;
+  fs.renameSync = (from, to) => {
+    calls += 1;
+    if (calls <= times) throw Object.assign(new Error(`${code}: rename`), { code });
+    return real(from, to);
+  };
+  const began = Date.now();
+  let thrown = null;
+  try { fn(); } catch (e) { thrown = e.code; } finally { fs.renameSync = real; }
+  return { calls, thrown, ms: Date.now() - began };
+}
+
+test('writeByRename: 이름 바꾸기가 한두 번 거절돼도 끝내 쓰고 임시 파일을 남기지 않는다', () => {
+  fs.mkdirSync(configDir(), { recursive: true });
+  const target = path.join(configDir(), 'thing.json');
+  for (const [times, code] of [[1, 'EPERM'], [2, 'EPERM'], [2, 'EBUSY'], [2, 'EACCES']]) {
+    const got = refusing(times, code, () => writeByRename(target, `${times} ${code}`));
+    assert.deepStrictEqual([got.calls, got.thrown], [times + 1, null]);
+    assert.strictEqual(fs.readFileSync(target, 'utf8'), `${times} ${code}`);
+  }
+  assert.deepStrictEqual(tmpNames(), []);
+});
+
+test('writeByRename: 끝까지 거절되면 정한 횟수 뒤 던지고, 임시 파일을 지우고, 있던 파일은 그대로 둔다', () => {
+  fs.mkdirSync(configDir(), { recursive: true });
+  const target = path.join(configDir(), 'thing.json');
+  writeByRename(target, 'old');
+  const got = refusing(Infinity, 'EPERM', () => writeByRename(target, 'new'));
+  assert.deepStrictEqual([got.calls, got.thrown], [5, 'EPERM']);
+  assert.ok(got.ms >= 200 && got.ms < 2500, `훅의 제한(5초)의 반 안에 끝남: ${got.ms}ms`);
+  assert.strictEqual(fs.readFileSync(target, 'utf8'), 'old');
+  assert.deepStrictEqual(tmpNames(), []);
+});
+
+test('renameRetry: 없어진 파일처럼 기다려도 풀리지 않는 오류는 곧 던진다', () => {
+  for (const code of ['ENOENT', 'EISDIR', 'EXDEV']) {
+    const got = refusing(Infinity, code, () => renameRetry('a', 'b'));
+    assert.deepStrictEqual([got.calls, got.thrown], [1, code]);
+  }
+});
+
+test('캐시와 써 본 스킬: 이름 바꾸기가 두 번 거절돼도 기록이 사라지지 않는다', () => {
+  assert.strictEqual(refusing(2, 'EPERM', () => assert.strictEqual(writeUpdateCache({ triedAt: 1 }), true)).thrown, null);
+  assert.strictEqual(refusing(2, 'EPERM', () => assert.strictEqual(recordUsedSkill('banker:foo'), true)).thrown, null);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(configDir(), 'update-check.json'), 'utf8')), { triedAt: 1 });
+  assert.deepStrictEqual(readUsedSkills(), ['banker:foo']);
+});
+
+const NOT_WINDOWS = process.platform !== 'win32' && 'POSIX 는 읽는 프로세스가 있어도 이름 바꾸기를 거절하지 않아 볼 것이 없다';
+test('writeByRename: 다른 프로세스가 50ms 마다 읽는 파일에 500번 써도 한 번도 거절되지 않는다', { skip: NOT_WINDOWS }, async () => {
+  fs.mkdirSync(configDir(), { recursive: true });
+  const target = path.join(configDir(), 'thing.json');
+  fs.writeFileSync(target, '{}');
+  const code = "const fs = require('fs'); setInterval(() => { try { fs.readFileSync(process.argv[1]); } catch {} }, 50); console.log('on');";
+  const reader = spawn(process.execPath, ['-e', code, target], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    await new Promise((r) => reader.stdout.once('data', r));
+    for (let n = 0; n < 500; n++) {
+      writeByRename(target, String(n));
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    assert.strictEqual(fs.readFileSync(target, 'utf8'), '499');
+  } finally {
+    const gone = new Promise((r) => reader.once('exit', r));
+    reader.kill();
+    await gone;
+  }
 });
 
 // ---- 임시 이름의 난수(randomHex): node:crypto 는 부를 때 불러오고, 못 불러오면 대체 값 ----

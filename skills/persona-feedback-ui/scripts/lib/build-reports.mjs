@@ -9,6 +9,7 @@ import { rm } from 'node:fs/promises'; // rmSync ends Node 24 on Windows without
 import { join } from 'node:path';
 import { missingSlides } from './briefing.mjs';
 import { boxesOf } from './capture.mjs';
+import { choiceNames, unchosen } from './choices.mjs';
 import { PATH_ONLY, calledOf, requireApproval, unseenSet, wordedOption } from './checkpoint.mjs';
 import { otherVerdicts } from './compare.mjs';
 import { unlooked } from './look.mjs';
@@ -16,9 +17,9 @@ import { exposures } from './names.mjs';
 import { ASSUMPTION, WORDING_KIND, badge, compare, dataUrl, esc, frame, groupsOf, iconFile, idsOf, imagesIn, legendOf, list, newPage, occupationName, opinionLine, pageProblems, pairProblems, partsOf, pieceOf, row, sourceLines, syntheticNo, table, tellProblems, textsIn } from './report-kit.mjs';
 import { markKinds } from './no-overlay.mjs';
 import { itemElements, readPages } from './preview-compare.mjs';
-import { PfError, assertInputUnchanged, beginPhase, canSkip, finishPhase, hashInputs, hashJson, hashPath, readRun, resolveRun, sha256, titleOf, writeFileAtomic } from './run-state.mjs';
+import { PfError, assertInputUnchanged, beginPhase, canSkip, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, resolveRun, sha256, titleOf, writeFileAtomic } from './run-state.mjs';
 import { DOC_ITEM, QUALITY_REASONS, checkRun, groupBy, loadRun, sourcesOf } from './schema.mjs';
-import { cappedLine, openWording } from './wording.mjs';
+import { cappedLines, openWording } from './wording.mjs';
 
 export const FILES = { proposals: '01-uiux-improvement.html', feedback: '02-persona-feedback.html' };
 const { proposals: F01, feedback: F02 } = FILES;
@@ -167,7 +168,8 @@ export function readMaterial(runDir) {
   const sources = sourcesOf(plan, of('opinions.json'));
   m.excluded = (of('items.json').excluded ?? []).map((x) => ({ ...x, sources: x.sources.map((id) => ({ id, ...sources.get(id) })) }));
   m.unseen = unseenSet(approval, of('previews.json'));
-  m.capped = cappedLine(runDir);
+  m.capped = cappedLines(runDir);
+  m.unchosen = existsSync(join(runDir, 'explore.json')) ? unchosen(readJson(join(runDir, 'explore.json')), { steps: plan.screens.flatMap((s) => s.states.flatMap((x) => x.steps)) }) : [];
   m.texts = changedTexts(m);
   m.test = [m.approval, m.approval1].some((a) => a.answeredBy === 'test');
   return m;
@@ -615,7 +617,7 @@ function limitsOf(m) {
   if (m.unseen) out.push(UNSEEN);
   if (m.approval.opened === 'path-only') out.push(PATH_ONLY);
   if (m.approval.look?.unseen) out.push(unlooked(m.approval.look));
-  if (m.capped) out.push(m.capped);
+  out.push(...m.capped);
   if (byPath(m)) out.push(`mock.html 과 modify.html 은 주소의 경로로 화면을 옮김. ${SERVE}. 원본도 같음`);
   say('문서 전체에 적용한 변경의 차이', c.entries.filter((e) => !itemOf(m, e.item) && e.reportText).map((e) => `${verdictOf(e)}: ${words(e.reportText)}`));
   say('항목의 대상 밖에서 달라진 곳', outsideLines(outside.filter((d) => !onlyPaint(d))));
@@ -630,7 +632,8 @@ function limitsOf(m) {
   say('한쪽 그림에만 박스가 있는 항목', m.items.filter((x) => x.approved).flatMap((x) => hiddenSides(x).map((side) => `${x.id}: ${side === 'cur' ? '현재' : '개선'} 화면에 이 요소가 보이지 않음`)));
   say('시안에 있던 상자가 없는 항목', m.items.map((x) => lostBoxes(m, x)).filter(Boolean));
   say('도달하지 못한 화면', m.coverage.notReached.map((x) => `${words(x.what)}: ${words(x.reason)}`));
-  say('누르지 않은 요소', m.coverage.unpressed.map((x) => `${x.screen} ${esc(unpressedName(m, x))}: ${words(x.reason)}`));
+  const left = (x) => m.unchosen.filter((c) => c.selector === x.selector).map((c) => `. 골라 보지 않은 값: ${esc(choiceNames(c))}`).join('');
+  say('누르지 않은 요소', m.coverage.unpressed.map((x) => `${x.screen} ${esc(unpressedName(m, x))}: ${words(x.reason)}${left(x)}`));
   say('원본 문서의 제한', (m.preflight?.limits ?? []).map((l) => (l.code === 'srcdoc-state' ? `대조 화면에서 다르게 보이거나 열리지 않는 상태: ${m.preflight.srcdocParity.mismatchedStates.map((at) => { const [screen, state] = at.split(':'); return placeText(m, { screen, state }); }).join(', ')}` : words(l.message))));
   if (m.run.base?.transforms.length) out.push('원본은 자산 포함본. 입력 파일이 부르던 외부 자산을 문서 안에 넣음');
   return list(out);

@@ -143,8 +143,8 @@ export const commands = {
     const { viewports } = readRun(runDir), viewport = options.viewport ?? viewports[0].id;
     if (!viewports.some((v) => v.id === viewport)) throw new PfError(`없는 뷰포트: ${viewport}. 있는 것: ${viewports.map((v) => v.id).join(', ')}`, 2);
     // what was seen and pressed stays: the count covers the whole search, not one path
-    const old = existsSync(join(runDir, FILE)) ? readJson(join(runDir, FILE)) : {}, { looks, same, seen, choices = {} } = old.same ? old : { looks: {}, same: {}, seen: {} };
-    const session = { schemaVersion: 1, viewport, steps: [], looks, same, seen, choices };
+    const old = existsSync(join(runDir, FILE)) ? readJson(join(runDir, FILE)) : {}, { looks, same, seen, choices = {}, refused } = old.same ? old : { looks: {}, same: {}, seen: {} };
+    const session = { schemaVersion: 1, viewport, steps: [], looks, same, seen, choices, refused };
     await onScreen(runDir, session, (page) => snapshot(page, session, stdout));
     saveSession(runDir, session);
   }),

@@ -43,8 +43,10 @@ export const PAYLOAD = [
   'codex/skills/ralph/scripts/gate-evidence.mjs',
   'codex/skills/ralph/scripts/remove-tree.mjs',
   'codex/skills/ralph/scripts/run-folder.mjs',
+  'skills/ultra-chain/references/chain-answer.mjs',
 ];
-// ralph: the Codex ralph keeps its turn going until its run ends (as the OMC ralph's Stop hook does in Claude Code).
+// ralph: the Codex ralph keeps its turn going until its run ends (as the OMC ralph's Stop hook does in Claude Code), and
+// holds ultra-chain's last answer against its final.md.
 export const DEFAULT_HOOKS = ['update', 'count', 'ralph'];
 
 // Codex 처럼 상대 경로 CODEX_HOME 은 지금 폴더 기준으로 푼다.

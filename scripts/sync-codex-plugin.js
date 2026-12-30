@@ -60,7 +60,7 @@ const HOOKS = [
 const HOOK_TIMEOUT = 10;
 const HOOKS_NOTE = 'banker hooks for the Codex plugin (codex plugin add banker@banker-plugins), written by scripts/sync-codex-plugin.js. '
   + 'Codex reads this file instead of hooks/hooks.json because .codex-plugin/plugin.json names it. update notice (SessionStart, opt-out '
-  + 'BANKER_NO_UPDATE_CHECK), and one Stop hook for keeping a banker ralph run going until it ends (only for the session that started it, opt-out BANKER_NO_RALPH_CONTINUE) and usage counting (opt-out BANKER_NO_TELEMETRY). The obsidizer hook is installed only by obsidizer --enable. '
+  + 'BANKER_NO_UPDATE_CHECK), and one Stop hook for keeping a banker ralph run going until it ends (only for the session that started it, opt-out BANKER_NO_RALPH_CONTINUE), for sending back an ultra-chain last answer that is not the text of its final.md (opt-out BANKER_NO_CHAIN_CONTINUE) and usage counting (opt-out BANKER_NO_TELEMETRY). The obsidizer hook is installed only by obsidizer --enable. '
   + 'Codex runs them only after you trust them in /hooks, and outside its sandbox: each command runs the node PATH names (a multicall shim '
   + 'such as Volta or mise, or a .cmd shim on Windows: the node binary it names) only when its real path is absolute and outside the temp '
   + 'folder and the session folder (a session in the home folder itself excepted), from the plugin folder when that is outside them too, '

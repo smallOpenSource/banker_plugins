@@ -748,6 +748,19 @@ function runUpTo(last, opts = {}) {
 }
 const showOf = (dir) => ran("show", dir);
 
+// The run of 2026-12-30 on Rocky 8: the request asked for `--due`, and the spec refused it after the title.
+test("a spec that refuses the option for its place is sent back twice, then taken, and a person is told", () => {
+  const dir = runUpTo("research");
+  say(dir, "interview", "started");
+  writeFileSync(join(dir, "02-spec.md"), SPEC.replace("- 자리: 해당 없음: 새 옵션이 없음", "- 자리: 제목 앞만 받으며 가운데와 뒤는 오류로 거절(AC-1)"));
+  for (const nth of [1, 2]) {
+    assert.match(showOf(dir).now, nth === 1 ? /자리 때문에 받지 않음[^\n]*제목 앞만 받으며/ : /자리 때문에 받지 않음/);
+    assert.throws(() => say(dir, "interview", "done"), new RegExp(`많아야 2번, 지금 ${nth}번째[^]*자리 때문에 받지 않음[^]*모두 받음`));
+  }
+  say(dir, "interview", "done");
+  assert.ok(ledgerChecklist(dir, readEvents(dir).events).some((c) => /틀을 갖추지 못한 채/.test(c.item) && /자리 때문에 받지 않음/.test(c.why)));
+});
+
 // Windows alone broke on a path that was not there (`replaceAll` of null): now every system refuses it.
 test("a run outside a repository, and one from before run.json named it, get every stage's now and handoff", () => {
   assert.throws(() => slashed(undefined), TypeError);
@@ -1376,7 +1389,7 @@ test("--auto: a review with rounds left is not stopped for seats that disagree, 
   const told = stopped(dir, "plan", none);
   assert.equal(told.code, 2);
   assert.match(told.err, /ralph-qa 검토가 2\/5회차라 아직 끝나지 않았습니다\. 검토자끼리 의견이 다르거나/);
-  assert.match(told.err, /\n정하는 규칙: 명세의 수용 기준이 먼저임\.[^\n]*가장 좁은 안[^\n]*02-spec\.md 의 "요청 밖에서 정한 것" 절[^\n]*새 번호의 수용 기준/);
+  assert.match(told.err, /\n정하는 규칙: 명세의 수용 기준이 먼저임\.[^\n]*가장 좁은 안[^\n]*요청한 것을 덜 받는다는 뜻이 아님[^\n]*모두 받음[^\n]*02-spec\.md 의 "요청 밖에서 정한 것" 절[^\n]*새 번호의 수용 기준/);
   const [, script] = /\[지금 할 일\] [^\n]*`node "([^"]+seat-run\.mjs)" verdicts --max 5 --iter <회차> --from "<d>"`[^\n]*1회차 \/x\/ralph-qa\.1, 2회차 \/x\/ralph-qa\.2[^\n]*3회차를 돎\. short\.md 는 `node "[^"]+chain-plan\.mjs"/.exec(told.err);
   assert.ok(existsSync(script), script);
   assert.doesNotMatch(told.err, /--no-report/, "not the way out it took");
@@ -1401,6 +1414,51 @@ test("--auto: a review with rounds left is not stopped for seats that disagree, 
   const asks = plan({});
   rounds(asks, 2);
   assert.equal(stopped(asks, "plan", none).status, "stopped", "a run that asks may end where the user is");
+});
+
+// The run of 2026-12-30 on Windows (269w): the seats had approved in round 2, and "the clean-up has not been run yet" was taken
+// as the cause of the stop, since round 1 had used up the one send-back.
+test("--auto: with the judge's approval in, only commands are left: a stop is sent back twice at that step, whatever the rounds before it used up", () => {
+  const at = (last, stage, opts = AUTO_RUN) => { const dir = runUpTo(last, opts); say(dir, stage, "started"); return dir; };
+  const round = (dir, k, result) => say(dir, "build", "note", { round: k, verdict: { by: "critic", result, seats: [1, 2, 3].map((i) => seat(i, result)) } });
+  const NOT_YET = /남은 것은 지금 이 턴에서 부를 수 있는 명령뿐입니다\. 아직 하지 않았다는 것은 멈출 까닭이 아니라, 지금 할 일입니다/;
+  const build = at("mock", "build", { ...AUTO_RUN, flags: { max: 2 } });
+  put(build, "05-baseline.md");
+  round(build, 1, "ITERATE");
+  assert.match(giveUp(build, "build"), /critic 검토가 1\/2회차/);
+  round(build, 2, "APPROVE");
+  for (const n of [1, 2]) assert.match(giveUp(build, "build"), new RegExp(`${NOT_YET.source}[^]*2번까지입니다\\(지금 ${n}번째\\)`), "approved in the last round");
+  say(build, "build", "note", judged("ralph-reviewer"));
+  for (let i = 0; i < 2; i++) assert.match(giveUp(build, "build"), /\(done 기록\)[^]*--stage build --status done/, "the next step counts anew");
+  assert.equal(giveUp(build, "build"), "", "there is an end to it");
+
+  const opts = { ...AUTO_RUN };
+  const ready = {
+    interview: () => { const dir = at("research", "interview", opts); put(dir, "02-spec.md"); return dir; },
+    plan: () => { const dir = at("interview", "plan", opts); put(dir, "03-plan.md"); say(dir, "plan", "note", judged("banker-plan")); say(dir, "plan", "note", judged("ralph-qa")); return dir; },
+    mock: () => { const dir = at("plan", "mock", opts); put(dir, "mock/index.html"); return dir; },
+    qa: () => { const dir = at("build", "qa", opts); say(dir, "qa", "note", judged("ralph-qa")); return dir; },
+    visual: () => { const dir = at("qa", "visual", opts); say(dir, "visual", "note", { visual: [{ name: "list", verdict: "unverified" }] }); return dir; },
+    trace: () => at("visual", "trace", opts), share: () => at("trace", "share", opts),
+  };
+  for (const runtime of ["claude", "codex"]) for (const [stage, begin] of Object.entries(ready)) {
+    opts.runtime = runtime;
+    const dir = begin();
+    for (let i = 0; i < 2; i++) assert.match(giveUp(dir, stage), new RegExp(`${NOT_YET.source}[^]*--stage ${stage} --status done`), stage);
+    assert.equal(giveUp(dir, stage), "", stage);
+  }
+  const failed = ready.qa();
+  say(failed, "qa", "note", { tests: [{ where: "local:tests", os: "linux", status: "fail", tests: 3, pass: 2, fail: 1, log: "x" }] });
+  assert.equal(giveUp(failed, "qa"), "", "a failure on record is a cause");
+  for (const runtime of ["claude", "codex"]) {
+    const seats = at("mock", "build", { ...AUTO_RUN, runtime });
+    put(seats, "05-baseline.md");
+    say(seats, "build", "note", judged("ralph-reviewer"));
+    assert.match(showOf(seats).now, runtime === "codex" ? /기록하기 전에 `followup_task` 로 이어 물어 받은 답은 1회차의 답으로 세어/ : /`SendMessage` 로 이어 물어도 받음\. 이어 물을 때는 그 말의 첫 줄을 `critic#<i> 2회차` 로 씀/, "said before a seat is started");
+    const ended = runUpTo("build", { ...AUTO_RUN, runtime });
+    for (const n of [1, 2]) assert.match(giveUp(ended, "build"), new RegExp(`build 는 이미 끝난 단계입니다[^]*\\[지금 할 일\\] 지금은 6/9[^]*--stage qa --status started[^]*지금 ${n}번째`), "the next stage, not the ended one again");
+    assert.equal(giveUp(ended, "build"), "");
+  }
 });
 
 test("--auto: ralph-qa's handoff says how to settle seats that disagree", () => {

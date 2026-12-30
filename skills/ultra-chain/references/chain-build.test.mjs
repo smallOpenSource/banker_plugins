@@ -278,3 +278,68 @@ test("a change that keeps an old file time is seen by the fingerprint: the basel
   assert.match(c.now(), /구현 뒤에 돌아 구현 전 기준선이 아님/);
   assert.deepEqual(readdirSync(c.dir).filter((f) => f.startsWith(".print")), [], "its file is gone again");
 });
+
+// The run of 2026-12-30 on Windows (269w), from the seats' approval in round 2 on: told of the clean-up, closeout, verify and cancel at
+// once, the author did none and wrote that down as the reason of the stop.
+function approvedBuild() {
+  const c = chain(), rows = [];
+  const event = (more) => writeFileSync(join(c.dir, "events.jsonl"), line({ t: new Date().toISOString(), stage: "build", status: "note", ...more }), { flag: "a" });
+  const critic = (round, result) => event({ round, verdict: { by: "critic", result, seats: [1, 2, 3].map((i) => ({ id: `critic#${i}`, verdict: result })) } });
+  c.baseline();
+  c.edit();
+  c.ralph();
+  put(join(c.state, "feedback-baseline.json"), {});
+  c.stories = (architectVerified) => put(join(c.state, "prd.json"), { project: "p", branchName: "main", description: "d", userStories: [{ id: "US-1", title: "t", acceptanceCriteria: ["a"], priority: 1, passes: true, architectVerified }] });
+  c.stories(false);
+  critic(1, "ITERATE");
+  event({ stopBack: true, rounds: 1 });
+  critic(2, "APPROVE");
+  c.reviewer(1, "VERDICT: APPROVE");
+  // a call with what came back, after those the session has made
+  c.did = (name, input, out = "ok", is_error = false) => {
+    const id = `d${rows.push(name)}`, file = join(c.env.CLAUDE_CONFIG_DIR, "projects", "-p", `${ME}.jsonl`), timestamp = new Date().toISOString();
+    writeFileSync(file, line({ timestamp, type: "assistant", message: { id, content: [{ type: "tool_use", id, name, input }] } }) + line({ timestamp, type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: out, is_error }] } }), { flag: "a" });
+  };
+  c.signed = () => { c.did("Bash", { command: 'node "/x/ralph-signoff.mjs" "/r"' }); c.stories(true); };
+  return c;
+}
+const NOT_RUN = "ai-slop-cleaner 정리 패스를 아직 돌리지 않음. 이 턴에서 정리 패스와 cancel 을 하지 않고 멈춤";
+
+test("after the approval a stop is answered with the one command that comes next, each by its own call, to the end of ralph", () => {
+  const c = approvedBuild();
+  const back = (now) => { const r = c.stop(NOT_RUN); assert.equal(r.code, 2, r.err); assert.match(r.err, /아직 하지 않았다는 것은 멈출 까닭이 아니라, 지금 할 일입니다/); assert.match(r.err.split("\n")[1], now); assert.ok(r.err.includes(c.now().split("지금 할 일 하나: ")[1].slice(0, 60)), "`show` says the same"); };
+  back(/ralph-signoff\.mjs/);
+  c.signed();
+  back(/`Skill\("oh-my-claudecode:ai-slop-cleaner"\)` 를 부름\. 인자는 이 구현이 바꾼 파일만\(a\.txt\)/);
+  c.did("Skill", { skill: "oh-my-claudecode:ai-slop-cleaner", args: "a.txt" });
+  const later = new Date(Date.now() + 5000);
+  writeFileSync(join(c.repo, "a.txt"), "three\n");
+  utimesSync(join(c.repo, "a.txt"), later, later);
+  back(new RegExp(`\`omc ralph closeout --deslop completed --session ${ME}\` 를 돌림`));
+  c.did("Bash", { command: `omc ralph closeout --deslop completed --session ${ME}` });
+  back(new RegExp(`\`omc ralph verify --session ${ME}\` 를 돌림`));
+  c.did("Bash", { command: `omc ralph verify --session ${ME}` });
+  back(new RegExp(`ralph 를 끔: [^\n]*state_clear\` 를 \\{"mode": "ralph", "session_id": "${ME}"\\}`));
+  put(join(c.state, "ralph-state.json"), { active: false });
+  back(/\.event\.json` 에 \{"verdict":\{"by":"ralph-reviewer"/);
+});
+
+test("after the approval a stop is taken when the command was run and failed, when the user spoke, and when the send-backs are used up", () => {
+  const failed = approvedBuild();
+  failed.signed();
+  failed.did("Bash", { command: `omc ralph closeout --deslop skipped --session ${ME}` }, "Exit code 1\n거부", true);
+  assert.equal(failed.stop("closeout 이 거부함").code, 2, "a closeout that is refused is gone past");
+  failed.did("Bash", { command: `omc ralph verify --session ${ME}` }, "ok");
+  failed.did("Bash", { command: `omc ralph closeout --deslop completed --session ${ME}` }, "ok");
+  failed.did("Bash", { command: `omc ralph verify --session ${ME}` }, "Exit code 1\n새 실패 2개", true);
+  assert.equal(failed.stop("verify 의 새 실패를 고치지 못함").code, 0);
+
+  const told = approvedBuild();
+  told.signed();
+  writeFileSync(join(told.env.CLAUDE_CONFIG_DIR, "projects", "-p", `${ME}.jsonl`), line({ timestamp: new Date().toISOString(), type: "user", message: { role: "user", content: "여기서 그만해 주세요" } }), { flag: "a" });
+  assert.equal(told.stop("사용자가 멈추라고 함").code, 0);
+
+  const idle = approvedBuild();
+  idle.signed();
+  assert.deepEqual([1, 2, 3, 4, 5].map(() => idle.stop(NOT_RUN).code), [2, 2, 2, 2, 0], "two that count, two with nothing done since");
+});

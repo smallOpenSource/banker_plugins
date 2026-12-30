@@ -19,7 +19,7 @@ import { boxesOf, captureState, checkExpect, elementsDoc, leaveMouse, measure, r
 import { applyRecords, chooseSets, compareItems, composeSets, documentText, findOverlaps, hashSets, mergeStateSteps, rebuild, recordProblems, unjudgedIdentifiers } from './change-set.mjs';
 import { previewShortfall, requireApproval, wordedOption } from './checkpoint.mjs';
 import { classify, noVisibleChangeProblems } from './classify.mjs';
-import { changedValues, droppedIn, droppedLine } from './changed-values.mjs';
+import { askedOf, changedValues, droppedIn, droppedLine, leftOut, leftOutLine, textsOf } from './changed-values.mjs';
 import { PREVIEWS, lookAt, toLook } from './look.mjs';
 import { addsUnmarked, checkOverlay, lostIds, markKinds, unsureLine } from './no-overlay.mjs';
 import { goneRows, interactions, itemElements, pairNodes, placeOf, readPages, rowsByQuestion, rowsIn, sideEffects, tellRows } from './preview-compare.mjs';
@@ -484,6 +484,8 @@ async function tryItem(ctx, pages, { set, item, option, probes = set.probes }) {
     Object.assign(made, classify({ declared: x.display.declared, page: before, set, before: was, after, layout }));
     made.dropped = droppedIn(both.map(({ name, now, old }) => ({ place: name, was: old.items, now: now.items })), { changes: changedValues(before, [{ items: [item], edits: set.edits }]), items: ctx.items.filter((v) => set.items.some((o) => o.item === v.id)), removes: set.removes });
     notes.push(...made.dropped.map((d) => `화면에서 사라지는 글자 ${droppedLine(d)}`));
+    const missed = leftOut({ asked: askedOf(x, targetsOf(ctx.decisions).get(item).decision, option), edits: set.edits, base: before, shown: textsOf(seen.flatMap((s) => s.now.items)) });
+    if (missed.length) notes.push(`고침의 일부만 담음. ${leftOutLine(missed)}. 변경 묶음에 더함. 그대로 두면 확인 2와 제시본에 일부만 담은 시안이라고 나옴`);
     const words = unagreedText({ before: was, after, base: before, edits: set.edits, agreed });
     if (words.length) throw new Failed('copy', `합의하지 않은 문구: ${words.join(', ')}`);
     if (made.display.final === 'wording') {
