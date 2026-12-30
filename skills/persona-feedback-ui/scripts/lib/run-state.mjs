@@ -356,6 +356,14 @@ function madeBy(runDir, name) {
 // checkpoint 2, and the short answer to it covered the question.
 const NO_TIMER = '기다릴 때: 하위 에이전트가 끝나면 알림이 옴(Codex 는 wait_agent). 깨우기(ScheduleWakeup)나 되풀이 예약(CronCreate)을 걸지 않음. 물음이나 보고 뒤에 울려 그 답이 덮음';
 
+/** The one thing to do after `draft open`, to be copied. */
+export const toCheckpointTwo = (runDir) => `node "${PF}" checkpoint open 2 --run "${runDir}"`;
+/** Whether `draft open` ran for the proposal that is there now. A new draft begins as not tried. */
+function draftOpened(runDir) {
+  const file = join(runDir, 'checkpoint-2', 'manifest.json');
+  return existsSync(file) && ['browser', 'path-only'].includes(readJson(file).opened?.method);
+}
+
 /**
  * The last lines of a command after checkpoint 1: the next phase and that nobody is asked before it. Runs ended their
  * turn there with a summary, or to ask whether the cost is all right. '' where the session has to stop or wait: before
@@ -366,7 +374,7 @@ export function goOn(runDir) {
   const stopped = [1, 2].some((n) => existsSync(join(runDir, `approval-${n}.json`)) && readJson(join(runDir, `approval-${n}.json`)).answer === 'stopped');
   if (!checkpointOf(run, 1)?.closedAt || (asked && !asked.closedAt) || stopped || !next || run.phases[next.name].status === 'failed') return '';
   const at = PHASES.indexOf(next.name), show = !asked && at >= PHASES.indexOf('modify');
-  const where = show ? '다음 단계: 확인 2. 그 단계의 명령: draft open 을 아직 하지 않았으면 먼저 하고, checkpoint open 2'
+  const where = show ? `다음 단계: 확인 2. 그 단계의 명령: ${draftOpened(runDir) ? toCheckpointTwo(runDir) : 'draft open 을 먼저 하고, checkpoint open 2'}`
     : run.phases[next.name].status === 'running' ? `하던 단계: ${at} ${next.name}` : `다음 단계: ${at} ${next.name}. 그 단계의 명령: ${COMMAND[next.name]}`;
   const until = asked ? '더 묻는 자리는 없음. finish 를 마치고 결과 보고를 보낼 때까지' : '다음에 묻는 자리는 확인 2. 그 전에는';
   return `${where}\n${NO_TIMER}\n묻지 않고 같은 턴에서 이어 감. ${until} 비용, 시간, 범위, 진행 여부를 묻거나 진행 정리만 보내고 턴을 끝내지 않음\n`;

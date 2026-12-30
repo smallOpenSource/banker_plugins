@@ -74,8 +74,8 @@ ${Object.keys(COMMANDS).map((c) => `  ${c}`).join('\n')}
 종료 코드: 0 정상, 1 검사 실패, 2 사용법 또는 파일 오류, 3 동봉 코드 또는 네트워크 오류
 `;
 
-// These end with lines of their own: the next phase, the models of the seats, and what the report has to copy.
-const OWN_END = ['start', 'briefing shoot', 'wording extract', 'wording merge', 'wording tally', 'finish', 'verify-run', 'stop'];
+// These end with lines of their own: the next phase, the models of the seats, the one command to run now, and what the report has to copy.
+const OWN_END = ['start', 'draft open', 'briefing shoot', 'wording extract', 'wording merge', 'wording tally', 'finish', 'verify-run', 'stop'];
 /** What a session does after this command, in the last lines: an agent acts on what it read last. '' outside a run folder. */
 async function goOnAfter(name, code, options, cwd) {
   if (code > 1 || OWN_END.includes(name)) return '';

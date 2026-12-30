@@ -660,13 +660,13 @@ function openEnds(runDir, { limits }, lists) {
 
 /**
  * The end of the last message: what a session that read only the end or the start of the long message left out, and what
- * the Stop hook holds the answer to. First what was not as usual or not checked, then what the license asks for, the
+ * the Stop hook holds the answer to. First the files: a report in the session's own words left out the original. Then what was not as usual or not checked, then what the license asks for, the
  * license last. A session told none of the places that no check had looked at while they stood only further up.
  */
 function tellSource(runDir, { open, signals }, stdout) {
   const [dataset, credit, license, ...more] = existsSync(join(runDir, 'panel.json')) ? sourceLines(read(runDir, 'panel.json').source) : [];
   const odd = signals.filter((l) => !l.startsWith(`${UNCHECKED} `)); // that count is among the open ends, with the places
-  const lines = [...open, ...(odd.length ? [`평소와 다른 값: ${odd.join(', ')}`] : []), ...madeLines(runDir), '합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
+  const lines = ['결과 파일', `  모두 한 파일로 봄: ${join(runDir, 'out', 'reviews.html')}`, ...DOCUMENTS.map((d) => `  ${d.name}: ${join(runDir, 'out', d.file)}`), ...open, ...(odd.length ? [`평소와 다른 값: ${odd.join(', ')}`] : []), ...madeLines(runDir), '합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
   noteToSend(runDir, 'finish', lines.join('\n'));
   stdout.write("답의 첫머리: 아래 '결과 보고에 그대로 옮길 줄' 의 줄을 하나도 빼지 않고 통째로 먼저 붙인 뒤, 나머지 보고를 적음\n");
   stdout.write(`결과 보고에 그대로 옮길 줄\n${lines.map((l) => `  ${l}\n`).join('')}`);
@@ -678,7 +678,6 @@ function tellClosing(runDir, { closing: c, checks, signals }, stdout) {
   const list = (title, lines, count = lines.length) => { if (lines.length) stdout.write(`${title} ${count}건\n${lines.map((l) => `  ${l}\n`).join('')}`); };
   const { screens } = read(runDir, 'screen-plan.json'), items = itemsOf(runDir), titled = (id) => `${id} ${items.find((x) => x.id === id)?.title ?? ''}`.trim();
   const named = (l) => l.replace(/\b(S\d{2,}):([\w-]+)/g, (all, s, key) => { const caption = screens.find((x) => x.id === s)?.states.find((x) => x.key === key)?.caption; return caption ? `${s} ${caption}` : all; });
-  stdout.write(`결과 파일\n  모두 한 파일로 봄: ${join(runDir, 'out', 'reviews.html')}\n${DOCUMENTS.map((d) => `  ${d.name}: ${join(runDir, 'out', d.file)}\n`).join('')}`);
   for (const [status, some] of groupBy(items, (x) => x.status)) list(`${status} 항목`, some.map((x) => `${x.id} ${x.title}${x.why ? `. ${x.why}` : ''}`));
   const differ = items.filter((x) => x.differs), wanted = differ.filter((x) => x.differs.startsWith('의도한 차이')), shown = [...differ.filter((x) => !wanted.includes(x)), ...wanted.slice(0, SHOWN)];
   list('시안과 다른 점이 있는 항목', shown.map((x) => `${x.id} ${x.differs}`), differ.length);
