@@ -408,6 +408,9 @@ test('a render approved in chat is recorded by its file, and the snapshots and t
 test('a file verdict shares its scene with the review page, and a page approval holds while the file is unchanged', async (t) => {
   const dir = project({ stage: 'clips' });
   const clip = { stage: 'clips', file: 'clips/flight-2.mp4' };
+  // Made a minute before the page approves it: on Windows the clock of Node runs up to 10ms behind the time a file just written gets
+  const made = new Date(Date.now() - 60_000);
+  fs.utimesSync(path.join(dir, clip.file), made, made);
   const e = await recordFile(dir, { ...clip, verdict: 'approve' }, NOW);
   assert.equal(e.id, 's2', 'the scene the page shows the file in');
   const s = await startCurate(dir);
