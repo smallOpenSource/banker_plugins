@@ -86,6 +86,7 @@ const CASES = {
   "skills/make-evidence/scripts/evidence.mjs": {},
   "skills/motion-graphic-make/references/curate.mjs": STOP,
   "skills/motion-graphic-make/references/gate.mjs": {},
+  "skills/motion-graphic-make/references/review-stop.mjs": HOOK,
   "skills/motion-graphic-make/references/serve.mjs": STOP,
   "skills/motion-sites/scripts/motion-sites.mjs": {},
   "skills/never-public/scripts/never-public.mjs": {},
