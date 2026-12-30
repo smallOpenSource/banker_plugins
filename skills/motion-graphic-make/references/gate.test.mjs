@@ -20,7 +20,8 @@ function clearStills(dir) {
 }
 
 // Takes a still per --at time, whose bytes are the time and the text of index.html, in a new run folder; a render
-// copies index.html and clears the stills away, as hyperframes 0.8.216 does. Every call is one line of calls.log. A file named `broken` makes it exit 7.
+// copies index.html and clears the stills away, as hyperframes 0.8.216 does. Every call is one line of calls.log. A file named `broken` makes it exit 7; one named
+// `ahead` holds the seconds a render's time is ahead of the clock.
 const FAKE = `import fs from 'node:fs';
 ${clearStills}
 const [cmd, dir, ...rest] = process.argv.slice(2);
@@ -36,6 +37,10 @@ if (cmd === 'snapshot') {
 } else {
   fs.mkdirSync('renders', { recursive: true });
   fs.writeFileSync(value('--output'), html);
+  if (fs.existsSync('ahead')) {
+    const at = Date.now() / 1000 + Number(fs.readFileSync('ahead', 'utf8'));
+    fs.utimesSync(value('--output'), at, at);
+  }
   clearStills('.');
 }
 `;
@@ -333,6 +338,21 @@ test('a person who wants no page gets the files, and the verdict in chat goes on
   assert.equal(gate('next', dir).code, 0);
   assert.ok(!fs.existsSync(server), 'a file put up later needs no page either');
   assert.match(gate('open', dir).text, /CURATE http/, 'open alone brings the page back');
+});
+
+test('a render whose file time is ahead of the clock, as on Windows, still waits for its verdict; one made over it does not', (t) => {
+  const dir = project(t);
+  gate('snapshot', dir, '--at', '0.5,2');
+  writePrompts(dir);
+  assert.equal(gate('open', dir, '--no-page', '브라우저 없음').code, 0);
+  gate('approve', dir);
+  fs.writeFileSync(path.join(dir, 'ahead'), '5');
+  assert.equal(gate('render', dir, '--output', 'renders/a.mp4').code, 0);
+  assert.match(gate('next', dir).text, /^\[기다림\] 렌더의 승인이 없습니다/);
+  const film = path.join(dir, 'renders', 'a.mp4');
+  fs.writeFileSync(film, 'made over it');
+  fs.utimesSync(film, Date.now() / 1000 + 10, Date.now() / 1000 + 10);
+  assert.match(gate('next', dir).text, /^\[지금 할 일\] 판정받지 않은 렌더가 있습니다/);
 });
 
 test('hyperframes is found with no shell: the project, then PATH, then npx', (t) => {

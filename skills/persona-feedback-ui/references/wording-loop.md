@@ -32,7 +32,7 @@ node "<S>/scripts/pf.mjs" wording extract --run "<실행 폴더>"
 node "<S>/scripts/pf.mjs" wording merge --run "<실행 폴더>"
 ```
 
-5. 후보가 있으면 제안 좌석과 다른 새 투표 좌석 셋을 띄운다. 답을 `R/v1.md`, `R/v2.md`, `R/v3.md` 에 쓴다. 후보가 0건이면 투표하지 않는다.
+5. 후보가 있으면 제안 좌석과 다른 새 투표 좌석 셋을 띄운다. 답을 `R/v1.md`, `R/v2.md`, `R/v3.md` 에 쓴다. 제안과 투표 모두 좌석마다 받은 답을 글자 그대로 옮긴다. 찬반이 같아도 까닭을 세션이 지어 적거나, 반복문으로 같은 글을 여러 파일에 쓰지 않는다. 후보가 0건이면 투표하지 않는다.
 6. 집계한다. 먼저 `--dry-run` 으로 보고, 그것을 뺀 명령을 한 번 실행한다.
 
 ```bash
@@ -47,7 +47,7 @@ node "<S>/scripts/pf.mjs" wording tally --run "<실행 폴더>"
 node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 ```
 
-- `merge` 나 `tally` 의 종료 1은 센 좌석이 모자란 것이다. 알려 준 좌석만 같은 모델과 노력으로 다시 띄운다.
+- `merge` 나 `tally` 의 종료 1은 센 좌석이 모자란 것이다. 알려 준 좌석만 같은 모델과 노력으로 다시 띄운다. `까닭이 글자까지 같음` 은 다르다. 좌석을 다시 띄우지 않고 출력의 할 일을 한다.
 - Claude Code 에서 다시 띄운 좌석도 `reply names <다른 모델>` 로 빠지면 이 PC 의 설정이 하위 에이전트의 모델을 정한 것이다(`CLAUDE_CODE_SUBAGENT_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` 등). 더 띄우지 않는다. `seats.json` 에서 그 모델로 적은 제안, 투표 좌석의 `model` 을 좌석이 밝힌 모델로 고치고 같은 명령을 다시 실행한다. 좌석이 모두 같은 모델이어도 된다. 바꾼 것은 보고에 적는다.
 - 틀린 사실에 바탕을 둔 합의만 `--exclude <id>` 로 빼고 까닭을 보고한다. 그 밖의 합의를 뒤집지 않는다.
 - `text.md` 를 손으로 고치지 않는다. 번호 줄(예: `` `3 S01-1 제목` ``)은 바꾸지 않는다. 어긋나면 `wording apply` 가 거부한다.

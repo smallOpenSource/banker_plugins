@@ -41,6 +41,8 @@
  * - ultra-chain 이 부른 인터뷰는 연쇄의 글이 마지막 답이다. 연쇄가 --auto 로 도는 동안과 인터뷰를 시작한 뒤에 연쇄가 끝났으면
  *   요구하지 않는다(chain-stop.mjs 의 ownsAnswer). 연쇄가 사용자에게 물을 수 있으면(--auto 아님) 인터뷰의 질문을 그대로 본다.
  *   연쇄가 부른 lfm 이 --next 없이 돌아 `[보낼 글]` 을 냈을 때도 같다. lfm 은 묻지 않으므로 --auto 가 아니어도 요구하지 않는다.
+ * - ultra-interview, deep-research, rfp-author 가 부른 lfm 과 deep-research 의 글도 요구하지 않는다(servesOther). lfm 의 "조사 못 함" 을 인터뷰의 답 뒤에
+ *   요구해, 조사 표와 물음이 마지막 답에서 사라진 세션이 있었다(278r).
  * - lfm 만 부른 턴이면(명령이나 Skill 로 부른 스킬이 lfm 뿐) 낸 글 말고 다른 글이 더 있어도 막는다. 검사를 지난 글 뒤에 모델이 붙인 "보고"
  *   절이 그 글의 근거를 없다고 한 세션이 있었다. 지우지 못한 파일을 알리는 줄(`지우지 못한 것: `)은 둔다. 다른 스킬도 부른 턴의 말은 막지 않는다.
  * - visual-loop.mjs(visual-ralph)도 낸 글만 보내게 한 턴에 한 번 막는다. 보고 뒤에 "값은 바꾸지 않았다" 고 거짓을 덧붙인 세션이 있었다. 그 스킬과
@@ -59,6 +61,8 @@
  * - play-qa.mjs(play-qa)는 이번 턴에 돌린 게임 폴더의 기록(state.json, plan.json, report.md)을 본다. report 가 돌려보낸 뒤나 run 만 하고
  *   판정표를 손으로 써서 끝낸 세션이 있었다. 보고 글이 없으면 다음 명령을 주며 한 턴에 세 번까지, 나온 글이 답에 없으면 한 번 막는다. 게임이
  *   둘이면 둘 다 보고, 같은 게임을 다시 열었으면 마지막에 돌린 폴더만 본다. 다른 스킬이 불렀거나, 브라우저나 게임이 열리지 않았거나, 물음으로 끝난 답은 막지 않는다.
+ * - studio.py(cinetic-studio)는 파이썬으로 부른다(`<파이썬> -B -X utf8 ".../studio.py" report`). 낸 글을 요약으로 새로 써서 "까닭을 적고 넘긴 것" 줄이 빠지고
+ *   고치기 전의 초 수가 실린 세션이 있었다(276m). 글 아래에 덧붙인 음원 표기 목록은 막지 않고, 글을 내지 않고 끝낸 턴도 막지 않는다.
  * - 도구 결과는 마지막 답을 청하기 전에 기록에 쓰이므로 기다리지 않는다. 마지막 답은 늦게 쓰일 수 있어 기록이 아니라 훅 입력
  *   (last_assistant_message)에서 읽는다.
  * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
@@ -74,13 +78,14 @@ const CLOSE = '[보낼 글 끝]';
 const NONE = '[보낼 글 없음]';
 const HANDED = '[넘길 글]'; // 부른 스킬에 넘긴 글. 답으로 보내지 않음. 앞만 잘라 본 출력(head)도 있어 여는 표지를 봄
 const SETUP = 'setup-check.'; // 부르는 것 자체가 글을 냄
-const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final', 'lfm-report.mjs': 'check|finish', 'research-report.mjs': 'check|offline', 'visual-loop.mjs': 'report', 'vendor-check.mjs': 'final', 'play-qa.mjs': 'report' }; // 스크립트마다 보낼 글을 내는 명령
+const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final', 'lfm-report.mjs': 'check|finish', 'research-report.mjs': 'check|offline', 'visual-loop.mjs': 'report', 'vendor-check.mjs': 'final', 'play-qa.mjs': 'report', 'studio.py': 'report' }; // 스크립트마다 보낼 글을 내는 명령
 const INTERVIEW = 'interview.mjs';
 const LFM = 'lfm-report.mjs';
 const RESEARCH = 'research-report.mjs';
 const VISUAL = 'visual-loop.mjs';
 const PLAY = 'play-qa.mjs';
 const VENDOR = 'vendor-check.mjs';
+const STUDIO = 'studio.py'; // cinetic-studio. 파이썬으로 부름
 const MOCKUP = 'handoff.mjs'; // 명령 이름이 없음
 export const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 꼴(Claude Code 2.1.353)
 const UNSENT_REPLY = '마지막 답에 스크립트가 낸 보낼 글이 없습니다.';
@@ -256,16 +261,16 @@ function callsOf(script) {
   };
 }
 
-/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text, emits, runs}. */
+/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text, emits, runs, at}. at 은 줄 번호. */
 function* eventsOf(jsonl, script) {
   const calls = callsOf(script);
-  for (const line of jsonl.split('\n')) {
+  for (const [at, line] of jsonl.split('\n').entries()) {
     const e = parsed(line);
     if (!e || e.isSidechain) continue;
     if (isNewWord(e)) yield { word: textOf(e.attachment ? e.attachment.prompt : e.message?.content) };
     if (e.type === 'assistant') for (const c of itemsOf(e, 'tool_use')) calls.add(c.id, c.input);
     if (e.isMeta && textOf(e.message?.content).startsWith(FED)) yield { fed: textOf(e.message.content) };
-    if (e.type === 'user') yield* itemsOf(e, 'tool_result').map((c) => calls.result(c.tool_use_id, textOf(c.content))).filter(Boolean);
+    if (e.type === 'user') yield* itemsOf(e, 'tool_result').map((c) => calls.result(c.tool_use_id, textOf(c.content))).filter(Boolean).map((x) => ({ ...x, at }));
   }
 }
 
@@ -626,10 +631,10 @@ const VENDOR_OWN = /(?:^|:)(?:rfp-author|lfm|ralplan|plan|omc-plan|team|autorese
 const VISUAL_OWN = /(?:^|:)(?:visual-ralph|visual-verdict|ralph|ai-slop-cleaner|cancel)$/;
 const LEADER = /(?:^|:)(?:ultra-chain|all-in-one)$/; // 다른 스킬을 불러 제 글로 끝내는 스킬
 
-/** 기록 한 줄에서 부른 스킬들 {name, args}. */
+/** 기록 한 줄에서 부른 스킬들 {name, args}. 사용자가 명령으로 부른 것은 typed. */
 export function skillsIn(e) {
   const text = isNewWord(e) ? textOf(e.attachment ? e.attachment.prompt : e.message?.content) : '';
-  const typed = [...text.matchAll(/<command-name>\/?([^<]+)</g)].map((m) => ({ name: m[1].trim(), args: text }));
+  const typed = [...text.matchAll(/<command-name>\/?([^<]+)</g)].map((m) => ({ name: m[1].trim(), args: text, typed: true }));
   return [...typed, ...itemsOf(e, 'tool_use').filter((c) => c.name === 'Skill').map((c) => ({ name: String(c.input?.skill), args: String(c.input?.args) }))];
 }
 
@@ -723,6 +728,7 @@ const MAY_KEEP = {
   [RESEARCH]: '앞뒤에 결론, 요약, 권장을 붙이지 않습니다. 남겨도 되는 것은 사용자가 따로 묻거나 청한 것의 답뿐이고, 그 글 아래에 둡니다. ',
   [VISUAL]: "남겨도 되는 것은 사용자가 이 작업 말고 따로 청한 일의 답뿐이고, 그 글 아래에 둡니다. 멈춘 까닭이나 사용자가 정할 것을 알려야 하면 report 명령에 --stopped '<그 말>' 을 더해 다시 돌리고, 이 글이 나온 뒤에 고친 것이 있어도 다시 돌려, 새로 나온 글을 대신 보냅니다. ",
   [VENDOR]: '남겨도 되는 것은 사용자가 따로 묻거나 청한 것의 답과, 입력 자료에 없는데 원고에 넣은 요건의 목록뿐이고, 그 글 아래에 둡니다. 지적을 반영했다거나 다시 확인했다는 말, 단계를 건너뛴 까닭은 이 글에 적힌 것이 전부이니 빼십시오. 이 글이 나온 뒤에 원고를 고쳤으면 final 을 다시 돌려, 새로 나온 글을 대신 보냅니다. ',
+  [STUDIO]: '남겨도 되는 것은 표기할 음원 목록과 사용자가 따로 묻거나 청한 것의 답뿐이고, 그 글 아래에 둡니다. 장면의 흐름이나 검사 결과를 새로 써서 붙이지 않습니다. 이 글이 나온 뒤에 영상이나 까닭을 고쳤으면 check 부터 다시 돌려, 새로 나온 글을 대신 보냅니다. ',
 };
 
 const onlyThis = (first, replies, script = LFM) => [
@@ -982,9 +988,37 @@ function mockupIn(input, jsonl, found) {
   return left || plainIn(input, MOCKUP, jsonl, found);
 }
 
+/** 이번 턴에 script 의 글이 마지막으로 나온 줄, 없으면 -1. */
+function repliedAt(jsonl, script) {
+  let at = -1;
+  for (const e of eventsOf(jsonl, script)) {
+    if (e.word !== undefined && !e.word.startsWith('<task-notification>')) at = -1;
+    if (e.text !== undefined && replyIn(e.text) !== null) at = e.at;
+  }
+  return at;
+}
+
+// 조사 스크립트마다, 그 조사를 불러 제 글로 끝내는 스크립트와 스킬
+const ASKERS = { [LFM]: { [INTERVIEW]: 'ultra-interview', [RESEARCH]: 'deep-research', [VENDOR]: 'rfp-author' }, [RESEARCH]: { [INTERVIEW]: 'ultra-interview', [VENDOR]: 'rfp-author' } };
+/**
+ * 다른 스킬이 부른 조사인지. 마지막으로 부를 때 할 일(--next)을 받았거나, 앞서 부른 스킬이 그 조사의 글 뒤에 제 글을 냄.
+ * new 에 --next 를 빠뜨리면 스크립트는 넘길 글 대신 보낼 글을 내므로, 출력만으로는 모름. 사용자가 명령으로 부른 조사는 글 뒤에 무엇이 나와도 그대로 요구함.
+ */
+function servesOther(script, jsonl) {
+  const isMine = script === LFM ? isLfm : isResearch, before = new Set();
+  let last = null;
+  for (const c of jsonl.split('\n').filter((l) => /"Skill"|<command-name>/.test(l)).map(parsed).filter((e) => e && !e.isSidechain).flatMap(skillsIn)) {
+    if (isMine(c)) last = { ...c, before: new Set(before) };
+    before.add(c.name.split(':').pop());
+  }
+  if (!last || /--next\b/.test(last.args)) return Boolean(last);
+  const at = last.typed ? -1 : repliedAt(jsonl, script);
+  return at >= 0 && Object.entries(ASKERS[script]).some(([outer, name]) => last.before.has(name) && repliedAt(jsonl, outer) > at);
+}
+
 /** 이 턴의 마지막 답이 script 의 글이 아니라 그것을 부른 스킬의 것인지. */
 function isOthers(input, script, jsonl) {
-  if (KINDS[script] && chainAnswers(input, script, jsonl)) return true;
+  if ((KINDS[script] && chainAnswers(input, script, jsonl)) || (ASKERS[script] && servesOther(script, jsonl))) return true;
   if (script === VISUAL) return !lfmCalls(jsonl, isVisual, (c) => VISUAL_OWN.test(c.name)).alone;
   return script === RESEARCH && !researchCalls(jsonl).alone;
 }

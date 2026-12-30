@@ -265,24 +265,27 @@ async function tripOnMock(browser, run, url, here, { out, away, home }, seen) {
  * not. Steps that start with an address work from everywhere, so when they fail the second time, as after an order that
  * is already placed, only another screen to come from can help. Other steps begin on the start screen, for the other
  * screen too, so its address without a hash and then the menu are tried. `known` are ways that worked before; they come
- * first, because a wrong way costs time.
+ * first, because a wrong way costs time. Each entry of the menu is first pressed alone, with the start screen to go to: that
+ * is the shortest way to see whether it leaves the screen, as the button that closes a dialog does.
  */
 async function wayBack(browser, run, url, here, others, texts, known) {
   if (!others.length) return { why: '다녀올 다른 화면이 없음' };
   const end = Date.now() + LOOK_MS, seen = { texts }, named = isNamed(here), entries = (menu) => menu.slice(0, MENU).map((m) => [m]);
   const ways = [...known, [], ...(known.includes(TOP) ? [] : [TOP])], from = others.filter((p) => !isNamed(p)), left = new Set();
+  const pairs = (outs, places) => outs.flatMap((out) => places.map((away) => ({ away, out }))), isStart = (p) => !p.steps.length;
   let why = null;
   // one way to all other screens before the next way; both lists grow while they are gone through
-  const exits = [...others.map((away) => ({ away, out: isNamed(away) ? [] : ways[0] })), ...ways.slice(1).flatMap((out) => from.map((away) => ({ away, out })))];
+  const exits = [...others.map((away) => ({ away, out: isNamed(away) ? [] : ways[0] })), ...pairs(ways.slice(1), from)];
   for (const { away, out } of exits) {
-    if (left.has(away)) continue;
+    // a way that worked for another state may begin with a button that is not here; without steps nothing is left
+    if (left.has(away) || ![...out, ...away.steps].length || (out[0]?.do === 'click' && seen.first && !seen.first.some((x) => x.selector === out[0].selector))) continue;
     const homes = named ? [[]] : ways.filter((w) => w.length || here.steps.length);
     let menu = named;
     for (const home of homes) {
       if (Date.now() > end) return { why: why ?? `원본에서 이 상태로 돌아오는 동작을 ${LOOK_MS / 1000}초 안에 찾지 못함` };
       const looked = Boolean(seen.first), trip = await tripOnMock(browser, run, url, here, { out, away, home }, seen);
       if (trip.back) return { out, away, home, redone: trip.redone, errors: trip.errors };
-      if (!looked && seen.first) exits.push(...[...(seen.undo.length ? [seen.undo] : []), ...entries(seen.first)].flatMap((o) => from.map((p) => ({ away: p, out: o }))));
+      if (!looked && seen.first) exits.push(...pairs(seen.undo.length ? [seen.undo] : [], from), ...pairs(entries(seen.first), from.filter(isStart)), ...pairs(entries(seen.first), from.filter((p) => !isStart(p))));
       if (!trip.left) break;
       left.add(away);
       if (named && trip.stuck) why = `원본에서 다른 화면에 다녀온 뒤 같은 동작을 다시 할 수 없음. ${trip.stuck}`;
@@ -313,18 +316,28 @@ function wantedOf(runDir, places) {
   return places.filter((p) => marked.includes(placeOf(p)) || own.includes(placeOf(p)));
 }
 /**
+ * Where to go from a state: the start screen, which closing a dialog may lead to, and TRIES more. The states of a screen
+ * have much the same way, so one of each screen comes before the second of any: three states of one dialog, which hides
+ * nothing of the list below it, left no place for the screen that does.
+ */
+function othersOf(places, here) {
+  const near = (a, b) => a.steps.length - b.steps.length || isNamed(b) - isNamed(a), rows = places.filter((p) => p.screen !== here.screen).sort(near);
+  const start = rows.filter((p) => !p.steps.length).slice(0, 1), turns = [...groupBy(rows.filter((p) => p.steps.length), (p) => p.screen).values()].flatMap((list) => list.map((p, turn) => ({ p, turn })));
+  return [...start, ...turns.sort((a, b) => a.turn - b.turn || near(a.p, b.p)).slice(0, TRIES).map((x) => x.p)];
+}
+/**
  * The way from a state to another screen and back in the improved page: { steps, leaving, last, errors }, or { why } when
  * there is none. The steps after number `entered` leave the screen, those after number `leaving` are the way back, and
  * after number `last` the state is there.
  */
 async function tripFrom(look, here) {
   const { browser, run, mock, places, current, known, left } = look;
-  const others = places.filter((p) => p.screen !== here.screen && p.steps.length).sort((a, b) => a.steps.length - b.steps.length || isNamed(b) - isNamed(a)).slice(0, TRIES).sort((a, b) => left.has(b) - left.has(a));
+  const others = othersOf(places, here).sort((a, b) => left.has(b) - left.has(a));
   const trip = await wayBack(browser, run, mock, here, others, textsAt(current, here), known);
   if (trip.why) return { why: trip.why };
   const { out: way, away, home, redone } = trip, steps = [...way, ...on(away).steps, ...home], own = on(here).steps, isWhole = redone >= here.steps.length;
   left.add(away); // the screen that was left to and the ways to the start screen that worked are tried first for the next state
-  for (const w of [way, home]) if (w.length && !known.includes(w)) known.push(w);
+  for (const w of [way, home]) if (w.length && w[0].do !== 'fill' && !known.includes(w)) known.unshift(w); // the fields of a state are its own
   if (!isWhole && hashJson(own.slice(0, redone)) !== hashJson(here.steps.slice(0, redone))) return { why: '개선본에서 다녀오는 동작을 정하지 못함' };
   return { steps, entered: own.length, leaving: own.length + way.length, last: own.length + steps.length + (isWhole ? own.length : redone), errors: trip.errors };
 }

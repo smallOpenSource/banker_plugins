@@ -27,7 +27,7 @@ test('format.md 의 inputs 예는 그대로 쓸 수 있음', () => {
 
 test('SKILL.md 의 명령과 종료 코드가 도움말과 같음', () => {
   const help = doc('cg.mjs'), names = [...help.matchAll(/^ {2}(\w+) +--dir/gm)].map((m) => m[1]);
-  assert.equal(names.length, 7);
+  assert.equal(names.length, 8);
   for (const n of names) assert.match(skill, new RegExp(`\\| \`${n}[ \`]`), n);
   const codes = '종료 코드: 0 됨, 1 고칠 것이 나옴, 2 인자나 자료가 틀림, 3 돌릴 환경이 안 됨(playwright, 브라우저, 셸, git, 샌드박스), 5 도구 오류';
   assert.ok(skill.includes(`${codes}.`));

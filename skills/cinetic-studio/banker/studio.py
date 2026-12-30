@@ -121,6 +121,7 @@ LOOKS = {
     "edit": ("묶음마다 한 장", "묶음"),
     "words": ("문구마다 한 줄(읽히기 직전, 처음, 가운데, 마지막, 직후)", "문구"),
     "join": ("이음매마다 한 줄", "이음매"),
+    "strip": ("까닭을 적은 장(주황 테두리)과 그 앞뒤의 이어진 장들", "앞뒤"),
 }
 DIGIT_ROWS = (
     "75557",
@@ -843,10 +844,26 @@ def answers(folder):
     if not isinstance(rows, dict):
         raise Stop(2, "답은 열쇠와 글의 JSON 이어야 함: %s" % path)
     return {
-        k: v.strip()
+        k: " ".join(v.split())
         for k, v in rows.items()
         if isinstance(v, str) and not NOTHING.match(v.strip())
     }
+
+
+def span_of(key):
+    """답의 열쇠가 가리키는 첫 장과 마지막 장. 열쇠가 아니면 None."""
+    m = re.match(r"^(?:q(\d+)-[0-9a-f]{6}|(?:solid|still)(\d+)-(\d+))$", key)
+    return m and tuple(int(x) for x in (m.group(1, 1) if m.group(1) else m.group(2, 3)))
+
+
+def told_frames(folder, plan):
+    """까닭을 적은 자리마다 앞뒤와 함께 뽑을 장. 영상 밖의 장을 청하면 원본이 검사를 멈추므로, 편집표에 있는 장까지만 청한다."""
+    rows = read_json(folder / plan["edit"], "편집표")
+    rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    marks = [r.get(k) for r in rows for k in ("frame", "readable")]
+    last = max([f for f in marks if type(f) is int] or [0])
+    places = [x for x in map(span_of, answers(folder)) if x]
+    return sorted({min((a + b) // 2, last) for a, b in places if a <= last})
 
 
 def review_command(folder, movie, plan, out, silent):
@@ -867,7 +884,9 @@ def review_command(folder, movie, plan, out, silent):
         "--size",
         plan["size"],
     ]
-    return cmd + ["--edit", folder / plan["edit"]] + (["--silent"] if silent else [])
+    cmd += ["--edit", folder / plan["edit"]] + (["--silent"] if silent else [])
+    frames = told_frames(folder, plan)
+    return cmd + (["--frame"] + [str(f) for f in frames] if frames else [])
 
 
 def run_review(folder, movie, plan, silent, limit):
@@ -959,11 +978,27 @@ def kind_of(name):
     return re.match(r"(?:look-\d+-)?([a-z]*)", name).group(1)
 
 
-def looks(home, got, number):
+def cells(sheet, span):
+    """모음 그림에서 span 안의 장이 놓인 칸들(1부터)."""
+    frames = sheet.get("frames_in_reading_order", [])
+    return [i for i, f in enumerate(frames, 1) if span[0] <= f <= span[1]]
+
+
+def chosen(sheets, keys):
+    """확인할 모음 그림들. 까닭을 적은 장이 든 그림이 없으면 그 장의 앞뒤를 뽑은 그림을 더한다."""
+    picked = [s for s in sheets if kind_of(s["file"]) in LOOKS]
+    strips = [s for s in picked if kind_of(s["file"]) == "strip"]
+    picked = [s for s in picked if s not in strips]
+    for span in map(span_of, keys):
+        if not any(cells(s, span) for s in picked):
+            picked += [s for s in strips if cells(s, span)][:1]
+    return picked
+
+
+def looks(home, sheets, number):
     """확인하는 에이전트가 열 그림과, 그 번호를 본 사람만 아는 값의 해시."""
-    names = [s["file"] for s in got["sheets"] if kind_of(s["file"]) in LOOKS]
     made = []
-    for i, name in enumerate(names, 1):
+    for i, name in enumerate([s["file"] for s in sheets], 1):
         code = "%04d" % secrets.randbelow(10000)
         path = home / ("look-%02d-%s" % (i, name))
         stamp(home / "review" / name, path, code)
@@ -975,7 +1010,27 @@ def seen(number, i, code):
     return hashlib.sha256(("%s %d %s" % (number, i, code)).encode()).hexdigest()
 
 
-def write_verify(folder, home, plan, number, pictures):
+def reason_lines(sheets, pictures, told):
+    """까닭마다 질문, 까닭, 그 장이 든 그림과 칸."""
+    rows = []
+    for key, text in told:
+        spots = [(p["path"], cells(s, span_of(key))) for s, p in zip(sheets, pictures)]
+        where = [
+            "%s 의 %s째 칸" % (name, "%d~%d" % (at[0], at[-1]) if at[1:] else at[0])
+            for name, at in spots
+            if at
+        ]
+        rows.append(
+            "- %s\n  - 볼 곳: %s"
+            % (
+                text,
+                ", ".join(where) or "그 장을 뽑지 못함. 가장 가까운 앞뒤 장으로 봄",
+            )
+        )
+    return "\n".join(rows) or "없음"
+
+
+def write_verify(folder, home, plan, number, pictures, reasons):
     form = (HERE / "verify.md").read_text(encoding="utf-8")
     kinds = {kind_of(p["path"]) for p in pictures}
     fill = {
@@ -993,7 +1048,11 @@ def write_verify(folder, home, plan, number, pictures):
         "<이음매 판정>": "`join` 그림에서 앞뒤가 이어지는가. 한 장만 튀는 것이 없는가"
         if "join" in kinds
         else "이 영상에는 이음매 그림이 없다. `이음매 없음. 판정하지 않음` 이라고만 적는다",
+        "<까닭 판정>": "까닭을 적은 것이 없다. `까닭 없음. 판정하지 않음` 이라고만 적는다"
+        if reasons == "없음"
+        else '위 "적어 둔 까닭" 마다 볼 곳을 보고, 까닭이 말하는 물체, 색, 자리, 움직임이 그 장과 앞뒤 장에 실제로 보이는가. 보이지 않는 것을 말하면 어긋남이다. 영상의 다른 자리에서 일어난 일을 그 장의 일로 적은 것도 어긋남이다. 만든 뜻과 소리처럼 그림으로 알 수 없는 말은 판정하지 않는다',
         "<번호 자리>": " ".join(["<네 자리>"] * len(pictures)),
+        "<까닭 목록>": reasons,
     }
     for key, value in fill.items():
         form = form.replace(key, value)
@@ -1048,8 +1107,12 @@ def check(a):
     flaws, asks = judge(got, plan, silent)
     told = answers(folder)
     open_asks = [row for row in asks if row[0] not in told]
-    pictures = looks(home, got, number)
-    write_verify(folder, home, plan, number, pictures)
+    reasons = [(k, "%s 까닭: %s" % (text, told[k])) for k, text in asks if k in told]
+    sheets = chosen(got["sheets"], [key for key, _ in reasons])
+    pictures = looks(home, sheets, number)
+    write_verify(
+        folder, home, plan, number, pictures, reason_lines(sheets, pictures, reasons)
+    )
     state["failed"] = state.get("failed", 0) + 1 if flaws or open_asks else 0
     state["check"] = {
         "home": home.name,
@@ -1061,9 +1124,8 @@ def check(a):
         "looks": pictures,
         "flaws": flaws,
         "open": ["%s: %s" % row for row in open_asks],
-        "told": [
-            "%s 까닭: %s" % (text, told[key]) for key, text in asks if key in told
-        ],
+        "told": [text for _, text in reasons],
+        "answers": {key: told[key] for key, _ in reasons},
     }
     state["asked"] = {}
     save(folder, state)
@@ -1120,9 +1182,13 @@ def in_list(item, pictures):
             text,
         )
 
+    # 다른 자리의 앞뒤 그림은 열지 말라고 한 것이다
+    for name in re.findall(r"strip-\d+", text):
+        if not any(name in p["path"] for p in pictures):
+            text = re.sub(name + r"(?:\.png)?(?:\s*(?:그림|시트))?", "", text)
     if any(names(k) for k in kinds) or re.search(r"모두|전부|나머지|\ball\b", text):
         return True
-    other = [k for k in (*LOOKS, "strip") if k not in kinds and names(k)]
+    other = [k for k in LOOKS if k not in kinds and names(k)]
     if other:  # 목록에 없는 종류의 이름과 장 수에 든 숫자는 번호가 아니다
         text = re.sub(
             r"(?:look-\w+-)?(?:%s)[-\w.]*|\d+\s*장" % "|".join(other), "", text
@@ -1137,13 +1203,13 @@ def verdict_gap(verdict, now):
     """승인으로 볼 수 없는 까닭. 맞는 번호는 말하지 않는다. 말하면 그것을 판정에 채워 넣는다."""
     if not verdict:
         return "확인하는 에이전트의 판정을 받지 않음"
-    said = set(re.findall(r"\b(?:APPROVE|REJECT)\b", verdict))
+    said = set(re.findall(r"\b(?:APPROVE|REJECT|REVISE)\b", verdict))
     if len(said) != 1:
-        return "판정이 APPROVE 나 REJECT 하나로 나오지 않음"
+        return "판정이 APPROVE, REJECT, REVISE 가운데 하나로 나오지 않음"
     if now["number"] not in verdict:
         return "판정에 이 검사의 번호가 없음. 앞의 영상을 본 판정일 수 있음"
-    if said == {"REJECT"}:
-        return "REJECT"
+    if said != {"APPROVE"}:
+        return said.pop()
     codes = re.search(r"확인 번호 *:? *((?:\d{4}[ ,]*)+)", verdict)
     codes = re.findall(r"\d{4}", codes.group(1)) if codes else []
     want = [p["seen"] for p in now["looks"]]
@@ -1164,20 +1230,30 @@ def once_more(folder, state, kind):
     return times < ASKS
 
 
-def rejected(folder, state, verdict):
-    """같은 판정을 두 번 세지 않는다."""
+def rejected(folder, state, verdict, word):
+    """REJECT 와 REVISE(까닭만 어긋남)를 함께 센다. 같은 판정을 두 번 세지 않는다."""
     if state["asked"].get("reject") != verdict:
         state["asked"]["reject"] = verdict
         state["rejects"] = state.get("rejects", 0) + 1
         save(folder, state)
     if state["rejects"] < ROUNDS:
+        if word == "REVISE":
+            raise Stop(
+                1,
+                "확인 판정이 REVISE. 적어 둔 까닭이 그림과 다름",
+                "판정이 짚은 장을 열어 보고 %s 의 까닭을 실제로 보이는 대로 고친 뒤 같은 영상을 다시 검사함: %s"
+                % (
+                    folder / "answers.json",
+                    check_line(folder, state["check"]["movie"]),
+                ),
+            )
         raise Stop(
             1,
             "확인 판정이 REJECT",
             "판정이 짚은 흠을 고쳐 새 이름으로 렌더하고 다시 검사함: %s"
             % check_line(folder, "<새 영상>"),
         )
-    return "확인 판정이 REJECT. %d번 고쳐도 승인받지 못함" % state["rejects"]
+    return "확인 판정이 %s. %d번 고쳐도 승인받지 못함" % (word, state["rejects"])
 
 
 def gate_states(folder, state):
@@ -1217,13 +1293,13 @@ def unfinished(folder, state, movie, verdict, alone):
                     1, "%s: %s" % (GATES[gate], wrong), approve_line(folder, gate)
                 )
             return "승인이 없음(%s: %s)" % (GATES[gate], wrong)
-    # 이 검사가 이미 받은 REJECT 를 --no-agent 로 덮지 못한다
+    # 이 검사가 이미 받은 REJECT 나 REVISE 를 --no-agent 로 덮지 못한다
     if alone and not state["asked"].get("reject"):
         return "독립 검토 없음(확인하는 에이전트를 띄울 수 없음: %s)" % alone
     verdict = state["asked"]["reject"] if alone else verdict
     gap = verdict_gap(verdict, now)
-    if gap == "REJECT":
-        return rejected(folder, state, verdict)
+    if gap in ("REJECT", "REVISE"):
+        return rejected(folder, state, verdict, gap)
     if gap and once_more(folder, state, "verdict"):
         raise Stop(1, gap, "빠진 것을 채워 넣지 말 것. " + verdict_todo(folder, state))
     return gap
@@ -1386,6 +1462,13 @@ def report(a):
     ):
         raise Stop(
             1, "검사한 뒤 편집표가 바뀜", "다시 검사함: %s" % check_line(folder, movie)
+        )
+    told = answers(folder)
+    if any(told.get(k) != v for k, v in now.get("answers", {}).items()):
+        raise Stop(
+            1,
+            "검사한 뒤 answers.json 의 까닭이 바뀜",
+            "다시 검사함: %s" % check_line(folder, movie),
         )
     why = unfinished(folder, state, movie, verdict, alone)
     head = "미완료: %s" % why if why else "완료"

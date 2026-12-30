@@ -2,6 +2,12 @@
 name: cinetic-studio
 description: "음악과 효과음의 박자에 글자와 그림의 움직임을 맞춘 출시 영상을 파이썬 코드로 만듦. 사용자가 출시 영상, 제품 광고, cinetic 이라고 말한 때만 씀. 이야기와 문구, 장면 그림, 음악을 차례로 승인받고, 완성 파일을 `review.py` 로 재고 독립 검증을 받음. 결과는 MP4 와 고칠 수 있는 소스. 그냥 소개 영상과 설치 없이 만드는 글, 차트 영상은 `video-gen` 으로 넘김. 10초 안팎의 소리 없는 모션 그래픽은 `motion-graphic-make`, 3차원 장면은 `codebase-video` 로 넘김. 투명한 입체 그래픽은 `editable-motion-graphic`, 바깥 AI 영상 서비스는 `video-build-guide` 로 넘김. 'cinetic-studio'/'시네틱'/'출시 영상'/'런칭 필름'/'제품 광고 영상'/'음악에 맞춘 키네틱 타이포' 시 사용."
 argument-hint: "[<제품이나 주제>] [--dir <영상 폴더>]"
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "${CLAUDE_PLUGIN_ROOT}/hooks/reply-check.mjs" studio.py'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -123,9 +129,9 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    - 소리 없음. 인터넷이 없으면 첫째와 이것만 낸다.
    - **관문 3**: `approve --gate music --shown <음원>`, 소리 없이 가면 `--silent`. 부탁 글에서 이미 정했으면 `--in-request`. 박자가 장면 길이를 바꾸면 `edit.json` 을 고치고, 문구나 길이가 바뀌었으면 관문 1 을 다시 받는다.
 5. **정식 렌더**. 짧은 조각을 먼저 뽑아 `review.py <조각> --color-only` 로 색을 본다. 그 뒤 `stage.render` 를 `cache` 와 함께 백그라운드로 돌린다. 끊겨도 다시 부르면 이어 간다. 소리는 `stage.finish` 로 합친다. 렌더와 소리 합치기를 모두 `<V>/rebuild.py` 하나로 돌린다. 이 파일은 `sys.argv[1]` 로 새 영상의 경로 하나만 받게 쓴다. 그래야 다시 만드는 명령이 보고 글에 나온다. 두 함수는 tools.md 의 "Render and mix" 에 있다.
-6. **검사**. `check` 를 돌린다. 흠은 영상을 고쳐 새 이름으로 렌더하고 다시 검사한다. 일부러 둔 멈춤이나 단색은 그 자리를 열어 본 뒤 `<V>/answers.json` 에 까닭을 적는다. 흠이 네 번 이어지면 고치기를 멈추고 `report` 의 `미완료` 글로 알린다.
-7. **독립 확인**. `check` 가 종료 0 이면 묻지 않고 확인하는 에이전트를 새로 띄운다. 넘기는 글은 이 한 줄이다: `<check 가 말한 verify.md 의 절대 경로> 를 읽고 그대로 확인한 뒤, 거기 적힌 꼴의 마지막 줄로 끝낼 것.` 이 대화의 말과 확인 번호를 넘기지 않는다. 에이전트를 띄우는 도구가 없거나 띄우기가 실패한 때만 `report --dir <V> <영상> --no-agent '<까닭>'` 을 부르고, 바로 나오는 `미완료` 글로 알린다. 까닭과 "독립 검토 없음" 이 그 글에 실린다. 띄울 수 있으면 쓰지 않는다.
-8. **보고**. 받은 마지막 줄을 고치지 않고 `report` 에 준다. `지금 할 일` 이 나오면 그것을 하고, `[보낼 글]` 이 나오면 두 표지 사이를 그대로 마지막 답으로 옮긴다. 줄을 합치거나 줄이지 않고, "까닭을 적고 넘긴 것" 줄도 까닭까지 옮긴다. 바꿔 적고 "그대로 옮겼다" 고 하지 않는다. 다시 만드는 명령은 그 글에 든 것만 쓰고 지어내지 않는다. 표기할 음원 목록(`sound.py credits music`, `sound.py credits fx`)을 뒤에 붙인다.
+6. **검사**. 장면 코드를 쓰기 전에 적은 답은 계획일 뿐이므로 `check` 전에 그 장을 보고 고친다. 그 뒤 `check` 를 돌린다. 흠은 영상을 고쳐 새 이름으로 렌더하고 다시 검사한다. 일부러 둔 멈춤이나 단색은 그 자리를 열어 본 뒤 `<V>/answers.json` 에 까닭을 적는다. 흠이 네 번 이어지면 고치기를 멈추고 `report` 의 `미완료` 글로 알린다.
+7. **독립 확인**. `check` 가 종료 0 이면 묻지 않고 확인하는 에이전트를 새로 띄운다. 넘기는 글은 이 한 줄이다: `<check 가 말한 verify.md 의 절대 경로> 를 읽고 그대로 확인한 뒤, 거기 적힌 꼴의 마지막 줄로 끝낼 것.` 이 대화의 말과 확인 번호를 넘기지 않는다. 에이전트를 띄우는 도구가 없거나 띄우기가 실패한 때만 `report --dir <V> <영상> --no-agent '<까닭>'` 을 부르고, 바로 나오는 `미완료` 글로 알린다. 까닭과 "독립 검토 없음" 이 그 글에 실린다. 띄울 수 있으면 쓰지 않는다. `REVISE` 는 `answers.json` 의 까닭이 그림과 다르다는 판정이다. 까닭을 고치고 `check` 부터 다시 한다.
+8. **보고**. 받은 마지막 줄을 고치지 않고 `report` 에 준다. `지금 할 일` 이 나오면 그것을 하고, `[보낼 글]` 이 나오면 두 표지 사이를 그대로 마지막 답으로 옮긴다. 줄을 합치거나 줄이지 않고, "까닭을 적고 넘긴 것" 줄도 까닭까지 옮긴다. 바꿔 적고 "그대로 옮겼다" 고 하지 않는다. 다시 만드는 명령은 그 글에 든 것만 쓰고 지어내지 않는다. 표기할 음원 목록(`sound.py credits music`, `sound.py credits fx`)을 그 글 아래에 붙인다. 장면의 흐름이나 검사 결과를 새로 써서 붙이지 않는다.
 
 ### 물을 수 없는 실행
 
