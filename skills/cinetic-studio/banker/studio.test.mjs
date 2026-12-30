@@ -294,6 +294,27 @@ test("모자란 판정은 두 번까지 돌려보내고 그 뒤 미완료로 끝
   has(k.cmd("report", "film.mp4"), 1, "[보낼 글]", "미완료: 확인하는 에이전트의 판정을 받지 않음");
 });
 
+test("에이전트를 띄울 수 없으면 까닭을 실은 미완료 글이 바로 나온다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t), why = "이 실행에는 에이전트를 띄우는 도구가 없음";
+  k.all();
+  has(k.cmd("report", "film.mp4", "--no-agent", why), 1, "검사한 기록이 없음");
+  const n = number(k.cmd("check", "film.mp4").out);
+  for (const word of ["", "없음", "N/A"]) has(k.cmd("report", "film.mp4", "--no-agent", word), 2, "까닭을 적음");
+  has(k.cmd("report", "--no-agent", why), 2, "영상과 함께");
+  has(k.cmd("report", "film.mp4", "--no-agent", why, "--verdict", verdict(n)), 2, "not allowed with");
+  const r = k.cmd("report", "film.mp4", "--no-agent", `이 실행에는\n에이전트를 띄우는 도구가 없음`);
+  has(r, 1, `cinetic-studio 미완료: 독립 검토 없음(확인하는 에이전트를 띄울 수 없음: ${why})`, `확인 판정: 받지 않음. 독립 검토 없음. 까닭: ${why}`, "[보낼 글 끝]");
+  assert.ok(!r.out.includes("지금 할 일"), r.out);
+  // 이미 받은 REJECT 는 이 길로 덮지 못한다
+  has(k.cmd("report", "film.mp4", "--verdict", verdict(n, undefined, undefined, "REJECT")), 1, "REJECT");
+  has(k.cmd("report", "film.mp4", "--no-agent", why), 1, "확인 판정이 REJECT", "새 이름으로 렌더");
+  // 검사에서 나온 흠도 덮지 못한다
+  k.plan({ report: { errors: ["Bad."] } });
+  k.cmd("check", "film.mp4");
+  has(k.cmd("report", "film.mp4", "--no-agent", why), 1, "검사에서 나온 것이 남음", "지금 할 일");
+});
+
 test("REJECT 는 고쳐 다시 검사하게 하고, 네 번째에는 미완료로 끝난다", (t) => {
   if (!needPython(t, PY)) return;
   const k = kit(t);
