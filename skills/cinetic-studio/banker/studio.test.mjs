@@ -1,0 +1,396 @@
+// studio.py 의 시험. 파이썬 표준 라이브러리만으로 돈다. 원본 review.py 와 ffmpeg 자리에는 가짜를 끼운다.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
+import { findPython, needPython } from "../../../scripts/test-fixtures/find-python.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PY = findPython("import sys; sys.exit(sys.version_info[:2] < (3, 11))", "3.11 이상", ["python3.13"]);
+
+// 가짜 review.py: 받은 인자를 남기고, plan.json 에 적힌 대로 report.json 을 쓰거나 흉내 낸 실패를 낸다
+const FAKE_REVIEW = `
+import json, os, struct, subprocess, sys, time, zlib
+from pathlib import Path
+plan = json.loads(Path(os.environ["FAKE"]).read_text(encoding="utf-8"))
+args = sys.argv[1:]
+if "--plan" in args:
+    print(json.dumps({"questions": plan.get("questions", [])}))
+    sys.exit(0)
+out = Path(args[args.index("--out") + 1])
+if plan.get("mode") == "crash":
+    sys.exit("ffmpeg could not read this")
+if plan.get("mode") == "hang":
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    Path(plan["pid"]).write_text(str(child.pid))
+    time.sleep(120)
+if plan.get("mode") == "touch":
+    Path(args[0]).write_bytes(b"changed")
+out.mkdir(parents=True)
+(out / "argv.json").write_text(json.dumps(args), encoding="utf-8")
+def png(name, w, h):
+    def chunk(tag, data):
+        return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data))
+    body = (b"\\0" + b"\\x40" * (3 * w)) * h
+    (out / name).write_bytes(b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", struct.pack("!IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(body)) + chunk(b"IEND", b""))
+report = {"dimensions": [1920, 1080], "fps": 60.0, "frames": 600, "seconds": 10.0, "errors": [],
+    "inspect": {"near_solid_runs": [], "low_motion_runs": []}, "sheets": [{"file": "overview.png"}, {"file": "edit-01.png"}, {"file": "strip-00004.png"}],
+    "audio": {"integrated_lufs": -14.6, "true_peak_dbtp": -1.4}, "headers": {}, "edit": {"questions": plan.get("questions", [])}}
+report.update(plan.get("report", {}))
+for sheet in report["sheets"]:
+    png(sheet["file"], 640, 40)
+(out / "report.json").write_text(json.dumps(report), encoding="utf-8")
+sys.exit(1 if report["errors"] else 0)
+`;
+
+// studio.py 를 불러 바깥 도구 자리만 바꾼다. 확인 번호는 1001 부터 차례로 나온다
+const DRIVER = `
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, ${JSON.stringify(HERE)})
+import studio
+swap = json.loads(os.environ.get("SWAP", "{}"))
+studio.REVIEW = Path(os.environ["REVIEW"])
+count = [1000]
+def code(_):
+    count[0] += 1
+    return count[0]
+studio.secrets.randbelow = code
+if "skill" in swap:
+    studio.SKILL = Path(swap["skill"])
+if "python" in swap:
+    studio.MIN_PYTHON = tuple(swap["python"])
+if "doctor" in swap:
+    say = swap["doctor"]
+    studio.program = lambda n: say["path"].get(n, n)
+    def run(cmd, limit, log=None, cwd=None):
+        cmd = [str(c) for c in cmd]
+        if cmd[0] == sys.executable:
+            name = cmd[-1].split()[1].rstrip(";")
+            return (1, "ModuleNotFoundError: No module named " + name) if name in say["lost"] else (0, "1.0")
+        return 0, say["coders"] if "-encoders" in cmd else "%s version %s\\n  libavutil      %s. 1.100\\n" % (cmd[0], say["version"], say["util"])
+    studio.run = run
+else:
+    studio.media_tool = lambda n: (not swap.get("notools"), n + ": PATH 에 없음")
+sys.exit(studio.main(sys.argv[1:]))
+`;
+
+const EDIT = [
+  { frame: 0, kind: "product", label: "시작" },
+  { frame: 60, kind: "copy", label: "문구", line: "회의가 사라졌다", readable: 70, read_until: 200 },
+];
+
+function kit(t, { questions = [] } = {}) {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "cinetic-test-")));
+  t.after(() => { try { rmSync(root, { recursive: true, force: true }); } catch { /* 지우지 못한 임시 폴더는 흠이 아님 */ } });
+  const dir = join(root, "영상 하나"), fake = join(root, "plan.json"), review = join(root, "review.py"), driver = join(root, "driver.py");
+  mkdirSync(dir);
+  writeFileSync(review, FAKE_REVIEW);
+  writeFileSync(driver, DRIVER);
+  const plan = (p) => writeFileSync(fake, JSON.stringify({ questions, ...p }));
+  const put = (name, text) => (writeFileSync(join(dir, name), typeof text === "string" ? text : JSON.stringify(text)), join(dir, name));
+  plan({});
+  put("edit.json", EDIT);
+  put("film.mp4", "film one");
+  const run = (args, swap = {}) => {
+    const r = spawnSync(PY.bin, ["-B", "-X", "utf8", driver, ...args], { encoding: "utf8", timeout: 120000, windowsHide: true, env: { ...process.env, FAKE: fake, REVIEW: review, SWAP: JSON.stringify(swap) } });
+    return { code: r.status, out: r.stdout + r.stderr };
+  };
+  const cmd = (name, ...args) => run([name, "--dir", dir, ...args]);
+  const story = (...more) => cmd("approve", "--gate", "story", "--size", "1920x1080", "--fps", "60", "--seconds", "10", "--product", "fictional", "--screens", "invented", ...(more.length ? more : ["--answer", "이대로 가요"]));
+  const all = () => {
+    assert.equal(story().code, 0);
+    assert.equal(cmd("approve", "--gate", "pictures", "--shown", put("a.png", "a"), "--answer", "좋아요").code, 0);
+    assert.equal(cmd("approve", "--gate", "music", "--shown", put("score.wav", "s"), "--answer", "이 곡으로").code, 0);
+  };
+  return { root, dir, plan, put, run, cmd, story, all };
+}
+const number = (out) => /^검사 ([0-9a-f]{8})\./m.exec(out)[1];
+const verdict = (n, codes = "1001 1002", lost = "없음", word = "APPROVE") => `${word}, 검사 ${n}, 확인 번호 ${codes}, 못 본 항목: ${lost}`;
+const has = (r, code, ...texts) => { assert.equal(r.code, code, r.out); for (const s of texts) assert.ok(s instanceof RegExp ? s.test(r.out) : r.out.includes(s), `${s}\n${r.out}`); };
+
+test("승인받은 영상은 검사와 확인 번호가 맞는 판정을 거쳐 완료 글이 된다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  const c = k.cmd("check", "film.mp4");
+  has(c, 0, "흠 없음", "verify.md", "지금 할 일");
+  assert.ok(!/1001|1002/.test(c.out), "확인 번호가 화면에 나옴");
+  const home = join(k.dir, "studio", "check-001");
+  const form = readFileSync(join(home, "verify.md"), "utf8");
+  assert.ok(!/1001|1002/.test(form + readFileSync(join(k.dir, "studio", "state.json"), "utf8")), "확인 번호가 파일에 글로 남음");
+  assert.ok(form.includes(number(c.out)) && form.includes("look-01-overview.png") && form.includes("look-02-edit-01.png") && !/<(영상 폴더|그림 목록|번호 자리)>/.test(form));
+  assert.ok(!readdirSync(home).some((f) => f.includes("strip")), "추려 낸 그림에 번호를 그림");
+  has(k.cmd("report", "film.mp4", "--verdict", verdict(number(c.out))), 0, /^\[보낼 글\]\r?\ncinetic-studio 완료\r?\n/, "소리는 크기만 쟀고 듣지 않음",
+    "통합 -14.6 LUFS, 최고 -1.4 dBTP", "지어낸 제품", "직접 확인할 것", "이어 보지 않고", "사용자의 답: 이대로 가요", "[보낼 글 끝]");
+});
+
+test("검사 옵션은 늘 같고, 검사할 때마다 새 폴더를 쓴다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  k.cmd("check", "film.mp4");
+  k.cmd("check", "film.mp4");
+  assert.deepEqual(readdirSync(join(k.dir, "studio")).sort(), ["check-001", "check-002", "state.json"]);
+  const args = JSON.parse(readFileSync(join(k.dir, "studio", "check-002", "review", "argv.json"), "utf8"));
+  for (const o of ["--web", "--strict-cadence", "--auto", "--html", "--launch", "--max-peak=-1", "--edit"]) assert.ok(args.includes(o), o);
+  assert.deepEqual(["--fps", "--seconds", "--size"].map((o) => args[args.indexOf(o) + 1]), ["60", "10", "1920x1080"]);
+  assert.ok(!args.includes("--silent"));
+  k.cmd("approve", "--gate", "music", "--silent", "--answer", "소리 없이");
+  has(k.cmd("check", "film.mp4"), 1, "소리 트랙이 있음");
+  assert.ok(JSON.parse(readFileSync(join(k.dir, "studio", "check-003", "review", "argv.json"), "utf8")).includes("--silent"));
+});
+
+test("승인 기록이 없거나 문구가 바뀌면 검사하지 않고 명령 하나를 낸다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  has(k.cmd("check", "film.mp4"), 1, "기록 없음", "--gate story");
+  assert.ok(!existsSync(join(k.dir, "studio")));
+  k.all();
+  k.put("edit.json", [EDIT[0], { ...EDIT[1], readable: 75 }]);
+  has(k.cmd("check", "film.mp4"), 0);
+  k.put("edit.json", [EDIT[0], { ...EDIT[1], line: "다른 문구" }]);
+  has(k.cmd("check", "film.mp4"), 1, "화면 문구가 바뀜", "--gate story");
+});
+
+test("approve 는 빠진 값, 답이 아닌 말, 없는 파일을 받지 않는다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  for (const word of ["없음", "해당 없음", "N/A", " "]) has(k.story("--answer", word), 2, "사용자가 한 답");
+  has(k.story("--unasked", "-"), 2);
+  has(k.cmd("approve", "--gate", "story", "--answer", "네"), 2, "--size");
+  has(k.cmd("approve", "--gate", "story", "--size", "1920x1080", "--fps", "60", "--seconds", "10", "--answer", "네"), 2, "--product");
+  has(k.story("--answer", "네", "--fps", "nan"), 2);
+  has(k.cmd("approve", "--gate", "pictures", "--answer", "네"), 2, "--shown");
+  has(k.cmd("approve", "--gate", "pictures", "--shown", "none.png", "--answer", "네"), 2, "있는 로컬 파일이 아님");
+  has(k.cmd("approve", "--gate", "pictures", "--silent", "--answer", "네"), 2);
+  has(k.cmd("approve", "--gate", "pictures", "--shown", "edit.json"), 2);
+  k.put("edit.json", "{}");
+  has(k.story(), 2, "편집표는");
+  assert.ok(!existsSync(join(k.dir, "studio")));
+});
+
+test("영상 자리에는 있는 로컬 파일만 받고, 스킬 폴더에는 쓰지 않는다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  for (const m of ["https://example.com/a.mp4", "none.mp4", "-", ".", "file:film.mp4", "concat:film.mp4|film.mp4"]) has(k.cmd("check", "--", m), 2, "있는 로컬 파일이 아님");
+  assert.deepEqual(readdirSync(join(k.dir, "studio")), ["state.json"]);
+  has(k.run(["check", "--dir", HERE, "film.mp4"]), 2, "스킬 폴더 안에는 쓰지 않음");
+  has(k.run(["check", "--dir", join(k.root, "none"), "film.mp4"]), 2, "영상 폴더가 없음");
+  has(k.run(["check", "--dir", k.dir, "film.mp4"], { notools: true }), 3, "설치");
+  has(k.run(["check", "--dir", k.dir, "film.mp4"], { python: [99, 0] }), 3, "파이썬");
+});
+
+test("다른 곳을 가리키는 studio, fonts 폴더에는 쓰지 않는다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t), away = join(k.root, "away");
+  mkdirSync(away);
+  for (const name of ["studio", "fonts"]) symlinkSync(away, join(k.dir, name), "junction");
+  has(k.story(), 2, "링크");
+  has(k.cmd("font"), 2, "링크");
+  assert.deepEqual(readdirSync(away), []);
+});
+
+test("돌지 못한 검사는 흠과 다른 종료 코드이고, 앞의 결과를 물려받지 않는다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  const n = number(k.cmd("check", "film.mp4").out);
+  k.put("film.mp4", "film two");
+  k.plan({ mode: "crash" });
+  has(k.cmd("check", "film.mp4"), 2, "검사하지 못함", "ffmpeg could not read this");
+  has(k.cmd("report", "film.mp4", "--verdict", verdict(n)), 1, "검사한 기록이 없음");
+  k.plan({ mode: "touch" });
+  has(k.cmd("check", "film.mp4"), 1, "검사하는 동안 영상이 바뀜");
+});
+
+test("시간이 넘은 검사는 자식까지 끄고 끝난다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t), pid = join(k.root, "pid");
+  k.all();
+  k.plan({ mode: "hang", pid });
+  has(k.cmd("check", "film.mp4", "--limit", "4"), 1, "4초 안에 끝나지 않음", "--limit 8");
+  let alive = true;
+  for (let i = 0; alive && i < 50; i++) {
+    try { process.kill(Number(readFileSync(pid, "utf8")), 0); } catch { alive = false; }
+    if (alive) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  assert.ok(!alive, "자식 프로세스가 남음");
+});
+
+test("크기, 길이, 초당 장 수와 원본의 오류가 흠이 된다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  k.plan({ report: { dimensions: [1280, 720], fps: 30, frames: 330, seconds: 11, errors: ["Unexpected picture dimensions.", "Audio is 1 s short."] } });
+  has(k.cmd("check", "film.mp4"), 1, "크기가 1280x720", "초당 30장", "모두 330장", "review.py: Audio is 1 s short.", "새 이름으로 렌더");
+  has(k.cmd("report", "film.mp4", "--verdict", verdict("0")), 1, "검사에서 나온 것이 남음");
+});
+
+test("일부러 둔 단색과 멈춤은 까닭을 적어야 넘어가고, 거의 모두면 까닭도 소용없다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t, { questions: [[60, "Try this phrase on mute."]] });
+  has(k.story(), 0, "answers.json", "Try this phrase on mute.");
+  k.cmd("approve", "--gate", "pictures", "--shown", "edit.json", "--answer", "네");
+  k.cmd("approve", "--gate", "music", "--silent", "--answer", "네");
+  k.plan({ report: { audio: null, inspect: { near_solid_runs: [[0, 29], [100, 130]], low_motion_runs: [[0, 119], [400, 599]] } } });
+  const c = k.cmd("check", "film.mp4");
+  has(c, 1, "solid100-130", "still400-599", "Try this phrase on mute.", "answers.json");
+  assert.ok(!/solid0-29|still0-119/.test(c.out), "짧은 구간까지 물음");
+  const key = /(q60-[0-9a-f]{6})/.exec(c.out)[1];
+  k.put("answers.json", { "solid100-130": "장면을 가르는 암전", "still400-599": "없음", [key]: "소리를 끄고 읽힘" });
+  const again = k.cmd("check", "film.mp4");
+  has(again, 1, "still400-599");
+  assert.ok(!/까닭이 없음: (solid|q60)/.test(again.out));
+  k.put("answers.json", { "solid100-130": "장면을 가르는 암전", "still400-599": "상표를 오래 보임", [key]: "소리를 끄고 읽힘" });
+  const last = k.cmd("check", "film.mp4");
+  has(last, 0, "흠 없음");
+  has(k.cmd("report", "film.mp4", "--verdict", verdict(number(last.out))), 0, "장면을 가르는 암전", "상표를 오래 보임");
+  k.plan({ report: { audio: null, inspect: { near_solid_runs: [[0, 599]], low_motion_runs: [[0, 599]] } } });
+  k.put("answers.json", { "solid0-599": "일부러", "still0-599": "일부러", [key]: "읽힘" });
+  has(k.cmd("check", "film.mp4"), 1, "거의 모두가 검은 화면", "거의 모두가 멈춘 화면");
+});
+
+test("흠이 네 번 이어지면 고치기 대신 미완료 보고로 끝난다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  k.plan({ report: { errors: ["Bad."] } });
+  for (let i = 0; i < 3; i++) has(k.cmd("check", "film.mp4"), 1, "새 이름으로 렌더");
+  has(k.cmd("check", "film.mp4"), 1, "더 고치지 말고 미완료로 보고함");
+  has(k.cmd("report", "film.mp4"), 1, "[보낼 글]", "미완료: 검사에서 나온 흠이 남음", "남은 흠: review.py: Bad.");
+});
+
+test("모자란 판정은 두 번까지 돌려보내고 그 뒤 미완료로 끝난다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  const cases = [["", "판정을 받지 않음"], ["좋습니다", "하나로 나오지 않음"], ["APPROVE, REJECT", "하나로 나오지 않음"], [(n) => verdict("00000000"), "이 검사의 번호가 없음"],
+    [(n) => verdict(n, "1001 9999"), "확인 번호가 없거나 다름"], [(n) => verdict(n, "1001"), "확인 번호가 없거나 다름"], [(n) => verdict(n, "1002 1001"), "확인 번호가 없거나 다름"],
+    [(n) => verdict(n, undefined, "edit-01"), "못 본 항목이 남음(edit-01)"], [(n) => `APPROVE, 검사 ${n}, 확인 번호 1001 1002`, "못 본 항목이 남음"]];
+  for (const [said, why] of cases) {
+    const n = number(k.cmd("check", "film.mp4").out), v = typeof said === "string" ? said : said(n);
+    const r = k.cmd("report", "film.mp4", "--verdict", v);
+    has(r, 1, why, "지금 할 일");
+    assert.ok(!/1001|1002/.test(r.out.replace(v, "")) && !r.out.includes("[보낼 글]"), r.out);
+  }
+  k.cmd("report", "film.mp4");
+  has(k.cmd("report", "film.mp4"), 1, "[보낼 글]", "미완료: 확인하는 에이전트의 판정을 받지 않음");
+});
+
+test("REJECT 는 고쳐 다시 검사하게 하고, 네 번째에는 미완료로 끝난다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  for (let i = 1; i <= 4; i++) {
+    k.put("film.mp4", `film ${i}`);
+    const v = verdict(number(k.cmd("check", "film.mp4").out), undefined, undefined, "REJECT");
+    if (i < 4) for (let j = 0; j < 2; j++) has(k.cmd("report", "film.mp4", "--verdict", v), 1, "REJECT", "새 이름으로 렌더");
+    else has(k.cmd("report", "film.mp4", "--verdict", v), 1, "[보낼 글]", "미완료: 확인 판정이 REJECT");
+  }
+});
+
+test("검사한 뒤 바뀐 영상, 편집표, 승인한 그림으로는 완료를 내지 않는다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  const v = verdict(number(k.cmd("check", "film.mp4").out));
+  k.put("other.mp4", "other");
+  has(k.cmd("report", "other.mp4", "--verdict", v), 1, "검사한 기록이 없음");
+  k.put("edit.json", [EDIT[0], { ...EDIT[1], readable: 80 }]);
+  has(k.cmd("report", "film.mp4", "--verdict", v), 1, "편집표가 바뀜");
+  k.put("edit.json", EDIT);
+  k.put("a.png", "other picture");
+  for (let i = 0; i < 2; i++) has(k.cmd("report", "film.mp4", "--verdict", v), 1, "승인한 뒤 바뀜(a.png)", "--gate pictures");
+  has(k.cmd("report", "film.mp4", "--verdict", v), 1, "cinetic-studio 미완료: 승인이 없음", "승인받지 않은 관문: 장면 그림");
+});
+
+test("묻지 않은 관문은 보고 첫 줄에 드러난다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  has(k.cmd("report"), 2, "남긴 관문이 없어");
+  has(k.story("--unasked", "답을 받을 수 없는 실행"), 0, "승인받지 않음");
+  has(k.cmd("approve", "--gate", "pictures", "--shown", "edit.json", "--unasked", "답을 받을 수 없는 실행"), 0);
+  has(k.cmd("report"), 0, /^\[보낼 글\]\r?\ncinetic-studio 멈춤: 정식 렌더 전\. 승인받지 않은 관문: 이야기와 문구, 장면 그림, 음악\r?\n/, "완성한 영상은 없음");
+  k.cmd("approve", "--gate", "music", "--shown", "film.mp4", "--answer", "네");
+  const c = k.cmd("check", "film.mp4");
+  has(k.cmd("report", "film.mp4", "--verdict", verdict(number(c.out))), 0, /^\[보낼 글\]\r?\ncinetic-studio 완료\. 승인받지 않은 관문: 이야기와 문구, 장면 그림\r?\n/, "까닭: 답을 받을 수 없는 실행");
+});
+
+test("깨진 기록과 답 파일은 추적 글 없이 종료 2 로 끝난다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  k.put("answers.json", "[1");
+  has(k.cmd("check", "film.mp4"), 2, "읽지 못함");
+  writeFileSync(join(k.dir, "studio", "state.json"), "[]");
+  const r = k.cmd("report", "film.mp4");
+  has(r, 2, "기록이 깨짐");
+  assert.ok(!r.out.includes("Traceback"));
+});
+
+test("font 는 이웃 video-gen 의 글꼴을 풀고, 다른 파일을 덮지 않는다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t), font = join(k.dir, "fonts", "NotoSansKR-Regular.otf");
+  has(k.cmd("font"), 0, "글꼴:");
+  assert.equal(createHash("sha256").update(readFileSync(font)).digest("hex"), "69975a0ac8472717870aefeab0a4d52739308d90856b9955313b2ad5e0148d68");
+  assert.deepEqual(readdirSync(join(k.dir, "fonts")).sort(), ["NotoSansKR-Regular.otf", "OFL-noto-sans-kr.md"]);
+  has(k.cmd("font"), 0, "이미 있음");
+  writeFileSync(font, "mine");
+  has(k.cmd("font"), 2, "덮지 않음");
+  assert.equal(readFileSync(font, "utf8"), "mine");
+  // Codex 의 npm 설치에서는 이웃 폴더의 이름이 banker-video-gen 이다
+  rmSync(font);
+  const skills = join(k.root, "skills"), from = join(HERE, "..", "..", "video-gen", "vendor", "fonts"), to = join(skills, "banker-video-gen", "vendor", "fonts");
+  has(k.run(["font", "--dir", k.dir], { skill: join(skills, "banker-cinetic-studio") }), 2, "video-gen 스킬의 글꼴을 찾지 못함");
+  mkdirSync(to, { recursive: true });
+  for (const f of ["NotoSansKR-Regular.otf.br", "OFL-noto-sans-kr.md"]) writeFileSync(join(to, f), readFileSync(join(from, f)));
+  has(k.run(["font", "--dir", k.dir], { skill: join(skills, "banker-cinetic-studio") }), 0, "글꼴:");
+});
+
+test("doctor 는 빠진 것마다 막고, 판을 고정한 설치 줄을 낸다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t), good = { path: {}, lost: [], version: "7.1", util: "59. 39", coders: " V..... libx264  H.264" };
+  const doctor = (more) => k.run(["doctor", "--dir", k.dir], { doctor: { ...good, ...more } });
+  has(doctor({}), 0, "모두 됨");
+  has(doctor({ version: "5.1", util: "57. 28" }), 0);
+  has(doctor({ version: "4.4.9", util: "56. 70" }), 3, "5.1 이상이어야 함", "정적 빌드");
+  has(doctor({ coders: " V..... libopenh264" }), 3, "libx264 가 들어 있지 않음");
+  has(doctor({ path: { ffprobe: null } }), 3, "ffprobe: PATH 에 없음");
+  const lost = doctor({ lost: ["skia", "uharfbuzz"] });
+  has(lost, 3, "사용자에게 물을 것", "--only-binary :all: skia-python==144.1 uharfbuzz==0.57.0", "--no-index --find-links", "이것 없이도 되는 일");
+  assert.ok(!lost.out.includes("numpy=="));
+  has(doctor({ lost: ["playwright"] }), 0, "playwright 없음");
+});
+
+test("모음 그림에는 번호 띠가 붙고, 숫자 열 개의 모양이 모두 다르다", (t) => {
+  if (!needPython(t, PY)) return;
+  const k = kit(t);
+  k.all();
+  k.cmd("check", "film.mp4");
+  const home = join(k.dir, "studio", "check-001"), read = (f) => {
+    const raw = readFileSync(f), w = raw.readUInt32BE(16), h = raw.readUInt32BE(20), n = raw.readUInt32BE(33);
+    assert.equal(raw.toString("latin1", 37, 41), "IDAT");
+    const body = inflateSync(raw.subarray(41, 41 + n));
+    assert.equal(body.length, (3 * w + 1) * h);
+    return { h, art: (s) => [...Array(5)].map((_, y) => [...Array(16)].map((_, x) => (body[(3 * w + 1) * Math.floor((y + 1.5) * s) + 1 + 3 * Math.floor((x + 1.5) * s)] ? "." : "#")).join("")) };
+  };
+  const s = 16, look = read(join(home, "look-01-overview.png"));
+  assert.equal(look.h, read(join(home, "review", "overview.png")).h + 7 * s);
+  assert.deepEqual(look.art(s).map((l) => l.slice(0, 15)), [".#..###.###..#.", "##..#.#.#.#.##.", ".#..#.#.#.#..#.", ".#..#.#.#.#..#.", "###.###.###.###"]);
+  const rows = /DIGIT_ROWS = \(([^)]+)\)/.exec(readFileSync(join(HERE, "studio.py"), "utf8"))[1].match(/"\d{5}"/g);
+  assert.equal(new Set(rows).size, 10);
+});
+
+test("옛 파이썬 3.6 도 studio.py 를 읽어 판이 낮다고 말할 수 있다", (t) => {
+  if (!needPython(t, PY)) return;
+  const r = spawnSync(PY.bin, ["-B", "-X", "utf8", "-c", "import ast, sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), feature_version=(3, 6))", join(HERE, "studio.py")], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+});
