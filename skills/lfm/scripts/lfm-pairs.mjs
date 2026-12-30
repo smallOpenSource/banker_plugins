@@ -159,14 +159,19 @@ const TERMS = [
 ];
 const KIN = 8, KIN_EACH = 2, KIN_NEAR = 0.6, ASIDE = 0.5; // 한 번에 낼 수, 관행 하나에, 이름의 말 가운데 줄에 있어야 하는 만큼(그 말과 구절의 낱말을 합쳐 둘은 겹쳐야 함), 옵션을 설명하는 줄의 값
 const OPTION = /\b(?:this|that|the) options?\b/i;
-// rows: 고유 관행의 줄 [{ name, group, quote }], read: 이미 옮겼거나 읽은 구절. [[표의 줄, { group, url, quote }]]. 관행마다 하나씩 먼저 낸다
+// 글이 말하는 일의 종류들(TERMS 의 번호). 한국어와 영어로 적은 같은 일은 번호가 같다
+export const kindsIn = (s) => TERMS.flatMap((pair, i) => (pair.some((w) => w.test(s)) ? [i] : []));
+// 한 구절에 여러 단계를 이어 옮긴 관행과, 단계 둘 이상이 그 구절과 낱말을 나누는 다른 그룹의 목록. "이중 쓰기, 읽기 전환, 쓰기 전환, 옛 데이터 제거" 를 한 그룹의 것으로 두었으나 받은 다른 글에 같은 절차가 목록으로 있던 결과가 있었다(270mx).
+// 위의 짝은 목록의 한 단계만 구절 전체와 견주므로, 단계를 여럿 이어 옮긴 긴 구절에서는 겹치는 정도가 낮아 놓친다. 소문자로 여는 줄이 있으면 줄을 접어 적은 문단이다
+const stepKin = (rows, pages, fresh) => rows.flatMap((row) => [...new Set(pages.map((p) => p.group))].filter((g) => g !== row.group)
+  .flatMap((g) => findSteps(pages.filter((p) => p.group === g), [row.quote])).filter((l) => fresh(l.quote) && !l.quote.split(' ... ').some((s) => /^[a-z]/.test(s))).map(({ group, url, quote }) => [row, { group, url, quote }]));
+// rows: 고유 관행의 줄 [{ name, group, quote }], read: 이미 옮겼거나 읽은 구절. [[표의 줄, { group, url, quote }]]. 단계의 목록을 먼저, 그다음은 관행마다 하나씩 낸다
 export function findKin(rows, pages, read = []) {
   const old = [...rows.map((r) => r.quote), ...read].map(letters).filter(Boolean), fresh = (quote) => { const q = letters(quote); return !old.some((r) => r.includes(q) || q.includes(r)); };
-  const termsIn = (s) => TERMS.flatMap((pair, i) => (pair.some((w) => w.test(s)) ? [i] : []));
-  const lines = pages.flatMap(({ group, url, text }) => passages(text).filter((q) => !CODE.test(q) && fresh(q)).map((quote) => ({ group, url, quote, words: wordsIn(quote), terms: termsIn(quote) })));
+  const lines = pages.flatMap(({ group, url, text }) => passages(text).filter((q) => !CODE.test(q) && fresh(q)).map((quote) => ({ group, url, quote, words: wordsIn(quote), terms: kindsIn(quote) })));
   const rarity = (has) => Math.log((lines.length + 1) / (lines.filter(has).length + 0.5)), sum = (list) => list.reduce((n, [, r]) => n + r, 0);
   const near = (row) => {
-    const terms = termsIn(row.name).map((t) => [t, rarity((l) => l.terms.includes(t))]), said = [...wordsIn(row.quote)].map((w) => [w, rarity((l) => l.words.has(w))]), whole = sum(terms);
+    const terms = kindsIn(row.name).map((t) => [t, rarity((l) => l.terms.includes(t))]), said = [...wordsIn(row.quote)].map((w) => [w, rarity((l) => l.words.has(w))]), whole = sum(terms);
     const found = lines.filter((l) => l.group !== row.group).map((line) => {
       const both = terms.filter(([t]) => line.terms.includes(t)), beside = said.filter(([w]) => line.words.has(w)), hit = sum(both);
       return { row, line, hit, count: both.length + beside.length, score: (hit + sum(beside) / 4) * (OPTION.test(line.quote) ? ASIDE : 1) / whole };
@@ -174,7 +179,7 @@ export function findKin(rows, pages, read = []) {
     return found.filter((f, i) => found.findIndex((x) => x.line.group === f.line.group) === i).slice(0, KIN_EACH);
   };
   const all = rows.map(near), turns = Array.from({ length: KIN_EACH }, (_, n) => all.flatMap((f) => f.slice(n, n + 1)).sort((a, b) => b.score - a.score));
-  return turns.flat().slice(0, KIN).map(({ row, line: { group, url, quote } }) => [row, { group, url, quote }]);
+  return [...stepKin(rows, pages, fresh), ...turns.flat().map(({ row, line: { group, url, quote } }) => [row, { group, url, quote }])].slice(0, KIN);
 }
 
 // 받은 글의 단계 목록 가운데, 둘 이상의 단계가 표의 구절(quotes)과 낱말을 나누는 것 하나. 없으면 빈 배열

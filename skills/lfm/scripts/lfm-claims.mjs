@@ -1,6 +1,8 @@
 // 적용 항목에 적은 "그것은 X 에만 있다", "X 는 Y 만 지원한다", "X 에는 없다" 를 찾아, 받쳐 주는 구절이 있는지 본다. 의존성 없음, Node 16.7 이상.
 // "이 제어는 MySQL 용 gh-ost 류에만 있으므로" 를 까닭으로 적은 결과가 있었다. 연 쪽 어디에도 없는 말이고 사실도 아니었다.
 // 이 작업의 사정("팀이 5명뿐", "이 작업에는 프록시가 없음")은 자료로 확인할 것이 아니므로, 도구나 제품의 이름을 두고 한 말만 본다.
+import { kindsIn } from './lfm-pairs.mjs';
+
 const NAME = String.raw`[A-Za-z][\w.+-]*`;
 const KIND = String.raw`(?: ?(?:\([^()]*\)|류|계열|용|쪽|방식|도구|제품|같은 도구))*`;
 const GO = String.raw`(?!으?면|다면|는지|을지|더라도|을 ?때|을 ?경우|는 ?경우|게|도록|기로)`; // 조건이나 시키는 말이면 단정이 아니다
@@ -49,26 +51,35 @@ export function unbacked(cells, texts, quoted = () => []) {
 // "컷오버 결정을 명시한 자료는 PlanetScale에만 있음", "일치 기준은 Stripe 한 그룹에서만 찾음" 이 받은 글과 어긋난 결과가 둘 있었다. 견준 것은 표에 옮긴 구절뿐이다.
 // 모델이 적은 까닭을 받지 않고, 견준 만큼만 스크립트가 적는다
 export const UNMOVED = '같은 일로 가렸으나 공통 관행 표로 옮기지 못함';
-const NO_SHARED = new RegExp(`^- *(?:겹치는 관행 없음|${UNMOVED})`), AS_SEEN = ' (표에 옮긴 구절에서 본 것까지만임)';
+export const NAMESAKE = '이름이 같은 고유 관행이 있음'; // 두 그룹의 줄이 같은 이름으로 고유 관행에 남은 관점에 적는 말
+const namesakeSay = ({ name, groups, verdict }) => `"${name}"(${groups.join(', ')}. ${verdict === '다름' ? '구절을 견주어 다른 일로 가림' : '같은 일인지 가리지 못함'})`;
+const NO_SHARED = new RegExp(`^- *(?:겹치는 관행 없음|${UNMOVED}|${NAMESAKE})`), AS_SEEN = ' (표에 옮긴 구절에서 본 것까지만임)';
 
 // "공통 관행" 절의 "겹치는 관행 없음" 줄들을 바꾼 글. views: 모든 관점, rows: 표의 줄 [{ group, views }], shared: 공통 관행이 있는 관점
+// same: 고유 관행에 같은 이름으로 남은 두 그룹 이상의 줄 [{ name, views, groups, verdict }]. 네 줄이 두 이름으로 남았는데 그 관점마다 겹치는 것이 없다고 한 결과가 있었다(270r)
 // apart: 같은 일로 가렸으나 표로 옮기지 못한 것 [{ name, views, groups }]. 그 관점은 겹치는 것이 없다고 하지 않는다. 한계에는 "두 그룹이 같은 일을 말한다고 적고" 라 하면서 겹치는 것이 없다고 한 결과가 있었다
-export function measuredGaps(part, views, rows, shared, apart = []) {
+export function measuredGaps(part, views, rows, shared, apart = [], same = []) {
   const lines = part.split('\n'), told = lines.filter((l) => NO_SHARED.test(l)), end = part.includes('\r\n') ? '\r' : '';
   if (!told.length) return part;
-  const heads = told.map((l) => l.replace(/^[^:：]*[:：]/, '').split(/[,.(]/)[0]), held = (v) => apart.filter((p) => p.views.includes(v)), named = views.filter((v) => (heads.some((h) => h.includes(v)) || held(v).length) && !shared.includes(v));
-  const count = (v) => { const at = new Map(); for (const r of rows.filter((x) => !v || x.views.includes(v))) at.set(r.group, (at.get(r.group) ?? 0) + 1); return [...at].map(([g, n]) => `${g} ${n}개`).join(', ') || '없음'; };
+  const heads = told.map((l) => l.replace(/^[^:：]*[:：]/, '').split(/[,.(]/)[0]), at = (list, v) => list.filter((p) => p.views.includes(v)), held = (v) => at(apart, v), twin = (v) => at(same, v), named = views.filter((v) => (heads.some((h) => h.includes(v)) || held(v).length || twin(v).length) && !shared.includes(v));
+  const count = (v) => { const by = new Map(); for (const r of rows.filter((x) => !v || x.views.includes(v))) by.set(r.group, (by.get(r.group) ?? 0) + 1); return [...by].map(([g, n]) => `${g} ${n}개`).join(', ') || '없음'; };
   const unmoved = (v) => `- ${UNMOVED}: ${v}, ${[...new Set(held(v).map((p) => `"${p.name}"(${p.groups.join(', ')})`))].join('; ')}${end}`;
-  const line = (v) => (v && held(v).length ? unmoved(v) : `- 겹치는 관행 없음: ${v || '모든 관점'}, 표에 옮긴 구절끼리만 견줌(${count(v)}). 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음${end}`);
-  const said = named.length || shared.length ? named.map(line) : [line('')], at = lines.findIndex((l) => NO_SHARED.test(l)), rest = lines.filter((l) => !NO_SHARED.test(l));
-  return [...rest.slice(0, at), ...said, ...rest.slice(at)].join('\n');
+  const alike = (v) => `- ${NAMESAKE}: ${v}, ${twin(v).map(namesakeSay).join('; ')}${end}`;
+  const line = (v) => (v && held(v).length ? unmoved(v) : v && twin(v).length ? alike(v) : `- 겹치는 관행 없음: ${v || '모든 관점'}, 표에 옮긴 구절끼리만 견줌(${count(v)}). 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음${end}`);
+  const said = named.length || shared.length ? named.map(line) : [line('')], from = lines.findIndex((l) => NO_SHARED.test(l)), rest = lines.filter((l) => !NO_SHARED.test(l));
+  return [...rest.slice(0, from), ...said, ...rest.slice(from)].join('\n');
 }
 
-// "그룹 고유 관행" 절에 찾아본 만큼을 적은 글. 다른 그룹에 없다고 읽힌 결과가 있었다. 되풀이해도 한 줄이다. loose: 견주지 못했거나 옮기지 않은 짝이 있는지, unlooked: 짝을 찾은 뒤에 넣어 찾아보지 않은 관행
-const UNPAIRED = '- 다른 그룹: 옮긴 구절과 받은 글에서 짝을 찾지 못함. 그 그룹에 없다는 뜻은 아님';
-export function measuredOwn(part, loose, unlooked = []) {
-  const nl = part.includes('\r\n') ? '\r\n' : '\n', own = part.split(nl).filter((l) => !l.startsWith(UNPAIRED)).join(nl).trimEnd();
-  return `${own}${own.endsWith('|') ? nl : ''}${nl}${UNPAIRED}${loose ? '. 한계에 적은 짝은 뺀 말임' : ''}${unlooked.length ? `. 나중에 넣어 찾아보지 않은 것: ${unlooked.join(', ')}` : ''}${nl}${nl}`;
+// "그룹 고유 관행" 절에 견준 만큼을 적은 글. "받은 글에서 짝을 찾지 못함" 이라 적었더니 받은 글을 다 견준 것으로 읽혔고, 그 글에 같은 절차가 있었다(270mx). 되풀이해도 한 줄이다
+// compared: 견준 짝의 수, loose: 견주지 못했거나 옮기지 않은 짝의 수, unlooked: 짝을 찾은 뒤에 넣어 찾아보지 않은 관행, same: 같은 이름으로 남은 두 그룹의 줄(measuredGaps 의 것과 같음)
+const COMPARED = '- 다른 그룹과 견준 만큼: ';
+export function measuredOwn(part, { compared, loose = 0, unlooked = [], same = [] }) {
+  const nl = part.includes('\r\n') ? '\r\n' : '\n', own = part.split(nl).filter((l) => !l.startsWith(COMPARED)).join(nl).trimEnd();
+  const said = [
+    compared ? `스크립트가 낱말로 고른 짝 ${compared}개만 견줌` : '스크립트가 낱말로 고른 짝 가운데 견준 것이 없음', '받은 글을 다 견준 것이 아니므로 다른 그룹에 없다는 뜻은 아님',
+    ...same.map((s) => `${NAMESAKE}: ${namesakeSay(s)}`), ...(loose ? ['견주지 못했거나 옮기지 않은 짝은 한계에 적음'] : []), ...(unlooked.length ? [`나중에 넣어 찾아보지 않은 것: ${unlooked.join(', ')}`] : []),
+  ];
+  return `${own}${own.endsWith('|') ? nl : ''}${nl}${COMPARED}${said.join('. ')}${nl}${nl}`;
 }
 
 // 한계의 줄이 "X 에서만 찾음", "한 그룹에만 있음" 이라 하면 본 만큼이라는 말을 붙인 글. SKILL.md 의 틀에 있던 시키는 말이 그대로 남은 것도 뺀다
@@ -80,6 +91,48 @@ export function measuredLimits(part, groups) {
     return /^\s*- /.test(own) && !/^- (?:검사에서 걸린|확인하지 못해 뺀|모델 지식|그룹 \d)/.test(own) && only.test(own) && !own.includes(AS_SEEN) ? own.replace(/(\r?)$/, (m) => AS_SEEN + m) : own;
   }).join('\n');
 }
+
+// ---------- 제 표나 기록과 어긋나는 한계 ----------
+
+// 검색이 모두 확인 쪽만 냈는데 "웹 검색: 됨" 이라 하고, 같은 글의 반대 근거 칸에는 확인 쪽이 왔다고 적은 결과가 있었다(270mx). 받아들일 줄을 낸다. 어긋나지 않으면 빈 글
+// cells: 반대 근거 칸들, made: 결과를 본 검색, blocked: 확인 쪽이나 오류만 온 검색. 기록이 없으면 made 가 null 이고 칸으로만 본다
+export const SAW_NONE = '- 웹 검색: 못 함(검색이 봇 확인 쪽이나 오류를 내 결과를 읽지 못함)';
+const DID = /^- *웹 검색: *됨/m, CHECK_CELL = /^찾지 않음[^]*(?:봇|캡차|captcha|javascript|확인 ?(?:쪽|페이지|화면))/i;
+export const falseSearch = (body, made, blocked) => DID.test(body) && Boolean(made && !made.length && blocked.length);
+export function searchClaim(body, cells, made, blocked) {
+  if (falseSearch(body, made, blocked)) return `한계: "웹 검색: 됨" 이라 적었으나 이 대화의 검색은 모두 봇 확인 쪽이나 오류를 내 결과를 본 것이 없음. 이 줄로 바꿈: "${SAW_NONE}"`;
+  const cell = DID.test(body) && (!made || blocked.length) && cells.find((c) => CHECK_CELL.test(c));
+  return cell ? `한계: "웹 검색: 됨" 이라 적었으나 반대 근거 칸에는 검색이 확인 쪽을 냈다고 적음("${cell}"). "- 웹 검색: 일부 못 함(<도구가 낸 글>)" 으로 고침` : '';
+}
+
+// "모델 지식(미확인)" 에 적은 것 가운데 근거 표의 줄이나 받은 글이 말하는 것. 표에 "모든 새 쓰기를 두 저장소에 함" 과 "검증이 끝난 뒤에만 읽기를 전환" 이 있는데 "이중 쓰기 후 읽기 전환" 을 모델 지식으로 적은 결과가 있었다(270r)
+// 세부나 수치를 모른다는 말은 표와 어긋나지 않으므로, 이름만 적은 항목을 본다. rows: 근거 표의 줄 [{ first, group, quote }], pages: 받은 글들
+const KNOWN_ONLY = /^\s*- *모델 지식\(미확인\)(?:으로만 아는 것)?\s*[:：]\s*(.+)$/, DETAIL = /세부|구체|자세|수치|기준|값|한도|크기|규모|옵션|설정|차이|시점|특성|도구|엔진|별 |의 |(?:다|음|함|됨|임)$|[은는] /, ALL_DETAIL = /의 (?:\S+ )?(?:세부|구체|자세)/;
+const bareWords = (s) => fold(s.replace(/\band\b/gi, ' ')); // "expand and contract" 와 "expand-contract" 는 같은 말이다
+const PHRASE = /(?<![A-Za-z])[a-z]+(?:[ -][a-z]+)+(?![A-Za-z])/g;
+export function knownClaims(body, rows, pages = []) {
+  const kinds = rows.map((r) => ({ ...r, terms: kindsIn(`${r.first} ${r.quote}`) })), flat = pages.map(bareWords);
+  const items = body.split(/\r?\n/).map((l) => KNOWN_ONLY.exec(l)?.[1].split(/(?<=[.;。])(?:\s|$)/)[0].replace(/[.;。]$/, '')).filter((s) => s && !ALL_DETAIL.test(s)).flatMap((s) => s.split(/,(?![^()]*\))/)).map((s) => s.trim()).filter((s) => s && !DETAIL.test(s));
+  return items.flatMap((said) => {
+    const parts = said.split(/ (?:후|뒤|다음|및|그리고) |[과와] /).map(kindsIn), on = parts.map((terms) => (terms.length > 1 ? kinds.find((r) => terms.every((t) => r.terms.includes(t))) : undefined));
+    if (on.every(Boolean)) return [{ said, where: `근거 표의 ${[...new Set(on.map((r) => `"${r.first}"(${r.group})`))].join(', ')}` }];
+    const phrase = (said.match(PHRASE) ?? []).find((p) => bareWords(p).length > 9 && flat.some((f) => f.includes(bareWords(p))));
+    return phrase ? [{ said, where: `받은 글의 "${phrase}"` }] : [];
+  });
+}
+export const knownSay = ({ said, where }) => `한계: 모델 지식(미확인)으로만 안다고 적은 것이 자료에 있음: "${said}" 은 ${where} 에 있음. 이 줄에서 그 말을 뺌. 자료에 없는 세부를 말한 것이면 그 세부만 적음`;
+
+// "읽지 못한 1차 자료" 에 적은 것 가운데 본문을 받았거나, 그 줄이 스스로 읽었다고 한 것. 메뉴나 제목만 왔다고 적은 것은 둔다. got: 그 주소의 본문을 받았는가
+const UNREAD_LINE = /^\s*- *읽지 못한 1차 자료 *[:：]\s*(.+)$/, PARTLY = /만 (?:받|반환|옴|왔|나|보)|색인|제목|안내|메뉴|동적|스크립트|비어|잘[려린림]/;
+const MOVED = /\b30[1278]\b|리디렉|리다이렉|이동|옮/, WAS_READ = /(?:에서|글을|이후|나중에|결국|다시) ?읽(?:음|었)/;
+export function readClaims(body, got) {
+  return body.split(/\r?\n/).flatMap((l) => UNREAD_LINE.exec(l)?.[1].split(/[;,](?=\s*https?:)/) ?? []).flatMap((item) => {
+    const url = /https?:\/\/[^\s|)>,;]+/.exec(item)?.[0], note = item.replace(/https?:\/\/\S+/g, '');
+    if (!url || PARTLY.test(note)) return [];
+    return got(url) ? [{ url, why: '본문을 받았음' }] : MOVED.test(note) && WAS_READ.test(note) ? [{ url, why: '옮긴 주소에서 읽었다고 적음' }] : [];
+  });
+}
+export const readSay = ({ url, why }) => `한계: "읽지 못한 1차 자료" 에 읽은 것이 있음: ${url} (${why}). 이 줄에서 그 주소를 빼고, 남는 것이 없으면 "없음" 으로 적음`;
 
 // ---------- 자료가 없다는 말 ----------
 
