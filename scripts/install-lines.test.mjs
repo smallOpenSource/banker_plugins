@@ -900,7 +900,8 @@ test("motion-graphic-make 는 정지 화면과 계획을 검증 주체에게 넘
   assert.match(verify, /^\s*ffmpeg -v error -ss <초> -i "<렌더 파일>" -frames:v 1 /m);
   assert.match(verify, /`<APPROVE\|REJECT> - 정지 화면 <n>장 직접 봄, 실제 길이 <초>초\(<직접 잼\|넘겨받은 값>, 계획 <초>초\), 계획과 <일치\|다른 점>`/);
   assert.match(verify, /직접 봤다는 말과 실제 길이와 계획 일치가 모두 적혀야 완료로 간다/);
-  assert.match(flow, /^1\. \*\*계획\*\*[^]*?글꼴 이름\)을 사용자에게 보여 주고/m);
+  // 2026-12-31 macOS 세션 둘: 계획에 전할 메시지가 없었고, 요청이 자세하다고 승인을 받지 않고 만듦
+  assert.match(flow, /^1\. \*\*계획\*\*[^]*?첫 턴은 여기서 멈춘다\. 자세한 요청은 계획 승인이 아니다[^]*?^ +```text\n +전할 메시지: [^]*?^ +길이와 크기: [^]*?^ +장면: [^]*?^ +색: [^]*?^ +글꼴: <이름>\n +승인 뒤: [^\n]*node "<S>\/references\/gate\.mjs" snapshot [^]*?^2\. \*\*build/m);
 });
 
 test("audit-mock 의 ruff 규칙에 비밀번호 규칙(S)이 없고, 자격증명 판정을 보고서에 적지 않음", () => {

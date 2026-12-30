@@ -7,7 +7,8 @@
  *        a new run folder (run-folder.mjs) with state.md, or with --resume the unfinished run of the same repo (by real
  *        path) whose HEAD and work tree fingerprint are still the same
  *   node uqa-run.mjs row --dir <d>            one scenario row (JSON on stdin) into matrix.md, by its id; a passed row whose
- *        command and harness name nothing of the repo (uqa-touch.mjs) is marked `untouched` and holds COMPLETE back
+ *        command and harness name nothing of the repo (uqa-touch.mjs) is marked `untouched` and holds COMPLETE back; one
+ *        whose record shows no signal seen (a UQA-SEEN line) is written as blocked, with `unseen`: why and how many times
  *   node uqa-run.mjs status --dir <d>         same-failure, max-cycles, matrix-incomplete, stale-evidence, gates; `rerun`
  *        and `todo` when only reruns (a flaky gate's, the flaky-test row's) are left: they go under the same cycle and spend
  *        none of the limit; `runs`, the whole command of each rerun wanted, once the gates pass
@@ -25,10 +26,10 @@
 import { readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLASSES, gateConjunct, readEvidence, repeatedFailures } from "./gate-evidence.mjs";
+import { CLASSES, gateConjunct, outputText, readEvidence, repeatedFailures } from "./gate-evidence.mjs";
 import { Stop, bases, makeRunFolder, removeRunFolder, requireGitTree, runFolder, snapshot } from "./run-folder.mjs";
 import { NOTES, buildReport, readNotes, reportPlaces, saveReport, savedReport, treeFiles } from "./uqa-report.mjs";
-import { harnessText, touchesRepo } from "./uqa-touch.mjs";
+import { harnessText, touchesRepo, unseenWhy } from "./uqa-touch.mjs";
 
 const KIND = ["ultraqa"];
 export const MAX_CYCLES = 5;
@@ -40,6 +41,7 @@ const STATIC_GOALS = ["build", "lint", "typecheck"];
 const NEEDED = ["normal", "malformed-input", "flaky-test", "misleading-output"];
 const neededClasses = (gates) => (gates.some((g) => !STATIC_GOALS.includes(g)) ? NEEDED : []);
 const FLAKY_RUNS = 3;
+const REASKS = 2; // how often a row is sent back for its signal before it stays blocked
 const END_LINES = {
   complete: (n) => `ULTRAQA COMPLETE: Goal met after ${n} cycles`,
   "max-cycles": () => "ULTRAQA STOPPED: Max cycles",
@@ -226,6 +228,13 @@ const todoOf = (rerun, cycle) => (rerun.length ? `고칠 것이 없고 흔들림
 
 const untouchedTodo = (ids) => (ids.length ? `${ids.join(", ")}: 명령과 하네스에 저장소의 파일도 목표 명령도 없음. 실행기나 sleep 만 재는 행은 근거가 아님. 저장소의 코드나 목표 명령을 실행하게 고쳐 다시 돌리고 행을 다시 씀. 저장소에 해당하는 것이 없으면 까닭을 적어 excluded 로 바꿈. 이미 저장소를 실행하면 실행하는 파일의 경로를 행의 touches 에 적음` : null);
 
+const todos = (...list) => list.filter(Boolean).join("\n") || null;
+
+// A row sent back for its signal: what to do, and after REASKS times that it stays as it is.
+const unseenTodo = (rows) => rows.filter((r) => r.unseen).map(({ id, unseen: { why, times } }) => `${id}: pass 로 세지 않고 blocked 로 적음(${why}). ${times > REASKS
+  ? "하네스를 더 고치지 않음. 이 행을 blocked 로 두고 나머지를 마친 뒤 finish --end blocked 로 끝냄"
+  : "하네스가 expected 의 신호를 재어 그 줄로 찍고, 두 값이 같을 때만 0 으로 끝나게 고침. 다시 돌린 기록 번호로 행을 다시 씀. 잰 값이 기대와 다르면 fail 로 적음"}`).join("\n") || null;
+
 export function statusOf({ evidence, rows, gates, fingerprint }) {
   const observed = evidence.filter((r) => r.kind === "observed");
   const cycle = Math.max(0, ...observed.map((r) => r.iter));
@@ -242,7 +251,7 @@ export function statusOf({ evidence, rows, gates, fingerprint }) {
   const complete = Object.values(checks).every((c) => c.ok);
   const wanted = complete ? [] : rerunsWanted(checks, observed, cycle, gates);
   const rerun = rerunsLeft(checks, wanted);
-  return { complete, cycle, checks, wanted, rerun, todo: todoOf(rerun, cycle) ?? untouchedTodo(checks.matrix.untouched), next: nextLine(complete, checks, rerun) };
+  return { complete, cycle, checks, wanted, rerun, todo: todoOf(rerun, cycle) ?? todos(untouchedTodo(checks.matrix.untouched), unseenTodo(rows)), next: nextLine(complete, checks, rerun) };
 }
 
 function nextLine(complete, checks, rerun) {
@@ -340,25 +349,45 @@ function leavesRepoAlone(r, d, { repo, gates }, env) {
   return text !== null && ![text, r.touches].some((t) => t && touchesRepo(t, about));
 }
 
+// Why a passed row's record shows no signal seen, or null. The goal's own command, letter for letter, has no harness: its
+// verdict is the signal.
+function unseenIn(r, d, gates) {
+  const observed = readEvidence(d).filter((x) => x.kind === "observed");
+  const rec = observed.find((x) => x.seq === r.evidenceRef);
+  if (r.status !== "pass" || rec?.verdict !== "pass" || observed.some((x) => gates.includes(x.id) && x.cmd === rec.cmd)) return null;
+  try {
+    return unseenWhy(outputText(rec.output).text, harnessText(rec.cmd, d));
+  } catch (e) {
+    return `기록 ${rec.seq} 의 출력 파일을 읽지 못함(${e.code || e.message})`;
+  }
+}
+
 // A row that leaves its class out: a class this goal may leave out, and a reason.
 function checkExcluded(r, gates, d) {
   if (neededClasses(gates).includes(r.class)) throw new Usage(`${r.class} 는 이 목표(${gates.join(", ")})에서 뺄 수 없다. ${r.class === "flaky-test" ? `목표 명령을 같은 작업 트리에서 scenario-<번호> 로 ${FLAKY_RUNS}번 돌려 근거로 든다` : "실제로 돌린 행을 둔다"}`);
   if (!isReason(r.excludeReason)) throw new Usage(`excludeReason 에 까닭이 없다(적은 값: "${String(r.excludeReason ?? "").slice(0, 40)}"). 이 저장소에서 ${r.class} 를 돌려 볼 수 없는 까닭을 적거나(예: 읽거나 쓰는 상태 파일이 없음) 실제로 돌린 행으로 바꾼다. 고친 행을 표준 입력으로 다시 넣는다: ${command("row", d)}`);
 }
 
-function row(o, ctx) {
-  const { d } = runFolder(o.dir, ctx, KIND);
+function readRow(ctx) {
   const r = JSON.parse(String(ctx.stdin()).trim() || "null");
   if (!r || typeof r !== "object" || !/^[A-Za-z0-9._-]{1,64}$/.test(String(r.id))) throw new Usage("행은 id(영숫자, . _ - 64자까지)가 있는 JSON 객체다");
   if (!CLASSES.some(([c]) => c === r.class) && r.class !== "normal") throw new Usage(`class 는 9분류의 id 나 normal 이다: ${String(r.class).slice(0, 40)}`);
   if (!STATUSES.includes(r.status)) throw new Usage(`status 는 ${STATUSES.join(", ")} 가운데 하나다`);
-  const state = readState(d), { gates } = state;
+  return r;
+}
+
+function row(o, ctx) {
+  const { d } = runFolder(o.dir, ctx, KIND);
+  const r = readRow(ctx), state = readState(d), { gates } = state;
   if (r.status === "excluded") checkExcluded(r, gates, d);
   const clean = Object.fromEntries(ROW_KEYS.filter((k) => k in r).map((k) => [k, r[k]]));
   if (leavesRepoAlone(clean, d, state, ctx.env)) clean.untouched = true;
-  const rows = readMatrix(d).filter((x) => x.id !== clean.id).concat(clean);
+  const before = readMatrix(d), why = unseenIn(clean, d, gates);
+  if (why) Object.assign(clean, { status: "blocked", excludeReason: why, unseen: { why, times: (before.find((x) => x.id === clean.id)?.unseen?.times || 0) + 1 } });
+  const todo = todos(untouchedTodo(clean.untouched ? [clean.id] : []), unseenTodo([clean]));
+  const rows = before.filter((x) => x.id !== clean.id).concat(clean);
   writeFileSync(join(d, "matrix.md"), rows.map((x) => JSON.stringify(x)).join("\n") + "\n", { mode: 0o600 });
-  return [{ ok: true, rows: rows.length, row: clean, ...(clean.untouched ? { todo: untouchedTodo([clean.id]) } : {}) }, 0];
+  return [{ ok: true, rows: rows.length, row: clean, ...(todo ? { todo } : {}) }, 0];
 }
 
 async function status(o, ctx) {

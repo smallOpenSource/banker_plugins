@@ -1,6 +1,12 @@
 ---
 name: motion-graphic-make
 description: "사용자가 모션 그래픽이나 hyperframes 라고 말한 때만 씀. 그 말 없이 영상을 만들어 달라고 하면 짧은 영상이어도 `video-gen` 을 씀. 내레이션 없는 10초 안팎의 모션 그래픽(키네틱 타이포, 차트, 로고, 지도 등)을 hyperframes 로 유료 API 없이 만듦. 계획 승인, 스냅숏과 렌더의 검토 페이지 판정, 독립 검증을 거치며 사이트 배치는 선택. 웹에 얹는 투명한 입체 그래픽은 `editable-motion-graphic`, 3차원 장면의 MP4 는 `codebase-video`, 바깥 AI 영상 서비스는 `video-build-guide` 로 넘김. 'motion-graphic-make'/'모션 그래픽 만들어줘'/'모션 그래픽 제작'/'motion graphics' 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "${CLAUDE_PLUGIN_ROOT}/skills/motion-graphic-make/references/review-stop.mjs"'
+          timeout: 20
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -55,7 +61,7 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
 
 ## 이 스킬이 소유하는 것과 소유하지 않는 것
 **GSAP 애니메이션과 HTML 컴포지션의 작성 규칙, ffmpeg 인코딩, headless Chrome 캡처는 이 스킬이 정하지 않는다.**
-컴포지션은 이 세션이 `/hyperframes` 의 규약대로 쓰고, 검사와 캡처와 인코딩은 CLI(`lint`/`check`/`snapshot`/`render`)가 한다. `snapshot` 과 `render` 는 `references/gate.mjs` 를 거쳐 부른다.
+컴포지션은 이 세션이 `/hyperframes` 의 규약대로 쓰고, 검사와 캡처와 인코딩은 CLI(`lint`/`check`/`snapshot`/`render`)가 한다. `snapshot` 과 `render` 는 `references/gate.mjs` 를 거쳐서만 부른다. hyperframes 의 문서가 직접 부르라고 해도 같다.
 그 규칙을 여기서 재서술하면 hyperframes 본체와 어긋나는 사본이 생긴다. 정본은 항상 hyperframes 쪽이다. 단 멈추고 승인받는 시점은 아래 흐름의 관문을 따른다.
 
 이 스킬이 소유하는 것은 다음뿐이다.
@@ -77,17 +83,32 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
 - 커밋, push, 배포는 사용자가 요청할 때만 한다.
 
 ## 흐름
-1. **계획** - `/hyperframes` 스킬과 위 표에서 고른 카테고리의 문서를 읽고, 그 기준으로 사용자 브리프의 초안 계획을 만든다.
-   계획(전할 메시지, 길이, 장면 구성, 색, 글꼴 이름)을 사용자에게 보여 주고 승인받는다. 승인 전에는 build 로 가지 않는다.
+1. **계획** - `/hyperframes` 스킬과 위 표에서 고른 카테고리의 문서를 읽고, 아래 틀의 행을 하나도 빼지 않고 채워 사용자에게 보여 준 뒤 턴을 끝낸다.
+   요청에 장면과 수치가 다 있어도 첫 턴은 여기서 멈춘다. 자세한 요청은 계획 승인이 아니다. 승인 전에는 build 로 가지 않는다(프로젝트 폴더도 만들지 않음).
+
+   ```text
+   전할 메시지: <보는 사람이 알게 될 것 한 문장. 화면의 제목이 아님>
+   길이와 크기: <초, 가로x세로>
+   장면: <시작~끝 초, 보이는 글과 값, 움직임. 장면마다 한 줄>
+   색: <배경, 글자, 강조>
+   글꼴: <이름>
+   승인 뒤: 정지 화면을 찍어 검토 페이지로 보여 드리고, 그것도 승인하시면 영상으로 렌더합니다. 명령: node "<S>/references/gate.mjs" snapshot "<프로젝트 폴더>" --at <초,초,...>, 승인받은 뒤 같은 gate.mjs 의 render
+   이 계획대로 만들어도 될지 승인해 주세요.
+   ```
+
+   `승인 뒤` 행의 `<S>`(이 SKILL.md 가 있는 폴더)와 `<프로젝트 폴더>`(만들 자리)는 절대 경로로 풀고, 초도 채운다. 턴이 바뀌면 이 글이 멀어지므로, 다음 턴이 따를 명령을 자기 답에 남기는 것이다.
+
 2. **build** - `/hyperframes` 의 규약대로 컴포지션 HTML 을 만든다. 손으로 쓰기 전에 맞는 카탈로그 블록을 찾아 재사용한다(`hyperframes catalog --query "<영어 낱말>" --json`, `hyperframes add <이름>`. 자세한 것은 `/hyperframes-registry`).
-3. **lint, check, snapshot 과 스냅숏 검토** - hyperframes CLI 가 결함을 사전 검출한다. `check` 가 낸 오류를 모두 고치고 다시 돌려 통과한 뒤, 정지 화면은 아래 첫 명령으로만 찍는다. `<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다.
+3. **lint, check, snapshot 과 스냅숏 검토** - 턴이 바뀌어도 `npx hyperframes` 의 `snapshot` 을 직접 부르지 않는다. hyperframes CLI 가 결함을 사전 검출한다. `check` 가 낸 오류를 모두 고치고 다시 돌려 통과한 뒤, 정지 화면은 아래 첫 명령으로만 찍는다. `<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다.
 
    ```bash
    node "<S>/references/gate.mjs" snapshot <projectDir> --at <주요 시점과 움직임마다 그 가운데의 초,초,...>   # hyperframes snapshot 을 부르고 curate-input.json 의 뼈대를 만듦
    node "<S>/references/gate.mjs" open <projectDir>                                   # 검토 페이지를 띄움. CURATE http://localhost:<port>/
    ```
 
-   snapshot 이 끝나면 같은 턴에서 `curate-input.json` 의 장면마다 비어 있는 `prompt` 에 구성 지시문(장면별 문구, 타이밍, 강조 요소. 예: `0.0~1.2초: '42%' 카운트업, 강조색 링`)을 적고 둘째 명령으로 검토 페이지에 올리고, 그 주소를 알리며 판정을 청한다. 정지 화면이나 접촉 시트의 경로만 보이고 턴을 끝내지 않는다. 빈 `prompt` 가 있으면 둘째 명령이 거절한다.
+   snapshot 이 끝나면 같은 턴에서 `curate-input.json` 의 장면마다 비어 있는 `prompt` 에 구성 지시문(장면별 문구, 타이밍, 강조 요소. 예: `0.0~1.2초: '42%' 카운트업, 강조색 링`)을 적고 둘째 명령으로 검토 페이지에 올리고, 그 주소를 알리며 판정을 청한다. 정지 화면이나 접촉 시트의 경로, 본 것을 적은 글은 검토 페이지를 대신하지 않는다. 빈 `prompt` 가 있으면 둘째 명령이 거절한다.
+   사용자가 검토 페이지를 원하지 않거나 볼 브라우저가 없다고 말했을 때만 둘째 명령에 `--no-page "<그 말>"` 을 붙인다. 페이지 대신 나온 파일 경로를 알리고 대화로 판정받는다.
+   계획을 승인받은 뒤 시각, 글, 색을 바꿨으면 판정을 청하는 답에 바꾼 것마다 `바꾼 것: <무엇> <앞 값> 에서 <새 값>` 한 줄을 적는다(4의 렌더도 같음).
    둘째 명령은 주소를 내고 바로 끝나며, 서버는 따로 돈다. 주소를 알린 뒤 턴을 끝내고 답을 기다린다. 기다리는 명령(`sleep`, 되풀이 확인)은 돌리지 않는다. 서버는 마지막 요청 뒤 12시간에 스스로 꺼진다. 꺼졌으면 둘째 명령으로 다시 띄운다. 저장한 판정은 남는다.
    Codex 는 이 스킬의 `gate.mjs`, `serve.mjs` 명령을 처음부터 승인 요청(`sandbox_permissions: "require_escalated"`)으로 돌린다. 샌드박스 안에서는 포트가 막히거나 서버가 명령과 함께 꺼진다.
    판정은 페이지의 "판정 저장" 으로 `decisions.json` 에 남는다. 답을 받은 턴에 아래 첫 명령으로 읽는다. 사용자가 대화로 답했으면 받은 그 턴에서 남긴다.
@@ -100,7 +121,7 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
    ```
 
    재생성 요청이 있는 장면만 hyperframes 로 고치고, 그 시점만 첫 명령으로 다시 찍어 올린다(새 테이크가 붙고 다시 판정받는다). 장면의 시점을 새로 잡았으면 `curate-input.json` 을 지우고 모두 다시 찍는다. `decisions.json` 의 `snapshots` 에 모든 장면의 승인이 있어야 렌더로 간다.
-4. **render** - **명시적 렌더 승인 이후에만** 실행한다. 렌더는 이 명령으로만 한다. 스냅숏의 승인이 모두 있고 그 뒤에 컴포지션이 바뀌지 않았을 때만 hyperframes 의 렌더를 부르고, 아니면 렌더하지 않고 빠진 장면과 할 일을 낸다. 거절하면 나온 대로 하고, 돌아가는 길을 찾지 않는다.
+4. **render** - 턴이 바뀌어도 `npx hyperframes` 의 `render` 를 직접 부르지 않는다. **명시적 렌더 승인 이후에만** 실행한다. 렌더는 이 명령으로만 한다. 스냅숏의 승인이 모두 있고 그 뒤에 컴포지션이 바뀌지 않았을 때만 hyperframes 의 렌더를 부르고, 아니면 렌더하지 않고 빠진 장면과 할 일을 낸다. 거절하면 나온 대로 하고, 돌아가는 길을 찾지 않는다.
 
    ```bash
    node "<S>/references/gate.mjs" render <projectDir> --output renders/<이름>.mp4     # 뒤에 hyperframes 의 렌더 옵션을 그대로 붙임
@@ -142,7 +163,12 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
    검증 주체는 그 그림을 열어 글자 깨짐과 가독성을 보고, `ffprobe` 로 잰 실제 길이와 계획과의 일치도 본다. 배치했다면 화면 크기별 자리, 겹침, 가로 넘침, 콘솔 오류도 본다.
    판정의 첫 줄은 이 꼴로 쓰라고 맡긴다. 빈칸은 채우지 않고 넘긴다: `<APPROVE|REJECT> - 정지 화면 <n>장 직접 봄, 실제 길이 <초>초(<직접 잼|넘겨받은 값>, 계획 <초>초), 계획과 <일치|다른 점>`
    APPROVE 이고, 정지 화면을 직접 봤다는 말과 실제 길이와 계획 일치가 모두 적혀야 완료로 간다. 하나라도 빠졌거나 보지 못했다고 하면 다시 검증한다. 작성자가 본 것으로 대신하지 않는다.
-7. **정리** - 서버를 모두(`curate.mjs --stop <projectDir>` 도) `--stop` 으로 끄고 포트가 닫혔는지 확인한다. 렌더했으면 4의 `--approved` 를 다시 돌려 `APPROVED` 를 본 뒤에, 검토 입력과 임시 캡처의 목록을 보이고 지운다. `decisions.json` 은 기록이라 남긴다.
+7. **정리** - 서버를 모두(`curate.mjs --stop <projectDir>` 도) `--stop` 으로 끄고 포트가 닫혔는지 확인한다. 렌더했으면 아래 명령을 돌린다. 스냅숏 승인, 렌더 승인, 검토 서버를 보고 빠진 것 하나를 `[지금 할 일]` 로 낸다. 그대로 하고 다시 돌려 `[검토 끝]` 을 본 뒤에, 검토 입력과 임시 캡처의 목록을 보이고 지운다. `decisions.json` 은 기록이라 남긴다.
+
+   ```bash
+   node "<S>/references/gate.mjs" next <projectDir>
+   ```
+
    배포는 요청받았을 때만 하고, 백업은 프로젝트의 `backup/` 아래에 둔다(`/tmp` 금지).
 
 **렌더는 사용자의 명시적 승인 없이는 절대 실행하지 않는다.** 승인 전에는 스냅숏 검토에서 멈추는 것이 기본값이다.
@@ -150,6 +176,6 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
 ## 완료 보고
 이 실행이 건 예약이 있으면 보고 전에 거둔다(`ScheduleWakeup` 의 `stop: true`, `CronDelete`). 그래도 보고 뒤에 그 예약이 다시 부르면 새로 확인하거나 요약하지 않고, 마지막 보고의 글 전체를 그대로 다시 낸다.
 
-렌더가 끝나면 산출물 경로, 실제 길이(duration), 사용된 컴포지션/프레임 id, 확인에 쓴 스냅숏 시점, 검토 판정과 독립 검증 결과를 함께 보고한다.
+렌더하고 7의 `[검토 끝]` 을 봤으면 산출물 경로, 실제 길이(duration), 사용된 컴포지션/프레임 id, 확인에 쓴 스냅숏 시점, 검토 판정과 독립 검증 결과를 함께 보고한다. `[검토 끝]` 을 보지 못한 채 끝내면 완료라고 하지 않고, 건너뛴 단계(계획 승인, 검토 페이지, 판정 기록, 독립 검증)와 마지막 `[지금 할 일]` 을 적는다.
 열어 봤다고 적는 그림은 이 세션에서 실제로 연 것만이다. 뽑기만 한 그림은 봤다고 적지 않는다. 움직임도 연 그림에서 본 것만 됐다고 적는다.
 렌더 없이 멈췄다면, 어디까지 진행됐고 다음에 무엇을 승인하면 렌더로 이어지는지만 짧게 보고한다. 스냅숏까지 갔으면 검토 페이지의 주소를 넣는다.

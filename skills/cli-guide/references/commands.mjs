@@ -33,7 +33,7 @@ export function buildRun(argv) {
   const a = parseArgs(argv, ['dir', 'out']);
   try {
     const r = build(needDir(a), a.out && path.resolve(a.out));
-    return { reason: '만듦', next: 'verify 로 화면을 확인', ...r };
+    return { reason: '만듦', next: 'verify 로 화면을 확인. 마지막 보고는 한글로', ...r };
   } catch (e) {
     if (e.data?.list) { print(e.data.list); delete e.data.list; }
     throw e;

@@ -80,6 +80,22 @@ export function droppedLfm(env) {
   if (all.some((c) => c.got.some((x) => CLEANED.test(x[1])))) return false;
   return all.some((c) => c.sent.some((x) => REMOVED.test(x[1]))) || null;
 }
+// lfm 의 검사가 결과를 낸 자취가 있는지. 기록이 없으면 null. new 와 clean 만 하고 손으로 적은 M-1~M-4 가 lfm 의 결과로 실린 세션이 있음(274w).
+// 표지 바로 뒤의 첫 줄로 봄. lfm 의 결과 파일도 같은 줄로 시작하지만, 이 대화에서 lfm 을 했으면 그것은 검사 전의 것일 수 있어 세지 않음. 하위 에이전트가 한 lfm 도 셈
+const GAVE = /\[(?:보낼|넘길) 글\]\r?\n(?:\s*\d+[\t→])?(?:# *)?전문가 작업 방식: *[^\s<]/, KEPT = /(?:^|\n)(?:\s*\d+[\t→])?# *전문가 작업 방식: *[^\s<]/;
+const CHECKS = /lfm-report\.mjs["']?\s+(?:check|finish)\b/, CUT_HEAD = /<persisted-output>|\[(?:보낼|넘길) 글 끝\]/, HEAD = /\[(?:보낼|넘길) 글\]/;
+export function lfmGave(env) {
+  const main = filesOf(env), subs = main.map((f) => path.join(f.slice(0, -'.jsonl'.length), 'subagents')).flatMap((d) => listDir(d).filter((n) => n.endsWith('.jsonl')).map((n) => path.join(d, n)));
+  if (!main.length) return null;
+  const lines = main.concat(subs).flatMap((file) => fs.readFileSync(file, 'utf8').split('\n')), checks = new Set(), out = [];
+  lines.filter((l) => /전문가 작업 방식|lfm-report|(?:보낼|넘길) 글|persisted-output/.test(l)).map(parsed).map(commands).forEach(({ sent, got }) => {
+    sent.filter((x) => CHECKS.test(x[1].replace(/\\+(?=["'])/g, ''))).forEach((x) => checks.add(x[0]));
+    got.forEach(([id, text]) => out.push({ checked: checks.has(id), text: String(text).replace(/\\n/g, '\n') }));
+  });
+  const began = lines.some((l) => /banker-lfm-\w/.test(l));
+  // 앞이 잘려 표지가 보이지 않는 검사의 출력은 낸 것으로 봄
+  return out.some(({ checked, text }) => GAVE.test(text) || (checked && CUT_HEAD.test(text) && !HEAD.test(text)) || (!began && KEPT.test(text)));
+}
 
 // ---------- 부른 ultra-chain ----------
 

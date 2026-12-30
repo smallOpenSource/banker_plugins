@@ -160,9 +160,17 @@ test("인터뷰: 덧붙인 말이 낸 글이나 기록과 다르면 다른 줄�
   assert.ok(interview(answer, [...sent, blockedBy(reason), word("마무리해 줘"), iv("final", printed(DECIDED))]), "새 턴");
 });
 
+// 274r: 표에는 근거 있는 가정으로 둔 번호를, 덧붙인 말은 추천으로 정한 것이라고 함
+test("인터뷰: 덧붙인 말이 정한 방법을 표와 다르게 부르면 막음", () => {
+  const said = (line) => interview([DECIDED, "", line].join("\n"), [ASK, begin(), iv("final", printed(DECIDED))])?.reason ?? "";
+  assert.match(said("#16 는 법에서 도출한 값이 아니라 추천으로 정한 것입니다. 근로기준법은 차감 여부는 정하지 않습니다."), /추천으로 정한 것은 #10, #17 이고 #16 은\(는\) 아님/);
+  assert.match(said("#10 은 추천이 아니라 근거로 정한 값입니다."), /그 글에서 #10 은\(는\) 추천으로 정한 것임/);
+});
+
 test("인터뷰: 덧붙인 말이 맞으면 줄이 많아도 막지 않음", () => {
   const sent = [ASK, begin(), fixed, iv("final", printed(DECIDED))], also = (...more) => interview([DECIDED, "---", ...more].join("\n"), sent);
   assert.equal(also("- 추천으로 정한 것은 #10(넘김 시한 2영업일)과 #17입니다. 바꾸고 싶으면 번호로 알려 주세요.", "- #16 은 추천값이나 추정치가 아니라 법이 정하는 값을 따릅니다.", "- 앞서 말한 #16(3년)은 쓰지 않았습니다.", "- 가정 #16 과 추천으로 정한 #10 을 훑어 주세요.", "- #8 은 2026년 11월 1일부터 적용합니다.", "- 항목 파일을 수정한 뒤 다시 셌습니다."), null);
+  assert.equal(also("- #10 은 법이 정한 값이 아니라 추천으로 정한 것입니다.", "- #8 은 추천이 아니라 답변대로 정한 것입니다.", "- #16 은 추천으로 정한 것이 아닙니다."), null);
   assert.equal(interview([DECIDED, MOVED].join("\n"), [ASK, begin(), iv("final", printed(DECIDED))]), null, "이 대화가 쓴 기록이 없으면 거짓이라고 할 수 없음");
   assert.equal(interview([DECIDED, "추천으로 정한 것은 #16입니다."].join("\n"), [ASK, begin(), iv("final --nested", `[넘길 글]\n${DECIDED}\n[넘길 글 끝]`)]), null, "부른 스킬에 넘긴 글");
 });
@@ -421,7 +429,10 @@ test("lfm: lfm 만 부른 턴에는 낸 글 앞뒤에 더한 글도 한 번 막�
   assert.match(stop(`${OTHER}\n\n${REPLY}\n\n실행 메모: 끝`, two), /다른 글이 더 있습니다[^]*게임 QA[^]*DB 이관/);
   assert.match(stop(OTHER, two), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*게임 QA[^]*DB 이관/);
   const chat = `${REPLY}\n\n이 결과로 계획을 이어 갑니다.`;
-  for (const items of [[typed("banker:ultra-interview"), skill("banker:lfm")], [typed("banker:lfm"), skill("my:plan")], [typed("banker:lfm"), word("한계를 더 풀어 줘")]]) assert.equal(stop(chat, items), "", JSON.stringify(items[0]));
+  for (const items of [[typed("banker:ultra-interview"), skill("banker:lfm")], [typed("banker:lfm"), skill("my:plan")], [typed("banker:lfm"), word("한계를 더 풀어 줘")]]) {
+    assert.equal(stop(chat, items), "", JSON.stringify(items[0]));
+    assert.match(stop("끝냈습니다.", items), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\. (?![^\n]*더할 말은)[^\n]*남겨도 되는 것은 사용자가 이 조사 말고 따로 청한 일의 답/, "빠졌다는 말도 SKILL.md 만큼만 허락함");
+  }
 });
 
 // ---------- 글을 내지 않고 끝낸 lfm ----------
@@ -457,6 +468,24 @@ test("lfm: 검사가 돌려보낸 채 끝내면 막고, 마지막 check 가 청�
   start({ sent: true });
   assert.ok(lfmStop([begun, tool({ command: `node "${LFM}" check "${file}" "${dir}"` }, printed("앞의 글")), first]), "글을 낸 뒤에 고쳐 다시 걸림");
   assert.equal(lfmStop([begun, first, tool({ command: `node "${LFM}" check "${file}" "${dir}" | tail -1` }, "[지금 할 일] clean 을 실행한 뒤 보냄")]), "", "지난 글을 잘라 봄");
+});
+
+// 2026-12-28 Rocky 8 의 Claude Code 세션(272r): 같은 일을 세 번 청하자 세 번 다 멈춰 글 없이 끝남. --out 은 new 에 넘기지 않았음
+test("lfm: 한 번 막은 뒤에도 멈추면 돌려보내지 않는 finish 하나만 청함. 모르던 --out 은 부른 말에서 찾음", () => {
+  const { dir, begun, check } = study("--no-questions"), first = [begun, check()], home = dirname(dir), told = blockedBy(lfmStop(first));
+  assert.doesNotMatch(lfmStop(first), /\bfinish\b/, "처음에는 알려 주지 않음");
+  for (const items of [[...first, told], [...first, told, check(), told]]) {
+    const reason = lfmStop(items, { stop_hook_active: true });
+    assert.match(reason, /^lfm 의 글이 아직 나오지 않았습니다\. [^\n]*이 명령 하나만 실행합니다: /);
+    assert.ok(reason.includes(`: node "${LFM}" finish "${dir}" --out "${join(home, "lfm.md")}"\n`), reason);
+    assert.doesNotMatch(reason, /마지막 check 가 청한 것|" check "/);
+  }
+  assert.equal(lfmStop([...first, told, tool({ command: `node "${LFM}" finish "${dir}"` }, printed(STOPPED))], { stop_hook_active: true }), "", "글이 나와 그대로 보냄");
+  assert.match(lfmStop([...first, told, tool({ command: `node "${LFM}" finish "${dir}"` }, printed("낸 글"))], { stop_hook_active: true }), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다/);
+  const known = study("--out 낸것.md"), ran = known.check();
+  assert.ok(lfmStop([known.begun, ran, told]).includes(` finish "${known.dir}"\n`), "new 가 --out 을 받음");
+  const none = study();
+  assert.doesNotMatch(lfmStop([none.begun, told]), /\bfinish\b/, "검사를 받은 적이 없음");
 });
 
 test("lfm: 시작하고 검사를 받지 않은 채 끝내면 막음. 웹이 막혔다는 답과 분야를 좁히는 물음은 둠", () => {
@@ -511,7 +540,31 @@ test("lfm: 막지 않음. 뒤에서 도는 일, 그만두라는 말, 하위 에�
   assert.equal(lfmStop(ended, {}, said.replace(/^[^\n]*/, "웹 조사 불가: getaddrinfo ENOTFOUND a.example")), "", "clean 이 첫 줄을 바꾸게 함");
   assert.ok(lfmStop(ended));
   assert.equal(lfmStop([...items, tool({ command: `node "${LFM}" clean "${dir}"` }, `임시 폴더를 지움: ${dir}`)]), "");
-  assert.equal(lfmStop(items), "", "폴더가 없음");
+});
+
+// 2026-12-28 Windows 의 세션(275w): clean 이 거절되자 rm -r 로 폴더를 지우고 "끝내지 못했다" 는 답으로 끝냄
+test("lfm: 검사가 돌려보낸 채 폴더를 직접 지우고 끝내면 한 턴에 한 번 막고, 새 폴더로 이어 갈 명령 하나를 냄", () => {
+  const { dir, file, begun, check, clean } = study("--out lfm.md --no-questions"), first = check(), active = { stop_hook_active: true };
+  const removed = tool({ command: `rm -r "${dir}" && echo removed` }, "removed"), items = [begun, first, removed];
+  rmSync(dir, { recursive: true });
+  const reason = lfmStop(items), told = blockedBy(reason);
+  assert.match(reason, /^lfm 의 글이 아직 나오지 않았습니다\. 검사가 남은 채 임시 폴더가 지워졌습니다\. /);
+  assert.ok(reason.includes(`결과 파일 ${file} 은 그대로 두고 실행합니다: node "${LFM}" check "${file}" "${dir}"\n`), reason);
+  assert.equal(lfmStop([...items, told], active), "", "한 번만");
+  for (const said of ["그만해", "stop"]) assert.equal(lfmStop([...items, word(said)]), "", said);
+  assert.equal(lfmStop([...items, word("이제 README 를 고쳐 줘")]), "", "스크립트를 부르지 않은 뒤 턴");
+  assert.equal(lfmStop([begun, removed]), "", "검사를 받은 적이 없음");
+  assert.equal(lfmStop([...items, tool({ skill: "my:plan", args: "" }, "Launching skill", "Skill")]), "", "다른 스킬도 부름");
+  // 청한 명령이 새 폴더를 만들고, 다시 멈추면 전처럼 막음
+  const on = check(), fresh = / check "[^"\n]+" "([^"\n]+)"/.exec(on[1].message.content[0].content)[1];
+  assert.notEqual(fresh, dir);
+  assert.match(lfmStop([...items, told, on], active), /마지막 check 가 청한 것/);
+  assert.match(lfmStop([...items, told, on, blockedBy(lfmStop([...items, told, on], active))], active), new RegExp(`이 명령 하나만 실행합니다: [^\\n]* finish "`));
+  rmSync(file);
+  rmSync(fresh, { recursive: true });
+  const lost = lfmStop(items);
+  assert.match(lost, /결과 파일도 없으므로 node "[^"\n]+" new "<중심 방법>" 을 다시 실행하고/);
+  assert.doesNotMatch(lost, / check "/);
 });
 
 // ---------- 보고서를 내지 않고 끝낸 deep-research ----------
@@ -620,7 +673,8 @@ test("deep-research: 낸 보고서가 답에 없거나 다른 글이 더 있으�
   }
   const later = [ASKED, begun, passed, word("한계를 더 풀어서 다시 내 줘"), passed];
   assert.equal(researchStop(later, {}, `${STUDY}\n\n한계는 이런 뜻입니다.`), "");
-  assert.match(researchStop(later), /보낼 글이 없습니다/);
+  assert.match(researchStop(later), /보낼 글이 없습니다[^\n]*앞뒤에 결론, 요약, 권장을 붙이지 않습니다\. 남겨도 되는 것은 사용자가 따로 묻거나 청한 것의 답뿐/);
+  assert.doesNotMatch(researchStop(later), /더할 말은/);
 });
 
 test("deep-research: SKILL.md 의 앞머리가 lfm 과 같은 꼴로 이 훅을 부름", () => {
@@ -693,6 +747,7 @@ test("rfp-author: 막지 않음. 글만 보냄, 뒤 턴의 물음에 답하며 �
   const more = `${CHECKED}\n\n검수 지적은 위의 파일에 있습니다.`;
   for (const answer of [CHECKED, `[보낼 글]\n${CHECKED}\n[보낼 글 끝]`, `\`\`\`\n${CHECKED}\n\`\`\``]) assert.equal(vendor(answer, [RFP, final()]), "", answer);
   assert.equal(vendor(more, [RFP, final(), word("검수에서 뭐가 나왔지?"), final()]), "");
+  assert.match(vendor(BOAST, [RFP, final(), word("다시 내 줘"), final()]), /보낼 글이 없습니다\. (?![^\n]*더할 말은)[^\n]*남겨도 되는 것은 사용자가 따로 묻거나 청한 것의 답/, "뒤 턴에도 SKILL.md 만큼만 허락함");
   assert.equal(vendor(more, [RFP, final(), skill("banker:make-evidence")]), "");
   assert.equal(vendor(more, [typed("banker:all-in-one"), skill("banker:rfp-author"), final()]), "");
 });
@@ -852,6 +907,8 @@ test("play-qa: 나온 보고 글이 답에 없으면 한 번 막고, 있으면 �
   const one = game(), done = [PQ, one.opened, one.run(), one.report()], unsent = play(HAND, done);
   assert.match(unsent, /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\./);
   assert.ok(unsent.includes(`[보낼 글]\n${PLAY_REPORT}\n[보낼 글 끝]`), unsent);
+  assert.match(unsent, / 이 글만 보냅니다\. 앞이나 아래에 참고, 요약, 판의 수나 장 번호를 덧붙이지 않습니다\. /);
+  assert.doesNotMatch(unsent, /더할 말은|그 아래에/, "SKILL.md 는 덧붙이지 말라고 함");
   assert.equal(play(PLAY_REPORT, done), "");
   assert.equal(play(`${PLAY_REPORT}\n\n고친 파일은 없습니다.`, done), "", "덧붙인 글은 막지 않음");
   assert.equal(play(HAND, [...done, blockedBy(unsent)], { stop_hook_active: true }), "", "한 번만");

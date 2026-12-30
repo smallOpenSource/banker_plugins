@@ -162,5 +162,5 @@ export async function verify(dir, a) {
   } finally { await browser.close(); server?.close(); }
   for (const r of all) console.log(`${r.ok ? '됨  ' : '틀림'} ${r.width} ${r.name}${r.note ? ` (${r.note})` : ''}`);
   const bad = all.filter((r) => !r.ok).length;
-  return { code: bad ? 1 : 0, reason: bad ? `틀림 ${bad}개` : `네 폭에서 ${all.length}개 됨`, next: bad ? '틀림 줄을 보고 고침' : '그림과 글을 사람이 봄(references/review.md)', checks: all.length, failed: bad, ...(shots ? { shots } : {}) };
+  return { code: bad ? 1 : 0, reason: bad ? `틀림 ${bad}개` : `네 폭에서 ${all.length}개 됨`, next: bad ? '틀림 줄을 보고 고침' : '그림과 글을 사람이 봄(references/review.md). 마지막 보고는 한글로', checks: all.length, failed: bad, ...(shots ? { shots } : {}) };
 }

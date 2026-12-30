@@ -7,6 +7,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { HERE } from './common.mjs';
 import { howTo, scriptText } from './script.mjs';
+import { wipes } from './wipe.mjs';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cgr-')));
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
@@ -56,6 +57,18 @@ test('run: 호출마다 새 프로세스여도 clone 과 push 가 시험용 저�
   assert.equal(second.status, 0, second.out + second.err);
   assert.notEqual(heads(lab), was);
   assert.equal(git('-C', w, 'log', '-1', '--format=%an'), 'cli-guide');
+});
+
+test('run: 작업 폴더만 바꿔 1번부터 다시 돌리면 같은 이름의 거절이 나오고, 올린 뒤에 그 방법을 알림', () => {
+  const lab = bare('reject'), work = { label: '작업 폴더', kind: 'text', value: 'w' };
+  const dir = guide([`git clone -q ${URL1} "{{work}}"`, 'cd "{{work}}" && git checkout -q -b feat/a && git commit -q --allow-empty -m "$$"', 'cd "{{work}}" && git push origin feat/a'], { inputs: { work } });
+  const all = (name) => [1, 2, 3].map((n) => run(dir, n, ['--set', `work=${at(name).replace(/\\/g, '/')}`, '--repo', `${URL1}=${lab}`]));
+  const first = all('again-1');
+  assert.deepEqual(first.map((r) => r.status), [0, 0, 0], first.map((r) => r.err).join(''));
+  assert.deepEqual(first.map((r) => /손으로 commit, push 하지 않음/.test(r.last.next)), [false, false, true]);
+  const again = all('again-2');
+  assert.deepEqual(again.map((r) => r.status), [0, 0, 1]);
+  assert.match(again[2].err, /rejected/);
 });
 
 test('run: 시험용이 아닌 주소가 하나라도 있으면 돌리기 전에 멈춤', () => {
@@ -149,6 +162,11 @@ test('기록: 돌린 뒤 고친 명령과 안 돌린 명령은 "실행함" 이�
   assert.equal(cold(dir), '');
 });
 
+test('기록: 실패 줄만 확인 전이라고 적은 단계의 안 돌린 명령은 알림', () => {
+  assert.equal(cold(guide(['echo one'], { ...RAN, after: '- 정상: 끝남\n- 실패(예상, 확인 전): 거절됨' })), '1(단계 1)');
+  assert.equal(cold(guide(['echo one'], { ...RAN, after: '- 정상(예상, 확인 전): 끝남\n- 실패(예상, 확인 전): 거절됨' })), '');
+});
+
 test('기록: 실패한 명령은 안 남고, 넣은 값은 파일에 안 적히고, 값이 달라도 같은 명령', () => {
   const dir = guide(['echo {{dir}}', 'exit 3'], { ...RAN, inputs: { dir: { label: '폴더', kind: 'name', value: 'aaa' } } });
   run(dir, 1, ['--set', 'dir=customer-host']);
@@ -234,4 +252,93 @@ test('blocks --to: how 줄에 그대로 못 쓰는 cmd 파일 이름은 쓰기 �
   const dir = guide([['bat', 'dir'], 'ls']);
   for (const name of ['a b.cmd', 'a&b.cmd', '$a.cmd']) { assert.equal(cg(['blocks', '--dir', dir, '--n', '1', '--to', at(name)]).status, 2, name); assert.ok(!fs.existsSync(at(name))); }
   assert.equal(cg(['blocks', '--dir', dir, '--n', '2', '--to', at('a b.sh')]).status, 0);
+});
+
+test('run: ~/ 로 시작하는 값은 정말 홈 아래로 가고, 풀리지 않는 자리면 돌리기 전에 멈춤', () => {
+  const dir = guide(['mkdir -p {{work}}/a && cd {{work}} && echo x > b.txt', 'mkdir -p "{{keep}}/c"'], { inputs: { work: { label: '작업 폴더', kind: 'path', value: '~/work' }, keep: { label: '보관 폴더', kind: 'path', value: '/srv/keep' } } });
+  const home = at('tilde-home');
+  fs.mkdirSync(home);
+  for (const [set, name] of [[[], 'work'], [['--set', 'work=~/other'], 'other']]) {
+    const r = run(dir, 1, set, { HOME: home });
+    assert.equal(r.status, 0, r.out + r.err);
+    assert.ok(fs.existsSync(path.join(home, name, 'a')) && fs.existsSync(path.join(home, name, 'b.txt')));
+  }
+  assert.equal(run(dir, 2, ['--set', 'keep=~/x'], { HOME: home }).status, 2);
+  assert.ok(!fs.existsSync('~'));
+});
+
+test('blocks --set: Git Bash 가 바꿨을 수 있는 값은 막고, 바꾸기를 끄면 받음', () => {
+  const dir = guide(['ls {{dir}}'], { inputs: { dir: { label: '폴더', kind: 'path', value: '/srv/app' } } }), put = (env) => cg(['blocks', '--dir', dir, '--set', 'dir=C:/Git/srv/app'], { MSYSTEM: '', MSYS_NO_PATHCONV: '', ...env });
+  const r = put({ MSYSTEM: 'MINGW64' });
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.last.next, /MSYS_NO_PATHCONV=1/);
+  for (const env of [{}, { MSYSTEM: 'MINGW64', MSYS_NO_PATHCONV: '1' }]) assert.equal(put(env).status, 0);
+});
+
+test('run: C:/ 로 시작하는 값이 bash 와 PowerShell 에서 그 폴더로 감', { skip: !WIN && 'Windows 의 경로 꼴' }, () => {
+  // 임시 폴더의 경로에는 입력란이 안 받는 빈칸이나 ~ 가 있을 수 있음
+  const base = fs.mkdtempSync(path.join(process.env.PUBLIC ?? 'C:/Users/Public', 'cgr-')), work = `${base.replace(/\\/g, '/')}/한글`;
+  try {
+    const dir = guide(['mkdir -p {{work}}/a', ['powershell', 'New-Item -ItemType Directory {{work}}/b | Out-Null'], 'rm -rf {{work}}/a'], { inputs: { work: { label: '작업 폴더', kind: 'path', value: 'C:/work' } } });
+    for (const n of [1, 2]) { const r = run(dir, n, ['--set', `work=${work}`]); assert.equal(r.status, 0, r.out + r.err); }
+    assert.deepEqual(fs.readdirSync(work).sort(), ['a', 'b']);
+    assert.equal(run(dir, 3, ['--set', `work=${work}`]).status, 0);
+    assert.deepEqual(fs.readdirSync(work), ['b']);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+// ---------- 지우는 명령
+const WIPES = (text, set = [], ext = 'sh') => wipes({ text, ext }, set, '/home/me');
+
+test('run: 시험용이 아닌 자리를 지우는 명령은 돌리지 않고, 시험용 자리면 돌림', () => {
+  const keep = at('지우면 안 됨'), gone = at('gone'), dir = guide([`rm -rf ${slash(gone)}`, `cd ${slash(root)} && rm -rf '지우면 안 됨'`, 'rm -rf {{dir}}/old', 'rm -rf ~/keep'], { inputs: { dir: { label: '폴더', kind: 'path', value: '/srv/app' } } });
+  for (const d of [keep, gone]) fs.mkdirSync(d);
+  const ok = run(dir, 1);
+  assert.equal(ok.status, 0, ok.out + ok.err);
+  assert.ok(!fs.existsSync(gone));
+  const home = at('wipe-home');
+  fs.mkdirSync(path.join(home, 'keep'), { recursive: true });
+  for (const n of [2, 3]) {
+    const r = run(dir, n);
+    assert.equal(r.status, 2, r.out + r.err);
+    assert.match(r.last.reason, /시험용이 아닌 자리를 지울/);
+    assert.match(r.last.next, /note/);
+  }
+  assert.ok(fs.existsSync(keep));
+  // 이 시험의 홈은 임시 폴더 안. ~ 가 셸이 보는 홈과 같은 자리로 풀림
+  assert.equal(run(dir, 4, [], { HOME: home }).status, 0);
+  assert.ok(!fs.existsSync(path.join(home, 'keep')));
+});
+
+test('지우는 명령: 자리를 가리기 어렵거나 시험용이 아니면 막음', { skip: WIN && '리눅스와 맥의 경로 꼴. Windows 의 꼴은 아래 시험' }, () => {
+  fs.symlinkSync('/usr', at('link'));
+  for (const c of ['rm -rf /srv/app/old', 'rm a.txt', 'rm -rf old', 'rm -rf "$DIR"', 'rm -rf $(cat list)', 'rm -rf /tmp', 'rm -rf /tmp/*', 'rm -rf /tmp/a/../../srv', 'rm -rf ~/x', 'rm -rf "~/x"', 'rm -rf', 'sudo rm -rf /srv/x', '/bin/rm -rf /srv/x', '\\rm -rf /srv/x', 'rm -rf \\\n  /srv/x', 'rm -rf /tmp/a /srv/x', 'rm -rf 2>/dev/null /srv/x', 'rm -rf -- -x', 'rm -rf /tmp/{a,../srv}',
+    'ls | xargs rm -rf /tmp/a', 'find /tmp/a -delete', 'find /srv -name "*.log" -exec rm {} \\;', 'ssh h "rm -rf /tmp/a"', 'bash -c "rm -rf /srv"', 'docker exec app rm -rf /tmp/a', 'rsync -a --delete a/ b/', 'git clean -fd', 'git -C /srv/a clean -fdx', 'if true; then rm -rf /srv/x; fi', 'echo "$(rm -rf /srv/x)"', 'rmdir /srv/x', `rm -rf ${at('link', 'share')}`, `rm -rf ${at('link')}/`]) assert.ok(WIPES(c), c);
+  for (const c of ['rm -rf /tmp/a', 'rm -rf /tmp/a/*', 'rm -f "/tmp/a b" 2>/dev/null', 'rm -rf /tmp/a && ls', 'docker rm -f app', 'docker volume rm v', 'docker run --rm img ls', 'git rm -r old', 'npm rm x', 'ls /srv/rm /srv/del/x', '# rm -rf /srv', "cat > /tmp/a.txt <<'EOF'\nrm -rf /srv\nEOF", 'git commit -m "clean up"', 'echo model']) assert.equal(WIPES(c), '', c);
+  // --set 으로 준 자리와 그 안만. 홈이나 맨 위 폴더는 준 것이어도 안 됨
+  for (const [c, v] of [['rm -rf /srv/test/a', '/srv/test'], ['rm -rf /srv/test', '/srv/test'], ['rm -rf /srv/test/*', '/srv/test'], ['rm -rf ~/lab/a', '~/lab']]) assert.equal(WIPES(c, [`dir=${v}`]), '', c);
+  for (const [c, v] of [['rm -rf /srv/test2', '/srv/test'], ['rm -rf /home/me', '/home/me'], ['rm -rf /home/me/a', '/home'], ['rm -rf /srv/a', '/srv'], ['rm -rf /tmp/*', '/tmp']]) assert.ok(WIPES(c, [`dir=${v}`]), c);
+  assert.ok(WIPES('Remove-Item -Recurse -Force /srv/x', [], 'ps1'));
+  assert.ok(WIPES('Get-ChildItem /tmp/a | Remove-Item -Recurse', [], 'ps1'));
+  assert.ok(WIPES('[IO.Directory]::Delete("/srv/x", $true)', [], 'ps1'));
+  assert.equal(WIPES('Remove-Item -Path "/tmp/a" -Recurse -Force -ErrorAction SilentlyContinue', [], 'ps1'), '');
+});
+
+test('지우는 명령: bash 의 ~ 는 홈의 경로에 역슬래시가 있어도 풀고, 홈 밖으로 새는 글은 막음', () => {
+  // 리눅스와 맥에서는 역슬래시가 든 폴더 이름으로 Windows 의 홈을 흉내
+  const home = WIN ? at('홈') : at('C:\\Users\\홈'), bash = (text, set = []) => wipes({ text, ext: 'sh' }, set, home);
+  for (const c of ['rm -rf ~/keep', 'rm -rf ~/a/b ~/c', 'rm -rf ~/a/*']) assert.equal(bash(c), '', c);
+  for (const c of ['rm -rf ~/../x', 'rm -rf ~/a/../../x', 'rm -rf ~/a\\ b', 'rm -rf ~\\a', 'rm -rf "~/a"', 'rm -rf ~', 'rm -rf ~other/a']) assert.ok(bash(c), c);
+  // 홈이 임시 폴더 밖이면 홈 아래의 시험용 폴더를 줬어도 홈 자체와 그 밖은 막음
+  for (const c of ['rm -rf ~/', 'rm -rf ~/*', 'rm -rf ~/keep', 'rm -rf ~/lab/../keep']) assert.ok(WIPES(c, ['dir=~/lab']), c);
+});
+
+test('지우는 명령: Windows 의 경로 꼴과 cmd', { skip: !WIN && 'Windows 의 경로 꼴' }, () => {
+  const t = at('w'), u = t.replace(/\\/g, '/');
+  for (const [c, ext] of [['rmdir /s /q D:\\work\\old', 'cmd'], ['rd/s/q "D:\\work"', 'cmd'], ['del /q *.log', 'cmd'], ['if exist x rd /s /q x', 'cmd'], ['rd /s /q "%TEMP%\\a"', 'cmd'], [`rd /s /q "${t}\\..\\.."`, 'cmd'], ['Remove-Item D:\\work -Recurse', 'ps1'], ['ri D:\\work', 'ps1'], ['rm -rf /c/work', 'sh'], ['rm -rf C:/work', 'sh']]) assert.ok(WIPES(c, [], ext), c);
+  for (const [c, ext] of [[`rmdir /s /q "${t}"`, 'cmd'], [`del /q "${t}\\*.log" >nul 2>&1`, 'cmd'], [`Remove-Item -LiteralPath '${t}' -Recurse -Force`, 'ps1'], [`rm -rf '${u}'`, 'sh']]) assert.equal(WIPES(c, [], ext), '', c);
+  assert.equal(WIPES('rd /s /q D:\\test\\a', ['dir=D:\\test'], 'cmd'), '');
+  const gone = at('지울 폴더'), dir = guide([['bat', `rmdir /s /q "${gone}"`], ['bat', 'rmdir /s /q old'], ['powershell', `Remove-Item -LiteralPath '${gone}' -Recurse`]]);
+  for (const n of [1, 3]) { fs.mkdirSync(gone); const r = run(dir, n); assert.equal(r.status, 0, r.out + r.err); assert.ok(!fs.existsSync(gone)); }
+  assert.equal(run(dir, 2).status, 2);
 });

@@ -1,6 +1,6 @@
 // 출처가 소스 코드인 주장. 옮긴 조각만 보면 그것을 둘러싼 반복문과 조건을 놓치므로, 받은 원문에서 둘러싼 함수를 찾아 검증자에게 보인다. 의존성 없음, Node 16.7 이상.
 // 2026-12-28 macOS 세션(255mx)은 if/else 두 줄만 옮겨 "단일 파일에는 maxRetries 가 적용되지 않는다" 를 3:0 "높음" 으로 냈다. 그 바로 위의 while (maxRetries >= 0) 은 단일 파일에도 돈다.
-import { textOf } from './page-text.mjs';
+import { textOf, unbroken } from './page-text.mjs';
 
 const CODE = /\.(?:c|cc|cpp|cxx|h|hh|hpp|m|mm|rs|go|py|pyi|java|kt|swift|rb|cs|scala|zig|lua|ex|erl|hs)(?:\.html?)?$/i;
 const SCRIPT = /\.(?:[cm]?[jt]sx?|vue|svelte|php|pl|sh|bash|ps1|sql)$/i; // 사이트의 주소나 이름(next.js, Node.js, index.php)에도 쓰는 꼴
@@ -47,7 +47,7 @@ function edgeOf(lines, from, step, most) {
 
 // 옮긴 조각을 둘러싼 함수. { from, to, text } 의 줄 번호는 1부터. 찾지 못하면 null
 export function enclosing(text, quote) {
-  const lines = text.split('\n'), place = placeOf(text, quote);
+  const lines = text.split('\n'), place = placeOf(text, quote) ?? placeOf(text, unbroken(quote));
   if (!place) return null;
   const from = edgeOf(lines, place[0], -1, UP), to = /^[})\]]/.test(lines[place[1]]) ? place[1] : edgeOf(lines, place[1], 1, DOWN);
   return { from: from + 1, to: to + 1, text: lines.slice(from, to + 1).join('\n') };
