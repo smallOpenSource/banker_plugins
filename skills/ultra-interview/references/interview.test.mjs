@@ -2707,3 +2707,39 @@ test('더 조사한다고 보낸 뒤로 연 쪽이 없으면 마지막 글이 �
   untilSent(blind);
   assert.doesNotMatch(body(pushed(blind, done, 'final')), /연 쪽이 없음/);
 });
+
+// 270w: 두 물음이 든 #7 을 나누며 번호를 모두 다시 매기자, #9 와 #10 에 나눠 물은 것을 "둘이면 몇 시간/일 후인가" 가 빠진 것으로 보고
+// 합친 물음을 #19 로 또 물으면서 "어느 줄에도 없음" 이라고 함
+const HANDOFF = '승인자가 응답하지 않을 때 대리 승인자 지정과 자동 넘김 시한을 둘 것인가? 둘이면 몇 시간/일 후인가?';
+const BEFORE_270 = [E(1), P(2, { text: '승인 단계는 직속 관리자 1단계만 두는가?' }), P(3, { text: HANDOFF }), P(4, { text: '신청자는 본인 신청만 하고, 팀장이 승인하는가?' }), P(5, { text: '반차(반일)와 시간 단위 휴가를 이번 범위에 넣는가?' })];
+const AFTER_270 = (...split) => [E(1), I(2), P(3, { text: BEFORE_270[1].text }), ...split.map((text, k) => P(4 + k, { text })), P(4 + split.length, { text: '신청자는 본인 것만 신청하고, 팀장이 승인하는가?' }), P(5 + split.length, { text: BEFORE_270[4].text })];
+const PROXY = '승인자가 응답하지 않을 때 대리 승인자를 지정하는가?', DELAY = '승인자가 응답하지 않을 때 몇 시간(또는 며칠) 뒤에 다음 사람에게 넘기는가?';
+test('물음 하나를 두 번호로 나누고 번호를 다시 매겨도 말이 빠진 것으로 보지 않음. 정말 빠졌으면 한 번만 되살려 묻고, 없다는 말을 함께 내지 않음', () => {
+  const file = draftFile(draft(...BEFORE_270)), renamed = draftFile(draft(...BEFORE_270));
+  assert.match(run('ask', file).out, /- #3 질문이 둘 이상임/);
+  assert.equal(run('ask', renamed).code, 1);
+  const good = resend(file, draft(...AFTER_270(PROXY, DELAY)));
+  assert.doesNotMatch(good.out, /어느 줄에도 없음|나눠 적은 줄에 없음/);
+  assert.deepEqual(asks(untilSent(file).out).filter((s) => s.includes('응답하지')), [`- **#4** ${PROXY}`, `- **#5** ${DELAY}`]);
+  assert.match(resend(renamed, draft(...AFTER_270(PROXY))).out, /앞 초안의 "둘이면 몇 시간\/일 후인가" 이\(가\) 어느 줄에도 없음/, '"시간 단위 휴가" 의 시간은 이 물음의 것이 아님');
+  const sent = body(untilSent(renamed).out);
+  assert.equal(sent.split(HANDOFF).length, 2);
+  assert.doesNotMatch(sent, /어느 줄에도 없음/);
+});
+
+// 168mx: 여러 줄이 나눠 묻는데 합친 물음을 새 번호로 또 물음. 125mr: 다시 매긴 번호의 "언어 = TypeScript" 를 있던 줄로 보고 나눠 적은 줄에 없다고 함
+test('말을 바꿔 여러 줄로 나눠 물은 것은 새로 묻지 않고 그 번호를 한 번만 알림. 다시 매긴 번호의 새 줄도 나눠 적은 줄로 봄', () => {
+  const whole = '신청 입력은 어떤 정보가 필요한가? (날짜/시간, 사유, 첨부 등) 사유는 선택/필수/미수집 중 무엇인가?';
+  const split = ['신청 시 날짜와 시간 단위를 어떻게 입력해야 하나?', '신청 사유를 수집할까?', '신청 사유를 수집한다면 필수 입력으로 할까?', '신청 시 증빙 파일 첨부를 허용할까?'].map((text, k) => P(2 + k, { text }));
+  const file = draftFile(draft(E(1), P(2, { text: whole })));
+  assert.equal(run('ask', file).code, 1);
+  resend(file, draft(E(1), ...split));
+  const sent = body(untilSent(file).out);
+  assert.doesNotMatch(sent, /신청 입력은 어떤 정보가 필요한가\?/);
+  assert.match(sent, /- 앞 초안의 "첨부 등\) 사유는 선택\/필수\/미수집 중 무엇인가" 은\(는\) #2, #3, #4, #5 에 나눠 물음/);
+  assert.doesNotMatch(body(untilSent(file).out), /나눠 물음/, '다음 글에서는 다시 알리지 않음');
+  const stack = draftFile(draft(E(1), I(2, { text: '구현 기술 = React 19 및 TypeScript, 서버 Node 22' }), P(3), P(4, { text: '알림은 메일로만 보내는가?' })));
+  assert.equal(run('ask', stack).code, 1);
+  const rows = ['프론트엔드 = React 19', '언어 = TypeScript', '서버 = Node 22'].map((text, k) => I(2 + k, { text }));
+  assert.doesNotMatch(resend(stack, draft(E(1), ...rows, P(5), P(6, { text: '알림은 메일로만 보내는가?' }))).out, /나눠 적은 줄에 없음|어느 줄에도 없음/);
+});
