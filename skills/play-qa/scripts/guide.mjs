@@ -108,13 +108,13 @@ function settle(g) {
 function directions(g, said) {
   const own = g.inputs.filter((i) => i.kind === 'dir'), text = own.map((i) => i.text).join(' ');
   if (!own.length) return [];
-  const named = [text, said].map((t) => DIRECTIONS.filter((d) => d[3].test(t))).find((l) => l.length) || DIRECTIONS, wasd = own.every((i) => /wasd/i.test(i.text));
-  return named.map(([name, arrow, letter]) => ({ name, arrow, letter, key: wasd ? letter : arrow }));
+  const named = [text, said].map((t) => DIRECTIONS.filter((d) => d[3].test(t))).find((l) => l.length) || DIRECTIONS, wasd = own.filter((i) => /wasd/i.test(i.text)).length;
+  return named.map(([name, arrow, letter]) => ({ name, key: wasd === own.length ? letter : arrow, keys: [...(wasd < own.length ? [arrow] : []), ...(wasd ? [letter] : [])] }));
 }
 function keysOf(g) {
   return [...new Set(g.inputs.flatMap((i) => (i.kind === 'letter' ? i.text.toUpperCase().split(/[^A-Z]+/).map((c) => 'Key' + c) : /^[A-Z]/.test(i.kind) ? [i.kind] : [])))];
 }
-/** 안내 한 줄. { clauses: [{ text, act, sure, keys, any, tap, drag, dirs, phoneOnly }], rest: [임자 없는 글], act: 입력이 없는 줄의 뜻 } */
+/** 안내 한 줄. { clauses: [{ text, act, sure, keys, any, tap, drag, dirs: [{ name, key, keys }], phoneOnly }], rest: [임자 없는 글], act: 입력이 없는 줄의 뜻 } */
 export function readGuide(line) {
   const text = line.replace(WHEN, (m) => ' '.repeat(m.length)), groups = groupsIn(text), rest = share(text, groups);
   const clauses = groups.map((g, i) => {
@@ -124,4 +124,19 @@ export function readGuide(line) {
   });
   const loose = rest.filter((p) => !clauses.some((c) => !c.sure && c.text.includes(p.text.trim()))).map((p) => line.slice(p.at, p.end).trim()).filter((t) => !words(t).every((w) => /^(?:left|right|up|down|왼쪽\S*|오른쪽\S*|위\S?|아래\S*)$/i.test(w)));
   return { clauses, rest: loose, act: groups.length ? '' : meaning(text) };
+}
+
+const READABLE = /^(?:Space|Enter|Escape|Arrow\w+|Key[A-Z])$/;                                     // INPUTS 가 이름을 읽는 키
+const FOREIGN = /[^\p{Script=Hangul}\p{ASCII}\p{P}←→↑↓]/u;                                          // 그림 글자와 다른 언어의 글자
+const KEYISH = /키(?![가-힣]{2})|\bkeys?\b/i;
+/** 그 글자가 홀로("a", "A D") 있거나 이어 적은 키("AD 키", "WSAD") 안에 있음. 키로 읽지 못했어도 키일 수 있음 */
+const lettered = (line, letter) => new RegExp('(?<![A-Za-z])' + letter + '(?![A-Za-z])', 'i').test(line) || (line.match(/(?<![A-Za-z])(?:[WASD]{2,4}(?![A-Za-z])|[A-Z]{2,4}(?=\s*(?:키|keys?\b)))/g) || []).some((t) => t.includes(letter));
+/** 안내 한 줄이 그 키를 말하는지. true, false, 줄에서 키를 읽지 못해 가를 수 없으면 null. 키 이름 없이 "왼쪽으로 움직임" 이라고만 한 줄은 화살표 키를 말한 것으로 봄 */
+export function saysKey(line, key) {
+  const { clauses } = readGuide(line), dirs = clauses.flatMap((c) => c.dirs), way = DIRECTIONS.find((d) => d.includes(key)), arrow = Boolean(way) && way[1] === key;
+  if (clauses.some((c) => c.any || c.keys.includes(key)) || dirs.some((d) => d.keys.includes(key)) || (!clauses.length && arrow && way[3].test(line))) return true;
+  if (!READABLE.test(key) || FOREIGN.test(line) || (/^Key/.test(key) && lettered(line, key.slice(3)))) return null;
+  if (way && dirs.some((d) => d.keys.some((k) => /^Arrow/.test(k) === arrow)) && /방향\s*키|화살표|\barrow|\bwasd\b/i.test(line)) return null; // "방향키로 좌우 이동" 의 위 키
+  if (!clauses.length && way && way[3].test(line)) return false; // 방향 말은 화살표 키이지 글자 키가 아님
+  return clauses.some((c) => c.keys.length || c.dirs.length) || (clauses.length && !PRESS.test(line) && !KEYISH.test(line)) ? false : null;
 }

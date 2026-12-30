@@ -247,8 +247,8 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   });
 
   test("페이지만 밀린 Space 는 됨 이 되지 않고 들어가는 방법도 아님. 밀리면서 게임도 답한 키는 바뀜으로 잼", { timeout: 1_500_000 }, async () => {
-    const key = (n, kind, code) => ({ n, device: "pc", kind, guide: 1, do: { key: code, ms: 250 }, expect: "바뀜" });
-    const got = await play("tall", `${base}/tall`, "pc", { guide: ["Press Space or Enter to start"], skip: [{ guide: "score", why: "점수가 없는 게임" }], rows: [key(1, "start", "Space"), key(2, "start", "Enter"), key(3, "move", "ArrowDown")] });
+    const key = (n, kind, code) => ({ n, device: "pc", kind, guide: kind === "start" ? 1 : 2, do: { key: code, ms: 250 }, expect: "바뀜" });
+    const got = await play("tall", `${base}/tall`, "pc", { guide: ["Press Space or Enter to start", "Down arrow key to dive"], skip: [{ guide: "score", why: "점수가 없는 게임" }], rows: [key(1, "start", "Space"), key(2, "start", "Enter"), key(3, "move", "ArrowDown")] });
     assert.deepEqual([1, 2, 3].map((n) => got.outs[n].changed), [null, true, true], got.log);
     assert.match(got.log, /1번 줄[^\n]*\n[^\n]*페이지가 4 화소 밀렸을 뿐/);
     assert.match(got.log, /들어간 방법: Enter 키/);
