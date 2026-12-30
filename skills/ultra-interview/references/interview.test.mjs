@@ -2743,3 +2743,72 @@ test('말을 바꿔 여러 줄로 나눠 물은 것은 새로 묻지 않고 그 
   const rows = ['프론트엔드 = React 19', '언어 = TypeScript', '서버 = Node 22'].map((text, k) => I(2 + k, { text }));
   assert.doesNotMatch(resend(stack, draft(E(1), ...rows, P(5), P(6, { text: '알림은 메일로만 보내는가?' }))).out, /나눠 적은 줄에 없음|어느 줄에도 없음/);
 });
+
+// 270r: 두 조문을 다 읽고 "여기에 들지 않음: 차감 여부는 나오지 않음" 이라 적자 검사가 꺼져, 공휴일을 뺄지가 물음으로 나가고 "추천으로 정한 것" 이 됨
+test('유급휴일로 정한 날을 연차에서 뺄지는 "여기에 들지 않음" 으로 지나가지 못하고, 끝까지 고치지 않으면 가정으로 바꿔 냄', () => {
+  const READ = '법 제55조 ②와 시행령 제30조 ②를 읽음. 시행령이 휴일을 관공서의 공휴일과 대체공휴일로 정함.', NOT_THERE = ' 휴가 일수에서 뺄지는 두 조문 모두 정하지 않음. 여기에 들지 않음: 차감 여부는 제55조 ②와 시행령 제30조 ②에 나오지 않음(19번은 P)';
+  const row = { text: '법정 공휴일을 휴가 일수에서 뺄지?', notLaw: '제55조 ②는 유급 보장만 정하고 휴가 일수 차감 방식은 정하지 않음' };
+  const file = withPages(actDraft([[19, row]], [[[19], [ACT, RULES], READ + NOT_THERE]]), BOTH), back = once(ROOT, 'ask', file);
+  assert.equal(back.code, 1, back.out);
+  assert.match(answersIn(back.out, 19)[0].text, /^공휴일은 연차에서 차감하지 않음/);
+  assert.match(back.out, /차감할지가 조문에 나오지 않는다는 것은 까닭이 아님\. 주말이나 회사가 정한 휴무일은 이 줄과 따로 물음/);
+  const sent = body(untilSent(file).out);
+  assert.match(sent, /^\| 19 \| 공휴일은 연차에서 차감하지 않음[^|]*\| E \|[^\n]*제30조 “② 법 제55조제2항/m);
+  assert.doesNotMatch(sent, /\*\*#19\*\*|두 조문 모두 정하지 않음|여기에 들지 않음/);
+  assert.ok(sent.includes(READ), '읽은 것을 적은 문장은 남김');
+  for (const [text, result] of [['주말을 휴가 일수에서 뺄지?', READ + ' 주말은 여기에 들지 않음'], ['병가 기간에서 공휴일을 뺄지?', READ + ' 병가는 여기에 들지 않음'], [row.text, READ + ' 상시 4명 이하 사업장이라 여기에 들지 않음']]) {
+    const r = runIn(ROOT, 'ask', withPages(actDraft([[19, { text, notLaw: '회사가 고름' }]], [[[19], [ACT, RULES], result]]), BOTH));
+    assert.ok(r.code === 0 && body(r.out).includes('**#19** ' + text), text + '\n' + r.out);
+  }
+});
+
+// 270r: 보낸 #20 을 지키려고 #18 에 있던 연차 소멸을 #29 로 또 적어 전체 수가 하나 늘어남
+const LAPSE = { url: LAW_URL('근로기준법', '006000'), basis: '제60조 ⑦ “… 행사하지 아니하면 소멸된다. 다만, 사용자의 귀책사유로 사용하지 못한 경우에는 그러하지 아니하다.”' };
+const LAPSE_18 = E(18, { ...LAPSE, text: '미사용 연차 소멸 = 1년간 행사하지 않으면 소멸(사용자 귀책 사유는 제외)' });
+const LAPSE_WHOLE = '“⑦ 제1항ㆍ제2항 및 제4항에 따른 휴가는 1년간(계속하여 근로한 기간이 1년 미만인 근로자의 제2항에 따른 유급휴가는 최초 1년의 근로가 끝날 때까지의 기간을 말한다) 행사하지 아니하면 소멸된다. 다만, 사용자의 귀책사유로 사용하지 못한 경우에는 그러하지 아니하다.”';
+const lapseDraft = (...rows) => ({ items: [I(1), LAPSE_18, ...rows], research: [{ items: [LAPSE_18, ...rows].map((i) => i.n), opened: [LAPSE.url], result: '제60조를 읽음' }] });
+test('같은 조문의 같은 구절로 같은 사실을 적은 가정은 하나로 합쳐 셈. 한 구절에서 다른 사실을 옮긴 줄은 그대로 둠', () => {
+  const again = E(29, { ...LAPSE, basis: LAPSE_WHOLE, text: '1년간 행사하지 않은 연차는 소멸한다(사용자 귀책 제외)' }), third = E(30, { ...LAPSE, basis: LAPSE_WHOLE, text: '제60조 ①·②·④에 따른 휴가는 1년간 행사하지 않으면 소멸한다' });
+  const merged = P(20, { text: '미사용 연차를 다음 해로 이월할지?', removed: '#29 과 같은 물음' }), file = draftFile(lapseDraft(again, merged, third)), back = run('ask', file);
+  assert.equal(back.code, 1, back.out);
+  assert.match(back.out, /- #29 은\(는\) #18 [^\n]*"removed":"#18 과 같은 내용"/);
+  assert.match(back.out, /- #30 은\(는\) #18 [^\n]*"removed":"#18 과 같은 내용"/, '빠질 줄을 가리키지 않음');
+  const sent = body(untilSent(file).out);
+  assert.equal(sent.split('\n').filter((s) => /^\| \d+ \| [^|]*소멸/.test(s)).length, 1);
+  assert.match(sent, /모호도 0\/2 = /);
+  assert.doesNotMatch(sent, /확인하지 못한 것/, '#29 를 가리키던 #20 도 #18 로 이어짐');
+  const rows = [E(18, { ...LAPSE, text: '연차 15일 기준의 근속 기간 = 1년' }), E(29, { ...LAPSE, text: '연차 15일 기준의 출근율 = 80퍼센트 이상' }), E(30, { ...LAPSE, text: '사용자의 귀책사유로 사용하지 못한 연차는 소멸하지 않는다' }), E(31, { ...LAPSE, text: '사용자의 귀책사유로 사용하지 못한 연차 = 소멸' })];
+  assert.doesNotMatch(run('ask', draftFile({ items: rows, research: lapseDraft(...rows.slice(1)).research })).out, /같은 사실을 적은 가정임/);
+});
+
+test('물음에 답하는 문장이 이미 가정에 있으면 새 가정을 더하게 하지 않고 그 번호를 가리키게 함', () => {
+  const d = lapseDraft(P(20, { text: '미사용 연차의 소멸을 막고 이월할지?', notLaw: '이월은 회사 선택' })), file = draftFile(d);
+  keep(path.dirname(file), LAPSE.url, LAPSES);
+  const out = once(ROOT, 'ask', file).out;
+  assert.match(out, /- #20 받아 둔 조문에 "소멸"[^\n]*이미 #18 "미사용 연차 소멸[^\n]*"removed":"#18 과 같은 물음"/);
+  assert.doesNotMatch(out, /<이 문장이 정하는 것 하나>/);
+  const sent = resend(file, lapseDraft(P(20, { text: d.items[2].text, notLaw: d.items[2].notLaw, removed: '#18 과 같은 물음' })));
+  assert.equal(sent.code, 0, sent.out);
+  assert.match(body(sent.out), /모호도 0\/2 = /);
+});
+
+// 270r: 사용자의 답으로 더한 일곱 줄의 물음 칸이 "사용자 답변 항목 #22" 로 나감
+test('사용자의 답으로 더한 줄의 자리 글은 정한 내용에서 뽑은 물음으로 바꿔 내고, 정한 것도 없으면 돌려보냄', () => {
+  const say = (n, decided) => P(n, { text: '사용자 답변 항목 #' + n, decided, how: '사용자 답변' });
+  const file = draftFile(draft(E(1), say(2, '지원 기기 = PC 와 휴대폰 모두(반응형 화면)'), say(3, '시간 단위 휴가 없음'), say(4, '증빙 파일 첨부는 병가만 받음'))), sent = body(run('ask', file).out);
+  for (const line of ['| 2 | 지원 기기 | 지원 기기 = PC', '| 3 | 시간 단위 휴가 | 시간 단위 휴가 없음 |', '| 4 | 증빙 파일 첨부는 병가만 받음 |']) assert.ok(sent.includes(line), line + '\n' + sent);
+  assert.doesNotMatch(sent, /답변 항목/);
+  refused(draft(E(1), P(2, { text: '사용자 답변 항목 #2' })), /- #2 text "사용자 답변 항목 #2" 은\(는\) 무엇에 관한 것인지 말하지 않음/);
+  assert.match(passes(draft(E(1), P(2, { text: '답변 알림을 항목마다 보낼까?' }))), /답변 알림을 항목마다/);
+});
+
+// 270r: 사용자가 반차를 정한 뒤에도 "1일 단위" 의 근거가 "요청에 반차 언급 없음" 으로 나감
+test('말이 없었다는 근거의 것을 사용자가 그 뒤에 말했으면 알리고, 끝까지 고치지 않으면 그 문장 대신 사용자의 말을 적음', () => {
+  const unit = (basis) => ({ ...draft(E(1), I(3, { text: '연차 신청 단위 = 1일 단위', basis }), P(11, { text: '반차 신청을 받는가?', decided: '반차 신청 가능', how: '사용자 답변' })), replies: ['반차는 있어.'], heard: [{ said: '반차는 있어', items: [11] }] });
+  const file = draftFile(unit('요청에 반차 언급 없음. 기본값으로 가정'));
+  assert.match(run('ask', file).out, /- #3 근거 "요청에 반차 언급 없음\." 은\(는\) 사용자가 "반차는 있어" 라고 답하기 전의 말임/);
+  const sent = body(untilSent(file).out);
+  assert.match(sent, /^\| 3 \| [^\n]*기본값으로 가정\. 사용자의 말: "반차는 있어"/m);
+  assert.doesNotMatch(sent, /반차 언급 없음/);
+  for (const basis of ['요청에 시간 단위 언급 없음. 기본값으로 가정', 'Workday 문서는 반차 여부는 말하지 않음. 이쪽 추론']) assert.ok(passes(unit(basis)).includes(basis), basis);
+});
