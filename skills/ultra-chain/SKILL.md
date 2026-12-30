@@ -104,7 +104,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 | 6 합의 검증 | `Skill("banker:ralph-qa")` | `$banker-ralph-qa`(플러그인 길 `$banker:ralph-qa`) |
 | 7 시각 판정 에이전트 | 판정자 `<agents>` 명. `Plan` 유형, `model` 없이 | 판정자 `<agents>` 명. `spawn_agent`, 역할과 `model` 없이 |
 | 질문 | `AskUserQuestion` | `request_user_input`. 없으면 번호 붙인 평문 선택지 |
-| 하위 에이전트 기다리기 | 한 메시지에서 모두 `run_in_background: false` 로 띄움(그 인자가 없으면 뺌). 답이 도구 결과로 와서 턴이 끝나지 않음. 백그라운드로 떴을 때만 끝났다는 알림을 받아 이어 감 | 띄운 턴에서 `wait_agent` 를 `timeout_ms` 3600000 으로 부름. 하나만 소식이 와도, 시간이 다 돼도 돌아오므로 모두 끝날 때까지 다시 부름. 끝나도 세션을 다시 부르지 않으므로 그 전에 턴을 끝내지 않음 |
+| 하위 에이전트 기다리기 | 한 메시지에서 모두 `run_in_background: false` 로 띄움(그 인자가 없으면 뺌). 답이 도구 결과로 와서 턴이 끝나지 않음. 백그라운드로 떴을 때만 끝났다는 알림을 받아 이어 감 | 띄운 턴에서 `wait_agent` 로 기다림. `wait_agent` 는 답(FINAL_ANSWER)을 아직 받지 못한 에이전트가 있을 때만 부름. 모두 받았으면 부르지 않음. `timeout_ms` 는 600000. 하나만 소식이 와도, 시간이 다 돼도 돌아오며, 답이 남은 에이전트가 있을 때만 다시 부름. 끝난 에이전트에 더 시킬 때는 `followup_task`. `send_message` 는 끝난 에이전트를 다시 움직이지 않음. `followup_task` 가 없는 판이면 새로 띄움. 끝나도 세션을 다시 부르지 않으므로 답을 모두 받기 전에 턴을 끝내지 않음 |
 | 오래 도는 명령 | Bash `run_in_background`(끝나면 알림이 옴), 멈출 때 `TaskStop` | `exec_command` 를 `tty: true` 로 띄우고 같은 턴에서 끝날 때까지 `write_stdin` 으로 출력을 받음(끝나도 알림이 오지 않음). 멈출 때 그 세션에 `write_stdin` 으로 Ctrl-C(`\u0003`). `tty` 없이 띄운 작업은 PID 로 멈춤 |
 | 켜진 모드 확인과 끄기 | `state_list_active`, `/oh-my-claudecode:cancel`. 상태 도구의 `session_id` 는 `$CLAUDE_CODE_SESSION_ID` 의 값(실행 번호가 아님) | `omx state list-active --json`, `$cancel` |
 | 이어 하기 메모 | OMC 작업 노트에 덧붙이기(`notepad_write_working`). 우선 노트는 통째로 바뀌므로 쓰지 않음 | `.omx/notepad.md` 에 한 줄 덧붙이기 |
@@ -503,9 +503,9 @@ ralph-qa 의 검토자는 시험을 직접 돌리지 않는다. 이 머신의 �
 3. 시각 판정: 구현에 관여하지 않은 새 판정자 `judge#1`..`judge#<agents>` 에게 맡긴다(런타임 대응 표, 5단계 5와 같은 방법). 지시 앞머리에 파일 쓰기 금지를 적는다. Codex 는 PNG 를 `view_image` 로 연다.
    - 비용 완화: 판정자 한 명에게 그 회차의 모든 보기를 한 번에 준다. 회차마다 에이전트는 `<agents>` 개이고, 보기 수만큼 늘지 않는다.
    - 입력: 보기마다 목업 PNG 와 실제 PNG, 그 보기의 수용 기준
-   - 출력: 판정자마다, 보기마다 JSON 한 줄. `{"name", "score": 0~100, "verdict": "pass|revise|fail", "differences": [...]}`
+   - 출력: 판정자마다, 보기마다 JSON 한 줄. `{"name": "<보기 이름>", "score": 0~100, "verdict": "pass|revise|fail", "differences": [...]}`. 지시에 `name` 은 판정자 번호가 아니라 보기 이름이라고 적고, 보기 이름을 그대로 넣어 준다
    - 판정은 점수로 한다. 90점 이상이 통과다. `verdict` 와 점수가 어긋나면 점수를 따른다. 다만 아래의 잘림 때문에 낸 `revise` 는 점수와 관계없이 `revise` 다.
-   - 합치기는 전원 승인이다. 모든 판정자가 90점 이상이면 그 보기는 `pass` 이고, `score` 는 판정자 점수의 최솟값이다. 잘림 `revise` 가 하나라도 있으면 아래 잘림 규칙을 따른다. 응답 꼴이 어긋난 판정자는 `unverified` 이고 그 보기는 통과가 아니다.
+   - 합치기는 전원 승인이다. 모든 판정자가 90점 이상이면 그 보기는 `pass` 이고, `score` 는 판정자 점수의 최솟값이다. 잘림 `revise` 가 하나라도 있으면 아래 잘림 규칙을 따른다. `name` 만 틀리고 점수와 판정이 온전한 답은 어느 보기의 것인지 분명하면(보기가 하나이거나, 이름이 맞는 줄을 빼고 줄과 보기가 하나씩 남음) 다시 시키지 않고 그 보기의 답으로 받는다. 점수나 판정은 지어 채우지 않는다. 그 밖에 응답 꼴이 어긋난 판정자는 `unverified` 이고 그 보기는 통과가 아니다.
    - 판정자마다 `visual` 의 `judges` 에 `{id, score, verdict}` 를 남긴다. `verdict` 는 점수 규칙을 적용한 뒤의 판정이다. 기록 스크립트가 `pass` 인 보기의 판정자 수, id, 점수, 최솟값을 검사한다.
    - 판정자를 띄울 수 없으면 보기마다 `verdict: "unverified"` 와 사유를 적고 `checklist` 에 넣는다. 통과로 적지 않는다.
    - 판정자 지시에 "잘려서 보이지 않는 수용 기준이 있으면 점수와 관계없이 `revise` 로 하고 `differences` 에 무엇이 잘렸는지 적는다" 를 넣는다. 그런 보기는 `--full` 로 한 번 다시 찍어 다시 판정받는다. 이미 `--full` 로 찍었으면 다시 찍지 않고 바로 아래처럼 미검증으로 적는다. 다시 찍어도 잘리면 `visual` 에 `verdict: "unverified"` 로 적고 `checklist` 에 넣는다. 보이지 않는 것을 통과로 적지 않는다. 잘림만으로 낸 `revise` 는 아래 4의 결함 순환에 넣지 않고, 보이는 부분에 결함이 따로 있으면 그 몫은 4로 보낸다.

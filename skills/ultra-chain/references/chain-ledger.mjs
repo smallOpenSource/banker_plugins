@@ -1052,7 +1052,9 @@ function visualNow(c) {
   const since = Date.parse(c.mine[0]?.t ?? 0);
   if (!views.every((v) => ["mock", "actual"].every((k) => takenSince(join(c.dir, "visual", `${k}-${v}.png`), since)))) return `${differs}${pictureNow(c, since)}`;
   return `${differs}구현에 관여하지 않은 새 판정자 ${c.agents}명(${seatIds("judge", c.agents).join(", ")})을 띄움. 저마다 모든 보기를 한 번에 봄: ${views.map((v) => `${v}(${run}/visual/mock-${v}.png, ${run}/visual/actual-${v}.png)`).join(", ")}. `
-    + "지시에는 파일을 쓰지 말 것, 보기마다의 수용 기준(02-spec.md), 7단계 3의 출력 꼴과 잘림 규칙을 넣음. "
+    + "지시에는 파일을 쓰지 말 것, 보기마다의 수용 기준(02-spec.md), 7단계 3의 잘림 규칙과 이 출력 꼴을 넣음: "
+    + `보기마다 JSON 한 줄, name 은 판정자 번호가 아니라 보기 이름 그대로. ${views.map((v) => `{"name": ${JSON.stringify(v)}, "score": <0~100>, "verdict": "<pass|revise|fail>", "differences": []}`).join(" ")}. `
+    + "name 만 틀리고 점수와 판정이 온전한 답은 어느 보기인지 분명하면 다시 시키지 않고 받음(점수나 판정을 지어 채우지 않음). "
     + `답을 모아 ${run}/.event.json 에 {"visual": [${viewRecord(views[0], { score: "<최솟값>", verdict: "<pass|revise|fail>", judges: [{ id: "judge#1", score: "<점수>", verdict: "<판정>" }] })}]} 꼴로 보기마다 적고(점수는 숫자, judges 는 ${c.agents}명 모두) `
     + `${ledgerCommand(c.dir, "visual", "note")} --file "${run}/.event.json"\` 로 기록함. 판정자를 띄울 수 없으면 verdict 를 "unverified" 로, note 에 까닭을 적음`;
 }
