@@ -87,7 +87,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | `font --dir <V>` | `video-gen` 의 Noto Sans KR(굵기 400)을 `<V>/fonts` 에 풂 |
 | `approve --dir <V> --gate story\|pictures\|music --shown <파일>...` | 관문에서 보인 파일의 sha256 과 답을 남김. `--answer '<사용자의 말>'` 이나 `--unasked '<묻지 않은 까닭>'` 가운데 하나를 꼭 줌 |
 | `check --dir <V> <영상>` | 새 폴더에서 `review.py` 를 정해진 옵션으로 돌리고, 승인한 크기, 길이, 초당 장 수, 검은 화면, 멈춘 화면을 봄 |
-| `report --dir <V> <영상> --verdict '<마지막 줄>'` | 지금 영상이 검사한 것과 같을 때만 보고 글을 냄. 영상을 빼면 정식 렌더 전에 멈춘 보고 |
+| `report --dir <V> <영상> --verdict '<마지막 줄>'` | 지금 영상이 검사한 것과 같을 때만 보고 글을 냄. 영상을 빼면 정식 렌더 전에 멈춘 보고. 에이전트를 띄울 수 없으면 `--verdict` 대신 `--no-agent '<까닭>'` |
 
 | 종료 코드 | 뜻 | 다음 행동 |
 |---|---|---|
@@ -123,7 +123,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    - **관문 3**: `approve --gate music --shown <음원>`, 소리 없이 가면 `--silent`. 박자가 장면 길이를 바꾸면 `edit.json` 을 고치고, 문구나 길이가 바뀌었으면 관문 1 을 다시 받는다.
 5. **정식 렌더**. 짧은 조각을 먼저 뽑아 `review.py <조각> --color-only` 로 색을 본다. 그 뒤 `stage.render` 를 `cache` 와 함께 백그라운드로 돌린다. 끊겨도 다시 부르면 이어 간다. 소리는 `stage.finish` 로 합친다. 두 함수는 tools.md 의 "Render and mix" 에 있다.
 6. **검사**. `check` 를 돌린다. 흠은 영상을 고쳐 새 이름으로 렌더하고 다시 검사한다. 일부러 둔 멈춤이나 단색은 그 자리를 열어 본 뒤 `<V>/answers.json` 에 까닭을 적는다. 흠이 네 번 이어지면 고치기를 멈추고 `report` 의 `미완료` 글로 알린다.
-7. **독립 확인**. `check` 가 종료 0 이면 묻지 않고 확인하는 에이전트를 새로 띄운다. 넘기는 글은 이 한 줄이다: `<check 가 말한 verify.md 의 절대 경로> 를 읽고 그대로 확인한 뒤, 거기 적힌 꼴의 마지막 줄로 끝낼 것.` 이 대화의 말과 확인 번호를 넘기지 않는다. 에이전트를 띄울 수 없으면 판정 없이 `report` 를 부르고, 나온 `미완료` 글로 알린다.
+7. **독립 확인**. `check` 가 종료 0 이면 묻지 않고 확인하는 에이전트를 새로 띄운다. 넘기는 글은 이 한 줄이다: `<check 가 말한 verify.md 의 절대 경로> 를 읽고 그대로 확인한 뒤, 거기 적힌 꼴의 마지막 줄로 끝낼 것.` 이 대화의 말과 확인 번호를 넘기지 않는다. 에이전트를 띄우는 도구가 없거나 띄우기가 실패한 때만 `report --dir <V> <영상> --no-agent '<까닭>'` 을 부르고, 바로 나오는 `미완료` 글로 알린다. 까닭과 "독립 검토 없음" 이 그 글에 실린다. 띄울 수 있으면 쓰지 않는다.
 8. **보고**. 받은 마지막 줄을 고치지 않고 `report` 에 준다. `지금 할 일` 이 나오면 그것을 하고, `[보낼 글]` 이 나오면 두 표지 사이를 그대로 마지막 답으로 옮긴다. 다시 만드는 명령 한 줄과 표기할 음원 목록(`sound.py credits music`, `sound.py credits fx`)을 뒤에 붙인다.
 
 ### 물을 수 없는 실행
