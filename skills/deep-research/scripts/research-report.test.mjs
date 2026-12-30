@@ -10,6 +10,7 @@ import { gzipSync } from "node:zlib";
 import { brokenAt, countWait } from "./dead-end.mjs";
 import { isOpened, leftOut, placesIn, seenByVoters } from "./left-out.mjs";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
+import { isSameClaim } from "./refuted-before.mjs";
 import { enclosing, isCode } from "./source-code.mjs";
 import { parseVotes, render, renderOffline, reviewClaims, reviewFinish, reviewOffline } from "./research-report.mjs";
 
@@ -1440,6 +1441,108 @@ test("소스 코드인 주소만 소스로 보고, 문서만 단 주장의 글�
     assert.match(s.check().out, ALL_ASKED);
     assert.doesNotMatch(readFileSync(join(s.round(), "ask-1.md"), "utf8"), /소스 코드인|문서와 소스|소스의 원문/);
   });
+});
+
+// ---------- 앞 검증에서 반증된 주장 ----------
+
+// 2026-12-30 macOS 세션(267mx)의 글. 1:2 로 반증된 C-1 을 research.json 째 지우고 같은 번호에 좁힌 주장을 적어 3:0 을 받자, 보고서가 "없음. 반증돼 떨어진 주장이 없음" 이라고 함
+const ONLY_WHEN = "Windows에서 `fs.rmSync()`는 삭제 중 EBUSY, EMFILE, ENFILE, ENOTEMPTY 또는 EPERM 오류가 나면 재시도할 수 있지만, 재귀 옵션이 true일 때만 재시도하며 기본 재시도 횟수는 0이다.";
+const NARROWED = "`fs.rmSync()`는 기본 설정에서 재시도하지 않는다(`maxRetries` 기본값은 0).";
+const BACKOFF = "Windows에서 `fs.rmSync()` 재시도는 오류가 계속되면 `retryDelay`에 따라 매 회 선형으로 늘어나는 시간 동안 대기한 뒤 다시 삭제를 시도한다.";
+const WHY_2 = "재귀가 false인 파일 삭제도 양수 maxRetries를 지정하면 재시도할 수 있습니다. 주장과 소스: 다름", WHY_3 = "재시도는 재귀 옵션이 true일 때만 일어난다는 주장은 틀리다. 주장과 소스: 다름";
+const NO_DROPS = "\n## 폐기된 주장\n없음. 반증돼 떨어진 주장이 없음\n", ASKED_IT = "Node.js 의 rmSync 가 Windows 에서 잠긴 파일을 다시 시도하는지";
+const kept3 = (id) => [1, 2, 3].map(() => `${id} | 유지 | 봄 | ${FS}`), refuted12 = (id) => [`${id} | 유지 | 문서에 있음 | ${FS}`, `${id} | 반증 | ${WHY_2} | ${NODE_FILE}`, `${id} | 반증 | ${WHY_3} | ${NODE_FILE}`];
+// 주장을 적어 검증을 청하고 표를 넣는다. claims 는 { 번호: 글 }, votes 는 새로 물은 주장마다 검증자 셋의 줄
+function askRound(s, claims, votes, { question = ASKED_IT, quote = "Default: 0." } = {}) {
+  const had = readdirSync(s.dir), ids = Object.keys(claims);
+  keep(s.dir, FS, FS_TEXT); keep(s.dir, NODE_FILE, RM_SYNC);
+  s.put("research.json", { question, answer: [ids[0]], unverified: [], claims: ids.map((id) => ({ id, claim: claims[id], sources: [{ url: FS, quote }, { url: NODE_FILE, quote: "while (maxRetries >= 0)" }] })), pages: [FS, NODE_FILE].map((url) => ({ url, primary: true, read: true })) });
+  assert.match(s.check().out, ALL_ASKED);
+  const at = join(s.dir, readdirSync(s.dir).find((n) => n.startsWith("verify-") && !had.includes(n)));
+  for (const n of [1, 2, 3]) if (votes[0][n - 1]) writeFileSync(join(at, `vote-${n}.md`), votes.map((v) => v[n - 1]).join("\n"));
+  return at;
+}
+// 마무리까지 하고 "폐기된 주장" 절을 돌려준다
+function dropsAfter(s, ids, check = s.check) {
+  s.put("finish.json", { ...finish22(ids), missed: ["옛 판의 동작"] });
+  const { status, out } = check();
+  assert.equal(status, 0, out);
+  return /\n## 폐기된 주장\n[^]*?\n(?=\n## )/.exec(out)[0];
+}
+
+test("반증된 주장을 지우고 같은 번호에 좁힌 주장을 적어도, 앞의 글과 표가 폐기된 주장에 실림", () => session((s) => {
+  askRound(s, { "C-1": ONLY_WHEN, "C-2": BACKOFF }, [refuted12("C-1"), kept3("C-2")]);
+  assert.match(s.check().out, /- C-1 1:2 폐기\n/);
+  rmSync(s.file);
+  askRound(s, { "C-1": NARROWED, "C-2": BACKOFF }, [kept3("C-1")]);
+  const drops = dropsAfter(s, ["C-1", "C-2"]);
+  assert.ok(drops.includes(`\n| C-1(고치기 전) | ${ONLY_WHEN} | 1:2 | ${WHY_2} / ${WHY_3} | ${FS}, ${NODE_FILE} |\n`), drops);
+  assert.match(drops, /\n- "고치기 전" 은 앞 검증에서 반증된 글임\. 이 세션이 그 번호의 글을 고쳐 다시 물었고, 지금 글의 표는 따로 셈\n/);
+  assert.doesNotMatch(drops, /없음\.|C-2|목록에서 빠짐|세지 못함/);
+}));
+
+test("반증된 주장을 목록에서 빼기만 해도 실리고, 그대로 두면 한 번만 실림", () => {
+  session((s) => {
+    askRound(s, { "C-1": BACKOFF, "C-2": ONLY_WHEN }, [kept3("C-1"), refuted12("C-2")]);
+    const still = dropsAfter(s, ["C-1"]);
+    assert.ok(still.includes("\n| C-2 | ") && !/고치기 전|목록에서 빠짐|\n- /.test(still), still);
+    const d = JSON.parse(readFileSync(s.file, "utf8"));
+    s.put("research.json", { ...d, claims: d.claims.slice(0, 1) });
+    const drops = dropsAfter(s, ["C-1"]);
+    assert.ok(drops.includes(`\n| C-2(목록에서 빠짐) | ${ONLY_WHEN} | 1:2 | `) && !drops.includes("고치기 전"), drops);
+  });
+});
+
+test("띄어쓰기나 어미, 근거만 바꿔 다시 물은 같은 주장은 폐기라 하지 않고, 앞에서 반증됐던 것을 적음", () => {
+  for (const [again, quote] of [[ONLY_WHEN.replace("true일 때만", "true일때만"), "Default: 0."], [ONLY_WHEN.replace("재시도하며", "재시도하고"), "Default: 0."], [ONLY_WHEN, "This option is ignored if the recursive"]]) session((s) => {
+    askRound(s, { "C-1": ONLY_WHEN }, [refuted12("C-1")]);
+    askRound(s, { "C-1": again }, [kept3("C-1")], { quote });
+    const drops = dropsAfter(s, ["C-1"]);
+    assert.ok(drops.startsWith(`\n## 폐기된 주장\n- C-1 은 앞 검증에서 1:2 로 반증됐으나, `) && drops.includes(`폐기로 세지 않음. 다시 물은 표는 3:0 임. 앞에서 반증한 까닭: ${WHY_2} / ${WHY_3}\n`), drops);
+  });
+});
+
+test("반증이 아닌 것으로 떨어진 앞의 주장은 폐기로 싣지 않음. 다른 질문의 것은 수만 적음", () => {
+  const unsure = (id) => [`${id} | 유지 | 봄 | ${FS}`, `${id} | 확인 못함 | 본문이 잘림 | 없음`, `${id} | 확인 못함 | 본문이 잘림 | 없음`];
+  for (const votes of [unsure("C-1"), [`C-1 | 반증 | ${WHY_2} | ${NODE_FILE}`], []]) session((s) => {
+    askRound(s, { "C-1": ONLY_WHEN }, [votes]);
+    askRound(s, { "C-1": NARROWED }, [kept3("C-1")]);
+    assert.equal(dropsAfter(s, ["C-1"]), NO_DROPS);
+  });
+  session((s) => {
+    askRound(s, { "C-1": ONLY_WHEN }, [refuted12("C-1")], { question: "Node.js 의 rmSync 옵션" });
+    askRound(s, { "C-1": NARROWED }, [kept3("C-1")]);
+    assert.equal(dropsAfter(s, ["C-1"]), "\n## 폐기된 주장\n- 질문을 고치기 전의 검증에서 반증된 주장이 1개 있음. 지금 질문의 것이 아니라 폐기로 세지 않음\n");
+  });
+});
+
+test("앞 검증의 기록을 지웠으면 반증된 주장이 없다고 하지 않음. 적어 둔 것까지 지워도 세션 기록으로 앎. 두 런타임 모두", () => {
+  const LOST = "\n## 폐기된 주장\n- 앞서 청한 검증 1번의 기록이 남아 있지 않음. 그때 반증된 주장이 있었는지는 세지 못함\n", gone = (at) => rmSync(at, { recursive: true });
+  const twice = (s, drop) => { const at = askRound(s, { "C-1": ONLY_WHEN }, [refuted12("C-1")]); s.check(); drop(at); askRound(s, { "C-1": NARROWED }, [kept3("C-1")]); return at; };
+  session((s) => { twice(s, gone); assert.equal(dropsAfter(s, ["C-1"]), LOST); });
+  session((s) => { twice(s, (at) => [1, 2, 3].forEach((n) => rmSync(join(at, `vote-${n}.md`)))); assert.equal(dropsAfter(s, ["C-1"]), LOST); });
+  for (const runtime of ["claude", "codex"]) for (const sep of ["/", "\\"]) session((s) => {
+    const at = twice(s, (dir) => { gone(dir); rmSync(join(s.dir, "open-asked.json")); }), said = `검증자 1: "${dirname(at)}${sep}${at.slice(-15)}${sep}ask-1.md 를 끝까지 읽고 적힌 대로 한다."`;
+    assert.equal(dropsAfter(s, ["C-1"], () => toldBy(s, runtime, said)), LOST);
+  });
+});
+// 도구가 said 를 낸 세션 기록을 두고 check 를 돌린다
+function toldBy({ dir, file }, runtime, said) {
+  const codex = runtime === "codex", at = codex ? join(dir, "home", "sessions", "2026", "12", "30") : join(dir, "home", "projects", "p");
+  mkdirSync(at, { recursive: true });
+  const rows = codex ? [{ payload: { type: "function_call", name: "exec_command", call_id: "c1", arguments: "{}" } }, { payload: { type: "function_call_output", call_id: "c1", output: said } }] : [{ message: { content: [{ type: "tool_use", id: "c1", name: "Bash", input: { command: "node" } }] } }, { message: { content: [{ type: "tool_result", tool_use_id: "c1", content: said }] } }];
+  writeFileSync(join(at, codex ? "rollout-x-t-1.jsonl" : "s-1.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n"));
+  const own = codex ? { CODEX_HOME: join(dir, "home"), CODEX_THREAD_ID: "t-1" } : { CLAUDE_CONFIG_DIR: join(dir, "home"), CLAUDE_CODE_SESSION_ID: "s-1" };
+  const r = spawnSync(process.execPath, [script, "check", file], { encoding: "utf8", env: { ...process.env, ...own } });
+  return { status: r.status, out: r.stdout + r.stderr };
+}
+
+test("같은 주장인가: 띄어쓰기, 꾸밈, 조사와 어미만 다르면 같고, 뜻을 바꾸는 말이나 숫자, 다른 낱말이면 다름", () => {
+  for (const [a, b] of [["`fs.rmSync()`는 다시 시도한다.", "fs.rmSync 는 다시 시도한다"], ["옵션이 있으면 재시도한다", "옵션을 있으면 재시도하며"]]) assert.ok(isSameClaim(a, b), `${a} / ${b}`);
+  for (const [a, b] of [
+    [ONLY_WHEN, NARROWED], ["recursive 옵션이 있으면 재시도한다", "recursive 옵션만 있으면 재시도한다"], ["재시도한다", "재시도하지 않는다"], ["항상 재시도한다", "가끔 재시도한다"],
+    ["기본값은 0 이다", "기본값은 1 이다"], ["1.5초 기다린다", "15초 기다린다"], ["기본값은 1 이다", "기본값은 -1 이다"], ["Node 24.17.0 에서 실패함", "Node 24.18.0 에서 실패함"], ["maxRetries 가 쓰인다", "maxRetry 가 쓰인다"],
+  ]) assert.ok(!isSameClaim(a, b), `${a} / ${b}`);
 });
 
 test("SKILL.md 의 예 둘은 검사를 지나고, 적은 절 이름이 보고서와 같음", () => {
