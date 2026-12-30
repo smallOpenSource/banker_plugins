@@ -44,7 +44,9 @@ const inside = (p, { temps, given }) => temps.some((t) => isUnder(p, t)) || give
 function safeTarget(raw, { shell, home, spots }) {
   const bareWord = raw.replace(/["']/g, ''), tilde = shell !== 'cmd' && /^~\//.test(raw);
   const p = tilde ? full(bareWord, home) : bareWord, glob = /[/\\][^/\\]*\*[^/\\]*$/.exec(p), base = glob ? p.slice(0, glob.index) : p;
-  if (!absolute(base) || /[$`%*?[\]{}!,^\n]/.test(base) || shell === 'bash' && base.includes('\\') || /(?:^|[/\\])\.\.(?:[/\\]|$)/.test(base)) return false;
+  // 역슬래시와 .. 는 적힌 글에서 봄. ~ 를 풀면 Windows 의 홈에는 역슬래시가 들고 .. 는 사라짐
+  if (shell === 'bash' && bareWord.includes('\\') || /(?:^|[/\\])\.\.(?:[/\\]|$)/.test(bareWord)) return false;
+  if (!absolute(base) || /[$`%*?[\]{}!,^\n]/.test(base)) return false;
   return inside(settled(base), spots);
 }
 
