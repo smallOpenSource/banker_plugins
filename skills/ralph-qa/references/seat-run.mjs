@@ -42,8 +42,9 @@ import { POLICY, cleanSeat, policyIntact, strayEnvFiles, sweepBase } from "./gem
 import { scan } from "./payload-scan.mjs";
 import { MAX_BYTES, Stop, buildPayload, checkPayload, gitAt, markerCount, readRun, splitPayload, topLevel, untracked } from "./seat-payload.mjs";
 import { verdictLines } from "./seat-answers.mjs";
+import { isPlan } from "./seat-seen.mjs";
 import { nextStep, nothing, report as reportHead, untold } from "./seat-report.mjs";
-import { VERDICTS_KIND, commandLine, dropRound, forgotten, leftOut, notRecorded, numberOf, priorOf, recordCommand, unjudged, verdicts } from "./seat-verdicts.mjs";
+import { VERDICTS_KIND, commandLine, dropRound, forgotten, leftOut, notRecorded, numberOf, priorOf, recordCommand, repeatable, unjudged, verdicts } from "./seat-verdicts.mjs";
 import { cmdLine, runLimited, stopAll, which } from "./seat-spawn.mjs";
 import { CLI_DEFAULT, probe as localProbe, safeModel } from "./verifier-probe.mjs";
 import { removeFile, removeTree } from "./remove-tree.mjs";
@@ -172,7 +173,7 @@ function repoHere(ctx, d) {
 // with no seat. The id is the folder's own random part, new in every round.
 function afterInit(ctx, d) {
   const command = commandLine("prepare", [["dir", d], ["repo", repoHere(ctx, d) || "<저장소>"], ["base", "auto"], ["id", basename(d).split(".")[1]], ["no-gates", "<까닭>"]], ctx.platform);
-  return [`부른 스킬이 short.md 를 만드는 명령을 주었으면 그 명령으로 만들고 손으로 쓰지 않는다. 아니면 지금 ${join(d, "short.md")} 에 '사용자 요청:' 으로 시작해 요청 문장을 그대로 쓰고, 그 아래 '수용 기준:' 줄 하나와 기준을 쓴다. ${join(d, "spec.md")} 에는 변경에 속한 새 파일을 'new <파일>' 줄로 쓴다(없으면 빈 파일). 그 뒤 아래 prepare 를 부르고 그 출력의 next 대로 좌석을 띄운다. 변경이 작거나 결함을 이미 찾았어도 좌석을 띄운다. `
+  return [`부른 스킬이 short.md 를 만드는 명령을 주었으면 그 명령으로 만들고 손으로 쓰지 않는다. 아니면 지금 ${join(d, "short.md")} 에 '사용자 요청:' 으로 시작해 요청 문장을 그대로 쓰고, 그 아래 '수용 기준:' 줄 하나와 기준을 쓴다. ${join(d, "spec.md")} 에는 변경에 속한 새 파일을 'new <파일>' 줄로 쓴다(없으면 빈 파일). 구현 전의 계획이나 문서를 검토하면 diff 가 없으니 검토할 파일을 'review <경로>' 줄로 쓴다(저자가 쓴 계획이어도 된다. 부른 스킬의 명령이 spec.md 도 썼으면 그대로 둔다). 그 뒤 아래 prepare 를 부르고 그 출력의 next 대로 좌석을 띄운다. 변경이 작거나 결함을 이미 찾았어도 좌석을 띄운다. `
     + "둘째 반복부터는 아래 대신 앞 verdicts 출력의 next 에 있는 prepare 명령(--verdicts 가 든 것)을 이 --dir 와 --id 로 부른다. --gates 로 돌면 --no-gates 를 빼고, 이미 커밋한 작업이면 --base 를 작업 전 커밋으로 바꾸고, 받은 --agents, --lens, --author-file, --adversarial 을 더한다", command];
 }
 
@@ -234,7 +235,52 @@ function verdict(result) {
   return [{ ...result, ok: true }, 0];
 }
 
+// The plans in the folders where the skills keep them, the newest first.
+function plansIn(top) {
+  const under = (dir, names) => names.map((n) => join(top, dir, n)).filter((p) => p.endsWith(".md") && isFile(p));
+  const found = [".omc", ".omx"].flatMap((t) => [...under(join(t, "plans"), listDir(join(top, t, "plans"))),
+    ...under(join(t, "ultra-chain"), listDir(join(top, t, "ultra-chain")).map((n) => join(n, "03-plan.md")))]);
+  return found.sort((x, y) => lstatOr(y).mtimeMs - lstatOr(x).mtimeMs).slice(0, 5);
+}
+
+// The same prepare again, `authors` in place of its --author-file values.
+function sameAgain(o, authors, slash, ctx) {
+  const why = o["no-gates"] === undefined || repeatable(o["no-gates"], ctx.platform) ? o["no-gates"] : "<까닭>";
+  return commandLine("prepare", [["dir", o.dir], ["repo", o.repo], ["base", o.base], ["id", o.id], ["no-gates", why], ...authors.map((p) => ["author-file", slash(p)]),
+    ["lens", o.lens], ["agents", o.agents], ["verdicts", o.verdicts]], ctx.platform) + (o.adversarial ? " --adversarial" : "");
+}
+
+// What to do after a stop for an empty diff. One run gave its plan with --author-file alone, read here that a `review` line
+// was needed and elsewhere that the author's text may not be one, never tried it, and ended the chain with no seat. One line is
+// named as the one to write only where the round judges a plan (--lens plan) and one file is it: after a build an empty diff is
+// mostly work already committed, and a plan judged in its place would be a verdict on the wrong thing.
+function noDiffNext(o, ctx, d) {
+  const { top } = topLevel(o.repo, ctx.env, d);
+  const slash = (p) => (ctx.platform === "win32" ? p.replace(/\\/g, "/") : p);
+  const given = (o["author-file"] || []).map((p) => resolve(top, fromMsys(p, ctx.platform)));
+  const files = given.filter(isFile), plans = files.filter(isPlan), spec = join(d, "spec.md");
+  const line = (p) => `review ${slash(p)}`;
+  if (o.lens === "plan" && plans.length === 1) {
+    return [`${spec} 에 바로 아래 줄 하나를 그대로 더하고, 그 아래 prepare 를 그대로 다시 부른다. 계획 검토에서는 계획이 검토 대상이라 저자가 쓴 계획이어도 되고, 이 줄로는 author-text 로 멈추지 않는다. diff 가 없는 것은 멈출 까닭이 아니다`,
+      line(plans[0]), sameAgain(o, given.filter((p) => p !== plans[0]), slash, ctx)];
+  }
+  const choices = plans.length ? plans : files.length || o.lens !== "plan" ? files : plansIn(top);
+  const pick = choices.length ? "검토할 파일이 어느 것인지 실행기는 모른다. 아래 review 줄에서 검토할 것만 골라" : "검토할 파일을 'review <경로>' 줄로";
+  const first = o.lens === "plan" ? "" : "이미 커밋한 작업이면 아래 prepare 의 --base 를 작업 전 커밋으로 바꿔 부르고, 새 파일이 변경이면 spec.md 에 'new <파일>' 줄을 쓴다. 구현한 코드를 검토하는 회차면 계획을 대신 검토하지 않는다. 구현 전의 계획이나 문서를 검토하는 회차면 ";
+  return [`${first}${pick} ${spec} 에 더하고(저자가 쓴 계획이어도 된다) 아래 prepare 를 다시 부른다`, ...choices.map(line), sameAgain(o, given, slash, ctx)];
+}
+
 function prepare(o, ctx) {
+  try {
+    return prepared(o, ctx);
+  } catch (e) {
+    if (!(e instanceof RunStop) || e.code !== "no-diff") throw e;
+    const { d } = runPair(o.dir, ctx);
+    return [{ ok: false, dir: d, stop: e.code, message: `${named(e.message)}. next 대로 이어 한다`, detail: e.detail, next: noDiffNext(o, ctx, d) }, 3, d];
+  }
+}
+
+function prepared(o, ctx) {
   const { d } = runPair(o.dir, ctx);
   const unseen = forgotten(d, o.verdicts, () => topLevel(o.repo, ctx.env, d).top, ctx);
   if (unseen) return unseen;

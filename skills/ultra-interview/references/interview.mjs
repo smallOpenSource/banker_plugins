@@ -210,8 +210,18 @@ function readFirst(file) {
 const isP = (i) => i.kind === 'P';
 const isOpen = (i) => isP(i) && !filled(i.how);
 
+// "사용자 답변 항목 #22" 처럼 무엇을 묻는지 말하지 않는 글. 사용자의 답으로 더한 일곱 줄의 물음 칸이 이렇게 나간 세션이 있음(270r)
+const isBlankName = (s) => filled(s) && !s.replace(/사용자|추가|새로운|새|답변|대답|답|항목|번호|물음|질문|에서|나온|user|answer|reply|question|item|[의한온\s\d#.,:?()_-]/gi, '');
+// 정한 내용이 있으면 그 글에서 물음을 뽑음("지원 기기 = PC 와 휴대폰" 의 앞쪽). 이 번호로 보낸 글이 있으면 그 글
+function nameBlanks(d) {
+  d.items.filter((i) => isP(i) && isBlankName(i.text) && filled(i.decided)).forEach((i) => {
+    const [name, value] = i.decided.split(/\s=\s/), was = sentAs(d, i.n);
+    i.text = was && filled(was.text) ? was.text : (value ? name : i.decided.replace(/\s+(?:없음|있음)$/, '')).trim();
+  });
+}
 function checkShape(i) {
   const out = [];
+  if (isBlankName(i.text)) out.push('text "' + i.text + '" 은(는) 무엇에 관한 것인지 말하지 않음. 묻는 것이나 정한 것을 적음(예: "지원할 기기는?")');
   const odd = Object.keys(i).filter((k) => FIELDS.indexOf(k) < 0);
   if (odd.length) out.push('모르는 칸 ' + odd.join(', ') + '. 쓸 수 있는 칸: ' + FIELDS.join(', '));
   if (!Number.isInteger(i.n) || i.n < 1) out.push('n 은 1 이상의 정수여야 함');
@@ -265,6 +275,31 @@ function checkBasis(i) {
     return ['원문에서 옮겼다면 I 가 아님. kind 를 E 로 하고 url 과 원문 구절을 적음. 추론이면 무엇에서 추론했는지 적음'];
   }
   return [];
+}
+// "요청에 반차 언급 없음" 처럼 말이 없었다는 근거인데 사용자가 그 뒤에 그것을 말한 것. 사용자가 반차를 정한 뒤에도 그대로 나간 세션이 있음(270r).
+// { part: 근거의 그 문장, said: 사용자의 말 }. 같은 낱말로 말한 것만 봄
+const SILENT = /([\p{L}\p{N}]{2,}?)(?:에\s*(?:대한|관한|대해|관해))?(?:은|는|이|가|의|을|를)?\s*(?:언급|말|이야기|지시|지정|요구)(?:이|은|가|도)?\s*(?:없|하지\s*않)/u;
+function staleBasis(i, d) {
+  if (i.kind !== 'I' || !filled(i.basis)) return null;
+  for (const part of i.basis.split(/(?<=[.!?])\s+/)) {
+    const word = /요청|사용자/.test(part) && (SILENT.exec(part.replace(/요청(?:서|문|한 글)?에(?:는|서)?|사용자(?:가|의|는)?/g, ' ')) || [])[1];
+    const said = word && !VAGUE.test(word) && d.heard.map((r) => r.said).concat(d.replies.flatMap(split)).find((s) => filled(s) && s.indexOf(word) >= 0);
+    if (said) return { part, said };
+  }
+  return null;
+}
+function checkStale(i, d) {
+  const old = staleBasis(i, d);
+  return old ? ['근거 "' + cell(old.part) + '" 은(는) 사용자가 "' + cell(old.said) + '" 라고 답하기 전의 말임. 가정이 그 답과 어긋나면 그 답대로 고치고(kind P, decided, how "사용자 답변", said 에 그 말), 어긋나지 않으면 근거에서 그 문장을 지우고 사용자의 말을 적음'] : [];
+}
+// 끝까지 고치지 않으면 낡은 문장 대신 사용자의 말을 근거에 적음
+function freshenBasis(d) {
+  d.live.forEach((i) => {
+    const old = staleBasis(i, d);
+    if (!old) return;
+    d.wrong = d.wrong.filter((s) => checkStale(i, d).every((say) => s.indexOf(say) < 0));
+    mend(d, i, { basis: i.basis.replace(old.part, '').trim().replace(/([^.!?])$/, '$1.').concat(' 사용자의 말: "' + cell(old.said) + '"').trim() });
+  });
 }
 function checkLawFollower(i) {
   const unread = UNREAD.test(i.basis), follows = FOLLOWS.test(i.text);
@@ -567,6 +602,12 @@ function followLaw(d, only) {
   });
   return rows.map((i) => i.n);
 }
+// "여기에 들지 않음" 이라 적은 결과에서, 가정으로 바꾼 것을 조문이 정하지 않는다고 한 문장을 뺌. 남는 문장이 없으면 그대로 둠
+function withoutDenial(result, topic) {
+  if (!EXCLUDED.test(result)) return result;
+  const all = String(result).split(/(?<=[.!?])\s+/), left = all.filter((s) => !(topic.act.test(s) && (EXCLUDED.test(s) || s.search(DENIES) >= 0)));
+  return left.length ? left.join(' ') : result;
+}
 // 돌려보내기를 다 쓰고도 읽은 조문이 정한 것을 물으면, 묻지 않고 그 조문의 가정으로 바꿔 냄. 돌려주는 것은 바꾼 줄
 function takeAnswers(d, only) {
   const put = (row) => {
@@ -576,7 +617,11 @@ function takeAnswers(d, only) {
     if (read.length && !read.some((r) => r.items.indexOf(row.n) >= 0)) read[0].items.push(row.n);
     return Object.assign(at, row);
   };
-  const rows = d.live.filter(only).flatMap((i) => ((lawAnswer(i, d) || {}).rows || []).map(put));
+  const rows = d.live.filter(only).flatMap((i) => {
+    const answer = lawAnswer(i, d) || { rows: [] };
+    if (answer.off && answer.rows.every((row) => row.n === i.n)) rowsOf(i, d).forEach((r) => { r.result = withoutDenial(r.result, answer.off); });
+    return answer.rows.map(put);
+  });
   d.live = d.items.filter((i) => !filled(i.removed));
   return Array.from(new Set(rows));
 }
@@ -651,6 +696,11 @@ const asksCount = (i, topic) => Boolean(topic.off) && !FEATURE.test(i.text) && /
 
 // 그 조문이 이 물음에 미치지 않는다고 잘라 말한 것. "드는지는 사내 판단" 은 아님
 const EXCLUDED = /(?:들|해당하|포함되|속하)지\s*않(?!을)|(?:기록|이력|서류|자료|대상|공휴일|휴일)(?:이|가|은|는|도)?\s*아(?:님|니다|니라|니고|니며|닙니다)/;
+// 유급휴일로 정한 날을 연차에서 뺄지는 "들지 않음" 한마디로 사람에게 넘기지 않음. 조문을 다 읽고도 "차감 여부는 나오지 않음" 이라 적어 물은 세션이 있음(270r).
+// 그 까닭이 되는 것은 이 법이 미치지 않는 사업장이나 사람, 연차가 아닌 휴가와 휴일 근무뿐임
+const BEYOND = /\d+\s*(?:명|인)\s*(?:이하|미만)|근로자(?:가|는)?\s*아[니닌님]/, NOT_LEAVE = /병가|경조|출산|육아|휴직|무급|근무|적립|보상/;
+const isBeyond = (i, d) => NOT_LEAVE.test(i.text) || toldOf(i, d).split(/(?<=[.!?])\s+|\n/).some((s) => EXCLUDED.test(s) && BEYOND.test(s));
+const isExcused = (i, d, off) => EXCLUDED.test(toldOf(i, d)) && (!off || isBeyond(i, d));
 const TERM_VALUE = /\d+\s*(?:년|개월|일)/;
 // 옮겨 적을 가정의 주소. 이 번호의 조사 줄이 연 것을 먼저 씀
 const citedUrl = (i, d, urls) => urls.find((u) => rowsOf(i, d).some((r) => r.opened.map(String).indexOf(u) >= 0)) || urls[0];
@@ -689,7 +739,7 @@ function withoutTopic(text, topic) {
 function offAnswer(i, d, handed, article, topic) {
   const clause = article.clause.replace(/["“‘'][^"”’']*["”’']/g, ''), asked = i.text.match(new RegExp(topic.has.source, 'g')) || [];
   if (!asksCount(i, topic) || !topic.off.when.test(handed.said) || !asked.some((w) => new RegExp('(?<![가-힣])' + w).test(clause))) return null;
-  return { article, handed, quote: article.clause, rows: offRows(i, d, topic, citedUrl(i, d, lowerUrls(handed, d)), handedBasis(handed, article, article.clause)) };
+  return { article, handed, quote: article.clause, off: topic, rows: offRows(i, d, topic, citedUrl(i, d, lowerUrls(handed, d)), handedBasis(handed, article, article.clause)) };
 }
 // 이미 그렇게 적은 가정이 있으면 새로 적지 않고 이 줄만 고침
 function offRows(i, d, topic, url, basis) {
@@ -721,17 +771,19 @@ function termIn(said, has, d) {
 function lawAnswer(i, d) {
   if (!isP(i) || d.noWeb || !filled(i.text) || isAnswered(i, d)) return null;
   const law = lawWord(i, d);
-  if (!law || !law.strong || EXCLUDED.test(toldOf(i, d))) return null;
+  if (!law || !law.strong) return null;
   const word = mainWord(i, d), topic = topicOf(word), handed = handedDown(word, d), article = handed && lowerArticle(i, d, handed), answer = RECORD.test(word) ? keptAnswer : topic.off ? offAnswer : null;
+  if (isExcused(i, d, answer === offAnswer)) return null;
   return (article && answer && answer(i, d, handed, article, topic)) || toldAnswer(i, d);
 }
 const NOT_IN = '의 그 구절을 그대로 옮기고 "여기에 들지 않음: <까닭>" 을 적음. 드는지 모른다는 것은 까닭이 아님(가정으로 적으면 사용자가 보고 고침)';
-function sayAnswer(i, d, { article, handed, quote, rows }) {
+const ONLY_BEYOND = '(이 법이 미치지 않는 사업장이나 사람, 연차가 아닌 휴가를 물은 때뿐. 차감할지가 조문에 나오지 않는다는 것은 까닭이 아님. 주말이나 회사가 정한 휴무일은 이 줄과 따로 물음)';
+function sayAnswer(i, d, { article, handed, quote, rows, off }) {
   const url = (rows.find((r) => r.kind === 'E') || {}).url, linked = !url || rowsOf(i, d).some((r) => r.opened.map(String).indexOf(url) >= 0);
   const fresh = rows.filter((r) => r.kind === 'E' && r.n !== i.n).map((r) => r.n), row = d.research.findIndex((r) => r.opened.map(String).indexOf(url) >= 0) + 1;
   return '"법이 정하지 않음" 이 아님. ' + (article ? handed.no + ' 이(가) 맡긴 것을 받아 둔 ' + handed.lower + ' ' + article.no + ' 이(가) 정함: “' + cell(quote) + '”' : '적은 조문이 답을 정함: ' + quote)
     + '. 법보다 더 두거나 달리 할지도 묻지 않음(사용자가 가정을 보고 고침). 법에 없거나 찾지 못했다고 적은 말이 있으면 고침' + (fresh.length || !linked ? '. research 의 ' + row + '번째 줄 items 에 ' + (fresh[0] || i.n) + ' 을(를) 더함' : '')
-    + '. 이 물음이 여기에 들면 이 ' + (rows.length > 1 ? '두 줄' : '줄') + '로 바꾸고 묻지 않음: ' + rows.map((r) => JSON.stringify(r)).join(', ') + '. 들지 않으면 이 번호의 research 줄 result 에 ' + (article ? article.no : '그 조문') + ' ' + NOT_IN;
+    + '. 이 물음이 여기에 들면 이 ' + (rows.length > 1 ? '두 줄' : '줄') + '로 바꾸고 묻지 않음: ' + rows.map((r) => JSON.stringify(r)).join(', ') + '. 들지 않으면' + (off ? ONLY_BEYOND : '') + ' 이 번호의 research 줄 result 에 ' + (article ? article.no : '그 조문') + ' ' + NOT_IN;
 }
 // 이 대화에서 열어 본 법의 이름(빈칸 없이). 받지 못한 것도 셈. 고시는 이름이 법과 달라 '고시' 로만 적고, 이름을 주소에 적지 않고 연 것은 '?' 로 적어 어느 법이든 열어 본 것으로 봄. 기록이 없으면 null
 const squeezed = (name) => name.replace(/\s/g, '');
@@ -840,9 +892,9 @@ function foundFor(r, d) {
   }
   return '';
 }
-function sayOverlooked(i, { url, said, word }) {
-  const row = { n: i.n, kind: 'E', text: '<이 문장이 정하는 것 하나>', url, basis: '“' + cell(said) + '”' };
-  return '받아 둔 조문에 "' + word + '" 을(를) 말하는 문장이 있음: “' + cell(said).slice(0, 400) + '”. 이 번호의 result 와 notLaw 에서 법에 없거나 법이 정하지 않는다고 한 말을 고침. 이 문장이 물음에 답하면 묻지 않고 이 줄로 바꿈: ' + JSON.stringify(row)
+function sayOverlooked(i, d, { url, said, word }) {
+  const line = letters(said), told = d.live.find((o) => o !== i && o.kind === 'E' && quotesIn(o).some((q) => line.indexOf(q) >= 0 || q.indexOf(line) >= 0)), row = told ? null : { n: i.n, kind: 'E', text: '<이 문장이 정하는 것 하나>', url, basis: '“' + cell(said) + '”' };
+  return '받아 둔 조문에 "' + word + '" 을(를) 말하는 문장이 있음: “' + cell(said).slice(0, 400) + '”. 이 번호의 result 와 notLaw 에서 법에 없거나 법이 정하지 않는다고 한 말을 고침. 이 문장이 물음에 답하면 묻지 않고 ' + (told ? '이 줄로 바꿈(그 문장은 이미 #' + told.n + ' "' + cell(told.text) + '" 에 가정으로 있어 새 가정을 더하지 않음): ' + pasted(i, { removed: '#' + told.n + ' 과 같은 물음' }) : '이 줄로 바꿈: ' + JSON.stringify(row))
     + '. 답하지 않으면 이 문장을 result 에 옮기고, 그래도 사람이 고를 일인 까닭을 notLaw 에 적음';
 }
 // "고른 날짜에 포함되지 않으면 차감하지 않음" 은 고른 기간 안의 공휴일을 차감한다는 뜻으로도 읽힘. 이 글과 "공휴일 차감 안 함" 이라는 요약이 함께 나간 세션이 있음
@@ -851,7 +903,7 @@ function checkLaw(i, d) {
   const found = lawWord(i, d), answer = lawAnswer(i, d), missed = i.kind === 'E' ? null : overlooked(i, d);
   if (answer) return [sayAnswer(i, d, answer)];
   if (isTwoWays(i)) return ['정한 내용 "' + cell(i.decided) + '" 은(는) 신청한 기간 안의 그날을 차감하는지 두 가지로 읽힘. "공휴일은 연차에서 차감하지 않음" 이나 "차감함" 가운데 하나로 적음(유급휴일이면 차감하지 않음)'];
-  if (missed) return [sayOverlooked(i, missed)];
+  if (missed) return [sayOverlooked(i, d, missed)];
   if (!found) return [];
   if (d.unopened) return filled(i.notLaw) && !UNCHECKED.test(i.notLaw) ? [] : ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있음. ' + KEEP + CLOSED_LAW + (isP(i) ? '. 사람이 고를 것이면 이 줄을 이렇게 바꿈: ' + pasted(i, { notLaw: WHY_NOT_LAW }) : '. 법이 정하지 않으면 notLaw 에 그렇게 본 까닭을 적음')];
   // 법은 이미 받았고 번호만 잇지 않았으면, 같은 법을 다시 받으라고 하지 않고 맡긴 곳으로 보냄
@@ -903,6 +955,22 @@ function notIn(words, said) {
 }
 const rowsFor = (k, d) => d.items.filter((i) => i.n === k.n || (k.had && k.had.indexOf(i.n) < 0));
 const notSplit = (k, d) => notIn(wordsIn(valueOf(k)), rowsFor(k, d).map(wordsOf).join('\n'));
+// 물음의 꼴만 나르는 말. "둘이면 몇 시간/일 후인가" 에서 묻는 것은 "시간" 뿐임
+const ASKING = /^(?:어떤|어느|어떻|어디|무엇|무슨|얼마|언제|누구|누가)|(?:다|이|라|으|하)면$|^\p{Script=Hangul}(?:인|일|는|을)?(?:가|까|나)요?$/u;
+// 물음 하나를 나눠 적은 P 들. 앞의 물음과 낱말이 둘 이상 겹치는 줄만 봄
+const apartRows = (k, d) => rowsFor(k, d).filter((i) => isP(i) && !filled(i.removed) && nouns(k.item.text).filter((w) => wordsOf(i).toLowerCase().indexOf(w) >= 0).length > 1);
+// 나누면 이어 묻는 꼴은 사라지고 묻는 것만 남음. "대리 승인자 지정과 넘김 시한을 둘 것인가? 둘이면 몇 시간/일 후인가?" 를 두 줄로 나눈 것을
+// 말을 지운 것으로 보고, 합친 물음을 새 번호로 또 물은 세션이 있음. "시간 단위 휴가" 처럼 다른 물음의 같은 말은 세지 않게, 그 말 밖의 낱말도 둘 이상 겹치는 줄에서만 찾음
+function askedApart(k, d) {
+  const words = wordsIn(k.word).filter((w) => !ASKING.test(w)), mine = stems(k.word), rest = nouns(k.item.text).filter((w) => mine.indexOf(w) < 0);
+  const near = (i) => rest.filter((w) => wordsOf(i).toLowerCase().indexOf(w) >= 0).length > 1;
+  return isP(k.item) && words.length > 0 && apartRows(k, d).some((i) => near(i) && notIn(words, wordsOf(i)).length * 2 <= words.length);
+}
+// 앞의 물음을 둘 이상의 줄이 나눠 묻고 있으면 그 번호들
+function dividedTo(k, d) {
+  const rows = k.type === 'law' ? [] : apartRows(k, d);
+  return rows.length > 1 && share(k.item.text, rows.map(wordsOf).join(' ')) >= 0.6 ? rows.map((i) => i.n) : [];
+}
 // 가정(E)에도, 받아 둔 원문의 그 문장에도 있는데 인용에는 빠진 말. "1년 미만 또는 출근율 80% 미만" 을 뺀 인용과 견주고 가정에서 그 조건을 지운 세션이 있음
 const bare = (s) => s.replace(/[\s"“”'‘’]/g, '');
 function leftOut(i, d) {
@@ -943,7 +1011,7 @@ const STAYS = {
   law: (k, d) => d.items.some((i) => carries(i, k)),
   row: (k, d) => d.items.some((i) => i.n === k.n || letters(i.text) === letters(k.item.text)),
   // 본문을 못 읽은 법은 값을 적지 않고 "... 을 따름" 으로 바꾸라고 하므로, 그렇게 바꾼 것은 지운 것이 아님
-  part: (k, d) => d.items.some((i) => (i.n === k.n && (filled(i.removed) || (!isP(i) && /따름/.test(i.text)))) || stillSaid(k.word, wordsOf(i))) || !notSplit(k, d).length,
+  part: (k, d) => d.items.some((i) => (i.n === k.n && (filled(i.removed) || (!isP(i) && /따름/.test(i.text)))) || stillSaid(k.word, wordsOf(i))) || !notSplit(k, d).length || askedApart(k, d),
   // 사용자가 하지 않은 말은 지우는 것이 고친 것임
   said: (k, d) => !isSpoken(k.word, d) || stillSaid(k.word, d.replies.concat(d.confirmed || '').join(' ')),
   // 인용을 넓혔거나 새 번호로 옮긴 것은 지운 것이 아님
@@ -1014,6 +1082,14 @@ function caught(d, each) {
     (d.words ? spoken(d) : d.replies.flatMap(split)).filter((s) => d.heard.length && !isHeard(s, d.heard)).map((word) => ({ type: 'said', word })),
     checkMasters(d, true).length ? bad.map((r) => ({ type: 'practice', word: r.m })) : []);
 }
+// 번호를 다시 매기면, 걸릴 때 이미 있던 줄(had)도 글을 따라감. 앞의 번호로 견줘, 나눠 적은 새 줄을 있던 줄로 보고 "나눠 적은 줄에 없음" 이라고 한 세션이 있음
+function followHad(turn, rows) {
+  const home = (o) => rows.find((i) => letters(i.text) === letters(o.text)) || rows.find((i) => alike(i.text, o.text)) || rows.find((i) => i.n === o.n && share(o.text, i.text) > 0);
+  turn.kept.filter((k) => list(k.had).length).forEach((k) => {
+    const was = turn.drafted.filter((o) => k.had.indexOf(o.n) >= 0 && letters(o.text) !== letters(k.item.text));
+    k.had = was.map(home).filter(Boolean).map((i) => i.n).concat(k.had.filter((n) => !rows.some((i) => i.n === n)));
+  });
+}
 // 보내기 전에 번호를 다시 매기면 기억한 말도 그 물음을 따라감. 물음이 없어지고 번호만 다른 물음의 것이 되었으면 astray 를 적음.
 // drafted 는 바로 앞 초안의 줄. 그 번호의 글이 앞 초안에서 다른 번호였으면 다시 매긴 것임. 보낸 번호는 그대로 둠
 function followRows(turn, d) {
@@ -1024,6 +1100,7 @@ function followRows(turn, d) {
     if (home) k.item.n = k.n = home.n;
     k.astray = !home && Boolean(at) || undefined;
   });
+  followHad(turn, d.items.filter((i) => Number.isInteger(i.n) && filled(i.text)));
   turn.kept = turn.kept.filter((k, at, all) => all.findIndex((o) => keptKey(o) === keptKey(k)) === at);
   turn.drafted = d.items.filter((i) => filled(i.text)).map((i) => ({ n: i.n, text: i.text }));
 }
@@ -1086,6 +1163,12 @@ function newHomes(d) {
 const AS_SENT = (s) => pasted(s, { stuck: undefined });
 const SAME = /#(\d+)[^#]{0,8}같은\s*(?:물음|질문|항목|줄|것|뜻|내용)/;
 const sameAs = (i) => Number((SAME.exec(i.removed || '') || [])[1]) || 0;
+// 가리킨 줄도 다른 줄과 같다고 뺐으면 그 줄까지 따라간 번호
+function homeOf(i, d) {
+  let n = sameAs(i);
+  for (let step = 0; step < d.items.length; step++) n = sameAs(d.items.find((o) => o.n === n) || {}) || n;
+  return n;
+}
 function goneSay(d) {
   const homes = newHomes(d).map((h) => h.to);
   return missingSent(d).filter((s) => homes.indexOf(s.n) < 0).map((s) => '사용자에게 보낸 #' + s.n + ' 이(가) 사라짐. 이 줄을 되살림: ' + AS_SENT(s) + '. 다른 줄과 같은 물음이면 이 줄에 "removed": "#<그 번호> 과 같은 물음" 을, 요청 범위 밖이면 removed 에 까닭을 적음');
@@ -1100,7 +1183,7 @@ function reusedSay(d) {
   });
 }
 function checkSent(d) {
-  const ns = d.live.map((i) => i.n), astray = d.items.filter((i) => sameAs(i) && ns.indexOf(sameAs(i)) < 0);
+  const ns = d.live.map((i) => i.n), astray = d.items.filter((i) => sameAs(i) && ns.indexOf(homeOf(i, d)) < 0);
   return goneSay(d).concat(reusedSay(d), astray.map((i) => '#' + i.n + ' 의 removed 가 가리키는 #' + sameAs(i) + ' 이(가) 남은 항목에 없음. 같은 물음이 남아 있는 번호를 적거나 줄을 되살림'));
 }
 // 끝까지 고치지 않으면 스크립트가 보낸 번호를 되살려 냄
@@ -1133,13 +1216,16 @@ function settled(k, d) {
   return true;
 }
 // 끝까지 되살리지 않은 말은 열린 물음으로 글에 올려, 정하지 못한 것이 셈에 들게 함.
-// 같은 물음이 열려 있으면 새로 만들지 않음. "공휴일" 하나로 겹친 물음 셋이 나간 세션이 있음
+// 같은 물음이 열려 있거나 여러 줄이 나눠 묻고 있으면 새로 만들지 않음. "공휴일" 하나로 겹친 물음 셋이 나간 세션이 있음.
+// 물음이 글에 있으므로 "어느 줄에도 없음" 은 거둠. 바로 위에 되살린 물음이 있는데 없다고 한 세션이 있음
 function reopen(d) {
   const asks = d.lost.filter((k) => k.item && (k.type === 'law' || isP(k.item))), textOf = (k) => k.item.text + (filled(k.item.decided) ? ' (앞에서 적은 답: "' + k.item.decided + '")' : '');
   const why = (k) => '#' + k.n + ' 을(를) 고치며 ' + (k.word ? '"' + k.word + '" 이(가)' : '줄이') + ' 빠져 정하지 못함';
   const own = (k) => isP(k.item) && d.live.find((i) => i.n === k.n && isOpen(i) && share(i.text, k.item.text) === 1);
   // 제 번호의 물음에서 말만 빠졌으면 앞의 글로 되돌림
-  const rest = asks.filter((k) => !settled(k, d)).filter((k) => { const row = own(k); if (row) mend(d, row, { text: textOf(k), stuck: why(k) }); return !row; });
+  const left = asks.filter((k) => !settled(k, d)), apart = d.apart = left.filter((k) => dividedTo(k, d).length);
+  d.wrong = d.wrong.filter((s) => !left.some((k) => d.says.get(k) === s)).concat(apart.map((k) => '앞 초안의 "' + cell(k.word || k.item.text) + '" 은(는) ' + refs(dividedTo(k, d)) + ' 에 나눠 물음(그 말이 그대로 든 줄은 없음)'));
+  const rest = left.filter((k) => apart.indexOf(k) < 0).filter((k) => { const row = own(k); if (row) mend(d, row, { text: textOf(k), stuck: why(k) }); return !row; });
   rest.forEach((k) => {
     const same = d.live.find((i) => isOpen(i) && alike(k.item.text, i.text));
     if (same && share(k.item.text, same.text) === 1 && (!k.word || topicOf(k.word).has.test(same.text))) return;
@@ -1156,10 +1242,34 @@ function twins(d) {
   const rows = d.live.filter((i) => isP(i) && filled(i.text) && Number.isInteger(i.n) && !misfit(i, d) && !isReused(i, d)), keep = (i) => rows.find((o) => o !== i && askKey(o.text) === askKey(i.text) && (!isOpen(o) || (isOpen(i) && o.n < i.n)));
   return rows.filter(isOpen).map((i) => [i, keep(i)]).filter((pair) => pair[1]);
 }
+// 같은 자리의 같은 구절로 같은 사실을 적은 가정. [뺄 줄, 남길 줄]. 한 구절에서 다른 사실을 옮긴 줄(15일, 출근율 80%)은 수가 다르거나 한쪽 글이 다른 쪽에 다 들지 않음.
+// 보낸 #20 을 지키려고 연차 소멸을 #18 과 #29 로 두 번 센 세션이 있음(270r)
+const quotesIn = (i) => Array.from(String(i.basis).matchAll(QUOTES)).flatMap((m) => m.slice(1).find(Boolean).split(/\.{3,}|…|(?<=[.!?])\s+/)).map(letters).filter((q) => q.length >= QUOTE_MIN);
+const isWithin = (some, all) => some.length > 0 && some.every((q) => all.some((one) => one.indexOf(q) >= 0));
+const sourceOf = (i) => lawName(String(i.url)) || addressKey(String(i.url));
+// 조문의 번호는 사실이 아니고, 연차와 휴가는 같은 말로 봄
+const plainFact = (i) => i.text.replace(/제?\s*\d+\s*조(?:의\s*\d+)?|제\s*\d+\s*항|[①-⑳]/g, ' ').replace(/연차(?:\s*(?:유급\s*)?휴가)?/g, '휴가').toLowerCase();
+const factOf = (text) => ({ words: nouns(text).filter((w) => !/^(?:않|아니|없|못|따른|따라|관한|대한)/.test(w)), numbers: (text.match(/\d+/g) || []).sort().join(), denies: (text.match(/않|아니|없|못/g) || []).length });
+function saysLess(i, o) {
+  const low = plainFact(o), a = factOf(plainFact(i)), b = factOf(low);
+  return a.words.length > 1 && a.numbers === b.numbers && a.denies === b.denies && a.words.every((w) => low.indexOf(w) >= 0);
+}
+function twinFacts(d) {
+  const rows = d.live.filter((i) => i.kind === 'E' && filled(i.text) && filled(i.url) && Number.isInteger(i.n)), gone = [];
+  const same = (i, o) => sourceOf(i) === sourceOf(o) && (isWithin(quotesIn(i), quotesIn(o)) || isWithin(quotesIn(o), quotesIn(i)));
+  const pairs = rows.slice().reverse().flatMap((i) => {
+    const o = rows.find((k) => k !== i && gone.indexOf(k) < 0 && same(i, k) && saysLess(i, k) && (k.n < i.n || !saysLess(k, i)));
+    if (o) gone.push(i);
+    return o ? [[i, o]] : [];
+  });
+  const kept = (o) => { const next = pairs.find(([i]) => i === o); return next ? kept(next[1]) : o; };
+  return pairs.map(([i, o]) => [i, kept(o)]);
+}
+const sayTwinFact = ([i, o]) => '#' + i.n + ' 은(는) #' + o.n + ' "' + cell(o.text) + '" 과 같은 구절로 같은 사실을 적은 가정임. 두 번 세지 않으므로 이 줄을 이렇게 바꿈: ' + pasted(i, { removed: '#' + o.n + ' 과 같은 내용' });
 const sayTwin = ([i, o]) => '#' + i.n + ' 은(는) #' + o.n + ' 과 같은 물음임' + (isOpen(o) ? '' : '(이미 "' + cell(o.decided) + '" (으)로 정함)') + '. 같은 것을 두 번 묻지 않으므로 이 줄을 이렇게 바꿈: ' + pasted(i, { removed: '#' + o.n + ' 과 같은 물음' });
 function mergeTwins(d) {
-  twins(d).forEach(([i, o]) => {
-    mend(d, i, { removed: '#' + o.n + ' 과 같은 물음' });
+  twins(d).concat(twinFacts(d)).forEach(([i, o]) => {
+    mend(d, i, { removed: '#' + o.n + ' 과 같은 ' + (isP(i) ? '물음' : '내용') });
     d.wrong = d.wrong.filter((s) => s.indexOf('#' + i.n + ' ') !== 0);
   });
   d.live = d.items.filter((i) => !filled(i.removed));
@@ -1200,7 +1310,7 @@ function checkNumbers(d, record) {
   if (d.twice.length) out.push(d.twice.join(', ') + ' 이(가) 파일에 두 번 적혀 있어 뒤의 것만 읽힘. 하나만 남김');
   if (odd.length) out.push('모르는 이름 ' + odd.join(', ') + '. 쓸 수 있는 이름: ' + TOP.join(', '));
   if (!d.live.length) out.push('남은 항목이 없음');
-  return out.concat(checkSent(d), twins(d).map(sayTwin));
+  return out.concat(checkSent(d), twins(d).map(sayTwin), twinFacts(d).map(sayTwinFact));
 }
 // 웹을 열지 못했거나 조사를 껐거나 lfm 이 없으면 부를 수 없으므로 까닭 한 문장으로 지나감
 const canCallLfm = (d) => !d.noWeb && Boolean(LFM_DOC);
@@ -1387,7 +1497,7 @@ function grouped(found) {
 function checkEach(d, record, o) {
   const assumed = record ? record.assumed : [];
   return d.live.flatMap((i) => checkShape(i)
-    .concat(isP(i) ? checkDecision(i, o.auto) : checkAssumption(i), checkMoved(i, assumed, d.heard), checkLawFollower(i), checkEvidence(i, d), checkCandidate(i, d), checkFit(i, d), checkLaw(i, d))
+    .concat(isP(i) ? checkDecision(i, o.auto) : checkAssumption(i), checkMoved(i, assumed, d.heard), checkStale(i, d), checkLawFollower(i), checkEvidence(i, d), checkCandidate(i, d), checkFit(i, d), checkLaw(i, d))
     .map((s) => ({ n: i.n, say: s })));
 }
 function checkAll(d, record, o, each) {
@@ -1665,7 +1775,7 @@ function wrap(d, o, file, out, text) {
   const goOn = '이 글을 답으로 보내고 턴을 끝내지 않음. 글은 ' + out + ' 에 있음. 부른 스킬이 정한 파일이 있으면 거기로 옮기고, 같은 턴에서 바로 그 스킬의 다음 단계를 시작함';
   if (o.nested) return ['[넘길 글]'].concat(text, '[넘길 글 끝]', movedNote(d), mendedNote(d), honestNote(d), '[이어 갈 일] ' + goOn);
   const send = '사용자는 이 출력을 보지 못함. 두 표지 사이의 줄을 모두 그대로, 표의 칸과 주소와 언어도 그대로 지금 ' + (isClosing(d, o) ? '마지막 답으로 보내고 턴을 끝냄' : '답으로 보냄')
-    + '. 빼거나 바꾸거나 요약하는 줄이 없음. 더할 말은 그 아래에 한두 줄만. 한글이 깨져 보이면 이 파일을 파일 도구로 읽음: ' + out;
+    + '. 빼거나 바꾸거나 요약하는 줄이 없음. 더할 말은 그 아래에 한두 줄만, 번호와 값과 정한 방법은 위에 적힌 대로만. 항목 파일이 바뀌었다는 알림은 이 대화의 명령이 고친 것이라 적지 않음. 한글이 깨져 보이면 이 파일을 파일 도구로 읽음: ' + out;
   const words = flagWords(o.given), later = words.length ? ': ' + again('final', [file].concat(words)) : '';
   const next = o.early ? ['[다음 차례] ask 로 낸 글이 없어 마지막 글 대신 질문 턴의 글을 냈음. 사용자가 가정을 훑고 답한 뒤에 final 을 실행함' + later]
     : !o.final && later ? ['[다음 차례] 사용자가 답하면 반영하고, 열린 질문이 없으면 받은 인자대로 실행함' + later] : o.auto ? ['[이어 갈 일] 다른 스킬이 불렀으면 ' + goOn]
@@ -1853,9 +1963,13 @@ function mendLeft(d, record, turn, o, early) {
   d.unseen = d.heard.filter((r) => turn.told.indexOf(heardPair(d, r)) < 0);
   restoreSent(d);
   d.mended.push(...early.concat(answered, cleared.filter(isP)).filter((i) => d.mended.indexOf(i) < 0));
+  const back = d.lost.filter((k) => STAYS[k.type](k, d)).map((k) => d.says.get(k)); // 보낸 번호를 되살려 다시 있게 된 말. 없다고 한 줄을 거둠
+  d.wrong = d.wrong.filter((s) => back.indexOf(s) < 0);
   d.lost = d.lost.filter((k) => !STAYS[k.type](k, d));
   reopen(d);
+  turn.kept = turn.kept.filter((k) => d.apart.indexOf(k) < 0); // 나눠 물은 번호를 글에 적어 보냈으므로 다음 글에서 또 알리지 않음
   mergeTwins(d);
+  freshenBasis(d);
   // 되살린 물음도 조문을 읽지 못한 기간이면 묻지 않음
   d.moved = d.moved.concat(followLaw(d, (i) => d.mended.indexOf(i) >= 0));
   d.mended = d.mended.filter((i) => d.moved.indexOf(i.n) < 0);
@@ -1879,6 +1993,7 @@ function write(asked, argv) {
   d.groups = groupPages(d, turn);
   d.owed = owedSay(d, turn);
   Object.assign(d, { held: turn.kept, sent: turn.sent, revived: [], mended: [], settled: turn.moved, says: new Map() });
+  nameBlanks(d);
   followRows(turn, d);
   const early = takeAnswers(d, (i) => turn.moved.indexOf(i.n) >= 0);
   d.moved = followLaw(d, (i) => turn.moved.indexOf(i.n) >= 0);

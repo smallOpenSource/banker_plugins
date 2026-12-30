@@ -633,6 +633,68 @@ test("ralph-qa called and then stuck: the stop is taken after two, as before; Co
   assert.deepEqual([1, 2, 3].map(() => blind.stopFor(COST).code), [2, 2, 0], "no record: the older rule");
 });
 
+// The run of 2026-12-30 (270w): prepare stopped with no diff, the folder was cleaned up and the plan stage stopped, then a
+// verdict typed by hand with no seat, then --no-report.
+const RQ = at("../../ralph-qa/references/seat-run.mjs");
+function noSeat(opts) {
+  const c = agreed(opts);
+  for (const [name, text] of [["02-spec.md", "# 명세\n\n## 수용 기준\n- AC-1: 날짜가 보임\n"], ["task.md", "--auto 마감일\n마감일 더하기\n"]]) writeFileSync(join(c.dir, name), text);
+  writeFileSync(join(c.repo, ".git", "info", "exclude"), ".omc/\n.omx/\n");
+  skill(c, "ralph-qa");
+  const home = join(c.temp, "집");
+  mkdirSync(home, { recursive: true });
+  c.env.HOME = c.env.USERPROFILE = home;
+  Object.assign(c.env, { XDG_RUNTIME_DIR: "" });
+  const init = c.node(RQ, ["init"]);
+  c.d = JSON.parse(init.stdout).dir;
+  for (const [name, text] of [["short.md", "사용자 요청: 마감일\n수용 기준:\n- AC-1\n"], ["spec.md", ""]]) writeFileSync(join(c.d, name), text);
+  const args = ["prepare", "--dir", c.d, "--repo", c.repo, "--base", "auto", "--id", "kiOmLH", "--no-gates", "계획 검토", "--author-file", join(c.dir, "03-plan.md"), "--author-file", join(c.dir, "02-spec.md"), "--lens", "plan", "--agents", "3"];
+  c.prepared = c.node(RQ, args);
+  told(c, "Bash", { command: `node "${RQ}" ${args.join(" ")}` }, `Exit code 3\n${c.prepared.stdout}${c.prepared.stderr}`);
+  return c;
+}
+const COMMANDS = /chain-plan\.mjs" "[^"]+" --out "([^"]+)\/short\.md"` 을 돌림[^\n]*seat-run\.mjs" prepare --dir "([^"]+)" [^\n`]*--author-file "[^"]+\/02-spec\.md" --lens plan --agents 3`/;
+
+for (const codex of [false, true]) test(`a plan review with no seat, stopped for no diff: the stop is sent back with the very commands, as often as before (${codex ? "Codex" : "Claude Code"})`, () => {
+  const c = noSeat({ codex });
+  assert.equal(JSON.parse(c.prepared.stdout).stop, "no-diff", c.prepared.stderr);
+  const reason = "prepare 가 no-diff 로 멈춤. review 줄은 author-text 로 막힘";
+  const first = c.stopFor(reason);
+  assert.equal(first.code, 2);
+  assert.deepEqual(COMMANDS.exec(first.err)?.slice(1), [slash(c.d), slash(c.d)], first.err);
+  assert.match(first.err, /저자가 썼어도 review 줄로 넣음/);
+  assert.equal(c.node(RQ, ["cleanup", "--dir", c.d]).status, 0);
+  note(c, "plan", verdict("ralph-qa", "INCONCLUSIVE"));
+  assert.match(c.now(), /seat-run\.mjs" init` 을 돌려 그 출력의 dir 를 <d> 로 하고/, "the folder is gone");
+  assert.match(c.now(), COMMANDS);
+  const second = c.stopFor(reason);
+  assert.equal(second.code, 2);
+  assert.match(second.err, /좌석이 하나도 뜨지 않았습니다[^\n]*\n\[지금 할 일\]/);
+  assert.match(second.err, COMMANDS);
+  const last = c.ledger("event", c.dir, "--stage", "plan", "--status", "stopped", "--reason", reason, "--no-report", "좌석을 띄우지 못함");
+  assert.equal(last.code, 0, last.err);
+});
+
+test("the same stop asked for again and again is taken after as many as before, the folder there or gone", () => {
+  const c = noSeat();
+  const codes = [c.stopFor("x").code];
+  c.node(RQ, ["cleanup", "--dir", c.d]);
+  codes.push(c.stopFor("x").code, c.stopFor("x").code);
+  assert.deepEqual(codes, [2, 2, 0], "one step, whatever folder its text names");
+});
+
+test("seats that were started, a report of no seat and an agent tool that is not there are not told so", () => {
+  const seated = noSeat();
+  told(seated, "Agent", { description: "backbone#1", prompt: "x" }, "VERDICT: ITERATE");
+  assert.doesNotMatch(seated.now(), COMMANDS);
+  const reported = noSeat();
+  told(reported, "Bash", { command: `node "${RQ}" report --runtime claude --no-gates x` }, "{}");
+  assert.doesNotMatch(reported.now(), COMMANDS);
+  const none = noSeat({ codex: true });
+  spawned(none, "backbone_1", "unsupported call: spawn_agent");
+  assert.doesNotMatch(none.now(), COMMANDS);
+});
+
 test("work of a stage done without its skill is no call of it", () => {
   const cases = [["plan", (c) => told(c, "Agent", { description: "Architect", prompt: "x" }, "ok"), "ralplan"], ["plan", (c) => writeFileSync(join(c.dir, "03-plan.md"), "x"), "ralplan"], ["build", (c) => writeFileSync(join(c.repo, "new.mjs"), "x"), "gate-evidence"]];
   for (const [stage, act, name] of cases) {

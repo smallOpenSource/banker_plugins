@@ -9,11 +9,13 @@
  * serve, and video plays smoother with byte ranges (206).
  *
  * Usage:
- *   node serve.mjs [dir] [--port N] [--csp strict|"<policy>"] [--state file] [--minutes N]
+ *   node serve.mjs <dir> [--port N] [--csp strict|"<policy>"] [--state file] [--minutes N]
  *     starts the server as a process of its own, prints its address and exits; nothing here waits for the person
- *   node serve.mjs --foreground [dir] ...   the same server in this process, with its errors on stderr
+ *   node serve.mjs --foreground <dir> ...   the same server in this process, with its errors on stderr
  *   node serve.mjs --stop [dir] [--state file]
- *     dir      folder to serve (default: the current one)
+ *   node serve.mjs --help | -h   how to call it; starts nothing
+ *     dir      folder to serve. A start needs it: every file under it can be read over the port, so the
+ *              current folder is never taken for it (--stop does, to find the state file)
  *     --port   preferred port; when busy or absent the system picks a free one
  *     --csp    sends Content-Security-Policy on every response: `strict` (no inline script or
  *              style; blob: media) or the production policy as written. Check a page for a site
@@ -24,6 +26,8 @@
  *   A start while the recorded server still answers with the same settings only reports its
  *   address; with other settings (another folder sharing the --state file, --csp, PREVIEW_HOST, a
  *   --port other than the one it listens on or its own start asked for) it exits 1: --stop first.
+ *   An option it does not know, one without its value, a second folder or a start without one exits 2 and
+ *   starts nothing.
  *   A request whose Host is a DNS name other than localhost is refused (DNS rebinding).
  *   Once the server answers and its state file is written, prints  PREVIEW http://localhost:<port>/
  *   PREVIEW_HOST=0.0.0.0 binds every interface (another PC on the network) and prints a warning.
@@ -78,20 +82,34 @@ export async function startServe(dir, { port, host = process.env.PREVIEW_HOST ||
   return { server, port: bound, host, url, stateFile: file, close };
 }
 
+const USAGE = `쓰는 법:
+  node serve.mjs <폴더> [--port N] [--csp strict|"<정책>"] [--state <파일>] [--minutes N] [--foreground]
+  node serve.mjs --stop [<폴더>] [--state <파일>]
+  node serve.mjs --help`;
+class UsageError extends Error {}
+
+function valueOf(key, inline, next) {
+  const value = inline ?? next;
+  if (!value || (inline === undefined && value.startsWith('--'))) throw new UsageError(`${key} 에 값이 없습니다`);
+  if (key !== '--port') return value;
+  if (!/^\d+$/.test(value) || Number(value) > 65535) throw new UsageError(`--port 는 0 에서 65535 사이의 수입니다(받은 값 ${oneLine(value)})`);
+  return Number(value);
+}
+
+// Nothing given is dropped: `--help` once was, and the server it started had the whole project open, its .env too.
 function parseArgs(argv) {
   const o = { dir: null, port: null, csp: null, state: null, stop: false, foreground: false };
+  if (argv.some((a) => a === '--help' || a === '-h')) return { ...o, help: true };
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    const [key, inline] = a.includes('=') ? [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)] : [a, null];
-    const value = () => (inline !== null ? inline : argv[++i]);
-    if (key === '--port') o.port = Number(value());
-    else if (key === '--csp') o.csp = value();
-    else if (key === '--state') o.state = value();
-    else if (key === '--minutes') o.minutes = value();
-    else if (key === '--stop') o.stop = true;
-    else if (key === '--foreground') o.foreground = true;
-    else if (!a.startsWith('--')) o.dir = a;
+    const [, key, inline] = /^([^=]*)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!argv[i].startsWith('-')) {
+      if (o.dir !== null) throw new UsageError(`폴더는 하나만 줍니다(더 받은 것 ${oneLine(argv[i])}). 빈칸이 든 경로는 따옴표로 감쌉니다`);
+      o.dir = argv[i];
+    } else if (['--stop', '--foreground'].includes(argv[i])) o[key.slice(2)] = true;
+    else if (['--port', '--csp', '--state', '--minutes'].includes(key)) o[key.slice(2)] = valueOf(key, inline, inline ?? argv[++i]);
+    else throw new UsageError(`모르는 옵션입니다: ${oneLine(argv[i])}`);
   }
+  if (!o.stop && !o.dir) throw new UsageError('열 폴더를 주지 않았습니다. 그 아래 파일이 모두 열리므로 지금 폴더로 대신하지 않습니다');
   return o;
 }
 
@@ -150,6 +168,7 @@ async function launchMain(o, dir, stateFile) {
 
 async function main() {
   const o = parseArgs(process.argv.slice(2));
+  if (o.help) return console.log(USAGE);
   const dir = path.resolve(o.dir || process.cwd());
   if (o.stop) return stopMain(o, dir);
   const stateFile = o.state ? path.resolve(o.state) : siblingState(dir);
@@ -165,5 +184,9 @@ const invokedDirectly = () => {
   return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(SELF);
 };
 if (invokedDirectly()) {
-  main().catch((e) => { console.error(String(e?.message || e)); process.exit(1); });
+  main().catch((e) => {
+    const usage = e instanceof UsageError;
+    console.error(usage ? `serve: ${e.message}\n${USAGE}` : String(e?.message || e));
+    process.exit(usage ? 2 : 1);
+  });
 }

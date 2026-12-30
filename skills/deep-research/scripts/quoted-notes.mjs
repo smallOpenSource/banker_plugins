@@ -37,14 +37,32 @@ export function splitWhy(said) {
   const why = [said.slice(0, at?.index), tail.replace(PAIR, ' ')].map((s) => s.replace(/^[\s/.,)>]+|[\s/.,(]+$/g, '')).filter(Boolean).join('. ');
   return quotes.length && why ? { why, quotes } : { why: said, quotes: [] };
 }
+// `<대목> " 와 " <대목>` 처럼 한 주소 앞에 이어 적은 대목들. 사이의 글에 주소가 있으면 앞 대목은 그 쪽의 것이다. 사이의 글이 말이 아니라 코드면(if (x == "a") {) 가릴 수 없어 null
+// 2026-12-30 Rocky 8 세션(270r)의 보고서는 이렇게 적은 두 대목을 하나로 보고, 받은 쪽에 있는 대목을 "없는 대목임" 이라고 했다
+function partsOf({ quote, url }) {
+  const cells = quote.split(/["\u201c\u201d]/), between = cells.filter((_, i) => i % 2);
+  if (cells.length < 3 || cells.length % 2 === 0 || between.some((s) => !/^[\s/,]*$|[가-힣]|^\s*(?:and|or)\s*$/i.test(s))) return null;
+  return cells.flatMap((s, i) => (i % 2 || !text(s) ? [] : [{ quote: text(s), url: between.slice(i / 2).flatMap(urlsIn)[0] ?? url }]));
+}
+// 까닭의 대목 하나를 견준다. 통째로 없으면 나눠 저마다 견준다. 나눌 수 없으면 { mixed: true } 이고, 없다고 하지 않는다
+function compareWhy(dirs, q) {
+  const whole = compareAll(dirs, q.url, q.quote);
+  if (!whole?.lost || !/["\u201c\u201d]/.test(q.quote)) return whole && { ...whole, url: q.url };
+  const parts = partsOf(q);
+  if (!parts) return { mixed: true };
+  const all = parts.map((p) => { const got = compareAll(dirs, p.url, p.quote); return got && { ...got, url: p.url, isPart: true }; });
+  return all.find((r) => r?.lost) ?? (all.every((r) => r?.same) ? { same: true } : null);
+}
+const sayLost = (got) => (got.isPart ? `받은 원문에 없는 대목이 있음: "${short(got.lost)}"` : '받은 원문에 없는 대목임');
 // 대목마다 받은 글과 견준 결과를 적어 둔다. 같으면 빈 글
-export const matchWhy = (dirs, quotes) => quotes.map((q) => { const got = compareAll(dirs, q.url, q.quote); return { ...q, unmatched: got?.same ? '' : got?.lost ? '받은 원문에 없는 대목임' : '원문과 대조하지 못함' }; });
+export const matchWhy = (dirs, quotes) => quotes.map((q) => { const got = compareWhy(dirs, q); return { ...q, unmatched: got?.same ? '' : got?.lost ? sayLost(got) : '원문과 대조하지 못함' }; });
 export const sayWhy = (v) => `${v.why}${v.quotes?.length ? `. 원문 대목: ${v.quotes.map((q) => `"${q.quote}" ${q.url}${q.unmatched === '' ? '' : ` (${q.unmatched ?? '원문과 대조하지 못함'})`}`).join(' / ')}` : ''}`;
 // "반증" 의 까닭에 원문 대목이 없거나, 받은 글과 맞지 않는 것. vote 가 한 번만 알린다
 export function whyWrong(dirs, { id, quotes }) {
   if (!quotes.length) return [`${id}: 반증의 까닭에 원문 대목이 없음. 까닭의 끝에 원문: "<받은 글의 글자 그대로>" <주소> 를 붙임. 원문을 받지 못했거나 셈만으로 반증했으면 그대로 둠`];
-  return quotes.flatMap(({ quote, url }) => {
-    const got = compareAll(dirs, url, quote);
+  return quotes.flatMap((q) => {
+    const got = compareWhy(dirs, q), url = got?.url ?? q.url;
+    if (got?.mixed) return [`${id}: 따옴표가 섞여 어디까지가 원문의 대목인지 가릴 수 없음: "${short(q.quote)}". 대목마다 뒤에 주소를 붙임: "<대목>" <주소> / "<대목>" <주소>`];
     if (!got) return [`${id}: 원문을 받지 않은 쪽의 대목임: ${short(url)}. fetch 로 받아 글자 그대로인지 봄. 받지 못하면 그대로 둠`];
     return got.lost ? [`${id}: 받은 원문에 없는 대목임: "${short(got.lost)}" ${short(url)} (원문: ${got.file}). 원문의 글자로 고치고, 그 말이 없으면 까닭도 고침`] : [];
   });

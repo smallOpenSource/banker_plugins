@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The request and the criteria ralph-qa's plan review gets (<d>/short.md), written from the run folder every round, and
-// what a fix has to settle first. One run typed them by hand: the criteria changed every round and named AC-1~AC-9
+// what a fix has to settle first. The plan goes into <d>/spec.md beside it as what is judged (a `review` line), and the
+// prepare command to go on with is given. One run typed them by hand: the criteria changed every round and named AC-1~AC-9
 // without their text, AC-5 was turned round three times after whichever seat had spoken last, and each turn left old
 // sentences in the spec and the plan, which were the next round's blockers. Pure Node, no dependencies.
 //
@@ -16,7 +17,7 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DECIDE, UsageError, appendPlanChange, git, readRun, slashed } from "./chain-ledger.mjs";
+import { DECIDE, UsageError, appendPlanChange, decodeText, git, planPrepare, readRun, slashed } from "./chain-ledger.mjs";
 import { NOTHING } from "./chain-declare.mjs";
 import { AC_LINE, criteriaOf, flat } from "./chain-spec.mjs";
 
@@ -140,6 +141,17 @@ export function shortText(dir, spec, rounds = []) {
   ].join("\n") + "\n";
 }
 
+// ── spec.md ──────────────────────────────────────────────────────────────────
+
+// The plan as a `review` line in <d>/spec.md, added to what is there. A run that wrote short.md by hand left spec.md empty,
+// was stopped with no diff, and took the plan for a text of the author's that may not be reviewed.
+function specWithPlan(dir, repo, d) {
+  const [file, plan] = [join(d, "spec.md"), slashed(join(resolve(dir), "03-plan.md"))];
+  const had = existsSync(file) ? decodeText(readFileSync(file)).replaceAll("\r\n", "\n") : "";
+  const listed = had.split("\n").some((l) => l.startsWith("review ") && slashed(resolve(repo ?? ".", l.slice(7))) === plan);
+  if (!listed) writeFileSync(file, `${had}${had && !had.endsWith("\n") ? "\n" : ""}review ${plan}\n`);
+}
+
 // ── one round ────────────────────────────────────────────────────────────────
 
 function readRounds(dir) {
@@ -212,12 +224,14 @@ export function planRound(dir, { out, why = {}, basis = {}, read = false }) {
   const round = rounds.length + 1;
   const changed = changes.map((c) => ({ ...c, why: flat(why[c.id]), ...(basis[c.id] ? { basis: flat(basis[c.id]) } : {}) }));
   const all = [...rounds, { out: at, ...docs, changed, added }];
-  const auto = readRun(dir)?.auto === true;
+  const run = readRun(dir), auto = run?.auto === true, d = dirname(resolve(out));
+  specWithPlan(dir, run?.repo, d);
   writeFileSync(out, shortText(dir, docs.spec, all));
   writeFileSync(join(dir, ROUNDS_FILE), `${JSON.stringify(all)}\n`);
   if (changed.length || (auto && added.length)) appendPlanChange(dir, round, changed, auto ? added : []);
   const same = rounds.length && rounds.at(-1).spec === docs.spec && rounds.at(-1).plan === docs.plan;
-  return { ok: true, text: `${round}회차의 ${at} 를 씀(요청 원문과 수용 기준 ${criteriaOf(docs.spec).size}개). 이 파일은 고치지 않음. 이어서 spec.md 를 쓰고 ralph-qa 의 prepare 를 부름\n${beforeFixing(all, auto)}`
+  return { ok: true, text: `${round}회차의 ${at} 를 씀(요청 원문과 수용 기준 ${criteriaOf(docs.spec).size}개). 이 파일은 고치지 않음. 같은 폴더의 spec.md 에 계획의 review 줄이 있음(검토 대상은 계획이라 저자가 썼어도 됨. 02-spec.md 는 적지 않음)\n`
+    + `[지금 할 일] 이어서 돌림: ${planPrepare(dir, run ?? {}, d)}${rounds.length ? ' 앞 회차의 verdicts 를 적었으면 --verdicts "<v>"(그 출력의 dir) 를 더함' : ""}\n${beforeFixing(all, auto)}`
     + `${same ? "\n명세와 계획이 앞 회차와 같음. 지적을 고쳤으면 03-plan.md 로 다시 복사하고 이 명령을 다시 돌림" : ""}` };
 }
 

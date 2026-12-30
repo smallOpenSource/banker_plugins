@@ -140,6 +140,33 @@ test("인터뷰: 나온 글이 답에 없으면 한 턴에 한 번 막음. 앞�
   assert.equal(interview("글\n둘째 줄", sent, active), null);
 });
 
+// 270w: 표가 쓰지 않는다고 한 3년을 추천으로 정한 값이라 하고, 이 세션이 고친 항목 파일을 제가 고친 것이 아니라고 함
+const DECIDED = ['## 정한 것', '', '| # | 물음 | 정한 내용 | 정한 방법 |', '|---|---|---|---|', '| 8 | 승인 단계는? | 팀장 1단계 | 사용자 답변 |', '| 10 | 넘김 시한은? | 2영업일 뒤 인사팀 | 추천 |', '| 17 | 접근성 목표는? | WCAG 2.2 AA | 추천 |', '',
+  '| 16 | 기록의 보관 기간 = 법령이 정하는 값을 따름 | I | 본문 확인 못 함. 적혀 있던 "신청과 승인 기록은 3년 보관한다" 은(는) 법을 보고 정한 값이 아니라 쓰지 않음 |', '', '- 판정: 통과'].join("\n");
+const MOVED = "- 인터뷰 도중 `items.json` 이 디스크에서 바뀌었습니다. 제가 고친 것이 아니라서 그대로 두었습니다.";
+const fixed = tool({ command: `cd /tmp/banker-interview-Ab12cD && node -e 'fs.writeFileSync("items.json", x)'` }, "ok");
+test("인터뷰: 덧붙인 말이 낸 글이나 기록과 다르면 다른 줄을 모두 알리며 한 턴에 한 번 막음. 빠진 글로 막은 뒤에도 봄", () => {
+  const sent = [ASK, begin(), fixed, iv("final", printed(DECIDED))], active = { stop_hook_active: true };
+  const wrong = "- 추천으로 정한 값 중 법과 관련된 것은 #16(보관 기간 3년)입니다. 확정 전에 조문을 확인해 주세요.", answer = [DECIDED, "", "---", "", wrong, MOVED, "- 구현은 아직 하지 않았습니다."].join("\n");
+  const { reason } = interview(answer, sent);
+  assert.match(reason, /^마지막 답에 덧붙인 말이 스크립트가 낸 글이나 이 대화의 기록과 다릅니다\./);
+  assert.match(reason, /#16\(보관 기간 3년\)입니다[^\n]*": 그 글에서 추천으로 정한 것은 #10, #17 이고 #16 은\(는\) 아님\. 그 글의 #16 에는 3년 이\(가\) 없음\n- "인터뷰 도중 `items\.json`[^\n]*: 항목 파일은 이 대화에서 돌린 명령이 고쳤음/);
+  assert.ok(reason.includes(`[보낼 글]\n${DECIDED}\n[보낼 글 끝]`) && !reason.includes("구현은 아직"));
+  assert.equal(interview(answer, [...sent, blockedBy(reason)], active), null, "한 턴에 한 번");
+  const unsent = interview("손으로 쓴 요약", sent).reason;
+  assert.match(unsent, /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\.[^\n]*더할 말은 한두 줄이고/);
+  assert.doesNotMatch(unsent, /앞 답에만 있던 필요한 것/);
+  assert.ok(interview(answer, [...sent, blockedBy(unsent)], active));
+  assert.ok(interview(answer, [...sent, blockedBy(reason), word("마무리해 줘"), iv("final", printed(DECIDED))]), "새 턴");
+});
+
+test("인터뷰: 덧붙인 말이 맞으면 줄이 많아도 막지 않음", () => {
+  const sent = [ASK, begin(), fixed, iv("final", printed(DECIDED))], also = (...more) => interview([DECIDED, "---", ...more].join("\n"), sent);
+  assert.equal(also("- 추천으로 정한 것은 #10(넘김 시한 2영업일)과 #17입니다. 바꾸고 싶으면 번호로 알려 주세요.", "- #16 은 추천값이나 추정치가 아니라 법이 정하는 값을 따릅니다.", "- 앞서 말한 #16(3년)은 쓰지 않았습니다.", "- 가정 #16 과 추천으로 정한 #10 을 훑어 주세요.", "- #8 은 2026년 11월 1일부터 적용합니다.", "- 항목 파일을 수정한 뒤 다시 셌습니다."), null);
+  assert.equal(interview([DECIDED, MOVED].join("\n"), [ASK, begin(), iv("final", printed(DECIDED))]), null, "이 대화가 쓴 기록이 없으면 거짓이라고 할 수 없음");
+  assert.equal(interview([DECIDED, "추천으로 정한 것은 #16입니다."].join("\n"), [ASK, begin(), iv("final --nested", `[넘길 글]\n${DECIDED}\n[넘길 글 끝]`)]), null, "부른 스킬에 넘긴 글");
+});
+
 test("인터뷰: 표지를 보지 못했어도 옆에 쓰인 글이 답에 있으면 막지 않음", () => {
   const dir = mkdtempSync(join(tmp, "banker-interview-")), file = join(dir, "items.json"), items = [ASK, begin(file), tool({ command: `node "${IVM}" ask "${file}" > out.txt` }, "")];
   assert.ok(left(items));

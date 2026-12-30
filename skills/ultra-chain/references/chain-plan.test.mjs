@@ -147,6 +147,47 @@ test("the user's own answer settles a criterion too, and a new number needs no r
   assert.equal(planRound(dir, { out: seats(), why: { "AC-5": "사용자가 정함" }, basis: { "AC-5": "값이 없으면 막아 주세요" }, read: true }).ok, true);
 });
 
+const words = (command) => [...command.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+const prepareIn = (text) => /\[지금 할 일\] 이어서 돌림: `node ("[^"]+seat-run\.mjs" prepare [^`]+)`/.exec(text)[1];
+const slash = (p) => (process.platform === "win32" ? p.replaceAll("\\", "/") : p);
+
+test("the plan goes into spec.md as what is judged, next to what is there, and the prepare it gives runs as it is", () => {
+  const dir = runAt(FIRST), repo = readRun(dir).repo;
+  gitIn(repo, ["config", "core.excludesFile", join(tmp, "ignore")]);
+  writeFileSync(join(tmp, "ignore"), ".omc/\n");
+  const home = join(tmp, `집 ${++seq}`), base = process.platform === "win32" ? join(home, "Temp") : join(home, "run");
+  mkdirSync(base, { recursive: true, mode: 0o700 });
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|CODEX|GIT)_/.test(k))), HOME: home, USERPROFILE: home, TEMP: base, TMP: base, TMPDIR: base, XDG_RUNTIME_DIR: base };
+  const node = (args) => spawnSync(process.execPath, args, { encoding: "utf8", env });
+  const d = JSON.parse(node([fileURLToPath(new URL("../../ralph-qa/references/seat-run.mjs", import.meta.url)), "init"]).stdout).dir;
+  const { text } = planRound(dir, { out: join(d, "short.md") });
+  const line = `review ${slash(join(dir, "03-plan.md"))}\n`;
+  assert.equal(readFileSync(join(d, "spec.md"), "utf8"), line);
+  const args = words(prepareIn(text));
+  assert.equal(args[args.indexOf("--id") + 1], d.split(".").at(-1));
+  const ran = node(args);
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+  assert.equal(JSON.parse(ran.stdout).seats.length, 3);
+  assert.match(readFileSync(join(d, "raw.md"), "utf8"), /# 계획/);
+  assert.doesNotMatch(readFileSync(join(d, "raw.md"), "utf8"), /# 명세/);
+  planRound(dir, { out: join(d, "short.md") });
+  assert.equal(readFileSync(join(d, "spec.md"), "utf8"), line, "the same round again adds nothing");
+});
+
+test("a spec.md the author wrote keeps its lines; the later rounds and a tree with changes of the user's are told what else the command takes", () => {
+  const dir = runAt(FIRST);
+  const written = (had) => { const out = seats(), file = join(out, "..", "spec.md"); writeFileSync(file, had); const { text } = planRound(dir, { out, read: true }); return { spec: readFileSync(file, "utf8"), text }; };
+  const line = `review ${slash(join(dir, "03-plan.md"))}`;
+  assert.equal(written("file README.md").spec, `file README.md\n${line}\n`);
+  const relative = `# 메모\nreview .omc/ultra-chain/${dir.split(/[\\/]/).at(-1)}/03-plan.md\n`;
+  const second = written(relative);
+  assert.equal(second.spec, relative, "the same file by its path in the repo");
+  assert.match(second.text, /--base auto [^\n]*--verdicts "<v>"/);
+  assert.equal(written("\ufeff").spec, `${line}\n`);
+  put(dir, { "run.json": JSON.stringify({ ...readRun(dir), tree: { files: { "a.txt": "x" } } }) });
+  assert.match(written("").text, /--base "<base>" [^\n]*<base> 는 0단계에서 기록한 snapshot 의 sha/);
+});
+
 test("ralph-qa's handoff names the command, and only in the plan stage", () => {
   const dir = runAt(FIRST);
   const id = (stage) => handoffLine(dir, readRun(dir), stage);

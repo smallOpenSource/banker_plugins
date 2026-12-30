@@ -16,10 +16,10 @@
  *        verdict: approve (chosen is the take to use) | regenerate (note says what to change) | pending.
  *
  * Usage:
- *   node curate.mjs [projectDir] [--port N] [--minutes N]   serve the page from a process of its own, print its
+ *   node curate.mjs <projectDir> [--port N] [--minutes N]   serve the page from a process of its own, print its
  *                   address and exit; nothing here waits for the person (state: <projectDir>/curate.server.json).
  *                   The server ends by itself N minutes (default 720) after the last request.
- *   node curate.mjs --foreground [projectDir] ...    the same server in this process, with its errors on stderr
+ *   node curate.mjs --foreground <projectDir> ...    the same server in this process, with its errors on stderr
  *   node curate.mjs --stop [projectDir]              end that server
  *   node curate.mjs --status [projectDir]            what the person has decided so far, read at once
  *   node curate.mjs --approve-all [projectDir]       record that the person approved everything on the page, in chat
@@ -30,6 +30,9 @@
  *   node curate.mjs --approved [projectDir] --stage <stage> --file <file>
  *                   exit 0 when decisions.json approves that file as it is now, 1 with the reason when not
  *   node curate.mjs --archive [projectDir]           move rejected takes to rejected-YYYYMMDD/
+ *   node curate.mjs --help | -h                      how to call it; starts nothing
+ *   An option it does not know, one without its value, a second folder, and a start without a folder or with
+ *   a verdict's options exit 2; a start in a folder without curate-input.json exits 1. None starts a server.
  *   PREVIEW_HOST=0.0.0.0 binds every interface and prints a warning.
  * The server answers only the images and videos the input lists as takes and frames, inside the
  * project by path and by link (never other files of the folder), only to a Host that is localhost
@@ -713,23 +716,52 @@ function warmHashes(dir) {
 
 // ---- CLI ------------------------------------------------------------------------
 
+const USAGE = `쓰는 법:
+  node curate.mjs <프로젝트 폴더> [--port N] [--minutes N] [--foreground]
+  node curate.mjs --status | --approve-all | --archive | --stop [<프로젝트 폴더>]
+  node curate.mjs --record [<프로젝트 폴더>] --scene <id|번호> --verdict approve|regenerate|reject|pending [--take <번호|파일>] [--note "<메모>"]
+  node curate.mjs --record [<프로젝트 폴더>] --stage <단계> --file <파일> --verdict approve|regenerate|reject|pending [--note "<메모>"]
+  node curate.mjs --approved [<프로젝트 폴더>] --stage <단계> --file <파일>
+  node curate.mjs --help`;
+const FLAGS = new Set(['--stop', '--record', '--approved', '--archive', '--status', '--approve-all', '--foreground']);
+const VERDICT_OPTIONS = ['scene', 'verdict', 'take', 'note', 'stage', 'file'];
+const OPTIONS = new Set(['port', 'minutes', ...VERDICT_OPTIONS].map((name) => `--${name}`));
+class UsageError extends Error {}
+
+// A note may be empty (it clears the one before) and may start with a dash; a lone `--word` is the next option.
+function valueOf(key, inline, next) {
+  const value = inline ?? next;
+  if (value === undefined || (value === '' && key !== '--note') || (inline === undefined && /^--[\w-]+(=|$)/.test(value))) throw new UsageError(`${key} 에 값이 없습니다`);
+  if (key === '--port' && !(/^\d+$/.test(value) && Number(value) <= 65535)) throw new UsageError(`--port 는 0 에서 65535 사이의 수입니다(받은 값 ${JSON.stringify(value)})`);
+  return value;
+}
+
+// Nothing given is dropped: `--help` and a mistyped option once started a server nobody had asked for.
 function parseArgs(argv) {
   const o = { dir: null, port: null };
-  const flags = new Set(['--stop', '--record', '--approved', '--archive', '--status', '--approve-all', '--foreground']);
+  if (argv.some((a) => a === '--help' || a === '-h')) return { ...o, mode: 'help' };
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (flags.has(a)) o.mode = a.slice(2);
-    else if (a.startsWith('--')) {
-      const eq = a.indexOf('=');
-      o[eq > 0 ? a.slice(2, eq) : a.slice(2)] = eq > 0 ? a.slice(eq + 1) : argv[++i];
-    } else o.dir = a;
+    const [, key, inline] = /^([^=]*)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!argv[i].startsWith('-')) {
+      if (o.dir !== null) throw new UsageError(`프로젝트 폴더는 하나만 줍니다(더 받은 것 ${JSON.stringify(argv[i])}). 빈칸이 든 값은 따옴표로 감쌉니다`);
+      o.dir = argv[i];
+    } else if (FLAGS.has(argv[i])) o.mode = argv[i].slice(2);
+    else if (OPTIONS.has(key)) o[key.slice(2)] = valueOf(key, inline, inline ?? argv[++i]);
+    else throw new UsageError(`모르는 옵션입니다: ${JSON.stringify(argv[i])}`);
   }
   return o;
+}
+
+function checkStart(o) {
+  if (!o.dir) throw new UsageError('프로젝트 폴더를 주지 않았습니다');
+  const odd = VERDICT_OPTIONS.filter((name) => o[name] !== undefined).map((name) => `--${name}`);
+  if (odd.length) throw new UsageError(`${odd.join(', ')} 는 페이지를 띄울 때 쓰지 않습니다. 판정은 --record 로 남깁니다`);
 }
 
 // A review server already running for this folder answers a start with the same host and port;
 // other settings exit 1, so a page meant for one address is not reviewed on another.
 async function serveMain(dir, o) {
+  checkStart(o);
   const recorded = path.join(dir, STATE);
   if (await isRunning(recorded)) {
     const st = readState(recorded);
@@ -740,6 +772,7 @@ async function serveMain(dir, o) {
       + 'stop it with --stop and start again');
     return process.exit(1);
   }
+  if (!fs.existsSync(path.join(folder(dir), INPUT))) throw new Error(`curate: ${INPUT} 이 없습니다: ${dir}. 검토할 것을 먼저 적고 띄웁니다`);
   if (o.mode === 'foreground') return serveHere(dir, o);
   const minutes = idleMinutes(o.minutes);
   const st = await launchPage(dir, { port: Number(o.port) || undefined, minutes });
@@ -781,6 +814,7 @@ async function statusMain(dir) {
 }
 
 const MODES = {
+  help: () => console.log(USAGE),
   stop: async (dir) => {
     const r = await stopServer(path.join(dir, STATE));
     console.log(`STOP ${r.reason}`);
@@ -813,5 +847,9 @@ const invokedDirectly = () => {
   return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(SELF);
 };
 if (invokedDirectly()) {
-  main().catch((e) => { console.error(String(e?.message || e)); process.exit(1); });
+  main().catch((e) => {
+    const usage = e instanceof UsageError;
+    console.error(usage ? `curate: ${e.message}\n${USAGE}` : String(e?.message || e));
+    process.exit(usage ? 2 : 1);
+  });
 }

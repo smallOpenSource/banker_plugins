@@ -561,6 +561,7 @@ test("구절마다 앞뒤 문장을 보이고, 누가 무엇을 언제 하는지
   edit("| 쓰로틀링 중에는 원본 쓰기를 멈춘다 |", "| 쓰로틀링하면 도구가 자기 쓰기를 멈춘다 |");
   edit("| 전환 뒤에도 원본을 남긴다 |", "| 실패하면 원본을 그대로 둔다 |");
   edit('| 이관 중 오류로 원본이 사라짐 | 원본을 남김 | Percona | https://d.example/pt | "If there are any errors, the tool leaves the original table in place." |\n', "");
+  edit("| 리허설 1회 |", "| 리허설 1회. 쓰로틀링하면 도구가 자기 쓰기를 멈춘다, 실패하면 원본을 그대로 둔다, 트리거가 있으면 쓰지 않는다 도 이때 봄 |");
   const again = check().stdout, fresh = idsIn(again);
   assert.equal(fresh.length, 2, "이름을 고친 줄만 다시 물음");
   sheet(dir, [...rest, trigger, [fresh[0], "gh-ost", "gh-ost 자신의 쓰기", "when throttling", "같음"], [fresh[1], "the tool", "원본", "If there are any errors", "같음"]]);
@@ -724,9 +725,10 @@ test("공통 관행은 구절마다 그 일의 낱말을 옮겨야 하고, 다�
   more(dir, [id, "replica", "stale", "같음"]);
   assert.match(check().stdout, /2번 칸\("stale"\)이 2번 구절에 없음/);
   more(dir, [id, "replica", "없음", "다름"]);
-  assert.match(check().stdout, /그룹마다 다른 일이라고 적은 관행임\. 줄들을 "그룹 고유 관행" 으로 옮기거나/);
+  assert.match(check().stdout, /그룹마다 다른 일이라고 적은 관행임\. 이름을 그룹마다 구절대로 다르게 고쳐 "그룹 고유 관행" 으로 옮기거나/);
   more(dir, [id, "replica", "clone", "같음"]);
   assert.match(check().stdout, /앞에서 "다름" 이라고 적은 것인데/);
+  more(dir, [id, "replica", "clone", "다름"]);
   const [moved] = [...GOOD.matchAll(/^\| 복제본에서 먼저 시험 \| 검토와 검증 \|.*\n/gm)].map((m) => m[0]).join("").split("\n\n");
   writeFileSync(file, GOOD.replace(moved, "").replace(/## 공통 관행\n[^]*?(?=## 그룹 고유)/, "## 공통 관행\n- 겹치는 관행 없음: 검토와 검증, 하나는 도구의 시험이고 하나는 배포 전 확인임\n\n")
     .replace("\n## 품질 기준 후보", () => `${moved.replace(/ \| [^|]*\|$/gm, " |")}\n## 품질 기준 후보`));
@@ -1009,7 +1011,7 @@ const dropCommon = (text) => text.replace(/^\| 읽기와 복제 결과를 비교
 
 test("이름만 바뀐 줄은 앞의 읽음을 다시 쓰고 이름만 물음. 이름을 끝없이 바꿔도 끝남", () => withPages(MATCHED, ({ dir, file, check }) => {
   readAll(dir, check);
-  assert.match(check().stdout, /^공통 관행 1개의 구절들이[^]*이름과 구절을 그대로 두면 다시 묻지 않음\. 줄을 지우지 않음/);
+  assert.match(check().stdout, /^공통 관행 1개의 구절들이[^]*옮길 때 구절은 그대로 두고 줄을 지우지 않음/);
   const name = (n) => writeFileSync(file, MATCHED.replaceAll("읽기와 복제 결과를 비교", n).replace('"Use Scientist to read from both the tables." / ', ""));
   name("옛 표와 새 표의 결과를 비교");
   const asked = check().stdout, ids = idsIn(asked.slice(0, asked.indexOf("[다음 할 일]")));
@@ -1033,15 +1035,23 @@ test("이름만 바뀐 줄은 앞의 읽음을 다시 쓰고 이름만 물음. �
 test("뜻을 가린 줄이 표에서 사라지면 넣을 줄을 보여 되돌리게 하고, 되돌리면 다시 묻지 않음. 0건이면 겹치지 않는 까닭이 있어야 함", () => withPages(MATCHED, ({ dir, file, check, edit }) => {
   readAll(dir, check);
   check();
+  // 두 그룹의 이름을 갈라 고유 관행으로 옮긴 글
+  const [gh, gl] = MATCHED.match(/^\| 읽기와 복제 결과를 비교 \| 검토와 검증 \|.*$/gm).map((l, i) => l.replace("읽기와 복제 결과를 비교", ["복제본에 남은 두 표를 비교", "읽기 결과를 비교"][i]).replace(/ \| [^|]*\|$/, " |"));
+  const own = (lines) => MATCHED.replace(/^\| 읽기와 복제 결과를 비교 \| 검토와 검증 \|.*\n/gm, "").replaceAll("읽기와 복제 결과를 비교", "읽기 결과를 비교").replace("\n## 품질 기준 후보", () => `${lines.map((l) => `${l}\n`).join("")}\n## 품질 기준 후보`);
+  writeFileSync(file, own([gh, gl]));
+  const asked = check().stdout;
+  idsIn(asked.slice(0, asked.indexOf("[다음 할 일]"))).forEach((id) => more(dir, [id, "같음"]));
+  checkApart(dir, check);
   writeFileSync(file, dropCommon(MATCHED));
   const gone = check();
   assert.equal(gone.status, 1);
   assert.match(gone.stdout, /^앞에서 뜻을 "같음" 으로 가린 2줄이 표에서 사라짐[^]*"그룹 고유 관행" 표에 넣을 줄:\n\| 관행 \| 관점 \| 그룹 \| 출처 URL \| 원문 구절 \|\n[^]*"제외" 로 판정함[^]*"- 뺀 관행: <이름> \(<그룹>\): <까닭>"/);
-  const lines = gone.stdout.match(/^\| 읽기와 복제 결과를 비교 \|.*$/gm);
-  assert.equal(lines.length, 2);
-  writeFileSync(file, MATCHED.replace(/^\| 읽기와 복제 결과를 비교 \|.*\n/gm, "").replace("\n## 품질 기준 후보", () => `${lines.join("\n")}\n\n## 품질 기준 후보`));
+  const lines = gone.stdout.match(/^\| (?:복제본에 남은 두 표|읽기 결과)를 비교 \|.*$/gm);
+  assert.deepEqual(lines, [gh, gl]);
+  writeFileSync(file, own(lines));
   assert.match(checkApart(dir, check).stdout, /^고칠 것 1개[^\n]*\n- 공통 관행: 0건인데 겹치는 것이 정말 없는지 적지 않음[^\n]*억지로 묶지 말고[^\n]*\n {2}- 검토와 검증: /);
   edit("\n## 그룹 고유 관행", `${NONE}\n\n## 그룹 고유 관행`);
+  edit("\n\n## 한계", "\n| M-3 | 복제본에 남은 두 표를 비교 | 제외 | 복제본이 없음 |\n\n## 한계");
   const done = check();
   assert.equal(done.status, 0, done.stdout);
   assert.match(readFileSync(file, "utf8"), /\| GitLab \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 있음 \| 있음 \|/);
@@ -1792,7 +1802,7 @@ test("공통 관행의 줄이 적용 항목에 없으면 한 번 돌려보내고
   withPages(ROWLESS, (at) => {
     const r = start(at);
     assert.equal(r.status, 1, r.stdout);
-    assert.match(r.stdout, /^"공통 관행" 표에 있는데 "계획 적용 항목" 에 줄이 없는 관행이 1개 있음\.[^\n]*\n- "복제본에서 먼저 시험"\n\n\[다음 할 일\] [^\n]*적용, 조정, 제외 가운데 하나[^\n]*\n\| M-2 \| 복제본에서 먼저 시험 \| <판정> \|/);
+    assert.match(r.stdout, /^근거 표에 있는데 "계획 적용 항목" 에 줄이 없는 관행이 1개 있음\.[^\n]*\n- "복제본에서 먼저 시험" \(공통 관행\)\n\n\[다음 할 일\] [^\n]*적용, 조정, 제외 가운데 하나[^\n]*\n- 있던 줄이 이미 함께[^\n]*\n\| M-2 \| 복제본에서 먼저 시험 \| <판정> \|/);
     at.edit("\n\n## 한계", "\n| M-2 | 복제본에서 먼저 시험 | 제외 | 복제본이 없음 |\n\n## 한계");
     const done = at.check();
     assert.equal(done.status, 0, done.stdout);
@@ -1810,13 +1820,60 @@ test("공통 관행의 줄이 적용 항목에 없으면 한 번 돌려보내고
 
 test("적용 항목에 줄이 있는지 견주기: 이름이 조금 다르거나, 같은 구절의 관행과 합쳤거나, 곧 빠질 줄이면 없다고 하지 않음", () => {
   const { tables } = review(GOOD), rows = tables["공통 관행"].rows, own = tables["그룹 고유 관행"].rows[0];
-  const left = (item, { name = "복제본에서 먼저 시험", quote, out } = {}) => report.unplanned({ ...tables, "공통 관행": { rows: rows.map((r) => ({ ...r, 관행: name, ...(quote && { "원문 구절": quote }) })) }, "계획 적용 항목": { rows: item.map((관행) => ({ 번호: "M-1", 관행, 판정: "적용", 말: "리허설" })) } }, out).map((r) => r.first);
+  const left = (item, { name = "복제본에서 먼저 시험", quote, out } = {}) => report.unplanned({ ...tables, "공통 관행": { rows: rows.map((r) => ({ ...r, 관행: name, ...(quote && { "원문 구절": quote }) })) }, "계획 적용 항목": { rows: item.map((관행) => ({ 번호: "M-1", 관행, 판정: "적용", 말: "리허설" })) } }, out).filter((r) => !r.own).map((r) => r.first);
   assert.deepEqual(left(["네 단계 이관"]), ["복제본에서 먼저 시험"], "다른 관행의 줄");
   // 저장된 결과의 이름들
   for (const [name, item] of [["복제본에서 먼저 시험", "복제본 시험을 먼저 함"], ["부하와 복제 지연을 관찰하며 이관 속도를 제어한다", "부하·복제 지연에 따른 이관 속도 제어"], ["단계 분리 후 점진 전환", "단계 분리(expand, migrate, contract) 후 점진 전환"], ["쓰기를 새 구조에도 함께 기록", "쓰기를 신구 구조에 함께 기록 (Stripe, Percona 공통)"]]) assert.deepEqual(left([item], { name }), [], item);
   assert.deepEqual(left(["소규모 사전 이관 시험과 전체 처리량 측정", "부분 실패 테이블만 재시도", "배포 후 짧은 기간 안에 스키마 되돌리기"], { name: "복제 중 원본과 대상을 동기화" }).length, 1);
   assert.deepEqual(left(["네 단계 이관"], { quote: own["원문 구절"] }), [], "같은 구절의 관행과 합친 줄");
   assert.deepEqual(left(["네 단계 이관"], { out: rows.map((r) => ({ first: r["관행"], group: r["그룹"], quote: r["원문 구절"] })) }), [], "표에서 빠질 줄");
+});
+
+// 2026-12-28 Rocky 8 세션(270r): 고유 관행 네 개에 판정 줄이 없는 채로 통과함
+const OWNLESS = GOOD.replace(/\| M-2 \| 네 단계 이관 .*\n/, ""), UNJUDGED_OWN = "\n- 적용 판정이 없는 관행: 네 단계 이관 (Stripe)";
+test("고유 관행의 줄이 적용 항목에 없어도 같은 물음에 넣어 한 번만 돌려보내고, 그대로면 한계에 적음", () => {
+  const start = ({ dir, check }) => { readRows(dir, check().stdout); return shared(dir, check); };
+  withPages(OWNLESS, (at) => {
+    const r = start(at);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /이 1개 있음\.[^\n]*\n- "네 단계 이관" \(그룹 고유 관행\)\n\n\[다음 할 일\] [^\n]*\n[^\n]*"제외" 도 맞는 답임\. 까닭을 적음\n[^\n]*\n\| M-2 \| 네 단계 이관 \| <판정> \|/);
+    const done = at.check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.ok(sent(done.stdout).includes(UNJUDGED_OWN), done.stdout);
+    assert.equal(sent(at.check().stdout), sent(done.stdout), "되풀이해도 같음");
+    at.edit("| 리허설 1회 |", "| 리허설 1회. 네 단계 이관 도 함께 정함 |");
+    assert.doesNotMatch(sent(at.check().stdout), /적용 판정이 없는/, "합친 줄에 이름을 적으면 지워짐");
+  });
+  withPages(OWNLESS, (at) => {
+    start(at);
+    at.edit("\n\n## 한계", "\n| M-2 | 네 단계 이관 | 제외 | 테이블 하나라 단계가 필요 없음 |\n\n## 한계");
+    const done = at.check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.doesNotMatch(sent(done.stdout), /적용 판정이 없는/);
+  });
+  withPages(OWNLESS.replace("| M-1 | 복제본에서 먼저 시험 | 적용 | 리허설 1회 |", "| M-1 | 잠금 100ms 이하 | 적용 | 수용 기준 후보로 둠 |"), (at) => {
+    assert.match(start(at).stdout, /이 2개 있음\.[^\n]*\n- "복제본에서 먼저 시험" \(공통 관행\)\n- "네 단계 이관" \(그룹 고유 관행\)\n[^]*\n\| M-2 \| 복제본에서 먼저 시험 \|[^\n]*\n\| M-3 \| 네 단계 이관 \|/);
+    const done = at.check();
+    assert.equal(done.status, 0, "공통과 고유를 나눠 두 번 묻지 않음");
+    assert.ok(sent(done.stdout).includes(UNJUDGED_OWN) && /적용 판정이 없는 관행: 복제본에서 먼저 시험 \(GitHub, GitLab\)/.test(sent(done.stdout)), done.stdout);
+  });
+});
+
+test("판정이 없는 고유 관행 찾기: 합쳐 적은 줄이 있으면 두고, 한계에 적은 관행이 표에서 빠지면 그 줄도 지움", () => {
+  const { tables } = review(GOOD), own = tables["그룹 고유 관행"].rows[0];
+  const left = (name, item, cell = "까닭") => report.unplanned({ ...tables, "그룹 고유 관행": { rows: [{ ...own, 관행: name }] }, "계획 적용 항목": { rows: ["복제본에서 먼저 시험", item].map((관행) => ({ 번호: "M-1", 관행, 판정: "적용", 말: cell })) } }).map((r) => [r.first, r.own]);
+  for (const [name, item] of [["잠금 대기 시간을 짧게 둠", "잠금 대기 시간 제한과 재시도"], ["백필을 배치로 나눔", "이중 쓰기 뒤 백필을 배치로 나눠 진행"]]) assert.deepEqual(left(name, item), [], item);
+  assert.deepEqual(left("트리거로 변경 반영", "되돌리기 준비"), [["트리거로 변경 반영", true]]);
+  assert.deepEqual(left("트리거로 변경 반영", "되돌리기 준비", "트리거로 변경 반영 은 쓰지 않음"), []);
+  withPages(OWNLESS, (at) => {
+    readRows(at.dir, at.check().stdout);
+    shared(at.dir, at.check);
+    assert.ok(sent(at.check().stdout).includes(UNJUDGED_OWN));
+    at.edit(/\| 네 단계 이관 \| 작업 순서 .*\n/.exec(readFileSync(at.file, "utf8"))[0], "");
+    at.edit("| 나눠 옮기기 | 네 단계 이관 |", "| 나눠 옮기기 | 복제본에서 먼저 시험 |");
+    at.edit("\n## 한계\n", "\n## 한계\n- 뺀 관행: 네 단계 이관 (Stripe): 구절이 말하지 않음\n");
+    assert.doesNotMatch(sent(at.check().stdout), /적용 판정이 없는/);
+  });
 });
 
 // 2026-12-28 Rocky 8 세션(235r)의 M-9. 누가를 gh-ost 로 바르게 적고도 이름과 적용 항목에서 빼, 서비스의 쓰기를 멈추라는 말이 됨
@@ -2193,7 +2250,8 @@ test("검색을 했으면 찾지 않음을 돌려보내며 검색한 말을 보�
 
 // 2026-12-28 세션 셋(217mx, 217w, 217r): 확인 쪽만 온 검색을 옳게 적은 칸이 돌려보내져 거짓이 되고, 첫 자료 찾기 검색과 한 번의 검색이 여러 관행의 반대 근거가 됨
 test("반대 근거의 검색은 결과를 보았고 쪽을 연 뒤에 한 것만 셈. 확인 쪽을 받아 찾지 않음으로 적은 칸은 돌려보내지 않음", () => {
-  const said = (cell, hunt, made = hunt.words ?? []) => review(swap("찾지 못함(gh-ost replica test incident)", cell), [], { searches: () => made, hunt: { words: [], counter: [], blocked: [], unread: [], ...hunt } }).problems.join("\n");
+  // 막힌 검색이 있는 견본은 한계의 줄도 그에 맞춤
+  const said = (cell, hunt, made = hunt.words ?? []) => review(swap("찾지 못함(gh-ost replica test incident)", cell).replace("- 웹 검색: 됨", hunt.blocked ? "- 웹 검색: 일부 못 함(확인 페이지)" : "- 웹 검색: 됨"), [], { searches: () => made, hunt: { words: [], counter: [], blocked: [], unread: [], ...hunt } }).problems.join("\n");
   const first = { words: ["zero downtime blog"], blocked: ["replica incident"] };
   for (const hunt of [{ blocked: ["zero downtime"] }, first]) assert.equal(said("찾지 않음(Google이 JavaScript 확인 페이지를 반환함)", hunt), "");
   assert.match(said("찾지 않음(범위 밖)", { words: ["a b", "c issue"], counter: ["c issue"], blocked: ["e f"] }), /^공통 관행 1번째 줄: 검색을 했는데[^\n]*검색한 말: "c issue"\. 이 가운데/);
@@ -2533,25 +2591,25 @@ test("공통 관행이 이미 둘이어도 고유 관행의 짝을 다른 그룹
 });
 
 test("고유 관행의 절에 찾아본 만큼을 한 줄로 적고, 다시 검사해도 한 줄임", () => {
-  const LINE = "- 다른 그룹: 옮긴 구절과 받은 글에서 짝을 찾지 못함. 그 그룹에 없다는 뜻은 아님";
+  const LINE = "- 다른 그룹과 견준 만큼: 스크립트가 낱말로 고른 짝 가운데 견준 것이 없음. 받은 글을 다 견준 것이 아니므로 다른 그룹에 없다는 뜻은 아님", none = { compared: 0 };
   passed(({ file, check }) => {
     const once = readFileSync(file, "utf8");
-    assert.match(once, /\| "four steps" \|\n\n- 다른 그룹: [^\n]*그 그룹에 없다는 뜻은 아님\n\n## 품질 기준 후보/);
+    assert.match(once, /\| "four steps" \|\n\n- 다른 그룹과 견준 만큼: [^\n]*다른 그룹에 없다는 뜻은 아님\n\n## 품질 기준 후보/);
     assert.equal(check().status, 0);
     assert.equal(readFileSync(file, "utf8"), once);
     assert.deepEqual(review(once).problems, []);
   });
   const part = "## 그룹 고유 관행\n| 관행 |\n|---|\n| 가 |\n\n", crlf = part.replace(/\n/g, "\r\n");
-  assert.equal(claims.measuredOwn(part, 0), `${part}${LINE}\n\n`);
-  assert.equal(claims.measuredOwn(claims.measuredOwn(part, 2), 0), `${part}${LINE}\n\n`);
-  assert.equal(claims.measuredOwn(part, 2), `${part}${LINE}. 한계에 적은 짝은 뺀 말임\n\n`);
-  assert.equal(claims.measuredOwn(claims.measuredOwn(crlf, 0), 0), `${crlf}${LINE}\r\n\r\n`);
+  assert.equal(claims.measuredOwn(part, none), `${part}${LINE}\n\n`);
+  assert.equal(claims.measuredOwn(claims.measuredOwn(part, { compared: 3, loose: 2 }), none), `${part}${LINE}\n\n`);
+  assert.equal(claims.measuredOwn(part, { compared: 3, loose: 2 }), `${part}${LINE.replace("고른 짝 가운데 견준 것이 없음", "고른 짝 3개만 견줌")}. 견주지 못했거나 옮기지 않은 짝은 한계에 적음\n\n`);
+  assert.equal(claims.measuredOwn(claims.measuredOwn(crlf, none), none), `${crlf}${LINE}\r\n\r\n`);
 });
 
 test("짝을 찾아보기 전에 끝난 결과에는 찾지 못했다고 적지 않음", () => withPages(GOOD, ({ dir }) => {
   const unlooked = (last) => quotes.reviewQuotes([dir], [], { groups: [], twoIn, title: "", fetch: "", again: "", last }).unlooked;
   assert.deepEqual([unlooked(true), unlooked(false), unlooked(true)], [null, [], []]);
-  assert.match(claims.measuredOwn("## 그룹 고유 관행\n| 가 |\n", 0, ["가"]), /뜻은 아님\. 나중에 넣어 찾아보지 않은 것: 가\n/);
+  assert.match(claims.measuredOwn("## 그룹 고유 관행\n| 가 |\n", { compared: 1, unlooked: ["가"] }), /뜻은 아님\. 나중에 넣어 찾아보지 않은 것: 가\n/);
 }));
 
 const NUMBERS = "- 적용 대상 전제 번호: 1 = 소규모 팀(가정), 2 = 롤백 시점 미정(가정)";
@@ -2571,6 +2629,103 @@ test("전제의 번호를 풀어 적은 줄은 스크립트가 전제 줄에서 
   assert.match(answer, /^- 적용 대상 전제 번호: 1 = 소규모 팀, 2 = 사내 서비스, 3 = 규제 미정$/m);
   assert.ok(!answer.includes("롤백 시점") && !readFileSync(file, "utf8").includes("롤백 시점"), answer);
 }));
+
+// ---------- 같은 이름의 고유 관행, 받은 글의 단계 목록, 표와 어긋나는 한계 ----------
+// 270r: "같음" 으로 가린 공통 관행 네 줄을 지우자 이름 그대로 고유 관행에 넣으라고 보였고, 두 이름이 두 그룹씩 있는데 "겹치는 관행 없음" 으로 나감
+
+const COPYFIRST = "복제본에서 먼저 시험", SHARED_ROWS = GOOD.split("\n").filter((l) => l.startsWith(`| ${COPYFIRST} | 검토와 검증 |`));
+const OWN_ROW = '| 네 단계 이관 | 작업 순서 | Stripe | https://c.example/st | "four steps" |', asOwn = SHARED_ROWS.map((l) => `${l.replace(/ \| (?:찾지 못함|https:\/\/b\.example\/x)[^|]*\|$/, " |")}`);
+const NO_SHARED_ROWS = "- 겹치는 관행 없음: 검토와 검증, 하나는 도구의 시험이고 하나는 배포 전 확인임";
+const dropShared = ({ file }) => writeFileSync(file, readFileSync(file, "utf8").replace(/## 공통 관행\n[^]*?(?=## 그룹 고유)/, `## 공통 관행\n${NO_SHARED_ROWS}\n\n`));
+
+test("사라진 공통 관행을 되돌릴 때, 두 그룹의 같은 이름을 고유 관행에 그대로 넣으라고 하지 않음", () => {
+  assert.deepEqual(asOwn.map((l) => l.split(/(?<!\\)\|/).length), [7, 7]);
+  for (const said of ["", "다름", "같음"]) {
+    withPages(GOOD, (at) => {
+      readRows(at.dir, at.check().stdout);
+      const id = idsIn(at.check().stdout)[0];
+      if (said) more(at.dir, [id, "test on a", "run on a", said]);
+      dropShared(at);
+      const out = at.check().stdout, shared = SHARED_ROWS.every((l) => out.includes(`\n${l}\n`)), rename = out.includes("이름을 그룹마다 구절이 말하는 일로 다르게 고쳐");
+      assert.match(out, /^앞에서 뜻을 "같음" 으로 가린 2줄이 표에서 사라짐/);
+      assert.ok(out.includes(`"${COPYFIRST}": 두 그룹 이상에 있는 이름임`) && !out.includes('"그룹 고유 관행" 표에 넣을 줄:'), out);
+      assert.deepEqual([shared, rename], [said !== "다름", said !== "같음"], `${said}\n${out}`);
+    });
+  }
+});
+
+test("가리지 않은 공통 관행을 같은 이름으로 고유 관행에 옮기면 걸리고, 끝내 두면 겹치는 것이 없다고도 짝이 없다고도 하지 않음", () => withPages(GOOD, (at) => {
+  readRows(at.dir, at.check().stdout);
+  assert.match(at.check().stdout, /^공통 관행 1개의 구절들이/);
+  dropShared(at);
+  at.edit(OWN_ROW, `${OWN_ROW}\n${asOwn.join("\n")}`);
+  assert.match(at.check().stdout, /- 그룹 고유 관행 2, 3번째 줄: 이름이 같은 관행이 다른 그룹에도 있음: "복제본에서/);
+  const { r } = toEnd(at.dir, at.check), text = readFileSync(at.file, "utf8"), twins = `"${COPYFIRST}"(GitHub, GitLab. 같은 일인지 가리지 못함)`;
+  assert.ok(text.includes(`\n- 이름이 같은 고유 관행이 있음: 검토와 검증, ${twins}\n`), text);
+  assert.doesNotMatch(text, /겹치는 관행 없음: 검토와 검증/);
+  assert.match(text, /\n- 다른 그룹과 견준 만큼: [^\n]*이름이 같은 고유 관행이 있음: "복제본에서/);
+  assert.equal(sent(at.check().stdout), sent(r.stdout));
+  assert.equal(readFileSync(at.file, "utf8"), text, "다시 검사해도 같음");
+}));
+
+test("견주어 다름이라 적은 같은 이름은 다시 묻지 않되, 마지막 글에는 다른 일로 가렸다고 적음", () => withPages(GOOD, (at) => {
+  readRows(at.dir, at.check().stdout);
+  more(at.dir, [idsIn(at.check().stdout)[0], "test on a", "run on a", "다름"]);
+  dropShared(at);
+  at.edit(OWN_ROW, `${OWN_ROW}\n${asOwn.join("\n")}`);
+  const { seen } = toEnd(at.dir, at.check), text = readFileSync(at.file, "utf8");
+  assert.ok(!seen.some((s) => s.includes("이름이 같은 관행이 다른 그룹에도 있음")));
+  assert.ok(text.includes(`\n- 이름이 같은 고유 관행이 있음: 검토와 검증, "${COPYFIRST}"(GitHub, GitLab. 구절을 견주어 다른 일로 가림)\n`), text);
+}));
+
+// 270mx: Stripe 의 네 단계를 고유 관행으로 두고 짝을 찾지 못했다고 했으나, 연 PlanetScale 의 글에 같은 절차가 목록으로 있었음. 구절은 두 글의 것
+const FOUR = { name: "단계별 이중 쓰기와 읽기, 쓰기 전환, 옛 데이터 제거", group: "Stripe", quote: "Dual writing to the existing and new tables to keep them in sync. Changing all read paths in our codebase to read from the new table. Changing all write paths in our codebase to only write to the new table. Removing old data that relies on the outdated data model." };
+const EXPAND = ["Expand the schema: Update the existing schema with new changes", "Update the application code to write to both old and new schema", "Migrate data from the old schema to the new schema", "Update the application code to only read from the new schema", "Update the application code to only write to the new schema", "Contract the schema: Remove the old schema that is no longer used"];
+const expandPage = (group, lines = EXPAND) => ({ group, url: "u", text: `${README}\n\n${lines.join("\n\n")}\n\n${PAD}` });
+
+test("여러 단계를 한 구절로 옮긴 고유 관행도, 다른 그룹의 받은 글에 있는 단계 목록을 짝으로 냄", () => {
+  const { findKin } = pairing, lists = (rows, pages, read) => findKin(rows, pages, read).map(([, b]) => b.quote).filter((q) => q.includes(" ... "));
+  assert.deepEqual(lists([FOUR], [expandPage("PlanetScale")]), [EXPAND.join(" ... ")]);
+  assert.deepEqual(lists([FOUR], [expandPage("Stripe")]), [], "제 그룹의 글은 아님");
+  assert.deepEqual(lists([FOUR], [expandPage("PlanetScale")], [EXPAND.join(" ... ")]), [], "이미 읽은 구절은 아님");
+  assert.deepEqual(lists([FOUR], [expandPage("PlanetScale", ["You keep both the old and the new table", "in sync while the paths that read from the new", "table move over to the new schema"])]), [], "줄을 접은 문단은 목록이 아님");
+  assert.ok(findKin(Array.from({ length: 30 }, (_, i) => ({ ...FOUR, name: `${FOUR.name} ${i}` })), [expandPage("PlanetScale")]).length <= 8, "한 번에 내는 수의 끝");
+});
+
+// 세션 기록을 둔 채 검사함. 검색은 모두 오류를 냄
+function searchFailed(dir, file) {
+  const project = join(dir, "config", "projects", "p"), url = "https://www.google.com/search?q=gh-ost+replica+test+incident";
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, "s-1.jsonl"), [{ type: "tool_use", id: "p", name: "WebFetch", input: { url: "https://a.example/gh", prompt: "p" } }, { type: "tool_use", id: "s", name: "WebFetch", input: { url, prompt: "p" } }, { type: "tool_result", tool_use_id: "s", is_error: true, content: "blocked" }].map((c) => JSON.stringify({ message: { content: [c] } })).join("\n"));
+  return spawnSync(process.execPath, [script, "check", file, dir], { env: { ...ENV, CLAUDE_CONFIG_DIR: join(dir, "config"), CLAUDE_CODE_SESSION_ID: "s-1" }, encoding: "utf8" });
+}
+test("검색이 모두 막혔는데 웹 검색이 됐다고 적으면 바꿀 줄을 보이고, 끝내 두면 스크립트가 고침", () => {
+  const CELL = "찾지 않음(Google 검색 결과가 JavaScript 확인 페이지를 반환함)", DONE = "- 웹 검색: 못 함(검색이 봇 확인 쪽이나 오류를 내 결과를 읽지 못함)", { searchClaim } = claims;
+  withPages(GOOD.replace("찾지 못함(gh-ost replica test incident)", CELL), ({ dir, file }) => {
+    const first = searchFailed(dir, file);
+    assert.match(first.stdout, /\n- 한계: "웹 검색: 됨" 이라 적었으나 이 대화의 검색은 모두 봇 확인 쪽이나 오류를 내/);
+    assert.ok(first.stdout.includes(DONE));
+    const { r } = toEnd(dir, () => searchFailed(dir, file));
+    assert.ok(sent(r.stdout).split("\n").includes(DONE), r.stdout);
+    assert.doesNotMatch(readFileSync(file, "utf8"), /웹 검색: 됨/);
+  });
+  assert.match(searchClaim("- 웹 검색: 됨", [CELL], null, []), /반대 근거 칸에는/, "기록이 없으면 칸으로 봄");
+  for (const ok of [["- 웹 검색: 됨", [CELL], ["a"], []], ["- 웹 검색: 일부 못 함(확인 쪽)", [CELL], [], ["a"]], ["- 웹 검색: 됨", ["찾지 않음(본 검색 요약만 확인함)"], null, []], ["- 웹 검색: 됨", ["찾지 못함(a failure)"], ["a"], ["b"]]]) assert.equal(searchClaim(...ok), "", JSON.stringify(ok));
+});
+
+test("모델 지식이나 읽지 못한 자료로 적은 것이 근거 표나 받은 글에 있으면 알림. 세부를 모른다는 말과 정말 못 읽은 것은 둠", () => {
+  const { knownClaims, readClaims } = claims, rows = [{ first: "모든 새 쓰기를 두 저장소에 함", group: "Stripe", quote: "All new writes should update both stores." }, { first: "이관은 검증이 끝난 뒤에만 읽기를 전환", group: "Stripe", quote: "After we verified that everything matched up, we started reading from the new table." }];
+  const known = (l, pages) => knownClaims(l, rows, pages).map((k) => k.said), MOVED = "https://github.blog/engineering/gh-ost/";
+  assert.deepEqual(known("- 모델 지식(미확인): 이중 쓰기 후 읽기 전환, 바닥 기준 동결 시간 한도 등 위 자료에 없는 세부 수치"), ["이중 쓰기 후 읽기 전환"]);
+  assert.deepEqual(known("- 모델 지식(미확인)으로만 아는 것: expand-contract 순서", ["You may know this as the expand and contract model."]), ["expand-contract 순서"]);
+  for (const ok of ["- 모델 지식(미확인): 이중 쓰기 뒤 읽기 전환의 세부 순서", "- 모델 지식(미확인): 이중 쓰기의 데이터 충돌 처리", "- 모델 지식(미확인): 섀도 읽기, 이중 쓰기, 읽기 전환의 구체적 관행", "- 모델 지식(미확인): 이중 쓰기와 되돌리기", "- 모델 지식(미확인)으로만 아는 것: 없음", "- 모델 지식(미확인): expand-contract 순서"]) assert.deepEqual(known(ok, ["other words"]), [], ok);
+  const unread = (l, got = () => false) => readClaims(`- 읽지 못한 1차 자료: ${l}`, got).map((c) => c.url);
+  for (const said of ["301 로 블로그 주소로 이동, 이후 읽음", "301 리디렉션. 대신 blog.github.com 주소의 글을 읽음"]) assert.deepEqual(unread(`${MOVED} (${said})`), [MOVED], said);
+  assert.deepEqual(unread("https://x.example/a (404), https://x.example/b (본문에 컷오버가 없음)", (u) => u.endsWith("/b")), ["https://x.example/b"]);
+  for (const ok of ["https://x.example/a (HTTP 404). 같은 내용은 https://x.example/b 에서 읽음", "https://x.example/a (301 리디렉션, 따라가지 않음)", "없음"]) assert.deepEqual(unread(ok), [], ok);
+  assert.deepEqual(unread("https://x.example/a (본문이 네비게이션 제목만 반환)", () => true), []);
+  withPages(GOOD.replace("- 웹 검색: 됨", "- 웹 검색: 됨\n- 읽지 못한 1차 자료: https://a.example/gh (404)"), ({ check }) => assert.match(check().stdout, /- 한계: "읽지 못한 1차 자료" 에 읽은 것이 있음: https:\/\/a\.example\/gh \(본문을 받았음\)/));
+});
 
 // 2026-12-28 Windows 세션(207w): 따옴표 뒤에 "(항목 7)" 을 붙인 구절이 원문대로 고쳐도 두 번 걸리고 clean 도 거절되어, 부른 연쇄가 통째로 멈춤. 구절과 원문의 줄바꿈은 그 세션의 것
 const SEMVER = "https://a.example/gh", RFC = "https://b.example/gl";

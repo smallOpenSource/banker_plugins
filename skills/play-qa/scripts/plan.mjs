@@ -1,6 +1,6 @@
 // plan.mjs - 조작표 파일(plan.json)을 읽어 꼴을 보고, 화면의 안내에 견줘 빠진 줄을 찾음
 import fs from 'node:fs';
-import { isAgain, readGuide, saysEnd } from './guide.mjs';
+import { isAgain, readGuide, saysEnd, saysKey } from './guide.mjs';
 import { DEVICES, keyOf, kindOf, lengthOf } from './player.mjs';
 
 const ROW = ['n', 'device', 'kind', 'guide', 'do', 'more', 'prep', 'at', 'secs', 'expect', 'code', 'before', 'after', 'verdict', 'because', 'frame', 'saw', 'other', 'again'];
@@ -90,8 +90,25 @@ function actsShape(r) {
   const out = acts.concat(list(r.prep)).map((a) => actProblem(a, r.device)).filter(Boolean);
   if (out.length) return out;
   if (r.device === 'phone' && acts.some((a) => kindOf(a) === 'key')) out.push('휴대폰에는 키보드가 없음. 키는 device 가 pc 인 줄에 적음');
-  if (!score && !acts.every((a) => sameAct(a, r.do))) out.push('more 는 do 와 같은 조작의 다른 자리나 시간만 적음. 다른 키와 다른 입력은 저마다 줄을 나눔');
+  if (!score && !acts.every((a) => sameAct(a, r.do))) out.push('more 는 do 와 같은 조작의 다른 자리나 시간만 적음. 안내에 있는 다른 키와 다른 입력은 저마다 줄을 나눔. 안내에 없는 키는 줄로 만들지 말고 more 에서 지움(예: 안내가 "왼쪽, 오른쪽 키" 면 ArrowRight 는 새 줄로, KeyA 는 지움)');
   return !score && isObject(r.do) && Object.hasOwn(r.do, 'wait') ? out.concat('기다리기만 하는 줄은 kind 가 score 일 때만') : out;
+}
+const BEGINS = ['Space', 'Enter'];
+/** 안내가 그 키를 말하는지 { said: true | false | null(안내에서 키를 읽지 못함), at: 그 키를 말한 안내의 번호 }. 줄이 적은 안내가 가르면 그것으로, 아니면 모든 안내로 봄. 조작 없이 점수나 이기고 지는 것만 말한 안내는 뺌 */
+export function keySaid(key, row, plan) {
+  const all = plan.guide.map((text, i) => ({ n: i + 1, text: String(text ?? '') })).map((l) => ({ ...l, said: saysKey(l.text, key) })).filter((l) => l.said !== null || !isRule(l.text));
+  const own = all.find((l) => l.n === row.guide), at = all.filter((l) => l.said).map((l) => l.n)[0];
+  if (own && own.said !== null) return { said: own.said, at };
+  return { said: at ? true : own || !all.length || all.some((l) => l.said === null) ? null : false, at };
+}
+/** 조작 줄에 적은, 안내에 없는 키. 시작 키를 찾으려고 눌러 보는 Space 와 Enter 는 받음 */
+function keyProblems(r, plan) {
+  const keys = r.device === 'pc' && r.kind !== 'score' ? [...new Set([r.do, ...list(r.more)].map((a) => isObject(a) && a.key).filter(Boolean))] : [];
+  return keys.filter((k) => !(r.kind === 'start' && BEGINS.includes(k))).map((k) => [k, keySaid(k, r, plan)]).filter(([, { said }]) => said === false).map(([k, { at }]) => {
+    const own = plan.guide[r.guide - 1], where = k + ' 는 안내' + (own ? ' ' + r.guide + '번 "' + own + '"' : '') + '에 없는 키. ';
+    if (at) return where + '안내 ' + at + '번이 말한 키이니 guide 를 ' + at + ' 로 고침';
+    return where + '눌러서 되지 않아도 결함이 아니니 ' + (k === r.do?.key ? '이 줄을 지움' : 'more 에서 지움') + '. "왼쪽" 같은 방향 말은 화살표 키이고, 글자 키는 안내가 WASD 나 그 글자를 적은 때만 줄로 만듦. 화면이나 사용자가 그 키를 말했는데 guide 에 빠졌으면 그 글을 그대로 더함';
+  });
 }
 function rowProblems(r, i, plan, devices) {
   if (!isObject(r)) return ['rows 의 ' + (i + 1) + '번째가 객체가 아님'];
@@ -104,7 +121,7 @@ function rowProblems(r, i, plan, devices) {
     [devices.indexOf(r.device) < 0, 'device 는 ' + devices.join(', ') + ' 가운데 하나']
   ].filter(([wrong]) => wrong).map(([, text]) => text);
   if (devices.indexOf(r.device) < 0) return out;
-  return out.concat(actsShape(r), r.kind === 'score' ? scoreShape(r, plan) : []);
+  return out.concat(actsShape(r), keyProblems(r, plan), r.kind === 'score' ? scoreShape(r, plan) : []);
 }
 // 낱말을 놓고 오타인지 따지는 말. 종류를 잘못 적어 결함으로 세는 것을 막는 덧댐
 const SPELLING = /오타|오탈자|맞춤법|철자|띄어쓰기|\btypo|spelling|misspel/i;
@@ -152,7 +169,6 @@ export function planProblems(plan, devices) {
 const SCORE = /점수|\d\s*점|목숨|생명|체력|\bscore|\bpoints?\b|\blife\b|\blives\b|\bHP\b/i;
 const has = (row, kind) => isObject(row.do) && Object.hasOwn(row.do, kind);
 const pressing = (row, keys) => row.device === 'pc' && isObject(row.do) && keys.indexOf(row.do.key) >= 0;
-const BEGINS = ['Space', 'Enter'];
 /** 안내의 줄마다 { n, text, clauses, rest, act } */
 const readAll = (plan) => plan.guide.map((text, i) => ({ n: i + 1, text, ...readGuide(text) }));
 /** 시작을 말하는 듯하나 어느 조작인지 확실하지 않음. "PRESS SPACE" 처럼 무엇이 되는지 적지 않은 것도 */
@@ -179,7 +195,7 @@ function clauseWants(c, n, devices) {
   if (!c.sure || c.act === 'start') return [];
   const pc = devices.indexOf('pc') >= 0, free = (r) => !c.act || r.kind !== 'start', move = { kind: 'move', guide: n };
   const keys = c.keys.filter((k) => c.act || BEGINS.indexOf(k) < 0);
-  return [...(pc ? c.dirs : []).map((d) => ({ what: 'PC에서 ' + d.name + ' 키', ok: (r) => free(r) && pressing(r, [d.arrow, d.letter]), row: { device: 'pc', ...move, do: { key: d.key, ms: 800 }, expect: c.text + ' (' + d.name + ')' } })),
+  return [...(pc ? c.dirs : []).map((d) => ({ what: 'PC에서 ' + d.name + ' 키', ok: (r) => free(r) && pressing(r, d.keys), row: { device: 'pc', ...move, do: { key: d.key, ms: 800 }, expect: c.text + ' (' + d.name + ')' } })),
     ...(pc ? keys : []).map((k) => ({ what: 'PC에서 ' + k + ' 키', ok: (r) => free(r) && pressing(r, [k]), row: { device: 'pc', ...move, do: { key: k, ms: 250 }, expect: c.text } })),
     ...(c.drag ? devices : []).map((d) => ({ what: DEVICES[d].name + '에서 끌기', ok: (r) => r.device === d && has(r, 'drag'), row: { device: d, ...move, do: { drag: '<게임 화면 그림에서 읽은 [[x, y], [x, y]]>' }, expect: c.text } }))];
 }

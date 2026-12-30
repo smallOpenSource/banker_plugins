@@ -11,7 +11,7 @@ import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts
 import { OPEN_SIDE, lookAtRun, lookAtWatch, sheetSize } from "./lens.mjs";
 import * as measure from "./measure.mjs";
 import { DEVICES, film, keyOf, leftFor } from "./player.mjs";
-import { cellsOf, doubt, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteDoubt, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
+import { cellsOf, doubt, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteDoubt, noteMeasured, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
 import { PLAYS, closeShape, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, touchesOf, waysOf, workOn } from "./work.mjs";
 
@@ -212,6 +212,57 @@ test("조작표의 꼴: 한 줄에 조작 둘, 화면 밖 자리, 모르는 키,
   writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('{"guide": ["점수"], "rows": []}', "utf16le")]));
   assert.deepEqual(readPlan(file).guide, ["점수"]);
   assert.equal(keyOf("KeyZ").key, "z");
+});
+
+// 2026-12-28 Windows 세션: 안내는 "왼쪽, 오른쪽 키" 인데 more 에서 거절된 KeyA 를 새 줄로 만들어 결함으로 셈
+const STARS = ["탭하거나 Space 로 시작", "왼쪽, 오른쪽 키나 끌기로 움직임", "별을 받으면 1점"];
+const keyRow = (key, more) => ({ n: 7, device: "pc", kind: "move", guide: 2, do: { key, ms: 800 }, expect: "왼쪽으로 움직임", ...more });
+const refused = (guide, row) => planProblems(plan(guide, [row]), ["pc"]).join("\n");
+test("안내에 없는 키의 줄은 받지 않고 지우라고 함. 방향 말은 화살표 키, 글자 키는 안내가 WASD 나 그 글자를 적은 때만", () => {
+  assert.match(refused(STARS, keyRow("KeyA")), /^7번 줄: KeyA 는 안내 2번 "왼쪽, 오른쪽 키나 끌기로 움직임"에 없는 키\. [^\n]*이 줄을 지움/);
+  assert.equal(refused(STARS, keyRow("ArrowLeft")), "");
+  assert.match(refused(STARS, keyRow("KeyA", { guide: undefined })), /^7번 줄: KeyA 는 안내에 없는 키/, "번호가 없으면 모든 안내에 견줌");
+  assert.match(refused(STARS, keyRow("KeyA", { guide: 3 })), /없는 키/, "점수만 말한 안내의 번호로 피하지 못함");
+  assert.match(refused(STARS, keyRow("ArrowLeft", { guide: 1 })), /안내 2번이 말한 키이니 guide 를 2 로 고침/);
+  const more = refused(STARS, keyRow("ArrowLeft", { more: [{ key: "KeyA", ms: 800 }] }));
+  assert.match(more, /안내에 있는 다른 키와 다른 입력은 저마다 줄을 나눔\. 안내에 없는 키는 줄로 만들지 말고 more 에서 지움/);
+  assert.match(more, /KeyA 는 안내 2번 [^\n]*more 에서 지움/);
+  const taken = (text, keys) => keys.split(" ").filter((k) => !refused([text], keyRow(k, { guide: 1 }))).join(" ");
+  for (const [text, all, some] of [
+    ["WASD 로 이동", "KeyA KeyD ArrowLeft Space", "KeyA KeyD"],
+    ["방향키 또는 WASD 로 이동", "KeyA KeyW ArrowLeft ArrowUp Space", "KeyA KeyW ArrowLeft ArrowUp"],
+    ["Use arrow keys or WASD to move", "KeyA ArrowLeft KeyJ", "KeyA ArrowLeft"],
+    ["A 키로 왼쪽, D 키로 오른쪽", "KeyA KeyD ArrowLeft", "KeyA KeyD"],
+    ["왼쪽, 오른쪽으로 움직임", "ArrowLeft KeyA", "ArrowLeft"],
+    ["Shift + → : 달리기", "ArrowRight ShiftLeft KeyD", "ArrowRight ShiftLeft"],
+    ["방향키로 좌우 이동", "ArrowLeft ArrowUp KeyA", "ArrowLeft ArrowUp"],
+    ["끌어서 움직임", "ArrowLeft KeyA", ""],
+    ["아무 키나 누르면 점프", "KeyA Space", "KeyA Space"],
+  ]) assert.equal(taken(text, all), some, text);
+});
+
+test("안내에서 키를 읽지 못했으면 막지 않음: 그림 글자, 다른 언어, 번호 키, 붙여 적은 글자, 안내가 없는 게임", () => {
+  for (const [text, key] of [["⌨ 로 이동", "ArrowLeft"], ["キーで移動", "KeyA"], ["1, 2 키로 무기 바꾸기", "Digit1"], ["AD 키로 이동", "KeyA"], ["A D: 이동", "KeyA"], ["press a to jump", "KeyA"], ["Flechas para mover", "ArrowLeft"], ["화면을 눌러 점프", "Space"], ["별 받기", "KeyA"]]) assert.equal(refused([text], keyRow(key, { guide: 1 })), "", text);
+  assert.equal(refused([], keyRow("KeyA", { guide: undefined })), "");
+  assert.equal(refused(["별을 받으면 1점"], keyRow("ArrowLeft", { guide: 1 })), "");
+});
+
+test("시작 키를 찾으려고 Space 와 Enter 를 눌러 보는 줄은 안내에 없어도 받고, 다른 키의 시작 줄과 안내에 없는 멈춤 키는 받지 않음", () => {
+  const start = (key, guide = ["화면을 탭해 시작"]) => refused(guide, keyRow(key, { kind: "start", guide: 1 }));
+  for (const key of ["Space", "Enter"]) assert.equal(start(key), "", key);
+  assert.match(start("KeyS"), /없는 키/);
+  assert.equal(start("KeyS", ["S 키로 시작"]), "");
+  const again = ["R 키로 다시 시작", "P 키로 일시정지"];
+  assert.equal(refused(again, keyRow("KeyR", { guide: 1 })), "");
+  assert.match(refused(again, keyRow("Escape", { guide: 2 })), /없는 키/);
+  assert.match(refused(again, keyRow("KeyP", { guide: 1 })), /guide 를 2 로 고침/);
+});
+
+test("안내가 말한 방향은 안내가 적은 키의 줄로만 채움", () => {
+  const lost = (guide, key) => missingRows(plan([guide], [keyRow(key, { guide: 1 })], { noStart: true, skip: [{ guide: "score", why: "점수가 없는 게임" }] }), ["pc"]).others.map((w) => w.row.do.key);
+  assert.deepEqual(lost("왼쪽 키로 이동", "KeyA"), ["ArrowLeft"]);
+  assert.deepEqual(lost("왼쪽 키로 이동", "ArrowLeft"), []);
+  assert.deepEqual(lost("방향키 또는 WASD 로 좌우 이동", "KeyA"), ["ArrowRight"]);
 });
 
 test("기기를 줄이려면 그 기기 하나를 말한 사용자의 말이 있어야 함", () => {
@@ -525,7 +576,7 @@ test("이기고 지는 줄은 숫자를 재지 않고, 그림에서 본 끝을 �
 const quiet = "0".repeat(100), lit = "0".repeat(44) + "1111" + "0".repeat(52);
 const shot = (on) => ({ ok: true, active: on, last: on, cols: 10, rows: 10, scale: 1 }), froze = { ok: false, hung: true, error: "멈춤", files: {} }, broke = { ok: false, error: "no reply" };
 function made(row, runs, more = {}) {
-  const p = plan(["안내 하나", "안내 둘"], [row], { noStart: true }), state = { target: "x", devices: { pc: { drawn: 100 }, phone: { drawn: 100 } }, enter: { pc: { ok: true, acts: [] }, phone: { ok: true, acts: [] } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [], ...more };
+  const p = plan(["아무 키나 누르면 쏨", "안내 둘"], [row], { noStart: true }), state = { target: "x", devices: { pc: { drawn: 100 }, phone: { drawn: 100 } }, enter: { pc: { ok: true, acts: [] }, phone: { ok: true, acts: [] } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [], ...more };
   waysOf(row, p, state).forEach((w, i) => { state.runs[w.id] = runs[i]; state.controls[controlId(w)] = [shot(quiet), shot(quiet)]; state.sheets[w.id] = { ok: true, sheets: [{ file: i + ".jpg", code: "10" + i }] }; });
   return { p, state, out: outcome(row, p, state) };
 }
@@ -555,6 +606,38 @@ test("됨 은 do 의 결과로만 받음. 게임이 멈춘 줄은 결함으로, 
   assert.equal(verdictProblem(last), "");
   for (const verdict of ["결함", "됨"]) assert.match(verdictProblem({ ...last, row: { ...row, verdict } }), /재지 못한 줄임\(no reply\)[^]*확인하지 못함 으로/);
   assert.match(reportText([last], bad.p, bad.state, "dir").join("\n"), /1번 줄 확인하지 못함: 게임이 답하지 않아/);
+});
+
+test("안내에서 확인하지 못한 키가 답하지 않은 것은 결함으로 세지 않고 확인할 것에 적음. 안내가 말한 키와 게임을 멈춘 키는 결함", () => {
+  const said = (guide, row, runs = [shot(quiet), shot(quiet)]) => { const r = { ...base, ...row, verdict: "결함" }, { p, state } = made(r, [runs]); p.guide = guide; return reportText([outcome(r, p, state)], p, state, "dir").join("\n"); };
+  const unread = said(["⌨ 로 쏘기"], {});
+  assert.match(unread, /실제 결함: 0건[^]*### 확인할 것\(결함으로 세지 않음\)\n- \*\*PC: KeyZ 키로는 바뀌지 않음\*\* \(줄 1\)\. 안내에서 이 키를 확실히 읽지 못해/);
+  assert.match(unread, /\| 확인할 것 \|/, "조작표의 판정도 결함이라고 하지 않음");
+  assert.match(said(["화면을 탭해 시작"], { kind: "start", do: { key: "Enter" } }), /실제 결함: 0건[^]*안내에 없는 키라 결함으로 세지 않음/);
+  assert.match(said(["Enter 로 시작"], { kind: "start", do: { key: "Enter" } }), /실제 결함: 1건/);
+  assert.match(said(["Z 키로 쏨"], {}), /실제 결함: 1건/);
+  assert.match(said(["⌨ 로 쏘기"], {}, [froze, froze]), /실제 결함: 1건/);
+});
+
+test("잰 뒤에 지운 줄은 잰 값과 함께 보고에 적음. 자리를 고친 줄과 번호만 바꾼 줄은 지운 것이 아님", () => {
+  const tap = { ...base, n: 2, do: { tap: [100, 100] }, expect: "왼쪽 단추" }, { p, state } = made(base, [[shot(quiet), shot(quiet)]]);
+  p.guide = ["Z 키로 쏨"];
+  p.rows = [base, tap, { ...tap, n: 3, do: { tap: [300, 100] }, expect: "오른쪽 단추" }];
+  for (const r of p.rows.slice(1)) for (const w of waysOf(r, p, state)) { state.runs[w.id] = [shot(lit), shot(lit)]; state.controls[controlId(w)] = [shot(quiet), shot(quiet)]; }
+  const measure = () => noteMeasured(p.rows.map((r) => outcome(r, p, state)), p, state), gone = () => reportText([], p, state, "dir").filter((l) => /조작표에서 지운 줄/.test(l));
+  const all = p.rows;
+  measure();
+  assert.deepEqual(gone(), []);
+  p.rows = [{ ...all[0], n: 9 }, { ...all[1], do: { tap: [120, 140] } }, all[2]];
+  assert.deepEqual(gone(), [], "번호와 자리만 바꿈");
+  p.rows = all.slice(1);
+  assert.match(gone().join("\n"), /^- 잰 뒤에 조작표에서 지운 줄: PC KeyZ 키 0\.8초 누름\. 기대: 쏨\. 잰 것: 2번 다 조작 앞뒤가 그대로$/);
+  measure();
+  assert.equal(gone().length, 1, "run 을 다시 해도 잊지 않음");
+  p.rows = all.slice(1, 2);
+  assert.match(gone().join("\n"), /KeyZ[^]*오른쪽 단추/, "같은 조작의 줄 둘 가운데 하나를 지움");
+  p.rows = all;
+  assert.deepEqual(gone(), [], "도로 적으면 지운 것이 아님");
 });
 
 test("페이지만 밀린 줄은 까닭 없이 됨 이 되지 않음", () => {
@@ -885,7 +968,7 @@ test("브라우저가 죽은 것은 그 일의 실패로 세지 않고 멈춤. �
 });
 
 test("게임에 들어가는 도중 브라우저가 죽으면 들어갈 방법의 실패로 적지 않고 멈춤. 다음 run 이 이어서 하고, 끝내 못 하면 해 보지 못한 줄로 적음", async () => {
-  const dir = join(tmp, "died-entering"), start = { ...base, n: 1, kind: "start", do: { key: "Enter" } }, move = { ...base, n: 2 }, { state } = made(base, [[]]), p = plan(["안내 하나", "안내 둘"], [start, move]);
+  const dir = join(tmp, "died-entering"), start = { ...base, n: 1, kind: "start", do: { key: "Enter" } }, move = { ...base, n: 2 }, { state } = made(base, [[]]), p = plan(["아무 키나 누르면 쏨", "안내 둘"], [start, move]);
   mkdirSync(join(dir, "shots"), { recursive: true });
   Object.assign(state, { devices: { pc: { boot: 0, drawn: 100, play: { x: 0, y: 0, w: 9, h: 9 } } }, enter: {}, runs: {}, controls: {}, sheets: {} });
   writeFileSync(join(dir, "shots", "title-pc.png"), "");
@@ -1041,6 +1124,20 @@ test("다시 찍은 누르기 줄: 앞뒤 그림의 글이 옛 촬영의 것이�
   const told = f.report();
   assert.equal(told.status, 0, told.stdout + told.stderr);
 });
+test("run 으로 잰 줄을 조작표에서 지우고 report 를 하면, 그 줄과 잰 값이 보고에 남음", () => {
+  const f = folder("removed"), extra = { n: 3, device: "pc", kind: "move", do: { key: "KeyX" }, expect: "막음" };
+  f.p.rows.push(extra);
+  assert.equal(f.run(42).status, 0);
+  Object.assign(f.score, BUG, { code: f.code(f.score) });
+  Object.assign(f.left, FINE, { code: f.code(f.left) });
+  f.p.rows.pop();
+  f.rerun(42);
+  f.score.code = f.code(f.score);
+  f.score.because = "42번 장에서 별이 닿았는데 점수가 0에 머묾";
+  const got = f.report();
+  assert.equal(got.status, 0, got.stdout + got.stderr);
+  assert.match(got.stdout, /### 한계와 사용자 몫[^]*- 잰 뒤에 조작표에서 지운 줄: PC KeyX 키 [^\n]*기대: 막음\. 잰 것: 조작한 때만/);
+});
 test("촬영이 그대로면 run 과 report 를 몇 번 해도 묻지 않음. 다른 방법을 더하거나 스크립트가 짚지 않은 장을 고른 것도", () => {
   const f = folder("same");
   f.run(7);
@@ -1131,7 +1228,7 @@ test("찍은 장이 첫 장뿐이어도 조작 줄과 점수 줄을 잼", () => 
 });
 const countOf = (on) => on.split("1").length - 1;
 test("찍는 도중 옮겨 간 줄은 끝내지 못한 것이 아니라 떠난 줄로 적고 장이 하나뿐이어도 그림까지 만듦(조작 줄, 점수 줄)", async () => {
-  const dir = join(tmp, "left-midway"), move = { ...base, n: 1, do: { key: "Enter", ms: 20 } }, score = { ...base, n: 2, kind: "score", at: [1, 1, 9, 9], secs: 1, do: { wait: true, ms: 20 } }, p = plan(["안내 하나", "안내 둘"], [move, score], { noStart: true });
+  const dir = join(tmp, "left-midway"), move = { ...base, n: 1, do: { key: "Enter", ms: 20 } }, score = { ...base, n: 2, kind: "score", at: [1, 1, 9, 9], secs: 1, do: { wait: true, ms: 20 } }, p = plan(["아무 키나 누르면 쏨", "안내 둘"], [move, score], { noStart: true });
   mkdirSync(join(dir, "shots"), { recursive: true });
   writeFileSync(join(dir, "shots", "title-pc.png"), "");
   const play = { x: 0, y: 0, w: 9, h: 9 }, state = { target: "x", devices: { pc: { boot: 0, drawn: 100, play } }, enter: {}, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] }, [way] = waysOf(move, p, state), [watch] = waysOf(score, p, state);
