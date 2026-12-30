@@ -39,6 +39,10 @@ export function withoutNotes(buf) {
 
 // Where the skills that call ralph-qa keep the plan and what they made of the request.
 const AUTHOR = /(?:^|\/)\.om[cx]\/(?:plans\/.+|ultra-chain\/[^/]+\/0[1235]-[^/]+)\.md$/i;
+// Of those the plan itself: what a review before the build judges. The spec beside it is the author's own criteria.
+const PLAN = /(?:^|\/)\.om[cx]\/(?:plans\/.+|ultra-chain\/[^/]+\/03-[^/]+)\.md$/i;
+const slashes = (p) => p.replace(/\\/g, "/");
+export const isPlan = (p) => PLAN.test(slashes(p));
 
 const DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc|org)$/i;
 // The runner's and the gate's own files, and the output of the author's tests, which the skill sends as a `review` line.
@@ -59,11 +63,14 @@ export const writtenBy = ({ top, request, start, relOf }) => ({ kind, path }) =>
 };
 
 // The parts of spec.md that are the author's text: plans, and what `written` names. In a diff of plans alone, or with
-// none, they are what is judged.
+// none, the `review` lines are what is judged, whoever wrote them, as a diff is. The author's spec next to a plan under
+// review, and any `file` or `gate` line, is still the author's word on it: runs put 02-spec.md there, and it went unsaid.
 export function authorParts(spec, names, written = () => null) {
-  if (!names.some((n) => !AUTHOR.test(n))) return [];
-  const nameOf = (u) => (AUTHOR.test(u.path.replace(/\\/g, "/")) ? u.path.replace(/\\/g, "/") : written(u));
-  return [...new Set(spec.filter((u) => u.kind !== "new").map(nameOf).filter(Boolean))];
+  const reviewed = names.some((n) => !AUTHOR.test(n)) ? [] : spec.filter((u) => u.kind === "review");
+  const beside = reviewed.some((u) => isPlan(u.path));
+  const judged = (u) => reviewed.includes(u) && !(beside && AUTHOR.test(slashes(u.path)) && !isPlan(u.path));
+  const nameOf = (u) => (AUTHOR.test(slashes(u.path)) ? slashes(u.path) : written(u));
+  return [...new Set(spec.filter((u) => u.kind !== "new" && !judged(u)).map(nameOf).filter(Boolean))];
 }
 
 // The author's text in `raw`: `parts` (authorParts), plan files in the diff, and `reported` lines a diff carries.

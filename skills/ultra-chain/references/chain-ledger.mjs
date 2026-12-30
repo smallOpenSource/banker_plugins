@@ -646,6 +646,8 @@ function checkStopped(dir, event, meta) {
   const first = meta.gated && meta.auto === true && !sinceHalt(event.stage, events).some((e) => e.stopBack && !e.at); // `at`: sent back before the judge had begun
   if (!judged || (hasReport(mine) && !(first && event.declared?.none))) return;
   if (first) sendBack(dir, event.stage);
+  const seat = first ? waysOf(dir, event.stage, meta, events).unseated() : null;
+  if (seat) throw new UsageError(`${event.stage} 의 stopped 를 아직 기록하지 않았습니다. ralph-qa 의 좌석이 하나도 뜨지 않았습니다. 손으로 적은 판정은 ralph-qa 의 판정이 아닙니다.\n[지금 할 일] ${seat}\n그렇게 하고도 좌석을 띄울 수 없으면 같은 명령에 --no-report "<까닭>" 을 더해 다시 돌립니다. 그때는 받습니다`);
   throw new UsageError(`${event.stage} 단계를 멈추기 전에 ralph-qa 의 보고 원문을 넣습니다. ralph-qa 의 report 를 낸 뒤 같은 명령에 --report "<v>/report.md" 를 더해 다시 기록하십시오(좌석의 답을 verdicts 로 적지 않았으면 그것부터 함. \`<v>\` 가 지워져 없을 때만 --no-report "<까닭>")`);
 }
 
@@ -809,7 +811,7 @@ function checkRounds(dir, event, meta) {
   sendBack(dir, stage, { rounds: used, ...at });
   throw new UsageError(`${stage} 의 ${event.status} 를 기록하지 않았습니다. --auto 실행이고 ${by} 검토가 ${used}/${max}회차라 아직 끝나지 않았습니다. `
     + "검토자끼리 의견이 다르거나 앞 회차와 반대인 것, 사용자가 정해야 할 것처럼 보이는 것은 멈출 까닭이 아닙니다.\n"
-    + `${DECIDE}\n[지금 할 일] ${stage === "plan" ? planRoundNow(dir, used, max) : `마지막 회차의 판정을 note 로 적지 않았으면 그것부터 적음. ${stageNow(dir, stage, meta, events)}`}\n`
+    + `${DECIDE}\n[지금 할 일] ${stage === "plan" ? waysOf(dir, stage, meta, events).unseated() ?? planRoundNow(dir, used, max) : `마지막 회차의 판정을 note 로 적지 않았으면 그것부터 적음. ${stageNow(dir, stage, meta, events)}`}\n`
     + "사용자가 멈추라고 했거나, 승인이나 권한이나 도구가 정말 없거나, 되돌릴 수 없는 동작을 정해야 할 때만 같은 명령을 다시 돌립니다"
     + `(${at.idle ? IDLE_NOTE(at.idle) : `이 회차에서는 ${ROUND_BACKS}번까지 돌려보내고 그다음에 받음. 지금 ${backs + 1}번째`})`);
 }
@@ -926,7 +928,7 @@ export function handoffLine(dir, meta, id) {
     ...(meta.auto === true ? ["이 실행은 --auto 다. 비용이나 작은 작업이라는 까닭으로 멈추거나 선택지를 내지 않고, 검토자의 답을 받은 턴에서도 다음 단계를 이어 한다."] : []),
     ...(id === "interview" && meta.specForm ? [`${SPEC_FORM}.`] : []),
     ...(["plan", "build"].includes(id) && sessionLine(meta) ? [sessionLine(meta)] : []),
-    ...(id === "plan" && reportDue(dir, meta, id) ? [`회차마다 \`<d>/short.md\` 는 손으로 쓰지 않는다(ralph-qa 의 init 이 쓰라고 해도 같다). 고친 계획을 03-plan.md 로 복사한 뒤 ${roundCommand(dir)} 로 만들고, 출력이 먼저 하라는 것을 한다.`] : []),
+    ...(id === "plan" && reportDue(dir, meta, id) ? [`회차마다 \`<d>/short.md\` 는 손으로 쓰지 않는다(ralph-qa 의 init 이 쓰라고 해도 같다). 고친 계획을 03-plan.md 로 복사한 뒤 ${roundCommand(dir)} 로 만들고, 출력이 먼저 하라는 것을 한다. \`<d>/spec.md\` 의 계획 review 줄도 이 명령이 쓰고, 이어서 돌릴 prepare 명령을 출력에 낸다.`] : []),
     ...(reportDue(dir, meta, id) ? [`ralph-qa 의 report 를 낸 뒤 \`<v>\` 를 지우기 전에 ${reportCommand(dir, id)} 를 돌린다. 보고 파일은 이 명령이 만들므로 손으로 쓰지 않는다.`] : []),
     ...(meta.auto === true && reportDue(dir, meta, id) ? [`검토자끼리 의견이 다르거나 앞 회차와 반대여도 묻거나 멈추지 않고, 한도가 남았으면 정해서 다음 회차를 돈다. ${DECIDE}.`] : []),
     ...(early ? ["build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다."] : []),
@@ -944,6 +946,12 @@ function reportDue(dir, meta, id) {
   return id !== "plan" || approved(events.slice(freshFrom(id, events)).filter((e) => e.stage === id), GATES.plan.approvals[0]);
 }
 const roundCommand = (dir) => `\`node "${slashed(fileURLToPath(new URL("./chain-plan.mjs", import.meta.url)))}" "${slashed(resolve(dir))}" --out "<d>/short.md"\``;
+// ralph-qa's prepare for a plan review, whole: chain-plan.mjs gives it once it has written <d>/short.md and <d>/spec.md.
+// Where the user's own changes were there at the start, the base is the snapshot of them: else the seats would judge those.
+export const planPrepare = (dir, meta, d) => {
+  const id = /^ralph-qa\.([A-Za-z0-9]+)$/.exec(basename(d))?.[1] ?? "<id>", run = slashed(resolve(dir)), dirty = Object.keys(meta.tree?.files ?? {}).length > 0;
+  return `\`node "${scriptOf("ralph-qa", "seat-run.mjs")}" prepare --dir "${slashed(d)}" --repo "${slashed(meta.repo ?? "<저장소>")}" --base ${dirty ? '"<base>"' : "auto"} --id ${id} --no-gates "계획 검토" --adversarial --author-file "${run}/02-spec.md" --lens plan --agents ${meta.agents ?? AGENTS_DEFAULT}\`${dirty ? "(<base> 는 0단계에서 기록한 snapshot 의 sha. 처음부터 있던 변경이 검토에 실리지 않게 함)" : ""}`;
+};
 const reportCommand = (dir, id, round) => `${ledgerCommand(dir, id, "note")}${id === "qa" ? ` --round ${round ?? "<k>"}` : ""} --report "<v>/report.md"\``;
 
 // ── the one thing to do now ──────────────────────────────────────────────────
@@ -1033,12 +1041,25 @@ function planWays(c) {
   const first = `계획 합의(ralplan 이나 codex-plan.md)는 이미 시작했으니 다시 부르지 않음. ${left}`;
   return agreed || judged ? [first, `${first}. 의견이 갈려 멈췄으면 ${DECIDE}`] : [first];
 }
+// A plan review whose prepare stopped before it had a seat, by the script's last output: the commands to go on with, or null.
+// One run read "no-diff", took the author's plan for text that may not be reviewed, and stopped the chain with no seat at all.
+function unseatedPlan(c) {
+  const hand = c.id === "plan" && c.meta.reports ? c.hand() : null;
+  if (!hand || !["no-diff", "author-text"].includes(hand.seatStop) || hand.noAgents || hand.startedAfter("ralph-qa") || hand.ran(SEATED)) return null;
+  const d = hand.seatFolder && existsSync(join(hand.seatFolder, ".ralph-qa")) ? hand.seatFolder : null;
+  const make = d ? roundCommand(c.dir).replace("<d>", slashed(d)) : roundCommand(c.dir);
+  const begin = d ? "" : `\`node "${scriptOf("ralph-qa", "seat-run.mjs")}" init\` 을 돌려 그 출력의 dir 를 <d> 로 하고, `;
+  return `ralph-qa 는 이미 불렀으니 다시 부르지 않음. 좌석이 하나도 뜨지 않았고 prepare 가 ${hand.seatStop} 로 멈췄을 뿐임. 구현 전 계획 검토라 diff 가 없는 것은 정상이고, 계획은 검토 대상 자체라 저자가 썼어도 review 줄로 넣음. `
+    + `${begin}${make} 을 돌림(short.md 와, spec.md 의 계획 review 줄을 씀). 이어서 ${planPrepare(c.dir, c.meta, d ?? "<d>")} 을 돌리고 그 출력의 seats 를 모두 띄움. 02-spec.md 는 spec.md 에 적지 않고 --author-file 로만 줌`;
+}
 // ralph-qa's own record goes on from the `next` its script gave last; once verdicts are recorded, as checkRounds says it.
 function judgeWays(c, again, typed) {
   const { used, max, left } = roundsOf(c.dir, c.id, sinceHalt(c.id, c.events), c.meta), { next, reported, seatStep } = c.hand(), script = `node "${scriptOf("ralph-qa", "seat-run.mjs")}"`;
   if (reported && c.meta.reports && !c.mine.some((e) => e.declared)) return `ralph-qa 는 보고까지 냈으니 다시 부르지 않음. \`<v>\` 를 지우기 전에 ${reportCommand(c.dir, c.id)} 로 보고 원문을 넣음. 판정은 장부가 보고에서 읽음`;
   const calls = seatCalls(c);
   if (calls) return `ralph-qa 는 이미 불렀으니 다시 부르지 않음. 좌석의 지시는 만들었고 좌석은 아직 띄우지 않았음. 지금 이대로 한 메시지에서 모두 부름: ${calls}. 답을 모두 받으면 바로 ${next.map((s) => `\`${s}\``).join(", ")} 를 돌림`;
+  const seat = unseatedPlan(c);
+  if (seat) return seat;
   if (!seatStep) return `ralph-qa 는 이미 불렀으니 다시 부르지 않음.${again} 그 스크립트를 아직 돌리지 않았음. 지금 \`${script} init\` 을 돌리고 그 출력의 next 를 차례로 함(prepare 가 좌석마다 부를 글을 냄)${typed}`;
   const go = c.id === "plan" && used && left ? planRoundNow(c.dir, used, max)
     : `ralph-qa 는 이미 불렀으니 다시 부르지 않고 그 기록을 이어 씀.${again} ${next.length ? `그 스크립트가 마지막에 준 차례에서 아직 돌리지 않은 것부터 돌림: ${next.map((s) => `\`${s}\``).join(", ")}` : `그 스크립트의 마지막 출력에 있는 next 를 이어 함. 그 출력이 보이지 않으면 \`${script} init\` 부터 이 회차를 돎`}${typed}`;
@@ -1134,7 +1155,7 @@ function agreeNow(c, agreed) {
     `--deliberate 요청 원문: ${inRun(c, "task.md")} 명세와 수용 기준: ${inRun(c, "02-spec.md")} 조사(있는 것만): ${inRun(c, "01-research.md")}, ${inRun(c, "01-masters.md")} 검토 기준: ${inRun(c, "rules-for-review.md")} 그리고 3단계 1의 목록에서 남은 글.`);
 }
 function judgePlanNow(c, judged) {
-  const typed = c.meta.reports ? `. 회차마다 \`<d>/short.md\` 는 ralph-qa 의 init 이 쓰라고 해도 손으로 쓰지 않고 ${roundCommand(c.dir)} 로 만듦` : "";
+  const typed = c.meta.reports ? `. 회차마다 \`<d>/short.md\` 는 ralph-qa 의 init 이 쓰라고 해도 손으로 쓰지 않고 ${roundCommand(c.dir)} 로 만듦(\`<d>/spec.md\` 의 계획 review 줄도 쓰고, 이어서 돌릴 prepare 명령을 냄)` : "";
   if (c.hand()?.called("ralph-qa")) return judgeWays(c, judged.again, typed);
   return `${withArgs(c, `${bankerCall(c, "ralph-qa")}${judged.again}`, `--lens=plan --agents=${c.agents} --max=${c.meta.flags ? c.meta.flags.max ?? 5 : "<--max 값, 없으면 5>"} 와 3단계 4의 목록.`)}${typed}`;
 }
@@ -1381,7 +1402,8 @@ function waysOf(dir, id, meta, events, record) {
     lacks: (file) => missing.includes(file), changed: () => (changed ??= changedIn(c)), hand: () => (hand === undefined ? (hand = readHand(since, { file: record, codex, env: ownEnv(meta.runtime) })) : hand) };
   const ways = [NOW[id](c)].flat(), open = goesOn(c), uncalled = open ? uncalledIn(c) : [];
   if (open && !GO_ON[id]) ways.push(`${uncalledText(uncalled)}. 작업이 작다는 것, 비용, 어려울 것이라는 짐작은 까닭이 아님. ${ways[0]}. 오류가 나면 받은 글을 그대로 까닭에 적음`);
-  return { ways, open, uncalled, seen: c.hand, lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id), before: () => ralphFirst(c), draft: () => draftOf(c) };
+  // The unseated step is one step whichever payload folder its text names.
+  return { ways, open, uncalled, key: ways[0] === unseatedPlan(c) ? "unseated" : ways[0], seen: c.hand, unseated: () => unseatedPlan(c), lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id), before: () => ralphFirst(c), draft: () => draftOf(c) };
 }
 
 // A run that stands still is not told the same again: five times the same words ended a chain without its headline. Counted are
@@ -1408,8 +1430,8 @@ const stopText = (dir, id) => `여기서 멈춤을 기록함. ${stopCommand(dir,
 // Past the last way, that one and the one before it take turns: the same words in a row were read as nothing new.
 const wayAt = (ways, nth) => (nth < 2 ? ways[0] : ways[nth - 1] ?? `${ways[ways.length - 1 - ((nth - ways.length + 1) % 2)] ?? ways[0]}. ${AGAIN}`);
 /** One step in words: { text, mark, open: the stage can go on to its end, uncalled: what it still needs and never called, spent: no turn is held after this one, offers: the stage whose stop the ledger takes now, or null, seen: the session's record }. `refused`: a stop is being sent back. */
-function stepOf(dir, id, meta, events, { ways, lead = () => "", flags = "", open = false, uncalled = [], seen = () => null, before = () => "", draft = () => "" }, refused = false, first = "지금") {
-  const mark = sha256(ways[0]).slice(0, 12), stood = stoodStill(dir, meta, events, mark, open), said = `${first} 할 일 하나: `;
+function stepOf(dir, id, meta, events, { ways, key = ways[0], lead = () => "", flags = "", open = false, uncalled = [], seen = () => null, before = () => "", draft = () => "" }, refused = false, first = "지금") {
+  const mark = sha256(key).slice(0, 12), stood = stoodStill(dir, meta, events, mark, open), said = `${first} 할 일 하나: `;
   if (stood.over && !refused) return { text: `${said}${stopText(dir, id)}`, mark, open, uncalled, offers: id, over: true, seen };
   const nth = refused ? nextOf(stood.nth, ways, open) : stood.nth, last = !open && nth === 3 && !ways[2], drafted = draft(), more = `${drafted}${flags}`;
   const way = last ? `${ways[1] ?? ways[0]}${more}. 이 일을 정말 할 수 없으면 ${stopText(dir, id)}` : wayAt(ways, nth) + more;
@@ -1422,7 +1444,7 @@ const stageNow = (dir, id, meta, events) => stageStep(dir, id, meta, events).tex
 const beginNow = (dir, id, meta) => (skipsOf(dir, meta).includes(id) ? `${ledgerCommand(dir, id, "skipped")} --reason "--skip=${id}"\`` : `${ledgerCommand(dir, id, "started")}\``);
 
 // A stage not begun yet has called nothing either: the stop of one is judged by the same needs.
-const beginStep = (dir, id, meta, events, { refused, record } = {}) => stepOf(dir, id, meta, events, { ...waysOf(dir, id, meta, events, record), ways: [beginNow(dir, id, meta)], lead: () => "", flags: "", before: () => "", draft: () => "" }, refused);
+const beginStep = (dir, id, meta, events, { refused, record } = {}) => stepOf(dir, id, meta, events, { ...waysOf(dir, id, meta, events, record), ways: [beginNow(dir, id, meta)], key: undefined, lead: () => "", flags: "", before: () => "", draft: () => "" }, refused);
 
 /** Where the run stands: { text (`now`), mark, offers, over }. The one place that words it, for the ledger and for chain-stop.mjs. */
 export function standing(dir, { record } = {}) {
