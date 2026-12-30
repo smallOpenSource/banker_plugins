@@ -815,6 +815,42 @@ test("2026-12-28 Rocky 8 세션의 조작표: 3판 36초씩 이라고 적은 두
   assert.match(good.text(), /실제 결함: 3건[^]*휴대폰, PC: 탭, 클릭으로는 시작되지 않음\*\* \(줄 1, 8\)/);
 });
 
+// 2026-12-28 Rocky 8 과 Windows 세션: 끌기만 있는 휴대폰의 순서에 방향키가 적히고, 잰 것도 먼저 적은 기기의 것 하나만 나감
+test("기기 둘을 한 결함으로 묶어도 순서, 잰 것, 근거는 기기마다 제 것을 적고, 같은 글은 한 번만 적음. 줄의 차례가 바뀌어도 같음", () => {
+  const phone = line(8, "phone", "score", { play: true }, "별을 받으면 1점", "점수 0", "점수 0", "결함", "", { guide: 3, secs: 20 }), pc = { ...phone, n: 9, device: "pc", frame: 13 }, films = { 8: [137, [7, 13]], 9: [121, [13, 31]] };
+  const rest = [
+    line(1, "phone", "start", { tap: [360, 640] }, "게임 화면이 나옴", "처음", "처음", "결함", "", { guide: 1 }),
+    line(2, "pc", "start", { tap: [640, 400] }, "게임 화면이 나옴", "처음", "처음", "결함", "", { guide: 1 }),
+    line(3, "pc", "start", { key: "Space" }, "게임 화면이 나옴", "처음", "점수 0", "됨", undefined, { guide: 1 }),
+    line(4, "phone", "move", { drag: [[360, 900], [150, 900]] }, "움직임", "가운데", "왼쪽", "됨", undefined, { guide: 2 }),
+    line(5, "pc", "move", { key: "ArrowLeft" }, "움직임", "가운데", "왼쪽", "됨", undefined, { guide: 2 }),
+  ];
+  for (const scores of [[phone, pc], [pc, phone]]) {
+    const text = replay([...rest, ...scores], films).text(), [, start, score] = text.split(/\n\d\. \*\*/).map((t) => t.split("\n\n")[0].split("\n")), of = (lines, head) => lines.filter((l) => l.startsWith(`   - ${head}`)), one = (head) => { const got = of(score, head); assert.equal(got.length, 1, `${head}\n${score.join("\n")}`); return got[0]; };
+    assert.match(text, /실제 결함: 2건/);
+    assert.match(one("되풀이할 순서(휴대폰):"), /1\) 게임을 새로 엶\(휴대폰\) 2\) 시작: Space 키 [^)]*\(흉내 낸 키로 시작함\. 실제 휴대폰에는 키보드가 없음\) 3\) 놀아 보기\(끌기 되풀이[^)]*\)\. 7번 장/);
+    assert.doesNotMatch(one("되풀이할 순서(휴대폰):"), /Arrow|왼쪽 키|오른쪽 키/);
+    assert.match(one("되풀이할 순서(PC):"), /1\) 게임을 새로 엶\(PC\) 2\) 시작: Space 키 [^(]* 3\) 놀아 보기\(왼쪽 키[^)]*\)[^)]*\)\. 13번 장/);
+    assert.match(one("잰 것(휴대폰):"), /137장 내내/);
+    assert.match(one("잰 것(PC):"), /121장 내내/);
+    assert.match(one("근거(휴대폰):"), /7번 장에서/);
+    assert.match(one("근거(PC):"), /13번 장에서/);
+    for (const head of ["기대: ", "앞 그림: 점수 0", "뒤 그림: 점수 0"]) one(head);
+    assert.equal(of(start, "되풀이할 순서(휴대폰): 1) 게임을 새로 엶(휴대폰) 2) 휴대폰 탭 (360, 640)").length, 1, start.join("\n"));
+    assert.equal(of(start, "되풀이할 순서(PC): 1) 게임을 새로 엶(PC) 2) PC 클릭 (640, 400)").length, 1);
+    assert.equal(of(start, "잰 것: ").length, 1, "잰 것이 같으면 한 번만");
+    assert.equal(of(start, "되는 시작 방법: Space 키 0.8초 누름(PC)").length, 1, "휴대폰에서도 되는 것으로 읽히지 않게 기기를 적음");
+  }
+});
+test("묶인 줄 가운데 하나만 멈추거나 하나만 자리마다 갈렸으면 제목도 어느 기기의 일인지 적음", () => {
+  const tap = (n, device, runs, more) => made({ ...base, n, device, kind: "start", do: { tap: [100, 100] }, more, verdict: "결함", because: "" }, runs), text = (a, b) => reportText([a.out, b.out], { ...a.p, rows: [a.out.row, b.out.row] }, a.state, "dir").join("\n");
+  const still = tap(1, "phone", [twice(quiet)]), part = tap(2, "pc", [twice(lit), twice(quiet)], [{ tap: [300, 300] }]), title = /1\. \*\*휴대폰, PC: 휴대폰 탭으로는 시작되지 않음 \/ PC 클릭 \(300, 300\) 0\.25초로는 시작되지 않음\. 클릭 \(100, 100\) 0\.25초 때는 바뀜\*\* \(줄 1, 2\)/;
+  assert.match(text(still, part), title);
+  const stuck = { ...tap(3, "pc", [twice(quiet)]) };
+  stuck.out = { ...stuck.out, froze: true, hung: 2, stuck: stuck.out.main.way };
+  assert.match(text(still, stuck), /1\. \*\*휴대폰, PC: 휴대폰 탭으로는 시작되지 않음 \/ PC 클릭 \(100, 100\) 0\.25초 뒤에 게임이 멈춤[^*]*\*\*/);
+});
+
 test("안내 번호(guide)를 적지 않은 줄은 같은 조작의 줄과 묶음. 다른 기대나 다른 단추는 묶지 않음", () => {
   const { state } = made(base, [[shot(quiet)]]), bug = (n, device, more) => made({ ...base, guide: undefined, n, device, verdict: "결함", ...more }, [[shot(quiet), shot(quiet)]]).out;
   const count = (...outs) => Number(/실제 결함: (\d+)건/.exec(reportText(outs, plan(["탭해서 시작", "탭하면 쏨"], outs.map((o) => o.row)), state, "dir").join("\n"))[1]);
